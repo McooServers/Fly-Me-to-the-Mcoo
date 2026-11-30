@@ -14,13 +14,13 @@
 - 日期：2026-11-30
 - 阶段：**Phase 0 — 可行性 Gate（Active）**
 - 代码：**G1 通过；G2 服务端代理通过；G3 完整模型/预览通过**（代理生成/发光/隐藏、完整 BBModel、HiOre 预览）
-- 当前版本：`26.3.1+26.2`（G1 兼容、G2 代理可见、G3 模型/预览；修复数 1）
+- 当前版本：`26.3.3+26.2`（G1 兼容、G2 代理可见、G3 模型/预览；修复数 3）
 - 已完成：ImmersiveAircraft 1.21.1 + 官方 26.2 分支调研、HiOre/26.2/Fabric API 调研、需求与可行性文档
 - 调研纠错：IA 官方 26.2 分支已适配 `DeferredRenderBuffer` + `SubmitNodeCollector`，G3 改为复用而非重写
 - G1 证据：`docs/evidence/G1-server-start.log`、`docs/evidence/G1-build.txt`；服务端加载 44 mods，本 mod 入口初始化，`Done (2.808s)`，无未知 registry ID
-- GitHub 同步：`7c8c6bd` 及此前提交已推送；本轮完整 G3 提交 `74bdcf5` 已本地提交，GitHub 443 连接失败暂未推送（恢复后立即 push）
+- GitHub 同步：`74bdcf5`、`bacac66` 已推送；代理/纹理修复为本地新提交，完成后立即 push
 - 已确认：**D1–D14 全部确认**（GPL-3.0；未装客户端仅观察；单驾驶员/幼年恶魂+矿车；原版燃料 + GUI；血量归零失去动力；HiOre `OreModelPreview`；离线 3s/队列 1/不返还；无召唤冷却/自动收纳；owner-only/销毁确认；HUD 四角；config 目录；Velocity；删除定义立即清理；原版粒子）
-- 下一步：G3 继续：`.bbmodel` 解析/渲染、非代理 fallback、GUI `OreModelPreview`；补非 owner 实机与原版客户端视觉验证
+- 下一步：G3 环境验证（Sodium/Iris、无 FlyMe 对照、非 owner），随后 G4 物理/输入/燃料/HUD
 
 ---
 
@@ -151,3 +151,4 @@ G3 证据：`docs/evidence/G3-render.md`、`docs/evidence/g3-bbmodel-far.png`、
 | 2026-11-30 | G3 .bbmodel 静态渲染：bamboo_hopper 51 cubes；未代理实体走 vanilla fallback；修复缺失 `super.extractRenderState` 的 NPE；详见 `G3-render.md` |
 | 2026-11-30 | G3 完整模型+GUI：IA 26.2 cube/mesh/bone/texture；HiOre `OreEntityPreview` + `Fabric26EntityHandle`；客户端 `/flymetothemcoo preview`；版本 `26.3.1+26.2` |
 | 2026-11-30 | 本地提交 `74bdcf5` 完成；GitHub 443 连接失败，待网络恢复补推 |
+| 2026-11-30 | 修复代理成年（age lock）、旧代理叠加（same-owner cleanup）、双翼机纹理（IA 官方 PNG）；版本 `26.3.3+26.2`；新增 HiOre 预览需求 md |

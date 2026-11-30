@@ -3,9 +3,12 @@ package dev.flymetothemcoo.adapter262.server;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.ProxyTags;
+import java.util.HashSet;
 import java.util.Optional;
+import java.util.Set;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -35,6 +38,7 @@ public final class ProxyEntityController {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/proxy");
     private static final String AIR_TEAM = FlyMeToTheMcoo.MOD_ID + "_air";
     private static final String GROUND_TEAM = FlyMeToTheMcoo.MOD_ID + "_ground";
+    private static final Set<Entity> PROXIES = new HashSet<>();
 
     private ProxyEntityController() {
     }
@@ -71,6 +75,11 @@ public final class ProxyEntityController {
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
                 !ProxyTags.isProxy(entity.entityTags()));
 
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            PROXIES.removeIf(Entity::isRemoved);
+            PROXIES.forEach(ProxyEntityController::lockProxy);
+        });
+
         LOGGER.info("G2 proxy controller registered (owner-only, glowing teams, no registry entries).");
     }
 
@@ -91,6 +100,7 @@ public final class ProxyEntityController {
      */
     public static Entity spawn(ServerPlayer player, boolean air) {
         ServerLevel level = player.level();
+        cleanupPlayerProxies(level, player);
         Entity proxy = air
                 ? EntityTypes.HAPPY_GHAST.create(level, EntitySpawnReason.COMMAND)
                 : EntityTypes.MINECART.create(level, EntitySpawnReason.COMMAND);
@@ -100,11 +110,13 @@ public final class ProxyEntityController {
 
         if (proxy instanceof HappyGhast ghast) {
             ghast.setBaby(true);
+            ghast.setAge(-32768);
         }
         if (proxy instanceof Mob mob) {
             mob.setNoAi(true);
             mob.setPersistenceRequired();
         }
+        lockProxy(proxy);
 
         proxy.setNoGravity(true);
         proxy.setSilent(true);
@@ -122,9 +134,33 @@ public final class ProxyEntityController {
         proxy.setPos(position.x, position.y, position.z);
 
         level.addFreshEntity(proxy);
+        PROXIES.add(proxy);
         applyTeam(level, proxy, air);
         player.startRiding(proxy, true, true);
         return proxy;
+    }
+
+    private static void cleanupPlayerProxies(ServerLevel level, ServerPlayer player) {
+        for (Entity existing : level.getAllEntities()) {
+            if (ProxyTags.isProxy(existing.entityTags())
+                    && ProxyTags.isOwner(existing.entityTags(), player.getUUID())) {
+                existing.discard();
+            }
+        }
+    }
+
+    private static void lockProxy(Entity entity) {
+        if (entity instanceof HappyGhast ghast) {
+            ghast.setBaby(true);
+            ghast.setAge(-32768);
+        }
+        if (entity instanceof Mob mob) {
+            mob.setNoAi(true);
+        }
+        entity.setNoGravity(true);
+        entity.setSilent(true);
+        entity.setInvulnerable(true);
+        entity.noPhysics = true;
     }
 
     private static void applyTeam(Level level, Entity proxy, boolean air) {
