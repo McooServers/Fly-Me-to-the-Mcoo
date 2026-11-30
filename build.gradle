@@ -33,7 +33,8 @@ subprojects {
     tasks.withType(JavaCompile).configureEach {
         options.release = rootProject.java_version as int
         options.encoding = 'UTF-8'
-        options.compilerArgs += ['-Xlint:all', '-Werror']
+        // Third-party jars (Gson) can carry classfile warnings from missing optional annotations.
+        options.compilerArgs += ['-Xlint:all,-classfile', '-Werror']
     }
 
     tasks.withType(Test).configureEach {

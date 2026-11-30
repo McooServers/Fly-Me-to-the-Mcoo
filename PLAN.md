@@ -55,7 +55,7 @@
 | P0-1 | 需求冻结与工程骨架 | done | 三模块 `core/adapter-262/mod`；Gradle 9.8.2、Loom 1.19.4、Java 25、Loader 0.19.3、Fabric API 0.161.0+26.2；`./gradlew build` 通过 |
 | P0-2 | G1：空 mod 服务端 + 原版 26.2 客户端进服 | done | 服务端 `Done (2.808s)`、无 registry 错误；用户确认开发客户端与原版客户端正常 |
 | P0-3 | G2：代理实体 + 单驾驶员 + owner-only + 红/黄发光 + 装 mod 隐藏 | partial | 服务端 air/ground 代理已生成并可见，红/黄发光与 NBT 属性已验证（`docs/evidence/G2-proxy.md`）；非 owner 实机、装 mod 隐藏/模型留待 G3 |
-| P0-4 | G3：`.bbmodel` 世界渲染 + GUI `OreModelPreview` | partial | 客户端已用 `DeferredRenderBuffer` + `SubmitNodeCollector` 渲染代理占位立方体，并隐藏原版代理（`docs/evidence/G3-render.md`）；`.bbmodel` 解析、非代理 fallback、GUI PIP 待继续 |
+| P0-4 | G3：`.bbmodel` 世界渲染 + GUI `OreModelPreview` | partial | 客户端已渲染 `bamboo_hopper.bbmodel` 静态 cube、非代理走 vanilla fallback；`G3-render.md` 证据；mesh/动画/真实纹理/非代理回归/GUI PIP 待继续 |
 | P0-5 | G4：服务端权威物理 + 输入 + 燃料/失控 + HUD + 重连 | pending | 输入 20 Hz；HUD 四角/三值；滑行 |
 | P0-6 | G5：reload + `Manifest`/hash 缓存差量 + GUI 刷新 + 删除定义清理 | pending | 首次同步 + 变更同步；失败回滚 |
 | P0-7 | G6：LICENSE/NOTICE/署名/打包 | pending | GPL-3.0-only；源码/署名齐全 |
@@ -66,7 +66,7 @@
 
 G1 证据：`docs/evidence/G1-server-start.log`；构建/单测证据：`docs/evidence/G1-build.txt`；用户已确认开发客户端与原版 26.2 客户端登录、移动、交互正常。
 G2 证据：`docs/evidence/G2-proxy.md`；air/ground 代理、RCON 生成、PrintWindow 截图、NBT 属性已验证；非 owner 实机与装 mod 隐藏待 G3。
-G3 证据：`docs/evidence/G3-render.md`、`docs/evidence/g3-placeholder.png`；客户端渲染占位立方体、隐藏原版代理、`proxy=true` 日志已验证；`.bbmodel` 与 GUI PIP 待继续。
+G3 证据：`docs/evidence/G3-render.md`、`docs/evidence/g3-bbmodel-render.png`、`docs/evidence/g3-bbmodel-fallback.png`；`.bbmodel` 51 cubes 加载、代理模型可见、非代理 fallback 已验证；mesh/动画/GUI PIP 待继续。
 
 ### 3.3 Gate 通过标准
 
@@ -148,3 +148,4 @@ G3 证据：`docs/evidence/G3-render.md`、`docs/evidence/g3-placeholder.png`；
 | 2026-11-30 | G2 服务端部分：HappyGhast/Minecart 代理、owner 标签、红/黄发光、NoAI/NoGravity/Silent/Invulnerable 已验证；RCON + PrintWindow 证据；非 owner/隐藏待 G3 |
 | 2026-11-30 | 调研纠错：ImmersiveAircraft 官方 26.2 分支已存在并完成 `SubmitNodeCollector` 适配；G3 改为复用 `DeferredRenderBuffer`/`BBModelRenderer`，仅适配代理宿主 |
 | 2026-11-30 | G3 首个切片：代理 renderer 替换 + `DeferredRenderBuffer` 占位立方体；发现 scoreboard tags 不同步到客户端，改用隐藏 custom name 标记；截图与日志入证据 |
+| 2026-11-30 | G3 .bbmodel 静态渲染：bamboo_hopper 51 cubes；未代理实体走 vanilla fallback；修复缺失 `super.extractRenderState` 的 NPE；详见 `G3-render.md` |
