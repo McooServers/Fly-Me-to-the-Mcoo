@@ -114,6 +114,9 @@ public final class ProxyEntityController {
         proxy.addTag(ProxyTags.PROXY);
         proxy.addTag(air ? ProxyTags.TYPE_AIR : ProxyTags.TYPE_GROUND);
         proxy.addTag(ProxyTags.ownerTag(player.getUUID()));
+        // Scoreboard tags are server-side only for client rendering; custom name is synced.
+        proxy.setCustomName(Component.literal(ProxyTags.PROXY));
+        proxy.setCustomNameVisible(false);
 
         Vec3 position = player.position().add(player.getLookAngle().scale(2.0)).add(0.0, 1.0, 0.0);
         proxy.setPos(position.x, position.y, position.z);
