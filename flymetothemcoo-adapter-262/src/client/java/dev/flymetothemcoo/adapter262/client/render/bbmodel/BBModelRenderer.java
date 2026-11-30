@@ -31,6 +31,11 @@ public final class BBModelRenderer {
 
     private static void renderObject(BBObject object, PoseStack matrixStack, DeferredRenderBuffer buffer,
                                      int light, float time) {
+        // Banner meshes need the banner-pattern pipeline; rendering them with the model atlas
+        // paints the whole crafting-table texture over the wings. Skip until banner support exists.
+        if (object.name.startsWith("banner_")) {
+            return;
+        }
         matrixStack.pushPose();
         matrixStack.translate(object.origin.x(), object.origin.y(), object.origin.z());
         matrixStack.mulPose(BbUtil.fromXYZ(object.rotation));

@@ -27,7 +27,7 @@ Fixes:
 6. Preview widget size is set to 160×160 after mount; model target scale 2.5 blocks.
 7. Proxy grew into an adult because `setBaby(true)` was one-shot. Added `ServerTickEvents.END_SERVER_TICK` age lock (`setAge(-32768)`, `setBaby(true)`, `setNoAi(true)`); RCON verified `Age=-32768`.
 8. Two consecutive spawns left old proxies, causing both the mapped ghast and the model to be visible. Added same-owner `discard()` cleanup before spawn; RCON verified one proxy after two spawns.
-9. Biplane texture was taken from the `.bbmodel` embedded source, which differed from IA's official texture; replaced with the official 12,080-byte `textures/entity/biplane.png`.
+9. Biplane wing texture was rooted in IA's `banner_0` mesh: it is a banner surface that needs the banner-pattern pipeline, but our renderer drew it with the model atlas, painting the whole crafting-table texture over the wings. Fixed by skipping `banner_*` meshes until banner support exists; see `g3-biplane-texture.png`.
 
 Commands:
 - RCON: `execute as Player195 at Player195 run flymetothemcoo proxy air|ground`, `ride ... dismount`, `gamemode spectator`, `tp ...`.
