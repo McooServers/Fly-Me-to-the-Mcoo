@@ -13,15 +13,16 @@
 
 - 日期：2026-11-30
 - 阶段：**Phase 0 — 可行性 Gate（Active）**
-- 代码：**G1/G2/G3 通过**；G3 收尾完成（HiOre 26.44.52 `OreModelPreview` 接入、真实模型 PIP、双端矩阵、Sodium/Iris、动画/LOD）
+- 代码：**G1/G2/G3 通过**；G4 物理/输入/燃料/HUD 核心通过（持久化/重连收尾中）；G3 收尾完成（HiOre 26.44.52 `OreModelPreview` 接入、真实模型 PIP、双端矩阵、Sodium/Iris、动画/LOD）
 - 当前版本：`26.5.4+26.2`（G1 兼容、G2 代理可见、G3 模型/预览、`OreModelPreview` 真实预览、动画/LOD；修复 4）
 - 已完成：ImmersiveAircraft 1.21.1 + 官方 26.2 分支调研、HiOre/26.2/Fabric API 调研、需求与可行性文档；HiOre `feature/model-preview` 已提交并发布 26.44.52
 - 调研纠错：IA 官方 26.2 分支已适配 `DeferredRenderBuffer` + `SubmitNodeCollector`，G3 改为复用而非重写
 - G1 证据：`docs/evidence/G1-server-start.log`、`docs/evidence/G1-build.txt`；服务端加载 44 mods，本 mod 入口初始化，`Done (2.808s)`，无未知 registry ID
 - GitHub 同步：`74bdcf5`、`bacac66` 已推送；代理/纹理修复 `39a6ab8`/`1fb3e28` 已推送；G3 收尾 `2309d4b` 已提交，push 因 GitHub 连接重置（`Recv failure: Connection was reset`）未完成，待网络恢复重试
-- 已确认：**D1–D14 全部确认**（GPL-3.0；未装客户端仅观察；单驾驶员/幼年恶魂+矿车；原版燃料 + GUI；血量归零失去动力；HiOre `OreModelPreview`；离线 3s/队列 1/不返还；无召唤冷却/自动收纳；owner-only/销毁确认；HUD 四角；config 目录；Velocity；删除定义立即清理；原版粒子）
+- 已确认：**D1–D14 全部确认**（GPL-3.0；未装客户端仅观察；单驾驶员/幼年恶魂+矿车；原版燃料 + GUI；血量归零失去动力；HiOre `OreModelPreview`；**D7 已修订：即时完成、无 CD/队列、不返还**；无召唤冷却/自动收纳；owner-only/销毁确认；HUD 四角；config 目录；Velocity；删除定义立即清理；原版粒子）
 - G3 收尾：`OreModelPreview` + `FlyMeModelPreviewRenderer` PIP 已接入，`OreEntityPreview`/fake entity 已删除；原版客户端看到幼年恶魂/矿车 + 红/黄发光，装 mod 客户端只看到模型；Sodium 0.9.2 + Iris 1.11.4 实机不崩；动画（mXparser 表达式）与 48 格 LOD 回退已生效
-- 下一步：G4 服务端权威物理/输入/燃料/失控/HUD/重连
+- GUI 设计已确认（2026-11-30）：浏览器式单窗口（标题栏 `×` + `OreTabs` 仓库/研发/设置）；左侧载具卡片网格 + 搜索/飞行地面过滤；右侧无边框 `OreModelPreview`（虚线仅标注）；研发即时扣经验解锁，制造逐项提交材料、全部到齐即时制造并自动入库；维修即时；快捷键与 `×` 均可关闭
+- 下一步：G4 收尾（持久化/重连、HUD 四角）→ G5 配置/分发 → Phase 4 浏览器式 GUI
 
 ---
 
@@ -33,7 +34,7 @@
 - [ ] Phase 1：定义与热加载完整化（config 目录、模型分发、reload、错误隔离、删除清理）
 - [ ] Phase 2：物理、控制与网络同步（服务端权威、输入、燃料、状态、HUD、重连）
 - [ ] Phase 3：代理实体与跨客户端可见性（原版客户端视觉、装 mod 渲染替换、owner-only 拦截）
-- [ ] Phase 4：HiOre GUI（图鉴/机库/研发/合成/维修/燃料/召唤/收纳/销毁/预览）
+- [ ] Phase 4：浏览器式 HiOre GUI（标题栏 × / OreTabs 仓库/研发/设置；载具网格 + 搜索过滤；无边框模型预览；研发即时解锁 + 制造逐项提交/自动入库；维修/燃料/召唤/收纳/销毁；设置页）
 - [ ] Phase 5：持久化、权限、经济与平衡（SavedData、跨服、owner-only、队列）
 - [ ] Phase 6：兼容、性能、安全与发布（Velocity、Sodium/Iris、带宽、许可）
 - [ ] Phase 7：地面载具
@@ -57,8 +58,8 @@
 | P0-2 | G1：空 mod 服务端 + 原版 26.2 客户端进服 | done | 服务端 `Done (2.808s)`、无 registry 错误；用户确认开发客户端与原版客户端正常 |
 | P0-3 | G2：代理实体 + 单驾驶员 + owner-only + 红/黄发光 + 装 mod 隐藏 | done | 服务端 air/ground 代理、红/黄发光、NBT 属性与大范围 `UseEntity` owner 校验已实现；原版客户端实机看到幼年恶魂/矿车，装 mod 客户端只看到模型 |
 | P0-4 | G3：`.bbmodel` 世界渲染 + GUI 预览 | done | IA 26.2 完整 cube/mesh/bone/texture/动画图、世界模型、vanilla fallback、HiOre `OreModelPreview` PIP、48 格 LOD、Sodium/Iris 实机通过 |
-| P0-5 | G4：服务端权威物理 + 输入 + 燃料/失控 + HUD + 重连 | pending | 输入 20 Hz；HUD 四角/三值；滑行 |
-| P0-6 | G5：reload + `Manifest`/hash 缓存差量 + GUI 刷新 + 删除定义清理 | pending | 首次同步 + 变更同步；失败回滚 |
+| P0-5 | G4：服务端权威物理 + 输入 + 燃料/失控 + HUD + 重连 | partial | 20 Hz `ControlPayload`、服务端 `VehicleRuntime`、燃料耗尽滑行、HUD 三值已实机通过；断线/重启持久化与 HUD 四角截图待收尾 |
+| P0-6 | G5：reload + `Manifest`/hash 缓存差量 + GUI 刷新 + 删除定义清理 | pending | 首次同步 + 变更同步；失败回滚；schema v1→v2 迁移 |
 | P0-7 | G6：LICENSE/NOTICE/署名/打包 | pending | GPL-3.0-only；源码/署名齐全 |
 | P0-8 | G7：Velocity + Fabric 子服 | pending | `canSend`、`registerLarge` 透传、跨服自动收纳 |
 | P0-9 | HiOre 通用层：`OreModelPreview` + `IModelPreviewHandle` + `submitModel` 默认方法 + 测试 | done | HiOre `517e533` 已提交并发布 `26.44.52+26.2`（mavenLocal）；LGPL |
@@ -108,7 +109,7 @@ G3 证据：`docs/evidence/G3-render.md`；`g3-model-preview-bamboo.png`、`g3-m
 - D4 燃料：**已确认保留；原版熔炉燃料；GUI 加注**
 - D5 HiOre 3D 预览：**已确认扩展 `OreModelPreview`**
 - D6 血量归零：**已确认最低耐久 + 失去动力 + 滑行 + 必须维修**
-- D7 进度：**已确认离线继续；不取消/不返还；3s；队列 1**
+- D7 节奏：**已修订：即时完成，无 CD/队列/离线等待；研发扣经验、制造逐项提交材料；不可取消、不返还**
 - D8 召唤：**已确认无冷却；每玩家 1 个 ACTIVE；自动收纳旧载具**
 - D9 归属：**已确认 owner-only；不可共享/乘坐/转让；销毁不返还 + 10s/二步确认**
 - D10 HUD：**已确认四角任选；仅速度/燃料/耐久；可关闭**
@@ -164,3 +165,5 @@ G3 证据：`docs/evidence/G3-render.md`；`g3-model-preview-bamboo.png`、`g3-m
 | 2026-11-30 | HiOre 侧 `OreModelPreview` 已实现（未提交/未发版）；G3 进入收尾，随后 G4 |
 | 2026-11-30 | G3 收尾：HiOre `517e533` 发布 26.44.52；本项目依赖升级并接入 `OreModelPreview` + 自定义 PIP；删除 fake entity；双端矩阵、Sodium/Iris、动画/LOD 通过；版本 `26.5.4+26.2`；G3 done |
 | 2026-11-30 | 本地提交 `2309d4b`；GitHub push 连接重置，待网络恢复补推 |
+| 2026-11-30 | 需求 v0.5：研发/制造整合，取消全部 CD/队列/离线等待；研发即时扣经验、制造逐项提交材料并自动入库；维修即时；D7 修订；schema v2 |
+| 2026-11-30 | GUI 设计确认：浏览器式单窗口（标题栏 × + OreTabs）、网格 + 搜索过滤、无边框 `OreModelPreview`（HiOre 新增 `setChromeVisible(false)`）、设置页；G4 物理/HUD 核心实机通过，持久化待收尾 |

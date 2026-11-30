@@ -109,14 +109,17 @@ public final class OreModelPreview extends OreWidget {
     public boolean isInteractive();
 
     public void setPlaceholderText(IText text); // 可选；null = 无文字
+
+    public void setChromeVisible(boolean visible); // 默认 true；false = 无 WELL/边框/底色
+    public boolean isChromeVisible();
 }
 ```
 
 行为：
 
 - 尺寸：新增 `SizeToken.MODEL_PREVIEW`（建议 160×160 或 180×180），并允许布局覆盖。
-- 背景：沿用 `OreEntityPreview` 的 `WELL` 底 + `BORDER_OUTER` + `WELL_SHADOW`/`WELL_RIM`；不新造视觉体系。
-- 空/未就绪：画占位块 + 可选文字；不刷屏日志；不抛异常。
+- 背景：`chromeVisible = true`（默认）沿用 `OreEntityPreview` 的 `WELL` 底 + `BORDER_OUTER` + `WELL_SHADOW`/`WELL_RIM`；`false` 时不画 WELL/边框/底色，只提交模型（用于浏览器式布局的无边框展示）；占位文字/异常占位仍可显示，但不画占位底块。
+- 空/未就绪：`chromeVisible = true` 时画占位块 + 可选文字；`false` 时仅显示可选文字；不刷屏日志；不抛异常。
 - 交互：左键拖拽改 `yaw/pitch`；滚轮缩放；指针捕获；释放后阻尼；`update(dt)` 推进；`autoRotate` 时缓慢自转。
 - 无障碍/焦点：不要求键盘；`setInteractive(false)` 时不消费输入。
 - 故障隔离：渲染器异常只影响该控件，回退占位；不得中断整帧。
@@ -199,7 +202,7 @@ Server config/*.bbmodel + vehicle.json
 
 - `OreModelPreview` 单测：空 handle、未就绪、setModel/clearModel、拖拽 yaw/pitch、滚轮 zoom clamp、autoRotate、interactive=false、异常 renderer 隔离。
 - 布局：`SizeToken.MODEL_PREVIEW` 参与 flex；窗口 resize 不崩。
-- 视觉：WELL 底/边框与 `OreEntityPreview` 一致；scale 1/2/3 无发丝断裂；面板边缘裁切正常。
+- 视觉：`chromeVisible = true` 时 WELL 底/边框与 `OreEntityPreview` 一致；`false` 时不画 WELL/边框/底色，模型在控件矩形内裁剪正常；scale 1/2/3 无发丝断裂；面板边缘裁切正常。
 - 文档：`ARCHITECTURE_INDEX`/`DESIGN_SYSTEM`/`PLAN` 更新；HiOre `./gradlew check` 全绿。
 
 ### 5.2 平台层（FlyMetotheMcoo）

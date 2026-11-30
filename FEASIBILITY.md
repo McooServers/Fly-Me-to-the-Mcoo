@@ -27,7 +27,7 @@
 - **D4 燃料**：保留；使用原版熔炉燃料（26.2 `FuelValues`）；加注/维修全部在自定义 GUI。
 - **D5 3D 预览**：扩展 HiOre，新增 `OreModelPreview` + 平台接口。
 - **D6 血量归零**：最低耐久 + 失去动力 + 滑行 + 必须维修；不摧毁、不掉落。
-- **D7 进度**：离线继续；不可取消、不返还材料；默认等待 3s；队列默认 1（串行，可配置）。
+- **D7 节奏**：**已修订**：即时完成，无 CD/队列/离线等待；研发扣经验、制造逐项提交材料；不可取消、不返还（2026-11-30）。
 - **D8 召唤**：无召唤冷却；每玩家同时仅 1 个 ACTIVE；召唤新载具自动收纳旧载具；保留维度/距离/空间校验。
 - **D9 归属**：仅召唤者本人使用；不可共享/乘坐/转让；其他玩家仅观看；销毁不返还，10s 倒计时/二步确认。
 - **D10 HUD**：四角任选；仅速度、燃料、耐久；可关闭。
@@ -98,7 +98,7 @@
 | :--- | :--- | :--- |
 | 定位 | client-only、OreUI 风格前置 UI 库 | 不能用于服务端逻辑 |
 | 基线 | 26.2、Loader 0.19.3、Fabric API 0.161.0+26.2、Loom 1.19.4、Java 25、无 mappings | 与本项目目标一致 |
-| 控件 | 29 项（`OreTabView`/`OreVirtualList`/`OreScrollPane`/`OreButton`/`OreProgressBar`/`OreItemGrid`/`OreEntityPreview` 等） | 足够搭建图鉴/机库/研发/合成/维修 |
+| 控件 | 29 项（`OreTabView`/`OreVirtualList`/`OreScrollPane`/`OreButton`/`OreProgressBar`/`OreItemGrid`/`OreEntityPreview` 等） | 足够搭建仓库/研发/制造/维修 |
 | 挂载 | `HiOreHost.mount(screen, scene)` 一条式 | GUI 开发成本低 |
 | 3D | `OreEntityPreview` 只渲染原版实体；`CustomRenderContext` 只有 `rect/roundedRect/outline/text/icon` | **无自定义模型预览** |
 | HUD | 未发现 HUD 宿主/控件；只有 Screen 宿主 | **HUD 需 adapter 用 Fabric API** |
@@ -260,23 +260,26 @@ core ← adapter-262 ← mod
 - 正在运行的载具使用旧定义还是新定义需定策略；建议“现有实例保持旧快照，新召唤用新快照”，reload 后收纳再召唤即更新。
 - 删除定义时必须保证原子清理，避免 GUI/世界短暂不一致。
 
-### 4.5 GUI、3D 预览与 HUD（可行性：中，依赖 HiOre 扩展 + Fabric HUD）
+### 4.5 GUI、3D 预览与 HUD（可行性：中高，依赖 HiOre 扩展 + Fabric HUD）
 
 方案：
 
-- 图鉴/机库用 HiOre 现有控件搭建；模型预览新增 `OreModelPreview`（D5 已确认，契约见 `HIORE_MODEL_PREVIEW.md`）。
-- 向 HiOre 提 issue/PR：
-  - 新增 `IModelPreviewHandle`（纯 Java）与 `IModelPreviewRenderer`（平台接口）。
-  - `CustomRenderContext` 增加受控的 `model(...)` 能力，或新增专用控件。
-  - adapter 用 PIP/自定义 render state 渲染 `.bbmodel`，支持拖拽旋转/缩放。
-- HUD：HiOre 无 HUD 宿主；在 adapter 用 `HudElementRegistry.addLast(...)` + `HudElement.extractRenderState(...)`，四角配置，只显示速度/燃料/耐久（D10）。
-- 若 HiOre 扩展延期，临时降级：预生成 2D 缩略图（等轴测 PNG），GUI 只做静态展示；不满足“模型预览”但可先打通流程。
+- **浏览器式单窗口**：标题栏 `Fly Me to the Mcoo!` + 右侧 `×`（`OreButton`）；第二排 `OreTabs`（`TabPlacement.TOP`）固定 `仓库/研发/设置`。关闭由 `×` 或客户端打开快捷键完成；标签本身不关闭。
+- **左侧列表**：HiOre 无通用 Grid，用 `OreVirtualList` 每行 3 张载具卡片（虚拟化、行高固定），底部 `OreTextField` 搜索 + 两个 `OreToggle`（飞行/地面）过滤。卡片显示名称、类型、状态。
+- **右侧详情**：`OreModelPreview` 无边框模式（`setChromeVisible(false)`）；仓库页下方 `OreProgressBar`（耐久/燃料）+ `OreItemSlot` 提交框 + `OreButton`（维修/召唤/燃料/收纳）；研发页下方材料清单（`OreItemSlot` 逐项提交）+ 解锁/制造按钮。
+- **研发/制造整合（即时）**：研发只扣经验，点击立即 `UNLOCKED`；制造逐项提交材料，已提交数量保存在玩家制造槽，全部到齐后点击即时生成实例并进入 `STORED`。无 CD/队列/离线等待；不可取消、不返还（D7 修订）。
+- **维修即时**：点击扣材料立即修复；销毁仍保留 10s/二步确认（D9，防误触）。
+- **设置页**：HUD 四角（`OreChoiceBox`）、HUD 开关（`OreToggle`）、打开 GUI 快捷键（`OreKeybind`，默认 `H`）、协议版本/客户端缓存/诊断文本。
+- **无边框预览**：HiOre `OreModelPreview` 新增 `setChromeVisible(boolean)`；false 时不画 WELL/边框/占位底，只提交模型；交互、裁剪、占位文字仍由控件负责。虚线只是设计稿标注，运行时不绘制。
+- **HUD**：仍用 Fabric `HudElementRegistry` + `HudElement`，四角配置，只显示速度/燃料/耐久（D10）；设置页直接改客户端状态。
 
 风险：
 
-- HiOre 版本迭代会阻塞本项目；需要在 `PLAN.md` 记录依赖版本与升级点。
-- PIP 与 GUI 缩放/裁剪/深度需要严格测试；HiOre 已有 `OreGuiScale.renderScale` 经验。
-- **跨仓方案见 `HIORE_MODEL_PREVIEW.md`**：推荐 HiOre 先落通用控件/接口（LGPL），本项目 adapter 落 `.bbmodel` 渲染（GPL），Gate G3 验证后合并/发版；不把 IA 派生代码复制进 HiOre。
+- HiOre 无边框 API 需发版（26.45+ 示例）；本项目升级后才能实现真正的无底色预览。
+- 无通用 Grid 控件，`OreVirtualList` 行内卡片需要自定义行工厂；3 列布局在窄窗口下要降级为 2/1 列。
+- 逐项提交的“已提交材料”必须持久化（SavedData/PlayerAttachment），否则重登丢失；G5 一并落。
+- PIP 与 GUI 缩放/裁剪/深度需严格测试；无边框时模型边缘可能溢出控件，须由 `OreModelPreview` 的 scissor 裁剪兜底。
+- **跨仓方案见 `HIORE_MODEL_PREVIEW.md`**：HiOre 只落通用控件/API（LGPL），本项目 adapter 落 `.bbmodel` 渲染（GPL），不把 IA 派生代码复制进 HiOre。
 - HUD 与 GUI scale/四角避让需实测；HUD 不应遮挡原版状态栏。
 
 ### 4.6 持久化、自动收纳与跨服（可行性：高，需 Gate G4/G7）
@@ -286,7 +289,7 @@ core ← adapter-262 ← mod
 - 世界 `SavedData` 保存实例：UUID、owner、定义 ID、血量、燃料、维度、位置、状态。
 - 代理实体只存实例 UUID tag；`ServerEntityEvents`/tick 校验实体与实例一致。
 - 启动时加载实例：`ACTIVE` 且区块已加载则恢复代理实体；否则转为 `STORED` 或延迟恢复。
-- 玩家研发/合成进度按玩家 UUID 保存；离线继续；默认 3s、队列 1（D7）。
+- 玩家研发/制造进度与制造槽按玩家 UUID 保存；即时完成，无离线等待/队列（D7 修订）。
 - 每名玩家同时仅 1 个 ACTIVE；召唤新载具自动收纳旧载具；空中默认拒绝召唤（D8）。
 - Velocity 子服切换：离开子服时自动收纳，不跨服携带；返回时按该子服存档恢复（D12）。
 - 每次状态变更/每 30s 保存；崩溃后以最后一次保存为准，禁止复制。

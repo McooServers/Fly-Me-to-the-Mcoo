@@ -67,14 +67,17 @@ public final class OreModelPreview extends OreWidget {
     public boolean isInteractive();
 
     public void setPlaceholderText(IText text); // 可选
+
+    public void setChromeVisible(boolean visible); // 默认 true；false = 无 WELL/边框/底色
+    public boolean isChromeVisible();
 }
 ```
 
 行为：
 
 - 默认尺寸：新增 `SizeToken.MODEL_PREVIEW`（建议 160×160），允许布局覆盖。
-- 背景沿用 `OreEntityPreview` 的 `SURFACE_SUNKEN` / `WELL_SHADOW` / `WELL_RIM` / `BORDER_OUTER`，不新造视觉体系。
-- 空/未就绪：画占位块 + 可选文字；不刷屏日志、不抛异常。
+- 背景沿用 `OreEntityPreview` 的 `SURFACE_SUNKEN` / `WELL_SHADOW` / `WELL_RIM` / `BORDER_OUTER`，不新造视觉体系；`setChromeVisible(false)` 时不画这些底色/边框，只提交模型（虚线仅设计标注，不绘制）。
+- 空/未就绪：`chromeVisible = true` 时画占位块 + 可选文字；`false` 时仅显示可选文字；不刷屏日志、不抛异常。
 - 左键拖拽改 yaw/pitch；滚轮缩放；释放后阻尼；`update(dt)` 推进；可选自动旋转。
 - `setInteractive(false)` 不消费输入。
 - `renderBackground` 中调用 `context.gameObjectRenderer().submitModel(...)`；不直接触碰 `IRenderContext` 之外的 MC 类型。
@@ -164,7 +167,7 @@ public final class FlyMeModelPreviewRenderer implements IModelPreviewRenderer {
 
 - 单测：空 handle、未就绪、setModel/clearModel、拖拽 yaw/pitch、滚轮 zoom clamp、autoRotate、interactive=false、renderer 异常隔离。
 - 布局：`SizeToken.MODEL_PREVIEW` 参与 flex；窗口 resize 不崩。
-- 视觉：WELL/边框与 `OreEntityPreview` 一致；GUI scale 1/2/3 无发丝断裂；面板边缘裁切正常。
+- 视觉：`chromeVisible = true` 时 WELL/边框与 `OreEntityPreview` 一致；`false` 时无底色/边框，模型裁剪正常；GUI scale 1/2/3 无发丝断裂；面板边缘裁切正常。
 - HiOre `./gradlew check` 全绿；`ARCHITECTURE_INDEX`/`DESIGN_SYSTEM`/`PLAN` 更新。
 
 ### 平台层
