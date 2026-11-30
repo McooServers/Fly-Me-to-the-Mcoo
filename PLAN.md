@@ -16,6 +16,7 @@
 - 代码：**G1 骨架已建立**（三模块 Gradle 工程、core 单测通过、standalone jar、服务端启动通过；原版客户端登录待验证）
 - 已完成：ImmersiveAircraft 1.21.1 调研、HiOre/26.2/Fabric API 调研、需求与可行性文档
 - G1 证据：`docs/evidence/G1-server-start.log`、`docs/evidence/G1-build.txt`；服务端加载 44 mods，本 mod 入口初始化，`Done (2.808s)`，无未知 registry ID
+- GitHub 同步：`main` 已推送 `origin`，提交 `53bd041`（2026-11-30）
 - 已确认：**D1–D14 全部确认**（GPL-3.0；未装客户端仅观察；单驾驶员/幼年恶魂+矿车；原版燃料 + GUI；血量归零失去动力；HiOre `OreModelPreview`；离线 3s/队列 1/不返还；无召唤冷却/自动收纳；owner-only/销毁确认；HUD 四角；config 目录；Velocity；删除定义立即清理；原版粒子）
 - 下一步：用原版 26.2 客户端登录 G1 服务端；随后进入 G2 代理实体与 owner-only
 
@@ -138,3 +139,4 @@ G1 服务端证据：`docs/evidence/G1-server-start.log`；构建/单测证据�
 | 2026-11-30 | 确认 D7–D14：离线 3s/队列 1/不返还、无冷却/自动收纳、owner-only/销毁确认、HUD 四角、config 目录、Velocity、删除定义立即清理、原版粒子；补充服务端分发/缓存与 G7 |
 | 2026-11-30 | 建立 `HIORE_MODEL_PREVIEW.md` 契约与跨仓方案；Phase 0 增加 P0-9/P0-10/P0-11 |
 | 2026-11-30 | G1 骨架：三模块工程、standalone jar、core 单测 1/1；服务端启动 2.808s，mod 入口加载，无 registry 错误；原版客户端登录待验证 |
+| 2026-11-30 | 初始提交 `53bd041` 已推送到 GitHub `origin/main` |
