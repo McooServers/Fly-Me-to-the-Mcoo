@@ -116,7 +116,7 @@ public final class BBModel {
             this.maxZ = z1;
             float width = Math.max(0.001f, x1 - x0);
             float depth = Math.max(0.001f, z1 - z0);
-            this.scale = 4.0f / Math.max(width, depth);
+            this.scale = 2.5f / Math.max(width, depth);
         }
     }
 

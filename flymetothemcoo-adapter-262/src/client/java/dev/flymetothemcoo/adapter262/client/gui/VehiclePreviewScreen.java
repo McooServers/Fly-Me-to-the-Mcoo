@@ -6,7 +6,7 @@ import dev.hiore.adapter262.Fabric26EntityHandle;
 import dev.hiore.adapter262.HiOreHost;
 import dev.hiore.api.SceneSize;
 import dev.hiore.components.OreEntityPreview;
-import dev.hiore.components.OreTabs;
+
 import dev.hiore.components.OreWidget;
 
 import dev.hiore.components.platform.IGameObjectRenderer.IEntityHandle;
@@ -47,17 +47,9 @@ public final class VehiclePreviewScreen extends Screen {
     private static SceneModel scene() {
         return SceneBuilder.create(SceneSize.MEDIUM)
                 .label("Fly Me to the Mcoo")
-                .tabView(OreTabs.TabPlacement.TOP,
-                        List.of("Bamboo Hopper", "Biplane"),
-                        List.of(
-                                SceneBuilder.column()
-                                        .label("Bamboo Hopper")
-                                        .entityPreview()
-                                        .label("Drag to rotate"),
-                                SceneBuilder.column()
-                                        .label("Biplane")
-                                        .entityPreview()
-                                        .label("Drag to rotate")))
+                .label("Bamboo Hopper")
+                .entityPreview()
+                .label("Drag to rotate")
                 .build();
     }
 
@@ -67,13 +59,10 @@ public final class VehiclePreviewScreen extends Screen {
         if (previews.isEmpty()) {
             return;
         }
+        previews.get(0).style().width(160).height(160);
         IEntityHandle air = createHandle(true);
-        IEntityHandle ground = createHandle(false);
         if (air != null) {
             previews.get(0).setEntity(air);
-        }
-        if (ground != null && previews.size() > 1) {
-            previews.get(1).setEntity(ground);
         }
     }
 

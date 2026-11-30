@@ -25,6 +25,12 @@ dependencies {
     implementation "dev.hiore:hiore-layout:26.43.52+26.2"
     implementation "dev.hiore:hiore-theme:26.43.52+26.2"
 
+    include "dev.hiore:hiore-adapter-262:26.43.52+26.2"
+    include "dev.hiore:hiore-components:26.43.52+26.2"
+    include "dev.hiore:hiore-core:26.43.52+26.2"
+    include "dev.hiore:hiore-layout:26.43.52+26.2"
+    include "dev.hiore:hiore-theme:26.43.52+26.2"
+
     api project(':flymetothemcoo-core')
 
     testImplementation "org.junit.jupiter:junit-jupiter:5.14.4"
@@ -58,7 +64,7 @@ tasks.register('standaloneJar', Jar) {
     coreModules.each { dependsOn "${it}:jar" }
     from({ zipTree(tasks.named('jar').get().archiveFile) }) {
         exclude 'META-INF/MANIFEST.MF'
-        exclude 'META-INF/jars/**'
+
         exclude 'LICENSE'
         exclude 'NOTICE'
     }

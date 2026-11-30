@@ -4,6 +4,8 @@ import dev.flymetothemcoo.adapter262.client.gui.VehiclePreviewScreen;
 import dev.flymetothemcoo.adapter262.client.render.ProxyModelRenderer;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelLayers;
@@ -33,6 +35,13 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         EntityRenderers.register(EntityTypes.MINECART, context ->
                 new ProxyModelRenderer<>(context, new MinecartRenderer(context, ModelLayers.MINECART), biplaneModel));
 
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+                dispatcher.register(ClientCommands.literal(FlyMeToTheMcoo.MOD_ID)
+                        .then(ClientCommands.literal("preview").executes(context -> {
+                            openPreview(Minecraft.getInstance());
+                            return 1;
+                        }))));
+
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (Boolean.getBoolean("flymetothemcoo.preview")
                     && !autoPreviewOpened
@@ -44,5 +53,12 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         });
 
         LOGGER.info("Fly Me to the Mcoo client initialized (G3 BBModel + HiOre preview).");
+    }
+
+    private static void openPreview(Minecraft client) {
+        if (client.player == null || client.level == null) {
+            return;
+        }
+        client.gui.setScreen(new VehiclePreviewScreen());
     }
 }
