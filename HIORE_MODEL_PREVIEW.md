@@ -210,6 +210,7 @@ Server config/*.bbmodel + vehicle.json
 - 第一人称/驾驶员位置单独验证。
 - 性能：单载具预览不掉帧；`renderBackground` 不每帧分配；模型不每帧重建。
 - 安全：模型面数/纹理/大小上限；路径穿越拒绝。
+- 复用边界：世界渲染可复用 ImmersiveAircraft 26.2 的 `DeferredRenderBuffer`/`BBModelRenderer`（GPL，留本项目 adapter）；HiOre 的通用控件/接口仍只依赖 `IModelPreviewHandle`，不得把 IA 代码复制进 HiOre。
 
 ### 5.3 跨仓验收
 

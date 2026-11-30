@@ -141,6 +141,7 @@ GUI 全部由 HiOre 构建，至少包含：
 - 模型预览需要 3D；D5 已确认扩展 HiOre 新增 `OreModelPreview` + 平台接口，由 adapter 用 PIP 渲染 `.bbmodel`。
 - 具体契约与跨仓流程见 `HIORE_MODEL_PREVIEW.md`：HiOre 只放通用控件/接口，`.bbmodel` 解析与渲染留在本项目 adapter。
 - 销毁按钮必须二次确认/倒计时，避免误触。
+- 模型解析/世界渲染优先复用 ImmersiveAircraft 26.2 分支的 `BBModel`/`BBModelRenderer`/`DeferredRenderBuffer`；不得把其自定义 `EntityType`/`VehicleEntity` 注册带入本项目。
 
 ### FR-08 飞行控制、燃料与 HUD
 

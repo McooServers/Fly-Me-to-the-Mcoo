@@ -196,6 +196,7 @@ flymetothemcoo-mod         → 资源、fabric.mod.json、打包
 | 先做完整 GUI 再验证代理实体 | 方向错误返工 | 先 Gate G1/G2/G3 |
 | 把 IA/GPL 代码复制进 HiOre | 许可污染 LGPL 项目 | 通用层 LGPL，模型层 GPL 留本项目 |
 | 让 HiOre 侧凭空实现 `.bbmodel` | 缺乏载具模型上下文，返工 | 契约先行 + 本项目真实模型验证 |
+| 只查默认分支就当最新 | 官方 26.2 分支已存在，会误判“必须重写” | 先查 branches/tags/releases，再下结论 |
 | 在 README 写 Phase/内部文档 | 用户文档污染 | README 只写使用方式 |
 ---
 

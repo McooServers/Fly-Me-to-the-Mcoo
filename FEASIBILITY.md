@@ -1,7 +1,7 @@
 # Fly Me to the Mcoo — 前期调研与可行性分析
 
-> 状态：Draft 0.2，2026-11-30。**未开始开发**。
-> 调研对象：ImmersiveAircraft 1.21.1、HiOre（26.2）、Minecraft 26.2 本地 jar、Fabric API 0.161.0+26.2。
+> 状态：Draft 0.3，2026-11-30。**已开始 G1/G2 开发**。
+> 调研对象：ImmersiveAircraft 1.21.1 与官方 26.2 分支、HiOre（26.2）、Minecraft 26.2 本地 jar、Fabric API 0.161.0+26.2。
 > 需求见 `REQUIREMENTS.md`；阶段见 `PLAN.md`；约束见 `AGENTS.md`。
 
 ---
@@ -39,7 +39,7 @@
 ### 1.3 仍需 Gate 验证的关键点
 
 - **幼年快乐恶魂单驾驶员视觉**：体型、座位位置、`isFlyingVehicle() = !isBaby()` 仍需原版客户端实机截图。
-- **26.2 渲染 API 适配**：ImmersiveAircraft 1.21.1 的 `BBModelRenderer` 基于旧 `RenderType`/`VertexConsumer` 路径，必须重写为 26.2 的 `SubmitNodeCollector` 路径。
+- **26.2 渲染复用与代理适配**：ImmersiveAircraft 已有官方 `26.2` 分支；其 `VehicleEntityRenderer.submit(...)` 已通过 `DeferredRenderBuffer.submit(SubmitNodeCollector)` 适配 26.2，`BBModelRenderer` 仍使用 `PoseStack`/`VertexConsumer` 但被封装在 deferred buffer 中。本项目应复用该路径，只需把渲染宿主从自定义 `VehicleEntity` 改成代理实体（`HappyGhast`/`Minecart`），不再从零重写。
 - **非 owner 交互拦截**：未装客户端右键代理实体可能触发原版骑乘；必须服务端拒绝并 Gate 验证。
 - **Velocity 代理**：`canSend`、payload 透传、跨子服切换与缓存。
 - **HUD**：HiOre 无 HUD 宿主，需 adapter 用 Fabric HUD API 实现。
@@ -49,12 +49,13 @@
 
 ## 2. 调研事实
 
-### 2.1 ImmersiveAircraft（1.21.1）
+### 2.1 ImmersiveAircraft（1.21.1 / 26.2）
 
 | 项 | 事实 | 证据 |
 | :--- | :--- | :--- |
 | 许可 | GPL-3.0 | 仓库 LICENSE |
-| 构建基线 | Java 21、Fabric Loader 0.18.1、Fabric API 0.104.0+1.21.1、Loom 1.13.4 | `gradle.properties` |
+| 1.21.1 基线 | Java 21、Fabric Loader 0.18.1、Fabric API 0.104.0+1.21.1、Loom 1.13.4 | 1.21.1 `gradle.properties` |
+| 26.2 官方分支 | Java 25、Fabric Loader 0.19.5、Fabric API 0.160.0+26.2、Loom 1.17.20 | 26.2 分支 `gradle.properties` |
 | 模型格式 | BlockBench 原生 `.bbmodel`（format 4.10 / 4.9） | `assets/immersive_aircraft/objects/*.bbmodel` |
 | 目标模型 | `bamboo_hopper.bbmodel` 51,285 B；`biplane.bbmodel` 38,470 B | 文件列表 |
 | 纹理 | 竹制浮筒飞机外置 `textures/entity/bamboo_hopper.png` 56,743 B；双翼机 `.bbmodel` 内嵌 base64 纹理 | 模型/资源目录 |
@@ -64,19 +65,22 @@
 | 控制核心 | `EngineVehicle`（引擎/燃料）、`AircraftEntity`（滚转/滑翔/风）、`AirplaneEntity`（推力/升力）、`BambooHopperEntity` / `BiplaneEntity`（差异） | 源码 |
 | 客户端输入 | 油门/按键读取后通过 `EnginePowerMessage` 同步；服务端 tick 模拟 | `EngineVehicle.setEngineTarget` / `AirplaneEntity.updateController` |
 | 网络 | 自定义 Cobalt `Message` / `NetworkHandler` | `cobalt/network` |
-| 渲染 | `BBModelRenderer` + `PoseStack` + `MultiBufferSource` + `RenderType.entityCutout` | `BBModelRenderer.java` |
+| 渲染（1.21.1） | `BBModelRenderer` + `PoseStack` + `MultiBufferSource` + `RenderType.entityCutout` | 1.21.1 `BBModelRenderer.java` |
+| 渲染（26.2） | `VehicleEntityRenderer.submit(...)` + `DeferredRenderBuffer.submit(SubmitNodeCollector)`；`BBModelRenderer` 仍写 `VertexConsumer`，由 deferred buffer 收集 | 26.2 `VehicleEntityRenderer.java` / `DeferredRenderBuffer.java` |
+
+> **调研纠错（2026-11-30）**：此前只查了默认 `1.21.1` 分支，误判为“必须重写 26.2 渲染”。实际官方 `26.2` 分支已存在并完成 `SubmitNodeCollector` 适配；应复用，不应重写。
 
 **可复用**：
 
 - 载具定义字段与两份现有配置（可平移为 `vehicle.json`）。
 - 物理/控制数学（`VehicleStat` 中的公式、`AirplaneEntity` 推力/升力、`AircraftEntity` 滚转/滑翔/风）。
 - `.bbmodel` 模型、纹理、座位、碰撞箱、尾迹描述。
-- 模型动画/骨骼/螺旋桨旋转思路（需重写渲染管线）。
+- 26.2 分支的 `BBModelRenderer`、`DeferredRenderBuffer`、`BBModel` 解析/动画/LOD；只需将渲染宿主从 `VehicleEntity` 适配到代理实体。
 
 **必须重写/移除**：
 
 - 自定义 `EntityType` 注册与 `VehicleEntity` 实体（会破坏未装客户端兼容）。
-- 1.21.1 实体渲染与 GUI 渲染路径（`PoseStack` 世界渲染可保留，GUI 不适用；`RenderType` 包名与提交方式已变）。
+- 自定义 `VehicleEntity` 渲染宿主与 Cobalt 网络；26.2 渲染/模型路径可复用，但必须改成代理实体渲染器与配置模型加载器。
 - Cobalt 网络层（改用 Fabric `CustomPacketPayload` + `registerLarge`）。
 - 物品、合成表、武器、升级、库存 GUI、配置界面。
 - 自定义 `SoundEvent` / `ParticleType` 注册（D14：只用原版粒子）。
@@ -204,14 +208,16 @@ core ← adapter-262 ← mod
 方案：
 
 - 客户端识别 proxy tag；通过 `EntityRenderDispatcher.getRenderer` mixin 或 `EntityRenderers.register` 返回自定义 `EntityRenderer`。
-- 自定义 renderer 的 `submit` 中读取载具定义/模型，使用 `SubmitNodeCollector.submitCustomGeometry` 提交 `.bbmodel` 面；`PoseStack` 负责位置/旋转/缩放。
+- 复用 ImmersiveAircraft 26.2 的 `DeferredRenderBuffer` 模式：`BBModelRenderer` 把顶点写入 deferred buffer，代理实体 renderer 在 `submit(state, PoseStack, SubmitNodeCollector, CameraRenderState)` 中调用 `DeferredRenderBuffer.submit(collector)`。
+- 渲染宿主从 `VehicleEntity` 改为代理实体/载具运行时（`VehicleRenderHost`）；`BBModelRenderer` 的泛型/`ModelPartRenderHandler` 需解耦，避免把自定义实体注册带进来。
 - 原版代理实体不渲染；驾驶员仍由原版玩家 renderer 渲染。
 - 远距离 LOD：使用 `.bbmodel` 的 `lod0`/`lod1` 骨骼或降低细节；极远距离可回退原版代理实体。
 - 第一人称：驾驶时隐藏自身模型/调整相机；需 Gate 验证。
 
 风险：
 
-- 26.2 `RenderTypes` 的具体 entity cutout 工厂签名需核对；`SubmitNodeCollector` 的批次/排序/深度需实测。
+- 26.2 分支已给出 `RenderTypes.entityCutout`/`DeferredRenderBuffer` 用法；仍需核对代理实体 renderer 的批次/排序/深度。
+- 复用 IA 26.2 代码时不要把自定义 `EntityType`/`VehicleEntity` 注册带入本项目；模型/渲染层需适配代理宿主。
 - 与 Sodium/Iris 的兼容性未知；不得使用 raw OpenGL。
 - 驾驶员位置偏移：客户端可对驾驶员渲染做视觉平移，但不能改服务端实际位置；单驾驶员已降低风险。
 
@@ -371,7 +377,7 @@ core ← adapter-262 ← mod
 | R2 | 未装客户端无法进服（registry 污染） | 中 | 极高 | 自定义 EntityType/Item 等会参与同步 | 硬约束：不注册同步 registry；启动自检；代码审查 | G1 |
 | R3 | 幼年快乐恶魂单驾驶员位置/体型异常 | 中 | 中 | `isFlyingVehicle()=!isBaby()`；attachments 未验证 | 单驾驶员降低风险；Gate 实机截图；必要时视觉偏移 | G2 |
 | R4 | 矿车只能 1 人 | 已接受 | 低 | `Minecart` 载客限制 | 本项目所有载具均为单驾驶员 | G2 |
-| R5 | 26.2 渲染 API 适配失败 | 中 | 高 | 1.21 `BBModelRenderer` 与 26.2 `SubmitNodeCollector` 不同 | 先做最小 `.bbmodel` 渲染 spike；保留旧代码参考 | G3 |
+| R5 | 26.2 渲染适配/复用失败 | 中低 | 中高 | IA 官方 26.2 分支已有 `DeferredRenderBuffer` + `SubmitNodeCollector`；风险转为代理宿主耦合 | 复用 `VehicleEntityRenderer.submit`/`DeferredRenderBuffer`；把宿主解耦为 `VehicleRenderHost`；Gate G3 最小渲染 | G3 |
 | R6 | HiOre 无 3D 模型预览 | 中 | 中 | `CustomRenderContext` 仅 2D；`OreEntityPreview` 仅原版实体 | D5 已确认扩展 `OreModelPreview`；延期则 2D 降级 | G3/D5 |
 | R7 | 服务端权威手感差/同步抖动 | 中 | 中 | 输入 20 Hz、实体位置同步 | 客户端插值；后续预测/校正；实测调参 | G4 |
 | R8 | 热加载失败/客户端模型不同步 | 中 | 中高 | 模型分片/缓存/原子切换 | 快照 + manifest + hash + 失败回滚；Gate 覆盖增删改 | G5 |
@@ -393,7 +399,7 @@ core ← adapter-262 ← mod
 | :--- | :--- | :--- |
 | **G1** | 空 mod 服务端 + 原版 26.2 客户端进服 | 登录、移动、交互正常；无 registry 错误；日志无未知 ID |
 | **G2** | 代理实体 + 单驾驶员 + owner-only + 发光 + 装 mod 隐藏 | 原版客户端看到幼年快乐恶魂（小号）/矿车 + 红/黄发光；装 mod 客户端看到模型占位且原版实体不重复；非 owner 不能乘坐；驾驶员位置可接受 |
-| **G3** | `.bbmodel` 渲染与 GUI 预览 | 世界内渲染 bamboo_hopper/biplane；GUI PIP 预览可旋转；Sodium/Iris 至少一次不崩 |
+| **G3** | `.bbmodel` 渲染与 GUI 预览（复用 IA 26.2） | 代理实体 renderer 复用 `DeferredRenderBuffer`/`BBModelRenderer` 渲染 bamboo_hopper/biplane；GUI PIP 预览可旋转；Sodium/Iris 至少一次不崩 |
 | **G4** | 服务端权威物理 + 输入 + 燃料 + HUD + 重连 | 客户端输入驱动飞行；伪造位置无效；燃料加注/耗尽/失控滑行；HUD 四角/三值；断线重连/重启位置一致 |
 | **G5** | 热加载 + manifest/缓存差量 + GUI 刷新 | 新增/修改/删除定义后 reload 生效；只同步变更；删除定义立即从 GUI/世界移除；失败回滚 |
 | **G6** | 许可与打包 | LICENSE/NOTICE/署名齐全；jar 可在专用服务器/客户端加载；未装客户端可进服 |
@@ -412,7 +418,7 @@ core ← adapter-262 ← mod
 | Fabric API | 0.161.0+26.2 | `modImplementation` | 网络/事件/命令/HUD |
 | Fabric Loom | 1.19.4 (`net.fabricmc.fabric-loom`) | 构建 | 非重映射版 |
 | HiOre | 26.2 当前发布版 | 客户端 GUI | LGPL-3.0；需 3D 预览扩展 |
-| ImmersiveAircraft | 1.21.1 | 代码/模型参考 | GPL-3.0；使用即整体 GPL-3.0 |
+| ImmersiveAircraft | 26.2 官方分支（1.21.1 仅历史参考） | 代码/模型/渲染参考 | GPL-3.0；使用即整体 GPL-3.0；26.2 基线 Loader 0.19.5 / API 0.160.0 |
 | Gson | MC 自带 | adapter 内 JSON/bbmodel 解析 | core 不依赖 |
 
 **许可**：
@@ -430,4 +436,4 @@ core ← adapter-262 ← mod
 3. 先给 HiOre 建立 `OreModelPreview` issue/分支，定义契约，再在本项目接入。
 4. 所有 Gate 证据（日志、截图、测试、带宽记录）写入 `PLAN.md` 与构建产物；未通过不得宣称可行。
 
-> 结论：**方向可行。D1–D14 已确认；服务端主导分发 + 客户端 hash 缓存方案成立，首次同步约 150 KiB/客户端、压缩约 80 KiB/客户端，不构成带宽瓶颈。剩余关键风险是幼年快乐恶魂单驾驶员视觉、26.2 模型渲染、HUD、Velocity/跨服与 owner-only 交互拦截，需 G1–G7 Gate 验证。**
+> 结论：**方向可行。D1–D14 已确认；服务端主导分发 + 客户端 hash 缓存方案成立，首次同步约 150 KiB/客户端、压缩约 80 KiB/客户端，不构成带宽瓶颈。剩余关键风险是幼年快乐恶魂单驾驶员视觉、IA 26.2 渲染宿主适配、HUD、Velocity/跨服与 owner-only 交互拦截，需 G1–G7 Gate 验证。**

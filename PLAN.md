@@ -15,11 +15,12 @@
 - 阶段：**Phase 0 — 可行性 Gate（Active）**
 - 代码：**G1 已通过**（三模块 Gradle 工程、core 单测通过、standalone jar、服务端启动通过；用户已确认开发客户端与原版客户端正常）
 - 当前版本：`26.1.0+26.2`（G1 兼容骨架计为第 1 个用户可见功能；修复数 0）
-- 已完成：ImmersiveAircraft 1.21.1 调研、HiOre/26.2/Fabric API 调研、需求与可行性文档
+- 已完成：ImmersiveAircraft 1.21.1 + 官方 26.2 分支调研、HiOre/26.2/Fabric API 调研、需求与可行性文档
+- 调研纠错：IA 官方 26.2 分支已适配 `DeferredRenderBuffer` + `SubmitNodeCollector`，G3 改为复用而非重写
 - G1 证据：`docs/evidence/G1-server-start.log`、`docs/evidence/G1-build.txt`；服务端加载 44 mods，本 mod 入口初始化，`Done (2.808s)`，无未知 registry ID
 - GitHub 同步：`main` 已推送 `origin`，提交 `53bd041`、`fca8d84`（2026-11-30）
 - 已确认：**D1–D14 全部确认**（GPL-3.0；未装客户端仅观察；单驾驶员/幼年恶魂+矿车；原版燃料 + GUI；血量归零失去动力；HiOre `OreModelPreview`；离线 3s/队列 1/不返还；无召唤冷却/自动收纳；owner-only/销毁确认；HUD 四角；config 目录；Velocity；删除定义立即清理；原版粒子）
-- 下一步：进入 G2 代理实体与 owner-only（服务端代理实体、红/黄发光、非 owner 拒绝、装 mod 隐藏）
+- 下一步：G3 复用 IA 26.2 渲染路径，完成代理实体隐藏/自定义模型/`OreModelPreview`；同时补非 owner 实机验证
 
 ---
 
@@ -54,7 +55,7 @@
 | P0-1 | 需求冻结与工程骨架 | done | 三模块 `core/adapter-262/mod`；Gradle 9.8.2、Loom 1.19.4、Java 25、Loader 0.19.3、Fabric API 0.161.0+26.2；`./gradlew build` 通过 |
 | P0-2 | G1：空 mod 服务端 + 原版 26.2 客户端进服 | done | 服务端 `Done (2.808s)`、无 registry 错误；用户确认开发客户端与原版客户端正常 |
 | P0-3 | G2：代理实体 + 单驾驶员 + owner-only + 红/黄发光 + 装 mod 隐藏 | partial | 服务端 air/ground 代理已生成并可见，红/黄发光与 NBT 属性已验证（`docs/evidence/G2-proxy.md`）；非 owner 实机、装 mod 隐藏/模型留待 G3 |
-| P0-4 | G3：`.bbmodel` 世界渲染 + GUI `OreModelPreview` | pending | 26.2 `SubmitNodeCollector`；契约见 `HIORE_MODEL_PREVIEW.md` |
+| P0-4 | G3：`.bbmodel` 世界渲染 + GUI `OreModelPreview` | pending | 复用 IA 26.2 `DeferredRenderBuffer`/`BBModelRenderer`，解耦为代理宿主；契约见 `HIORE_MODEL_PREVIEW.md` |
 | P0-5 | G4：服务端权威物理 + 输入 + 燃料/失控 + HUD + 重连 | pending | 输入 20 Hz；HUD 四角/三值；滑行 |
 | P0-6 | G5：reload + `Manifest`/hash 缓存差量 + GUI 刷新 + 删除定义清理 | pending | 首次同步 + 变更同步；失败回滚 |
 | P0-7 | G6：LICENSE/NOTICE/署名/打包 | pending | GPL-3.0-only；源码/署名齐全 |
@@ -70,7 +71,7 @@ G2 证据：`docs/evidence/G2-proxy.md`；air/ground 代理、RCON 生成、Prin
 
 - G1：原版客户端登录、移动、交互正常，无 registry/未知 ID 错误。
 - G2：原版客户端看到幼年快乐恶魂（小号）/矿车 + 红/黄发光；装 mod 客户端看到模型且原版实体不重复；非 owner 不能乘坐；驾驶员位置可接受。
-- G3：两份模型在 26.2 世界与 GUI 预览中可渲染；Sodium/Iris 至少一次不崩。
+- G3：复用 IA 26.2 `DeferredRenderBuffer`/`BBModelRenderer`，在代理实体世界与 GUI 预览中渲染两份模型；Sodium/Iris 至少一次不崩。
 - G4：客户端输入可驾驶；伪造位置/血量/owner 无效；燃料加注/耗尽/失控滑行；HUD 四角/三值；断线重连/重启位置一致。
 - G5：reload 后定义/模型/GUI 同步；只同步变更；删除定义立即从 GUI/世界清理；失败保留旧快照。
 - G6：jar 可在专用服务器/客户端加载；LICENSE/NOTICE/署名齐全；未装客户端可进服。
@@ -114,7 +115,7 @@ G2 证据：`docs/evidence/G2-proxy.md`；air/ground 代理、RCON 生成、Prin
 - R2 registry 污染（中/极高）：任何自定义同步 registry 内容都可能破坏未装客户端进服。
 - R3 幼年快乐恶魂单驾驶员位置/体型（中/中）。
 - R4 矿车单人限制（已接受/低）。
-- R5 26.2 渲染适配（中/高）。
+- R5 IA 26.2 渲染宿主适配/复用（中低/中高）；已有 `DeferredRenderBuffer` 路径。
 - R6 HiOre 3D 预览缺口（中/中）。
 - R7 服务端权威手感（中/中）。
 - R8 热加载/模型缓存同步（中/中高）。
@@ -144,3 +145,4 @@ G2 证据：`docs/evidence/G2-proxy.md`；air/ground 代理、RCON 生成、Prin
 | 2026-11-30 | 初始提交 `53bd041` 已推送到 GitHub `origin/main` |
 | 2026-11-30 | G1 通过（用户确认开发/原版客户端正常）；版本号规则落地，当前 `26.1.0+26.2`；G2 进入 Active |
 | 2026-11-30 | G2 服务端部分：HappyGhast/Minecart 代理、owner 标签、红/黄发光、NoAI/NoGravity/Silent/Invulnerable 已验证；RCON + PrintWindow 证据；非 owner/隐藏待 G3 |
+| 2026-11-30 | 调研纠错：ImmersiveAircraft 官方 26.2 分支已存在并完成 `SubmitNodeCollector` 适配；G3 改为复用 `DeferredRenderBuffer`/`BBModelRenderer`，仅适配代理宿主 |
