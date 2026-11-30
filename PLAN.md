@@ -18,7 +18,7 @@
 - 已完成：ImmersiveAircraft 1.21.1 + 官方 26.2 分支调研、HiOre/26.2/Fabric API 调研、需求与可行性文档
 - 调研纠错：IA 官方 26.2 分支已适配 `DeferredRenderBuffer` + `SubmitNodeCollector`，G3 改为复用而非重写
 - G1 证据：`docs/evidence/G1-server-start.log`、`docs/evidence/G1-build.txt`；服务端加载 44 mods，本 mod 入口初始化，`Done (2.808s)`，无未知 registry ID
-- GitHub 同步：`main` 已推送 `origin`，提交 `53bd041`、`fca8d84`（2026-11-30）
+- GitHub 同步：`7c8c6bd` 及此前提交已推送；本轮完整 G3 提交 `74bdcf5` 已本地提交，GitHub 443 连接失败暂未推送（恢复后立即 push）
 - 已确认：**D1–D14 全部确认**（GPL-3.0；未装客户端仅观察；单驾驶员/幼年恶魂+矿车；原版燃料 + GUI；血量归零失去动力；HiOre `OreModelPreview`；离线 3s/队列 1/不返还；无召唤冷却/自动收纳；owner-only/销毁确认；HUD 四角；config 目录；Velocity；删除定义立即清理；原版粒子）
 - 下一步：G3 继续：`.bbmodel` 解析/渲染、非代理 fallback、GUI `OreModelPreview`；补非 owner 实机与原版客户端视觉验证
 
@@ -148,4 +148,6 @@ G3 证据：`docs/evidence/G3-render.md`、`docs/evidence/g3-bbmodel-far.png`、
 | 2026-11-30 | G2 服务端部分：HappyGhast/Minecart 代理、owner 标签、红/黄发光、NoAI/NoGravity/Silent/Invulnerable 已验证；RCON + PrintWindow 证据；非 owner/隐藏待 G3 |
 | 2026-11-30 | 调研纠错：ImmersiveAircraft 官方 26.2 分支已存在并完成 `SubmitNodeCollector` 适配；G3 改为复用 `DeferredRenderBuffer`/`BBModelRenderer`，仅适配代理宿主 |
 | 2026-11-30 | G3 首个切片：代理 renderer 替换 + `DeferredRenderBuffer` 占位立方体；发现 scoreboard tags 不同步到客户端，改用隐藏 custom name 标记；截图与日志入证据 |
-| 2026-11-30 | G3 .bbmodel 静态渲染：bamboo_hopper 51 cubes；未代理实体走 vanilla fallback；修复缺失 `super.extractRenderState` 的 NPE；详见 `G3-render.md` || 2026-11-30 | G3 完整模型+GUI：IA 26.2 cube/mesh/bone/texture；HiOre `OreEntityPreview` + `Fabric26EntityHandle`；客户端 `/flymetothemcoo preview`；版本 `26.3.1+26.2` |
+| 2026-11-30 | G3 .bbmodel 静态渲染：bamboo_hopper 51 cubes；未代理实体走 vanilla fallback；修复缺失 `super.extractRenderState` 的 NPE；详见 `G3-render.md` |
+| 2026-11-30 | G3 完整模型+GUI：IA 26.2 cube/mesh/bone/texture；HiOre `OreEntityPreview` + `Fabric26EntityHandle`；客户端 `/flymetothemcoo preview`；版本 `26.3.1+26.2` |
+| 2026-11-30 | 本地提交 `74bdcf5` 完成；GitHub 443 连接失败，待网络恢复补推 |
