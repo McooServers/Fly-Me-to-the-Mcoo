@@ -13,14 +13,14 @@
 
 - 日期：2026-11-30
 - 阶段：**Phase 0 — 可行性 Gate（Active）**
-- 代码：**G1 通过；G2 服务端代理通过；G3 完整模型/预览通过**（代理生成/发光/隐藏、完整 BBModel、HiOre 预览）
+- 代码：**G1 通过；G2 服务端代理通过；G3 模型/预览核心通过**（完整 BBModel、vanilla fallback、代理年龄/清理；HiOre 新 `OreModelPreview` 已开发但尚未发布/接入）
 - 当前版本：`26.3.3+26.2`（G1 兼容、G2 代理可见、G3 模型/预览；修复数 3）
 - 已完成：ImmersiveAircraft 1.21.1 + 官方 26.2 分支调研、HiOre/26.2/Fabric API 调研、需求与可行性文档
 - 调研纠错：IA 官方 26.2 分支已适配 `DeferredRenderBuffer` + `SubmitNodeCollector`，G3 改为复用而非重写
 - G1 证据：`docs/evidence/G1-server-start.log`、`docs/evidence/G1-build.txt`；服务端加载 44 mods，本 mod 入口初始化，`Done (2.808s)`，无未知 registry ID
 - GitHub 同步：`74bdcf5`、`bacac66` 已推送；代理/纹理修复为本地新提交，完成后立即 push
 - 已确认：**D1–D14 全部确认**（GPL-3.0；未装客户端仅观察；单驾驶员/幼年恶魂+矿车；原版燃料 + GUI；血量归零失去动力；HiOre `OreModelPreview`；离线 3s/队列 1/不返还；无召唤冷却/自动收纳；owner-only/销毁确认；HUD 四角；config 目录；Velocity；删除定义立即清理；原版粒子）
-- 下一步：G3 环境验证（Sodium/Iris、无 FlyMe 对照、非 owner），随后 G4 物理/输入/燃料/HUD
+- 下一步：G3 收尾（HiOre 新组件发布并接入、双端视觉矩阵、非 owner、Sodium/Iris），通过后进入 G4 物理/输入/燃料/HUD
 
 ---
 
@@ -60,13 +60,21 @@
 | P0-6 | G5：reload + `Manifest`/hash 缓存差量 + GUI 刷新 + 删除定义清理 | pending | 首次同步 + 变更同步；失败回滚 |
 | P0-7 | G6：LICENSE/NOTICE/署名/打包 | pending | GPL-3.0-only；源码/署名齐全 |
 | P0-8 | G7：Velocity + Fabric 子服 | pending | `canSend`、`registerLarge` 透传、跨服自动收纳 |
-| P0-9 | HiOre 通用层：`OreModelPreview` + `IModelPreviewHandle` + `submitModel` 默认方法 + 测试 | pending | 建议在 HiOre 分支先行；LGPL |
-| P0-10 | FlyMetotheMcoo 模型层：`.bbmodel` 解析/PIP 渲染 + `submitModel` 实现 | pending | 本项目 adapter；GPL；不复制进 HiOre |
-| P0-11 | 跨仓合并与发版：HiOre 发布 → 本项目升级依赖 | pending | 契约见 `HIORE_MODEL_PREVIEW.md` |
+| P0-9 | HiOre 通用层：`OreModelPreview` + `IModelPreviewHandle` + `submitModel` 默认方法 + 测试 | done | HiOre 本地已实现（18 个未提交文件；版本仍 26.43.52，待提交/发版）；LGPL |
+| P0-10 | FlyMetotheMcoo 模型层：`.bbmodel` 解析/PIP 渲染 + `submitModel` 实现 | partial | 世界渲染/BBModel 完成；HiOre 新控件接入待做；本项目 adapter；GPL |
+| P0-11 | 跨仓合并与发版：HiOre 发布 → 本项目升级依赖 | pending | 契约见 `HIORE_MODEL_PREVIEW.md` / `HIORE_3D_PREVIEW_REQUIREMENTS.md` |
 
 G1 证据：`docs/evidence/G1-server-start.log`；构建/单测证据：`docs/evidence/G1-build.txt`；用户已确认开发客户端与原版 26.2 客户端登录、移动、交互正常。
 G2 证据：`docs/evidence/G2-proxy.md`；air/ground 代理、RCON 生成、PrintWindow 截图、NBT 属性已验证；非 owner 实机与装 mod 隐藏待 G3。
 G3 证据：`docs/evidence/G3-render.md`、`docs/evidence/g3-bbmodel-far.png`、`docs/evidence/g3-bbmodel-fallback.png`、`docs/evidence/g3-hiore-preview.png`；完整 BBModel、世界模型、非代理 fallback、HiOre 预览均已截图；动画/LOD/Sodium/Iris/原版对照待补。
+
+### 3.2.1 G3 收尾清单（进入 G4 前）
+
+1. HiOre：提交 18 个新文件，版本 +1，发布新 `OreModelPreview` / `IModelPreviewRenderer`。
+2. FlyMe：升级 HiOre 依赖；用 `OreModelPreview` 替换 `OreEntityPreview` + fake entity；实现 `FlyMeModelPreviewRenderer` PIP。
+3. 双端矩阵：**装 FlyMe 客户端**看到模型、无 vanilla 代理；**无 FlyMe 客户端**看到幼年快乐恶魂/矿车 + 红/黄发光，不能驾驶。
+4. 非 owner 实机拒绝；Sodium/Iris 至少一次不崩；补动画/LOD 基础。
+5. 更新 `G3-render.md` / 版本号，G3 标记 done。
 
 ### 3.3 Gate 通过标准
 
@@ -151,4 +159,5 @@ G3 证据：`docs/evidence/G3-render.md`、`docs/evidence/g3-bbmodel-far.png`、
 | 2026-11-30 | G3 .bbmodel 静态渲染：bamboo_hopper 51 cubes；未代理实体走 vanilla fallback；修复缺失 `super.extractRenderState` 的 NPE；详见 `G3-render.md` |
 | 2026-11-30 | G3 完整模型+GUI：IA 26.2 cube/mesh/bone/texture；HiOre `OreEntityPreview` + `Fabric26EntityHandle`；客户端 `/flymetothemcoo preview`；版本 `26.3.1+26.2` |
 | 2026-11-30 | 本地提交 `74bdcf5` 完成；GitHub 443 连接失败，待网络恢复补推 |
-| 2026-11-30 | 修复代理成年（age lock）、旧代理叠加（same-owner cleanup）、双翼机纹理（IA 官方 PNG）；版本 `26.3.3+26.2`；新增 HiOre 预览需求 md |
+| 2026-11-30 | 修复代理成年（age lock）、旧代理叠加（same-owner cleanup）、双翼机 banner 纹理；版本 `26.3.3+26.2`；新增 HiOre 预览需求 md |
+| 2026-11-30 | HiOre 侧 `OreModelPreview` 已实现（未提交/未发版）；G3 进入收尾，随后 G4 |
