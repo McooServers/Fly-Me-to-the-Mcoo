@@ -1,4 +1,4 @@
-package dev.flymetothemcoo.adapter262.client.render;
+package dev.flymetothemcoo.adapter262.client.render.bbmodel;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -13,43 +13,43 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Loads bundled .bbmodel resources from the client resource manager. Server-distributed model
- * bytes will replace this path in G5.
+ * Loads bundled .bbmodel resources. Server-distributed bytes replace this loader in G5.
  */
-public final class BbModelLoader {
+public final class BBModelLoader {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/bbmodel");
-    private static final Map<Identifier, BbModel> CACHE = new HashMap<>();
+    private static final Map<Identifier, BBModel> CACHE = new HashMap<>();
 
-    private BbModelLoader() {
+    private BBModelLoader() {
     }
 
-    public static BbModel get(Identifier id) {
-        BbModel cached = CACHE.get(id);
+    public static BBModel get(Identifier id) {
+        BBModel cached = CACHE.get(id);
         if (cached != null) {
             return cached;
         }
-
-        BbModel model = load(id);
-        CACHE.put(id, model);
+        BBModel model = load(id);
+        if (model != null) {
+            CACHE.put(id, model);
+        }
         return model;
     }
 
-    private static BbModel load(Identifier id) {
+    private static BBModel load(Identifier id) {
         try {
             Resource resource = Minecraft.getInstance().getResourceManager().getResource(id).orElse(null);
             if (resource == null) {
                 LOGGER.warn("Missing .bbmodel resource: {}", id);
-                return BbModel.EMPTY;
+                return null;
             }
             try (BufferedReader reader = resource.openAsReader()) {
                 JsonObject json = JsonParser.parseReader(reader).getAsJsonObject();
-                BbModel model = BbModel.parse(json);
-                LOGGER.info("Loaded .bbmodel {} ({} cubes)", id, model.cubes.size());
+                BBModel model = new BBModel(json, id);
+                LOGGER.info("Loaded .bbmodel {} ({} objects, {} textures)", id, model.objects.size(), model.textures.size());
                 return model;
             }
         } catch (Exception exception) {
             LOGGER.error("Could not load .bbmodel {}", id, exception);
-            return BbModel.EMPTY;
+            return null;
         }
     }
 }

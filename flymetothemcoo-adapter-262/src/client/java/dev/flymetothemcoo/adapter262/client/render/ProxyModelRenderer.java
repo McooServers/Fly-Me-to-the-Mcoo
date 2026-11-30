@@ -2,6 +2,9 @@ package dev.flymetothemcoo.adapter262.client.render;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModel;
+import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
+import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelRenderer;
 import dev.flymetothemcoo.core.ProxyTags;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -12,9 +15,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 
 /**
- * Client renderer for proxy entities. Proxy geometry goes through the G3 .bbmodel slice; all
- * other HappyGhasts/Minecarts are delegated to the vanilla renderer, so registering this renderer
- * does not hide unrelated vanilla entities.
+ * Client renderer for proxy entities. Proxy geometry uses the ported ImmersiveAircraft 26.2
+ * BlockBench graph; non-proxy HappyGhasts/Minecarts delegate to the vanilla renderer.
  */
 public final class ProxyModelRenderer<T extends Entity>
         extends EntityRenderer<T, ProxyModelRenderer.ProxyRenderState<T>> {
@@ -49,6 +51,7 @@ public final class ProxyModelRenderer<T extends Entity>
             state.entity = entity;
             state.yaw = entity.getViewYRot(tickDelta);
             state.light = getPackedLightCoords(entity, tickDelta);
+            state.time = entity.tickCount + tickDelta;
             return;
         }
 
@@ -63,15 +66,15 @@ public final class ProxyModelRenderer<T extends Entity>
             return;
         }
 
-        BbModel model = BbModelLoader.get(state.modelId);
-        if (model.cubes.isEmpty()) {
+        BBModel model = BBModelLoader.get(state.modelId);
+        if (model == null || model.root.isEmpty()) {
             return;
         }
 
         DeferredRenderBuffer buffer = new DeferredRenderBuffer();
         matrixStack.pushPose();
         matrixStack.mulPose(Axis.YP.rotationDegrees(-state.yaw));
-        BbModelRenderer.render(model, matrixStack, buffer, state.light);
+        BBModelRenderer.renderModel(model, matrixStack, buffer, state.light, state.time);
         matrixStack.popPose();
         buffer.submit(collector);
     }
@@ -92,6 +95,7 @@ public final class ProxyModelRenderer<T extends Entity>
         public boolean proxy;
         public int light;
         public float yaw;
+        public float time;
         public Identifier modelId;
         public EntityRenderState fallbackState;
     }
