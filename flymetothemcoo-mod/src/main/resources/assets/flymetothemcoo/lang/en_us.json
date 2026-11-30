@@ -1,0 +1,19 @@
+{
+  "gui.flymetothemcoo.title": "Fly Me to the Mcoo",
+  "gui.flymetothemcoo.hangar": "Hangar",
+  "gui.flymetothemcoo.codex": "Vehicle Codex",
+  "gui.flymetothemcoo.research": "Research",
+  "gui.flymetothemcoo.craft": "Craft",
+  "gui.flymetothemcoo.repair": "Repair",
+  "gui.flymetothemcoo.fuel": "Fuel",
+  "gui.flymetothemcoo.summon": "Summon",
+  "gui.flymetothemcoo.store": "Store",
+  "gui.flymetothemcoo.destroy": "Destroy",
+  "hud.flymetothemcoo.speed": "Speed",
+  "hud.flymetothemcoo.fuel": "Fuel",
+  "hud.flymetothemcoo.durability": "Durability",
+  "vehicle.flymetothemcoo.bamboo_hopper": "Bamboo Hopper",
+  "vehicle.flymetothemcoo.bamboo_hopper.desc": "A small bamboo flying boat.",
+  "vehicle.flymetothemcoo.biplane": "Biplane",
+  "vehicle.flymetothemcoo.biplane.desc": "A classic two-wing aircraft."
+}

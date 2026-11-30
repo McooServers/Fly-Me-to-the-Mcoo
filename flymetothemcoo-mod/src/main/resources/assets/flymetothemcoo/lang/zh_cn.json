@@ -1,0 +1,19 @@
+{
+  "gui.flymetothemcoo.title": "Fly Me to the Mcoo",
+  "gui.flymetothemcoo.hangar": "机库",
+  "gui.flymetothemcoo.codex": "载具图鉴",
+  "gui.flymetothemcoo.research": "研发",
+  "gui.flymetothemcoo.craft": "合成",
+  "gui.flymetothemcoo.repair": "维修",
+  "gui.flymetothemcoo.fuel": "燃料",
+  "gui.flymetothemcoo.summon": "召唤",
+  "gui.flymetothemcoo.store": "收纳",
+  "gui.flymetothemcoo.destroy": "销毁",
+  "hud.flymetothemcoo.speed": "速度",
+  "hud.flymetothemcoo.fuel": "燃料",
+  "hud.flymetothemcoo.durability": "耐久",
+  "vehicle.flymetothemcoo.bamboo_hopper": "竹制浮筒飞机",
+  "vehicle.flymetothemcoo.bamboo_hopper.desc": "一架小巧的竹制飞行浮筒。",
+  "vehicle.flymetothemcoo.biplane": "双翼机",
+  "vehicle.flymetothemcoo.biplane.desc": "一架经典的双翼飞机。"
+}

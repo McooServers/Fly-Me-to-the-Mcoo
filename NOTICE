@@ -1,0 +1,29 @@
+Fly Me to the Mcoo
+Copyright (C) 2026 McooServers
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, version 3.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+---
+
+Third-party notices:
+
+- ImmersiveAircraft (https://github.com/Luke100000/ImmersiveAircraft)
+  Copyright (C) Luke100000
+  Licensed under GPL-3.0.
+  Vehicle models and flight-control code in this project are derived from
+  ImmersiveAircraft; the corresponding source is provided with this project.
+
+- HiOre
+  Licensed under LGPL-3.0-only.
+  Used as a client-side GUI library. HiOre is distributed as a separate
+  dependency; its license and NOTICE are retained with its distribution.

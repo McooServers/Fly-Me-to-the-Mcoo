@@ -1,0 +1,140 @@
+# PLAN.md — Fly Me to the Mcoo 阶段状态
+
+> 维护规则：
+> 1. 本文件是唯一进度事实源，原地覆写；完成项只保留单行摘要。
+> 2. 任意时刻只允许 1 个 Active Phase 展开；其他 Phase 只保留一行。
+> 3. 需求/架构变更先改 `REQUIREMENTS.md` / `FEASIBILITY.md`，再改本文件。
+> 4. 未通过 Phase 0 Gate 不得宣称“可行”或进入完整开发。
+> 5. 所有结论必须附可复核证据（日志、截图、测试结果、带宽记录）。
+
+---
+
+## 1. 当前状态
+
+- 日期：2026-11-30
+- 阶段：**Phase 0 — 可行性 Gate（Active）**
+- 代码：**G1 骨架已建立**（三模块 Gradle 工程、core 单测通过、standalone jar、服务端启动通过；原版客户端登录待验证）
+- 已完成：ImmersiveAircraft 1.21.1 调研、HiOre/26.2/Fabric API 调研、需求与可行性文档
+- G1 证据：`docs/evidence/G1-server-start.log`、`docs/evidence/G1-build.txt`；服务端加载 44 mods，本 mod 入口初始化，`Done (2.808s)`，无未知 registry ID
+- 已确认：**D1–D14 全部确认**（GPL-3.0；未装客户端仅观察；单驾驶员/幼年恶魂+矿车；原版燃料 + GUI；血量归零失去动力；HiOre `OreModelPreview`；离线 3s/队列 1/不返还；无召唤冷却/自动收纳；owner-only/销毁确认；HUD 四角；config 目录；Velocity；删除定义立即清理；原版粒子）
+- 下一步：用原版 26.2 客户端登录 G1 服务端；随后进入 G2 代理实体与 owner-only
+
+---
+
+## 2. 里程碑
+
+- [x] **Phase -1：前期调研** — ImmersiveAircraft 模型/配置/控制/许可；HiOre 能力；26.2 与 Fabric API 关键签名；2026-11-30 完成。
+- [x] **Phase 0.1：需求与可行性文档** — D1–D14 全部确认；`REQUIREMENTS.md` / `FEASIBILITY.md` 冻结；2026-11-30 完成。
+- [ ] **Phase 0：可行性 Gate（G1–G7）** — 空 mod 进服、代理实体/owner-only、模型渲染、物理/燃料/HUD、分发/缓存、许可打包、Velocity。
+- [ ] Phase 1：定义与热加载完整化（config 目录、模型分发、reload、错误隔离、删除清理）
+- [ ] Phase 2：物理、控制与网络同步（服务端权威、输入、燃料、状态、HUD、重连）
+- [ ] Phase 3：代理实体与跨客户端可见性（原版客户端视觉、装 mod 渲染替换、owner-only 拦截）
+- [ ] Phase 4：HiOre GUI（图鉴/机库/研发/合成/维修/燃料/召唤/收纳/销毁/预览）
+- [ ] Phase 5：持久化、权限、经济与平衡（SavedData、跨服、owner-only、队列）
+- [ ] Phase 6：兼容、性能、安全与发布（Velocity、Sodium/Iris、带宽、许可）
+- [ ] Phase 7：地面载具
+
+---
+
+## 3. Active Phase：Phase 0 — 可行性 Gate
+
+### 3.1 进入条件
+
+- D1–D14 已全部确认，需求冻结。
+- 许可已确认：GPL-3.0-only。
+- HiOre 扩展已确认：新增 `OreModelPreview`。
+- 目标部署已确认：Velocity + Fabric 子服。
+
+### 3.2 任务
+
+| ID | 任务 | 状态 | 证据/备注 |
+| :--- | :--- | :--- | :--- |
+| P0-1 | 需求冻结与工程骨架 | done | 三模块 `core/adapter-262/mod`；Gradle 9.8.2、Loom 1.19.4、Java 25、Loader 0.19.3、Fabric API 0.161.0+26.2；`./gradlew build` 通过 |
+| P0-2 | G1：空 mod 服务端 + 原版 26.2 客户端进服 | in_progress | 服务端已 `Done (2.808s)`、无 registry 错误；原版客户端登录待手动验证；不注册任何同步 registry 内容 |
+| P0-3 | G2：代理实体 + 单驾驶员 + owner-only + 红/黄发光 + 装 mod 隐藏 | pending | 截图/日志；非 owner 不能乘坐；幼年恶魂位置待验证 |
+| P0-4 | G3：`.bbmodel` 世界渲染 + GUI `OreModelPreview` | pending | 26.2 `SubmitNodeCollector`；契约见 `HIORE_MODEL_PREVIEW.md` |
+| P0-5 | G4：服务端权威物理 + 输入 + 燃料/失控 + HUD + 重连 | pending | 输入 20 Hz；HUD 四角/三值；滑行 |
+| P0-6 | G5：reload + `Manifest`/hash 缓存差量 + GUI 刷新 + 删除定义清理 | pending | 首次同步 + 变更同步；失败回滚 |
+| P0-7 | G6：LICENSE/NOTICE/署名/打包 | pending | GPL-3.0-only；源码/署名齐全 |
+| P0-8 | G7：Velocity + Fabric 子服 | pending | `canSend`、`registerLarge` 透传、跨服自动收纳 |
+| P0-9 | HiOre 通用层：`OreModelPreview` + `IModelPreviewHandle` + `submitModel` 默认方法 + 测试 | pending | 建议在 HiOre 分支先行；LGPL |
+| P0-10 | FlyMetotheMcoo 模型层：`.bbmodel` 解析/PIP 渲染 + `submitModel` 实现 | pending | 本项目 adapter；GPL；不复制进 HiOre |
+| P0-11 | 跨仓合并与发版：HiOre 发布 → 本项目升级依赖 | pending | 契约见 `HIORE_MODEL_PREVIEW.md` |
+
+G1 服务端证据：`docs/evidence/G1-server-start.log`；构建/单测证据：`docs/evidence/G1-build.txt`。G1 仍需原版 26.2 客户端实际登录、移动与交互后方可标记 done。
+
+### 3.3 Gate 通过标准
+
+- G1：原版客户端登录、移动、交互正常，无 registry/未知 ID 错误。
+- G2：原版客户端看到幼年快乐恶魂（小号）/矿车 + 红/黄发光；装 mod 客户端看到模型且原版实体不重复；非 owner 不能乘坐；驾驶员位置可接受。
+- G3：两份模型在 26.2 世界与 GUI 预览中可渲染；Sodium/Iris 至少一次不崩。
+- G4：客户端输入可驾驶；伪造位置/血量/owner 无效；燃料加注/耗尽/失控滑行；HUD 四角/三值；断线重连/重启位置一致。
+- G5：reload 后定义/模型/GUI 同步；只同步变更；删除定义立即从 GUI/世界清理；失败保留旧快照。
+- G6：jar 可在专用服务器/客户端加载；LICENSE/NOTICE/署名齐全；未装客户端可进服。
+- G7：Velocity 下 `canSend` 正常；`registerLarge` 透传；跨子服自动收纳；缓存 hash 有效；无重复实例。
+
+### 3.4 停止条件（Stop-if）
+
+- 原版客户端无法稳定进服（registry 污染无法消除）。
+- 幼年快乐恶魂/矿车代理的单驾驶员视觉不可接受，且无替代原版实体方案。
+- 26.2 自定义模型渲染在合理范围内无法实现（例如 `SubmitNodeCollector` 不可用）。
+- HiOre 无法扩展 3D 预览且用户不接受 2D 降级。
+- Velocity 下 owner-only/payload/跨服无法可靠实现。
+- 许可策略无法达成（必须闭源但不愿 clean-room/替换模型）。
+
+---
+
+## 4. 决策状态
+
+> 详见 `REQUIREMENTS.md` §9 / `FEASIBILITY.md` §1.2。
+
+- D1 许可：**已确认 GPL-3.0**
+- D2 未装客户端交互：**已确认仅观察，不交互**
+- D3 代理实体与乘员：**已确认单驾驶员；幼年快乐恶魂/矿车**
+- D4 燃料：**已确认保留；原版熔炉燃料；GUI 加注**
+- D5 HiOre 3D 预览：**已确认扩展 `OreModelPreview`**
+- D6 血量归零：**已确认最低耐久 + 失去动力 + 滑行 + 必须维修**
+- D7 进度：**已确认离线继续；不取消/不返还；3s；队列 1**
+- D8 召唤：**已确认无冷却；每玩家 1 个 ACTIVE；自动收纳旧载具**
+- D9 归属：**已确认 owner-only；不可共享/乘坐/转让；销毁不返还 + 10s/二步确认**
+- D10 HUD：**已确认四角任选；仅速度/燃料/耐久；可关闭**
+- D11 目录：**已确认 `config/flymetothemcoo/`；服务端分发，客户端缓存**
+- D12 部署：**已确认 Velocity + Fabric 子服**
+- D13 删除定义：**已确认立即从 GUI/世界删除，不返还**
+- D14 粒子：**已确认只用原版粒子**
+
+---
+
+## 5. 风险摘要
+
+- R1 许可（已确认/高）：GPL-3.0-only。
+- R2 registry 污染（中/极高）：任何自定义同步 registry 内容都可能破坏未装客户端进服。
+- R3 幼年快乐恶魂单驾驶员位置/体型（中/中）。
+- R4 矿车单人限制（已接受/低）。
+- R5 26.2 渲染适配（中/高）。
+- R6 HiOre 3D 预览缺口（中/中）。
+- R7 服务端权威手感（中/中）。
+- R8 热加载/模型缓存同步（中/中高）。
+- R9 代理实体被其他 mod 干扰（中/中）。
+- R10 持久化复制/丢失/跨服（中/高）。
+- R11 安全（中/高）。
+- R12 Sodium/Iris 兼容（中/中）。
+- R13 版本升级（中/中）。
+- R14 HUD 与 GUI scale/原版 HUD 冲突（中/低中）。
+- R15 误销毁/自动收纳损失（中/高）。
+- R16 Velocity 下 `canSend`/payload/跨服（中/中高）。
+- R17 非 owner 原版右键骑乘（中/中）。
+
+详见 `FEASIBILITY.md` §5。
+
+---
+
+## 6. 变更记录
+
+| 日期 | 变更 |
+| :--- | :--- |
+| 2026-11-30 | 建立 PLAN；完成调研与需求/可行性草案；Phase 0 进入 Active |
+| 2026-11-30 | 确认 D1–D6：GPL-3.0、未装客户端仅观察、单驾驶员、幼年快乐恶魂/矿车、原版燃料 + GUI、血量归零失去动力、HiOre 扩展 |
+| 2026-11-30 | 确认 D7–D14：离线 3s/队列 1/不返还、无冷却/自动收纳、owner-only/销毁确认、HUD 四角、config 目录、Velocity、删除定义立即清理、原版粒子；补充服务端分发/缓存与 G7 |
+| 2026-11-30 | 建立 `HIORE_MODEL_PREVIEW.md` 契约与跨仓方案；Phase 0 增加 P0-9/P0-10/P0-11 |
+| 2026-11-30 | G1 骨架：三模块工程、standalone jar、core 单测 1/1；服务端启动 2.808s，mod 入口加载，无 registry 错误；原版客户端登录待验证 |

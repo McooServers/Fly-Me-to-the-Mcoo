@@ -1,0 +1,30 @@
+# Gradle / build output
+build/
+*/build/
+.gradle/
+!.gradle/wrapper/
+
+# Local run directories (worlds, logs, options, usercache, screenshots)
+run/
+*/run/
+
+# Local IDE / agent state (may contain machine-specific or private data)
+.idea/
+.vscode/
+.arts/
+.codeartsdoer/
+.research/
+.security/
+bin/
+*.iml
+
+# Test logs and generated evidence (kept locally only)
+*.log
+!docs/evidence/*.log
+logs/
+crash-reports/
+screenshots/
+
+# OS noise
+.DS_Store
+Thumbs.db

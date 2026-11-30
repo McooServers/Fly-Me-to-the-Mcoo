@@ -1,0 +1,66 @@
+plugins {
+    id 'net.fabricmc.fabric-loom'
+}
+
+loom {
+    splitEnvironmentSourceSets()
+
+    mods {
+        'flymetothemcoo' {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+
+    api project(':flymetothemcoo-core')
+
+    testImplementation "org.junit.jupiter:junit-jupiter:5.14.4"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.14.4"
+}
+
+processResources {
+    inputs.property 'version', project.version
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+
+    filesMatching('fabric.mod.json') {
+        expand 'version': project.version
+    }
+
+    from(project(':flymetothemcoo-mod').file('src/main/resources'))
+}
+tasks.withType(Jar).configureEach {
+    from(rootProject.file('LICENSE'))
+    from(rootProject.file('NOTICE'))
+}
+
+def coreModules = [':flymetothemcoo-core']
+
+tasks.register('standaloneJar', Jar) {
+    group = 'build'
+    description = 'Builds a drop-in mod jar with the pure-Java core nested.'
+    archiveBaseName = rootProject.archives_base_name
+    archiveClassifier = 'standalone'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    dependsOn tasks.named('jar')
+    coreModules.each { dependsOn "${it}:jar" }
+    from({ zipTree(tasks.named('jar').get().archiveFile) }) {
+        exclude 'META-INF/MANIFEST.MF'
+        exclude 'META-INF/jars/**'
+        exclude 'LICENSE'
+        exclude 'NOTICE'
+    }
+    coreModules.each { path ->
+        from({ project(path).tasks.named('jar').get().archiveFile }) {
+            into 'META-INF/jars'
+        }
+    }
+}
+
+assemble.dependsOn standaloneJar

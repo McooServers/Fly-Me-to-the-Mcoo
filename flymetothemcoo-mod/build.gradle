@@ -1,0 +1,2 @@
+// Resources-only module. The adapter merges src/main/resources into the final mod jar.
+// Keep business code out of this module (AGENTS.md §2).

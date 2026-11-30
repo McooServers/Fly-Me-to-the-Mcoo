@@ -1,0 +1,15 @@
+pluginManagement {
+    repositories {
+        maven {
+            name = 'Fabric'
+            url = 'https://maven.fabricmc.net/'
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+rootProject.name = 'flymetothemcoo'
+include 'flymetothemcoo-core'
+include 'flymetothemcoo-adapter-262'
+include 'flymetothemcoo-mod'
