@@ -13,12 +13,13 @@
 
 - 日期：2026-11-30
 - 阶段：**Phase 0 — 可行性 Gate（Active）**
-- 代码：**G1 骨架已建立**（三模块 Gradle 工程、core 单测通过、standalone jar、服务端启动通过；原版客户端登录待验证）
+- 代码：**G1 已通过**（三模块 Gradle 工程、core 单测通过、standalone jar、服务端启动通过；用户已确认开发客户端与原版客户端正常）
+- 当前版本：`26.1.0+26.2`（G1 兼容骨架计为第 1 个用户可见功能；修复数 0）
 - 已完成：ImmersiveAircraft 1.21.1 调研、HiOre/26.2/Fabric API 调研、需求与可行性文档
 - G1 证据：`docs/evidence/G1-server-start.log`、`docs/evidence/G1-build.txt`；服务端加载 44 mods，本 mod 入口初始化，`Done (2.808s)`，无未知 registry ID
-- GitHub 同步：`main` 已推送 `origin`，提交 `53bd041`（2026-11-30）
+- GitHub 同步：`main` 已推送 `origin`，提交 `53bd041`、`fca8d84`（2026-11-30）
 - 已确认：**D1–D14 全部确认**（GPL-3.0；未装客户端仅观察；单驾驶员/幼年恶魂+矿车；原版燃料 + GUI；血量归零失去动力；HiOre `OreModelPreview`；离线 3s/队列 1/不返还；无召唤冷却/自动收纳；owner-only/销毁确认；HUD 四角；config 目录；Velocity；删除定义立即清理；原版粒子）
-- 下一步：用原版 26.2 客户端登录 G1 服务端；随后进入 G2 代理实体与 owner-only
+- 下一步：进入 G2 代理实体与 owner-only（服务端代理实体、红/黄发光、非 owner 拒绝、装 mod 隐藏）
 
 ---
 
@@ -51,8 +52,8 @@
 | ID | 任务 | 状态 | 证据/备注 |
 | :--- | :--- | :--- | :--- |
 | P0-1 | 需求冻结与工程骨架 | done | 三模块 `core/adapter-262/mod`；Gradle 9.8.2、Loom 1.19.4、Java 25、Loader 0.19.3、Fabric API 0.161.0+26.2；`./gradlew build` 通过 |
-| P0-2 | G1：空 mod 服务端 + 原版 26.2 客户端进服 | in_progress | 服务端已 `Done (2.808s)`、无 registry 错误；原版客户端登录待手动验证；不注册任何同步 registry 内容 |
-| P0-3 | G2：代理实体 + 单驾驶员 + owner-only + 红/黄发光 + 装 mod 隐藏 | pending | 截图/日志；非 owner 不能乘坐；幼年恶魂位置待验证 |
+| P0-2 | G1：空 mod 服务端 + 原版 26.2 客户端进服 | done | 服务端 `Done (2.808s)`、无 registry 错误；用户确认开发客户端与原版客户端正常 |
+| P0-3 | G2：代理实体 + 单驾驶员 + owner-only + 红/黄发光 + 装 mod 隐藏 | in_progress | 截图/日志；非 owner 不能乘坐；幼年恶魂位置待验证 |
 | P0-4 | G3：`.bbmodel` 世界渲染 + GUI `OreModelPreview` | pending | 26.2 `SubmitNodeCollector`；契约见 `HIORE_MODEL_PREVIEW.md` |
 | P0-5 | G4：服务端权威物理 + 输入 + 燃料/失控 + HUD + 重连 | pending | 输入 20 Hz；HUD 四角/三值；滑行 |
 | P0-6 | G5：reload + `Manifest`/hash 缓存差量 + GUI 刷新 + 删除定义清理 | pending | 首次同步 + 变更同步；失败回滚 |
@@ -62,7 +63,7 @@
 | P0-10 | FlyMetotheMcoo 模型层：`.bbmodel` 解析/PIP 渲染 + `submitModel` 实现 | pending | 本项目 adapter；GPL；不复制进 HiOre |
 | P0-11 | 跨仓合并与发版：HiOre 发布 → 本项目升级依赖 | pending | 契约见 `HIORE_MODEL_PREVIEW.md` |
 
-G1 服务端证据：`docs/evidence/G1-server-start.log`；构建/单测证据：`docs/evidence/G1-build.txt`。G1 仍需原版 26.2 客户端实际登录、移动与交互后方可标记 done。
+G1 证据：`docs/evidence/G1-server-start.log`；构建/单测证据：`docs/evidence/G1-build.txt`；用户已确认开发客户端与原版 26.2 客户端登录、移动、交互正常。
 
 ### 3.3 Gate 通过标准
 
@@ -140,3 +141,4 @@ G1 服务端证据：`docs/evidence/G1-server-start.log`；构建/单测证据�
 | 2026-11-30 | 建立 `HIORE_MODEL_PREVIEW.md` 契约与跨仓方案；Phase 0 增加 P0-9/P0-10/P0-11 |
 | 2026-11-30 | G1 骨架：三模块工程、standalone jar、core 单测 1/1；服务端启动 2.808s，mod 入口加载，无 registry 错误；原版客户端登录待验证 |
 | 2026-11-30 | 初始提交 `53bd041` 已推送到 GitHub `origin/main` |
+| 2026-11-30 | G1 通过（用户确认开发/原版客户端正常）；版本号规则落地，当前 `26.1.0+26.2`；G2 进入 Active |
