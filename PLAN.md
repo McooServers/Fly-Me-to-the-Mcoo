@@ -18,7 +18,7 @@
 - 已完成：ImmersiveAircraft 1.21.1 + 官方 26.2 分支调研、HiOre/26.2/Fabric API 调研、需求与可行性文档；HiOre `feature/model-preview` 已提交并发布 26.44.52
 - 调研纠错：IA 官方 26.2 分支已适配 `DeferredRenderBuffer` + `SubmitNodeCollector`，G3 改为复用而非重写
 - G1 证据：`docs/evidence/G1-server-start.log`、`docs/evidence/G1-build.txt`；服务端加载 44 mods，本 mod 入口初始化，`Done (2.808s)`，无未知 registry ID
-- GitHub 同步：`74bdcf5`、`bacac66` 已推送；代理/纹理修复 `39a6ab8`/`1fb3e28` 已推送
+- GitHub 同步：`74bdcf5`、`bacac66` 已推送；代理/纹理修复 `39a6ab8`/`1fb3e28` 已推送；G3 收尾 `2309d4b` 已提交，push 因 GitHub 连接重置（`Recv failure: Connection was reset`）未完成，待网络恢复重试
 - 已确认：**D1–D14 全部确认**（GPL-3.0；未装客户端仅观察；单驾驶员/幼年恶魂+矿车；原版燃料 + GUI；血量归零失去动力；HiOre `OreModelPreview`；离线 3s/队列 1/不返还；无召唤冷却/自动收纳；owner-only/销毁确认；HUD 四角；config 目录；Velocity；删除定义立即清理；原版粒子）
 - G3 收尾：`OreModelPreview` + `FlyMeModelPreviewRenderer` PIP 已接入，`OreEntityPreview`/fake entity 已删除；原版客户端看到幼年恶魂/矿车 + 红/黄发光，装 mod 客户端只看到模型；Sodium 0.9.2 + Iris 1.11.4 实机不崩；动画（mXparser 表达式）与 48 格 LOD 回退已生效
 - 下一步：G4 服务端权威物理/输入/燃料/失控/HUD/重连
@@ -161,4 +161,6 @@ G3 证据：`docs/evidence/G3-render.md`；`g3-model-preview-bamboo.png`、`g3-m
 | 2026-11-30 | G3 完整模型+GUI：IA 26.2 cube/mesh/bone/texture；HiOre `OreEntityPreview` + `Fabric26EntityHandle`；客户端 `/flymetothemcoo preview`；版本 `26.3.1+26.2` |
 | 2026-11-30 | 本地提交 `74bdcf5` 完成；GitHub 443 连接失败，待网络恢复补推 |
 | 2026-11-30 | 修复代理成年（age lock）、旧代理叠加（same-owner cleanup）、双翼机 banner 纹理；版本 `26.3.3+26.2`；新增 HiOre 预览需求 md |
-| 2026-11-30 | HiOre 侧 `OreModelPreview` 已实现（未提交/未发版）；G3 进入收尾，随后 G4 || 2026-11-30 | G3 收尾：HiOre `517e533` 发布 26.44.52；本项目依赖升级并接入 `OreModelPreview` + 自定义 PIP；删除 fake entity；双端矩阵、Sodium/Iris、动画/LOD 通过；版本 `26.5.4+26.2`；G3 done |
+| 2026-11-30 | HiOre 侧 `OreModelPreview` 已实现（未提交/未发版）；G3 进入收尾，随后 G4 |
+| 2026-11-30 | G3 收尾：HiOre `517e533` 发布 26.44.52；本项目依赖升级并接入 `OreModelPreview` + 自定义 PIP；删除 fake entity；双端矩阵、Sodium/Iris、动画/LOD 通过；版本 `26.5.4+26.2`；G3 done |
+| 2026-11-30 | 本地提交 `2309d4b`；GitHub push 连接重置，待网络恢复补推 |
