@@ -1,12 +1,14 @@
 package dev.flymetothemcoo.adapter262.client;
 
 import dev.flymetothemcoo.adapter262.client.gui.VehiclePreviewScreen;
+import dev.flymetothemcoo.adapter262.client.gui.preview.ModelPreviewPipRenderer;
 import dev.flymetothemcoo.adapter262.client.render.ProxyModelRenderer;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.PictureInPictureRendererRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.entity.EntityRenderers;
@@ -35,12 +37,16 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         EntityRenderers.register(EntityTypes.MINECART, context ->
                 new ProxyModelRenderer<>(context, new MinecartRenderer(context, ModelLayers.MINECART), biplaneModel));
 
+        PictureInPictureRendererRegistry.register(context -> new ModelPreviewPipRenderer());
+
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
                 dispatcher.register(ClientCommands.literal(FlyMeToTheMcoo.MOD_ID)
-                        .then(ClientCommands.literal("preview").executes(context -> {
-                            openPreview(Minecraft.getInstance());
-                            return 1;
-                        }))));
+                        .then(ClientCommands.literal("preview")
+                                .executes(context -> openPreview(Minecraft.getInstance(),
+                                        bambooModel, "Bamboo Hopper"))
+                                .then(ClientCommands.literal("biplane").executes(context ->
+                                        openPreview(Minecraft.getInstance(), biplaneModel,
+                                                "Biplane"))))));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (Boolean.getBoolean("flymetothemcoo.preview")
@@ -48,17 +54,22 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
                     && client.player != null
                     && client.gui.screen() == null) {
                 autoPreviewOpened = true;
-                client.gui.setScreen(new VehiclePreviewScreen());
+                boolean biplane = "biplane".equals(
+                        System.getProperty("flymetothemcoo.preview.model"));
+                client.gui.setScreen(new VehiclePreviewScreen(
+                        biplane ? biplaneModel : bambooModel,
+                        biplane ? "Biplane" : "Bamboo Hopper"));
             }
         });
 
-        LOGGER.info("Fly Me to the Mcoo client initialized (G3 BBModel + HiOre preview).");
+        LOGGER.info("Fly Me to the Mcoo client initialized (G3 BBModel + HiOre OreModelPreview).");
     }
 
-    private static void openPreview(Minecraft client) {
+    private static int openPreview(Minecraft client, Identifier modelId, String title) {
         if (client.player == null || client.level == null) {
-            return;
+            return 0;
         }
-        client.gui.setScreen(new VehiclePreviewScreen());
+        client.gui.setScreen(new VehiclePreviewScreen(modelId, title));
+        return 1;
     }
 }

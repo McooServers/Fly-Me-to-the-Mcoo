@@ -20,6 +20,8 @@ import net.minecraft.world.entity.Entity;
  */
 public final class ProxyModelRenderer<T extends Entity>
         extends EntityRenderer<T, ProxyModelRenderer.ProxyRenderState<T>> {
+    private static final double LOD_FALLBACK_DISTANCE_SQUARED = 48.0 * 48.0;
+
     private final EntityRenderer<?, ?> fallback;
     private final Identifier modelId;
 
@@ -47,21 +49,21 @@ public final class ProxyModelRenderer<T extends Entity>
                 && ProxyTags.PROXY.equals(entity.getCustomName().getString());
         state.proxy = proxy;
 
+        // Keep the vanilla state populated even for proxies so distant LOD can fall back to it.
+        extractFallback(entity, state.fallbackState, tickDelta);
+
         if (proxy) {
             state.entity = entity;
             state.yaw = entity.getViewYRot(tickDelta);
             state.light = getPackedLightCoords(entity, tickDelta);
             state.time = entity.tickCount + tickDelta;
-            return;
         }
-
-        extractFallback(entity, state.fallbackState, tickDelta);
     }
 
     @Override
     public void submit(ProxyRenderState<T> state, PoseStack matrixStack,
                        SubmitNodeCollector collector, CameraRenderState cameraState) {
-        if (!state.proxy) {
+        if (!state.proxy || state.distanceToCameraSq > LOD_FALLBACK_DISTANCE_SQUARED) {
             submitFallback(state.fallbackState, matrixStack, collector, cameraState);
             return;
         }
@@ -74,7 +76,8 @@ public final class ProxyModelRenderer<T extends Entity>
         DeferredRenderBuffer buffer = new DeferredRenderBuffer();
         matrixStack.pushPose();
         matrixStack.mulPose(Axis.YP.rotationDegrees(-state.yaw));
-        BBModelRenderer.renderModel(model, matrixStack, buffer, state.light, state.time);
+        BBModelRenderer.renderModel(model, matrixStack, buffer, state.light, state.time,
+                BBModelRenderer.isNear((float) state.distanceToCameraSq));
         matrixStack.popPose();
         buffer.submit(collector);
     }

@@ -1,37 +1,32 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
-
-import dev.flymetothemcoo.core.ProxyTags;
-import dev.hiore.adapter262.Fabric26EntityHandle;
+import dev.flymetothemcoo.adapter262.client.gui.preview.BbModelPreviewHandle;
+import dev.flymetothemcoo.adapter262.client.gui.preview.FlyMeModelPreviewRenderer;
 import dev.hiore.adapter262.HiOreHost;
 import dev.hiore.api.SceneSize;
-import dev.hiore.components.OreEntityPreview;
-
+import dev.hiore.components.OreModelPreview;
 import dev.hiore.components.OreWidget;
-
-import dev.hiore.components.platform.IGameObjectRenderer.IEntityHandle;
 import dev.hiore.components.scene.SceneBuilder;
 import dev.hiore.components.scene.SceneModel;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
-import net.minecraft.world.entity.EntityTypes;
-import net.minecraft.world.entity.animal.happyghast.HappyGhast;
-
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 /**
- * G3 vehicle preview screen built from HiOre scenes. It uses the existing OreEntityPreview and a
- * client-side proxy entity handle, so the same ProxyModelRenderer/PIP path is exercised in GUI.
+ * G3 vehicle preview screen built from HiOre scenes. The {@link OreModelPreview} widget renders the
+ * real BlockBench model through the FlyMe PIP renderer; no client-side fake entity is created.
  */
 public final class VehiclePreviewScreen extends Screen {
+    private final Identifier modelId;
+    private final String title;
     private HiOreHost host;
 
-    public VehiclePreviewScreen() {
-        super(Component.literal("Fly Me to the Mcoo"));
+    public VehiclePreviewScreen(Identifier modelId, String title) {
+        super(Component.literal(title));
+        this.modelId = modelId;
+        this.title = title;
     }
 
     @Override
@@ -40,58 +35,37 @@ public final class VehiclePreviewScreen extends Screen {
             return;
         }
 
-        host = HiOreHost.mount(this, scene());
-        attachHandles(host.scene().root());
+        host = HiOreHost.mount(this, scene(), new FlyMeModelPreviewRenderer());
+        attachModel(host.scene().root());
     }
 
-    private static SceneModel scene() {
+    private SceneModel scene() {
         return SceneBuilder.create(SceneSize.MEDIUM)
                 .label("Fly Me to the Mcoo")
-                .label("Bamboo Hopper")
-                .entityPreview()
-                .label("Drag to rotate")
+                .label(title)
+                .modelPreview()
+                .label("Drag to rotate · Scroll to zoom")
                 .build();
     }
 
-    private void attachHandles(OreWidget root) {
-        List<OreEntityPreview> previews = new ArrayList<>();
+    private void attachModel(OreWidget root) {
+        List<OreModelPreview> previews = new ArrayList<>();
         collect(root, previews);
         if (previews.isEmpty()) {
             return;
         }
-        previews.get(0).style().width(160).height(160);
-        IEntityHandle air = createHandle(true);
-        if (air != null) {
-            previews.get(0).setEntity(air);
-        }
+        OreModelPreview preview = previews.get(0);
+        preview.setModel(BbModelPreviewHandle.load(modelId));
+        preview.setView(0f, 15f);
     }
 
-    private static void collect(OreWidget widget, List<OreEntityPreview> previews) {
-        if (widget instanceof OreEntityPreview preview) {
+    private static void collect(OreWidget widget, List<OreModelPreview> previews) {
+        if (widget instanceof OreModelPreview preview) {
             previews.add(preview);
         }
         for (OreWidget child : widget.children()) {
             collect(child, previews);
         }
-    }
-
-    private static IEntityHandle createHandle(boolean air) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) {
-            return null;
-        }
-        Entity entity = air
-                ? EntityTypes.HAPPY_GHAST.create(minecraft.level, EntitySpawnReason.COMMAND)
-                : EntityTypes.MINECART.create(minecraft.level, EntitySpawnReason.COMMAND);
-        if (entity == null) {
-            return null;
-        }
-        if (entity instanceof HappyGhast ghast) {
-            ghast.setBaby(true);
-        }
-        entity.setCustomName(Component.literal(ProxyTags.PROXY));
-        entity.setCustomNameVisible(false);
-        return new Fabric26EntityHandle(entity);
     }
 
     @Override

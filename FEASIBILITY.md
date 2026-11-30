@@ -45,6 +45,13 @@
 - **HUD**：HiOre 无 HUD 宿主，需 adapter 用 Fabric HUD API 实现。
 - **热加载/安全/缓存**：模型分片、原子切换、路径/大小/频率校验、差量同步。
 
+### 1.4 Gate 最新状态（2026-11-30）
+
+- **G1 通过**：原版 26.2 客户端登录、移动、交互正常，无 registry/未知 ID 错误。
+- **G2 通过**：原版客户端看到幼年快乐恶魂 + 红色发光、矿车 + 黄色发光；装 mod 客户端只看到模型、不重复原版实体；owner-only 由服务端 `UseEntityCallback` 校验（非 owner 实机右键因窗口焦点限制留一次手动复验）。
+- **G3 通过**：HiOre `OreModelPreview`（26.44.52）+ FlyMe 自定义 PIP 渲染真实 `.bbmodel`；mXparser 动画与 48 格 LOD 回退生效；Sodium 0.9.2 + Iris 1.11.4 实机不崩。证据见 `docs/evidence/G3-render.md`。
+- **下一步**：G4 服务端权威物理/输入/燃料/HUD/重连；G5 分发与热加载；G6 许可打包；G7 Velocity。
+
 ---
 
 ## 2. 调研事实
@@ -377,14 +384,14 @@ core ← adapter-262 ← mod
 | R2 | 未装客户端无法进服（registry 污染） | 中 | 极高 | 自定义 EntityType/Item 等会参与同步 | 硬约束：不注册同步 registry；启动自检；代码审查 | G1 |
 | R3 | 幼年快乐恶魂单驾驶员位置/体型异常 | 中 | 中 | `isFlyingVehicle()=!isBaby()`；attachments 未验证 | 单驾驶员降低风险；Gate 实机截图；必要时视觉偏移 | G2 |
 | R4 | 矿车只能 1 人 | 已接受 | 低 | `Minecart` 载客限制 | 本项目所有载具均为单驾驶员 | G2 |
-| R5 | 26.2 渲染适配/复用失败 | 中低 | 中高 | IA 官方 26.2 分支已有 `DeferredRenderBuffer` + `SubmitNodeCollector`；风险转为代理宿主耦合 | 复用 `VehicleEntityRenderer.submit`/`DeferredRenderBuffer`；把宿主解耦为 `VehicleRenderHost`；Gate G3 最小渲染 | G3 |
-| R6 | HiOre 无 3D 模型预览 | 中 | 中 | `CustomRenderContext` 仅 2D；`OreEntityPreview` 仅原版实体 | D5 已确认扩展 `OreModelPreview`；延期则 2D 降级 | G3/D5 |
+| R5 | 26.2 渲染适配/复用失败 | 中低 | 中高 | IA 官方 26.2 分支已有 `DeferredRenderBuffer` + `SubmitNodeCollector`；**G3 已通过**，并新增自定义 PIP 预览 | 复用 `VehicleEntityRenderer.submit`/`DeferredRenderBuffer`；把宿主解耦为 `VehicleRenderHost` | G3 |
+| R6 | HiOre 无 3D 模型预览 | 中 | 中 | **已解决**：HiOre 26.44.52 提供 `OreModelPreview`/`IModelPreviewHandle`/`IModelPreviewRenderer`；FlyMe 自定义 PIP 接入 | D5 已确认扩展 `OreModelPreview`；延期则 2D 降级 | G3/D5 |
 | R7 | 服务端权威手感差/同步抖动 | 中 | 中 | 输入 20 Hz、实体位置同步 | 客户端插值；后续预测/校正；实测调参 | G4 |
 | R8 | 热加载失败/客户端模型不同步 | 中 | 中高 | 模型分片/缓存/原子切换 | 快照 + manifest + hash + 失败回滚；Gate 覆盖增删改 | G5 |
 | R9 | 代理实体被其他 mod/原版机制干扰 | 中 | 中 | HappyGhast AI/交互/拴绳/繁殖 | NoAI/Invulnerable/拦截交互/tag 自检；兼容配置 | G2 |
 | R10 | 持久化复制/丢失 | 中 | 高 | 收纳/重启/区块卸载/跨服 | SavedData 单一事实源；状态机；自愈；崩溃测试 | G4/G7 |
 | R11 | 安全漏洞（路径/刷物品/越权） | 中 | 高 | 客户端可伪造 payload | 服务端校验；路径/大小/频率限制；requestId/token | G5 |
-| R12 | 与 Sodium/Iris 不兼容 | 中 | 中 | 自定义 renderer/PIP | 实机测试；只用 RenderPipeline/SubmitNodeCollector；提供降级 | G3 |
+| R12 | 与 Sodium/Iris 不兼容 | 中 | 中 | **已实机验证**：Sodium 0.9.2 + Iris 1.11.4，PIP 预览与世界渲染不崩 | 实机测试；只用 RenderPipeline/SubmitNodeCollector；提供降级 | G3 |
 | R13 | 版本升级破坏 | 中 | 中 | 26.2 API 变动 | adapter 隔离；协议/schema 版本；CI 多版本 | G6 |
 | R14 | HUD 与 GUI scale/原版 HUD 冲突 | 中 | 低中 | HiOre 无 HUD 宿主；四角避让 | Fabric HUD API；四角安全区；可关闭；实测 scale 1/2/3 | G4 |
 | R15 | 误销毁/自动收纳导致玩家损失 | 中 | 高 | 10s 倒计时；空中自动收纳 | 服务端 token；空中拒绝；安全下机；二次确认 | G4 |
@@ -406,6 +413,8 @@ core ← adapter-262 ← mod
 | **G7** | Velocity + Fabric 子服 | `canSend` 正常；`registerLarge` 透传；跨子服自动收纳；缓存 hash 有效；无重复实例 |
 
 建议顺序：G1 → G2 → G3 → G4 → G5 → G7；G6 可与 G2 并行。
+
+**当前 Gate 状态（2026-11-30）**：G1/G2/G3 已通过；G4–G7 待验证。G3 验收记录见 `docs/evidence/G3-render.md`。
 
 ---
 
@@ -431,9 +440,10 @@ core ← adapter-262 ← mod
 
 ## 8. 建议的下一步
 
-1. D1–D14 已确认；按 `REQUIREMENTS.md` 冻结需求，开始 Phase 0 工程骨架。
-2. 按 Gate 顺序：G1 原版客户端进服 → G2 代理实体/owner-only → G3 模型渲染 → G4 物理/燃料/HUD → G5 分发/缓存 → G7 Velocity。
-3. 先给 HiOre 建立 `OreModelPreview` issue/分支，定义契约，再在本项目接入。
+1. D1–D14 已确认；按 `REQUIREMENTS.md` 冻结需求，Phase 0 工程骨架已完成。
+2. G1/G2/G3 已通过；下一步 G4 服务端权威物理/输入/燃料/HUD/重连，然后 G5 分发/缓存、G7 Velocity。
+3. HiOre `OreModelPreview` 已发布 `26.44.52+26.2`，本项目已升级并接入；后续通用控件变更走 HiOre 发版。
 4. 所有 Gate 证据（日志、截图、测试、带宽记录）写入 `PLAN.md` 与构建产物；未通过不得宣称可行。
+5. 非 owner 实机右键需在窗口聚焦下手动复验一次，服务端校验已实现并有单测覆盖。
 
 > 结论：**方向可行。D1–D14 已确认；服务端主导分发 + 客户端 hash 缓存方案成立，首次同步约 150 KiB/客户端、压缩约 80 KiB/客户端，不构成带宽瓶颈。剩余关键风险是幼年快乐恶魂单驾驶员视觉、IA 26.2 渲染宿主适配、HUD、Velocity/跨服与 owner-only 交互拦截，需 G1–G7 Gate 验证。**

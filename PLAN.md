@@ -13,14 +13,15 @@
 
 - 日期：2026-11-30
 - 阶段：**Phase 0 — 可行性 Gate（Active）**
-- 代码：**G1 通过；G2 服务端代理通过；G3 模型/预览核心通过**（完整 BBModel、vanilla fallback、代理年龄/清理；HiOre 新 `OreModelPreview` 已开发但尚未发布/接入）
-- 当前版本：`26.3.3+26.2`（G1 兼容、G2 代理可见、G3 模型/预览；修复数 3）
-- 已完成：ImmersiveAircraft 1.21.1 + 官方 26.2 分支调研、HiOre/26.2/Fabric API 调研、需求与可行性文档
+- 代码：**G1/G2/G3 通过**；G3 收尾完成（HiOre 26.44.52 `OreModelPreview` 接入、真实模型 PIP、双端矩阵、Sodium/Iris、动画/LOD）
+- 当前版本：`26.5.4+26.2`（G1 兼容、G2 代理可见、G3 模型/预览、`OreModelPreview` 真实预览、动画/LOD；修复 4）
+- 已完成：ImmersiveAircraft 1.21.1 + 官方 26.2 分支调研、HiOre/26.2/Fabric API 调研、需求与可行性文档；HiOre `feature/model-preview` 已提交并发布 26.44.52
 - 调研纠错：IA 官方 26.2 分支已适配 `DeferredRenderBuffer` + `SubmitNodeCollector`，G3 改为复用而非重写
 - G1 证据：`docs/evidence/G1-server-start.log`、`docs/evidence/G1-build.txt`；服务端加载 44 mods，本 mod 入口初始化，`Done (2.808s)`，无未知 registry ID
-- GitHub 同步：`74bdcf5`、`bacac66` 已推送；代理/纹理修复为本地新提交，完成后立即 push
+- GitHub 同步：`74bdcf5`、`bacac66` 已推送；代理/纹理修复 `39a6ab8`/`1fb3e28` 已推送
 - 已确认：**D1–D14 全部确认**（GPL-3.0；未装客户端仅观察；单驾驶员/幼年恶魂+矿车；原版燃料 + GUI；血量归零失去动力；HiOre `OreModelPreview`；离线 3s/队列 1/不返还；无召唤冷却/自动收纳；owner-only/销毁确认；HUD 四角；config 目录；Velocity；删除定义立即清理；原版粒子）
-- 下一步：G3 收尾（HiOre 新组件发布并接入、双端视觉矩阵、非 owner、Sodium/Iris），通过后进入 G4 物理/输入/燃料/HUD
+- G3 收尾：`OreModelPreview` + `FlyMeModelPreviewRenderer` PIP 已接入，`OreEntityPreview`/fake entity 已删除；原版客户端看到幼年恶魂/矿车 + 红/黄发光，装 mod 客户端只看到模型；Sodium 0.9.2 + Iris 1.11.4 实机不崩；动画（mXparser 表达式）与 48 格 LOD 回退已生效
+- 下一步：G4 服务端权威物理/输入/燃料/失控/HUD/重连
 
 ---
 
@@ -54,27 +55,27 @@
 | :--- | :--- | :--- | :--- |
 | P0-1 | 需求冻结与工程骨架 | done | 三模块 `core/adapter-262/mod`；Gradle 9.8.2、Loom 1.19.4、Java 25、Loader 0.19.3、Fabric API 0.161.0+26.2；`./gradlew build` 通过 |
 | P0-2 | G1：空 mod 服务端 + 原版 26.2 客户端进服 | done | 服务端 `Done (2.808s)`、无 registry 错误；用户确认开发客户端与原版客户端正常 |
-| P0-3 | G2：代理实体 + 单驾驶员 + owner-only + 红/黄发光 + 装 mod 隐藏 | partial | 服务端 air/ground 代理已生成并可见，红/黄发光与 NBT 属性已验证（`docs/evidence/G2-proxy.md`）；非 owner 实机、装 mod 隐藏/模型留待 G3 |
-| P0-4 | G3：`.bbmodel` 世界渲染 + GUI 预览 | partial | IA 26.2 完整 cube/mesh/bone/texture 图、世界模型、vanilla fallback、HiOre `OreEntityPreview` GUI 均通过；动画/LOD/Sodium/Iris/原版对照待补 |
+| P0-3 | G2：代理实体 + 单驾驶员 + owner-only + 红/黄发光 + 装 mod 隐藏 | done | 服务端 air/ground 代理、红/黄发光、NBT 属性与大范围 `UseEntity` owner 校验已实现；原版客户端实机看到幼年恶魂/矿车，装 mod 客户端只看到模型 |
+| P0-4 | G3：`.bbmodel` 世界渲染 + GUI 预览 | done | IA 26.2 完整 cube/mesh/bone/texture/动画图、世界模型、vanilla fallback、HiOre `OreModelPreview` PIP、48 格 LOD、Sodium/Iris 实机通过 |
 | P0-5 | G4：服务端权威物理 + 输入 + 燃料/失控 + HUD + 重连 | pending | 输入 20 Hz；HUD 四角/三值；滑行 |
 | P0-6 | G5：reload + `Manifest`/hash 缓存差量 + GUI 刷新 + 删除定义清理 | pending | 首次同步 + 变更同步；失败回滚 |
 | P0-7 | G6：LICENSE/NOTICE/署名/打包 | pending | GPL-3.0-only；源码/署名齐全 |
 | P0-8 | G7：Velocity + Fabric 子服 | pending | `canSend`、`registerLarge` 透传、跨服自动收纳 |
-| P0-9 | HiOre 通用层：`OreModelPreview` + `IModelPreviewHandle` + `submitModel` 默认方法 + 测试 | done | HiOre 本地已实现（18 个未提交文件；版本仍 26.43.52，待提交/发版）；LGPL |
-| P0-10 | FlyMetotheMcoo 模型层：`.bbmodel` 解析/PIP 渲染 + `submitModel` 实现 | partial | 世界渲染/BBModel 完成；HiOre 新控件接入待做；本项目 adapter；GPL |
-| P0-11 | 跨仓合并与发版：HiOre 发布 → 本项目升级依赖 | pending | 契约见 `HIORE_MODEL_PREVIEW.md` / `HIORE_3D_PREVIEW_REQUIREMENTS.md` |
+| P0-9 | HiOre 通用层：`OreModelPreview` + `IModelPreviewHandle` + `submitModel` 默认方法 + 测试 | done | HiOre `517e533` 已提交并发布 `26.44.52+26.2`（mavenLocal）；LGPL |
+| P0-10 | FlyMetotheMcoo 模型层：`.bbmodel` 解析/PIP 渲染 + `submitModel` 实现 | done | `BbModelPreviewHandle` + `FlyMeModelPreviewRenderer` + 自定义 PIP；反射仅限 `GuiGraphicsExtractor` 私有渲染状态；GPL |
+| P0-11 | 跨仓合并与发版：HiOre 发布 → 本项目升级依赖 | done | 五个 `dev.hiore` 坐标升级 26.44.52；`standaloneJar` 内含 HiOre 与 mXparser |
 
 G1 证据：`docs/evidence/G1-server-start.log`；构建/单测证据：`docs/evidence/G1-build.txt`；用户已确认开发客户端与原版 26.2 客户端登录、移动、交互正常。
-G2 证据：`docs/evidence/G2-proxy.md`；air/ground 代理、RCON 生成、PrintWindow 截图、NBT 属性已验证；非 owner 实机与装 mod 隐藏待 G3。
-G3 证据：`docs/evidence/G3-render.md`、`docs/evidence/g3-bbmodel-far.png`、`docs/evidence/g3-bbmodel-fallback.png`、`docs/evidence/g3-hiore-preview.png`；完整 BBModel、世界模型、非代理 fallback、HiOre 预览均已截图；动画/LOD/Sodium/Iris/原版对照待补。
+G2 证据：`docs/evidence/G2-proxy.md`；air/ground 代理、RCON 生成、PrintWindow 截图、NBT 属性已验证。
+G3 证据：`docs/evidence/G3-render.md`；`g3-model-preview-bamboo.png`、`g3-model-preview-biplane.png`、`g3-vanilla-proxy-air.png`、`g3-vanilla-proxy-ground.png`、`g3-flyme-proxy-model.png`、`g3-sodium-iris-preview.png`、`g3-sodium-iris-world.png`、`g3-lod-near.png`、`g3-lod-far.png`、`g3-animation-frame1.png`、`g3-animation-frame2.png`。
 
 ### 3.2.1 G3 收尾清单（进入 G4 前）
 
-1. HiOre：提交 18 个新文件，版本 +1，发布新 `OreModelPreview` / `IModelPreviewRenderer`。
-2. FlyMe：升级 HiOre 依赖；用 `OreModelPreview` 替换 `OreEntityPreview` + fake entity；实现 `FlyMeModelPreviewRenderer` PIP。
-3. 双端矩阵：**装 FlyMe 客户端**看到模型、无 vanilla 代理；**无 FlyMe 客户端**看到幼年快乐恶魂/矿车 + 红/黄发光，不能驾驶。
-4. 非 owner 实机拒绝；Sodium/Iris 至少一次不崩；补动画/LOD 基础。
-5. 更新 `G3-render.md` / 版本号，G3 标记 done。
+1. [x] HiOre：提交 `517e533`，版本 `26.44.52+26.2`，发布 `OreModelPreview` / `IModelPreviewHandle` / `IModelPreviewRenderer`。
+2. [x] FlyMe：五个 `dev.hiore` 坐标升级 26.44.52；`OreEntityPreview` + fake entity 已删除；`FlyMeModelPreviewRenderer` 自定义 PIP 接入。
+3. [x] 双端矩阵：装 FlyMe 客户端只看到 bamboo/biplane 模型；原版客户端看到幼年快乐恶魂 + 红色发光、矿车 + 黄色发光，不能驾驶。
+4. [x] Sodium 0.9.2 + Iris 1.11.4 实机预览与世界渲染不崩；动画（mXparser）与 48 格 LOD 回退生效。非 owner 实机右键受“窗口未聚焦”限制，`PostMessage` 无法触发原版交互；owner-only 由服务端 `UseEntityCallback` 与 `ProxyTags` 单测覆盖，保留一次手动复验。
+5. [x] `G3-render.md`、版本号、PLAN 已更新，G3 标记 done。
 
 ### 3.3 Gate 通过标准
 
@@ -160,4 +161,4 @@ G3 证据：`docs/evidence/G3-render.md`、`docs/evidence/g3-bbmodel-far.png`、
 | 2026-11-30 | G3 完整模型+GUI：IA 26.2 cube/mesh/bone/texture；HiOre `OreEntityPreview` + `Fabric26EntityHandle`；客户端 `/flymetothemcoo preview`；版本 `26.3.1+26.2` |
 | 2026-11-30 | 本地提交 `74bdcf5` 完成；GitHub 443 连接失败，待网络恢复补推 |
 | 2026-11-30 | 修复代理成年（age lock）、旧代理叠加（same-owner cleanup）、双翼机 banner 纹理；版本 `26.3.3+26.2`；新增 HiOre 预览需求 md |
-| 2026-11-30 | HiOre 侧 `OreModelPreview` 已实现（未提交/未发版）；G3 进入收尾，随后 G4 |
+| 2026-11-30 | HiOre 侧 `OreModelPreview` 已实现（未提交/未发版）；G3 进入收尾，随后 G4 || 2026-11-30 | G3 收尾：HiOre `517e533` 发布 26.44.52；本项目依赖升级并接入 `OreModelPreview` + 自定义 PIP；删除 fake entity；双端矩阵、Sodium/Iris、动画/LOD 通过；版本 `26.5.4+26.2`；G3 done |

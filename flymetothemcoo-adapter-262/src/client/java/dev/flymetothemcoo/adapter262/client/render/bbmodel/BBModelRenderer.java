@@ -6,44 +6,85 @@ import dev.flymetothemcoo.adapter262.client.render.DeferredRenderBuffer;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 /**
- * Static renderer for the ported ImmersiveAircraft 26.2 BlockBench graph.
- * Animators (mxparser expressions) are deliberately not ported yet.
+ * Static and animated renderer for the ported ImmersiveAircraft 26.2 BlockBench graph.
+ * Animators are sampled through mXparser; LOD bones switch on camera distance.
  */
 public final class BBModelRenderer {
+    private static final float LOD_DISTANCE_SQUARED = 48f * 48f;
+    private static final float DEGREES_TO_RADIANS = (float) (Math.PI / 180.0);
+    private static final float PREVIEW_ENGINE_ROTATION = 0.1f;
+
     private BBModelRenderer() {
     }
 
     public static void renderModel(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
-                                   int light, float time) {
+                                   int light, float time, boolean near) {
         if (model.root.isEmpty()) {
             return;
         }
+
+        BBAnimationVariables.set("time", time);
+        BBAnimationVariables.set("engine_rotation", time * PREVIEW_ENGINE_ROTATION);
+        BBAnimationVariables.set("pressing_interpolated_x", 0f);
+        BBAnimationVariables.set("pressing_interpolated_y", 0f);
+        BBAnimationVariables.set("pressing_interpolated_z", 0f);
 
         matrixStack.pushPose();
         matrixStack.scale(model.scale, model.scale, model.scale);
         matrixStack.translate(-(model.minX + model.maxX) * 0.5f, -(model.minY + model.maxY) * 0.5f,
                 -(model.minZ + model.maxZ) * 0.5f);
-        model.root.forEach(object -> renderObject(object, matrixStack, buffer, light, time));
+        model.root.forEach(object ->
+                renderObject(model, object, matrixStack, buffer, light, time, near));
         matrixStack.popPose();
     }
 
-    private static void renderObject(BBObject object, PoseStack matrixStack, DeferredRenderBuffer buffer,
-                                     int light, float time) {
+    public static boolean isNear(float distanceToCameraSquared) {
+        return distanceToCameraSquared < LOD_DISTANCE_SQUARED;
+    }
+
+    private static void renderObject(BBModel model, BBObject object, PoseStack matrixStack,
+                                     DeferredRenderBuffer buffer, int light, float time, boolean near) {
         // Banner meshes need the banner-pattern pipeline; rendering them with the model atlas
         // paints the whole crafting-table texture over the wings. Skip until banner support exists.
         if (object.name.startsWith("banner_")) {
             return;
         }
+
         matrixStack.pushPose();
         matrixStack.translate(object.origin.x(), object.origin.y(), object.origin.z());
+
+        if (!model.animations.isEmpty()) {
+            BBAnimation animation = model.animations.get(0);
+            if (animation.hasAnimator(object.uuid)) {
+                Vector3f position = animation.sample(object.uuid, BBAnimator.Channel.POSITION, time);
+                position.mul(1.0f / 16.0f);
+                matrixStack.translate(position.x(), position.y(), position.z());
+
+                Vector3f rotation = animation.sample(object.uuid, BBAnimator.Channel.ROTATION, time);
+                rotation.mul(DEGREES_TO_RADIANS);
+                matrixStack.mulPose(BbUtil.fromXYZ(rotation));
+
+                Vector3f scale = animation.sample(object.uuid, BBAnimator.Channel.SCALE, time);
+                matrixStack.scale(scale.x(), scale.y(), scale.z());
+            }
+        }
+
         matrixStack.mulPose(BbUtil.fromXYZ(object.rotation));
 
         if (object instanceof BBBone bone) {
             matrixStack.translate(-object.origin.x(), -object.origin.y(), -object.origin.z());
-            if (!"lod1".equals(bone.name)) {
-                bone.children.forEach(child -> renderObject(child, matrixStack, buffer, light, time));
+            boolean shouldRender = bone.visibility;
+            if ("lod0".equals(bone.name)) {
+                shouldRender = near;
+            } else if ("lod1".equals(bone.name)) {
+                shouldRender = !near;
+            }
+            if (shouldRender) {
+                bone.children.forEach(child ->
+                        renderObject(model, child, matrixStack, buffer, light, time, near));
             }
         } else if (object instanceof BBFaceContainer container) {
             renderFaces(container, matrixStack, buffer, light);

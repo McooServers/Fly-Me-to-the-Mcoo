@@ -1,0 +1,75 @@
+package dev.flymetothemcoo.adapter262.client.render.bbmodel;
+
+import com.google.gson.JsonObject;
+import java.util.EnumMap;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Map;
+import org.joml.Vector3f;
+
+/**
+ * Per-object keyframe sets ported from ImmersiveAircraft 26.2 (GPL-3.0). A frame lookup table keeps
+ * the per-tick sample O(1) for the small keyframe counts used by vehicle models.
+ */
+public final class BBAnimator {
+    private final Map<Channel, List<BBKeyframe>> frames = new EnumMap<>(Channel.class);
+    private final Map<Channel, int[]> frameLookup = new EnumMap<>(Channel.class);
+
+    public BBAnimator(JsonObject element, BBAnimation animation) {
+        element.getAsJsonArray("keyframes").forEach(entry -> {
+            BBKeyframe frame = new BBKeyframe(entry.getAsJsonObject());
+            frames.computeIfAbsent(frame.channel, key -> new LinkedList<>()).add(frame);
+        });
+
+        for (Channel channel : Channel.values()) {
+            List<BBKeyframe> keyframes = frames.computeIfAbsent(channel, key -> new LinkedList<>());
+            int[] lookup = new int[animation.frameCount];
+            frameLookup.put(channel, lookup);
+            keyframes.sort((first, second) -> Float.compare(first.time, second.time));
+            if (keyframes.isEmpty()) {
+                continue;
+            }
+
+            int lastLookupIndex = 0;
+            int frameIndex = 0;
+            for (BBKeyframe keyframe : keyframes) {
+                int lookupIndex = animation.toFrameIndex(keyframe.time);
+                for (int index = lastLookupIndex; index < lookupIndex; index++) {
+                    lookup[index] = frameIndex;
+                }
+                lastLookupIndex = lookupIndex;
+                frameIndex++;
+            }
+        }
+    }
+
+    public Vector3f sample(BBAnimation animation, Channel channel, float time) {
+        List<BBKeyframe> keyframes = frames.get(channel);
+        if (keyframes.isEmpty()) {
+            return channel == Channel.SCALE ? new Vector3f(1f, 1f, 1f) : new Vector3f();
+        }
+        if (keyframes.size() == 1) {
+            return keyframes.get(0).evaluate();
+        }
+
+        float localTime = animation.length == 0f ? 0f : time % animation.length;
+        int frameIndex = animation.toFrameIndex(localTime);
+        int index = frameLookup.get(channel)[frameIndex];
+        BBKeyframe first = keyframes.get(index);
+        BBKeyframe second = keyframes.get((index + 1) % keyframes.size());
+        if (first.time == second.time) {
+            return first.evaluate();
+        }
+
+        float delta = (localTime - first.time) / (second.time - first.time);
+        Vector3f firstVector = first.evaluate().mul(1f - delta);
+        Vector3f secondVector = second.evaluate().mul(delta);
+        return firstVector.add(secondVector);
+    }
+
+    public enum Channel {
+        POSITION,
+        ROTATION,
+        SCALE
+    }
+}

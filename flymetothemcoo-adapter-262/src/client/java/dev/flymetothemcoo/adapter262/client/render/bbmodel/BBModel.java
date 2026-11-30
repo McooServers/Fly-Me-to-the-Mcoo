@@ -19,6 +19,7 @@ public final class BBModel {
 
     public final BBMeta meta;
     public final List<BBTexture> textures = new LinkedList<>();
+    public final List<BBAnimation> animations = new LinkedList<>();
     public final LinkedList<BBObject> root = new LinkedList<>();
     public final HashMap<String, BBObject> objects = new HashMap<>();
     public final HashMap<String, BBObject> objectsByName = new HashMap<>();
@@ -45,6 +46,11 @@ public final class BBModel {
         model.get("textures").getAsJsonArray().forEach(element -> {
             textures.add(new BBTexture(element.getAsJsonObject(), identifier));
         });
+
+        if (model.has("animations")) {
+            model.get("animations").getAsJsonArray().forEach(element ->
+                    animations.add(new BBAnimation(element.getAsJsonObject())));
+        }
 
         model.get("elements").getAsJsonArray().forEach(element -> {
             JsonObject object = element.getAsJsonObject();
