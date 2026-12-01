@@ -133,3 +133,13 @@ submitted item `minecraft:bamboo` (craft slot) in addition to `bamboo_hopper`. T
   post-craft materials at 0, Biplane unlocked, craft buttons disabled when materials missing).
 - Explicit craft-slot codec test: `CraftSlotPersistenceTest` asserts `PlayerProfile.craftSlots`
   round-trips a submit-only (not-yet-crafted) state, removing the earlier substring ambiguity.
+## HUD four-corner pixel bbox verification (2026-12-01)
+Pixel analysis (bright Fuel-orange text, images 870x519) locates the HUD text and matches each corner,
+consistent with the `[autotest] HUD corner -> …` log order:
+- `g4-hud-topleft.png`: Fuel bbox x[20,115] y[61,74] -> left/top; OCR "Speed 0.4 m/s / Fuel 100% / Health 100%"
+- `g4-hud-topright.png`: Fuel bbox x[710,805] y[61,74] -> right/top
+- `g4-hud-bottomleft.png`: Fuel bbox x[20,115] y[459,472] -> left/bottom
+- `g4-hud-bottomright.png`: Fuel bbox x[710,805] y[459,472] -> right/bottom (Speed 0.8 m/s)
+
+Vision panel bbox corroborates: ~[10,35,145,95] (left-top), [725,35,860,95] (right-top),
+[10,425,145,485] (left-bottom), [725,425,860,485] (right-bottom).
