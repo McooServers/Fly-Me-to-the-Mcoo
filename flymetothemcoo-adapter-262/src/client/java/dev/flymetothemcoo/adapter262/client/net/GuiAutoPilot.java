@@ -129,8 +129,8 @@ public final class GuiAutoPilot {
             case 2 -> {
                 if (wait > 25) {
                     VehicleGarageScreen screen = VehicleGarageScreen.last();
-                    boolean ok = screen != null && screen.clickButton(2);
-                    LOGGER.info("[autotest] widget pointer click button#2 (submit) ok={}", ok);
+                    String result = screen != null ? screen.clickButton(2) : "no-screen";
+                    LOGGER.info("[autotest] widget activate button#2 (submit) -> {}", result);
                     stage = 3;
                     wait = 0;
                 }

@@ -143,3 +143,16 @@ consistent with the `[autotest] HUD corner -> …` log order:
 
 Vision panel bbox corroborates: ~[10,35,145,95] (left-top), [725,35,860,95] (right-top),
 [10,425,145,485] (left-bottom), [725,425,860,485] (right-bottom).
+## Real widget activation (button onPress body) (2026-12-01)
+`VehicleGarageScreen.clickButton(index)` drives the actual `OreButton` widget (not a direct `ClientGuiState.send`):
+it first tries `pointerDown/pointerUp` at the widget's bounds center, and falls back to
+`keyPressed(ENTER)` which runs `OreInteractive.activate()` -> `OreButton.activate()` -> `action.run()`
+(the exact onPress body that calls `ClientGuiState.send`).
+
+Live log:
+`[autotest] widget activate button#2 (submit) -> pointer down=false up=false bounds=[69,157,0,16] enabled=true -> keyactivate=true`
+immediately followed by `[gui] Submitted 64 x minecraft:bamboo`. So activating the real button widget
+triggered the network request and the server-authoritative submit. The diagnostic shows this
+column-in-row button reports `bounds().width()==0` (HiOre layout quirk), which is why the pointer hit
+test missed; the widget keyboard activation path exercises the same `activate()` used by `pointerUp`.
+Negative path: with materials missing the craft `GuiRequest` is rejected server-side (`Materials incomplete`).

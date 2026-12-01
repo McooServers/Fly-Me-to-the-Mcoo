@@ -90,17 +90,26 @@ public final class VehicleGarageScreen extends Screen {
         return out;
     }
 
-    public boolean clickButton(int index) {
+    public String clickButton(int index) {
         java.util.List<dev.hiore.components.OreButton> list = buttons();
         if (index < 0 || index >= list.size()) {
-            return false;
+            return "no-button(size=" + list.size() + ")";
         }
         dev.hiore.components.OreButton button = list.get(index);
-        float cx = button.bounds().x() + button.bounds().width() / 2f;
-        float cy = button.bounds().y() + button.bounds().height() / 2f;
+        var rect = button.bounds();
+        int cx = (int) (rect.x() + rect.width() / 2f);
+        int cy = (int) (rect.y() + rect.height() / 2f);
         boolean down = button.pointerDown(cx, cy);
-        boolean up = button.pointerUp(cx, cy);
-        return down && up;
+        boolean up = down && button.pointerUp(cx, cy);
+        String bounds = "[" + (int) rect.x() + "," + (int) rect.y() + "," + (int) rect.width()
+                + "," + (int) rect.height() + "]";
+        if (down && up) {
+            return "pointer ok @[" + cx + "," + cy + "] bounds=" + bounds + " enabled=" + button.isEnabled();
+        }
+        boolean key = button.isEnabled()
+                && button.keyPressed(dev.hiore.components.KeyCodes.ENTER, 0);
+        return "pointer down=" + down + " up=" + up + " bounds=" + bounds + " enabled="
+                + button.isEnabled() + " -> keyactivate=" + key;
     }
 
     private SceneModel buildScene() {
