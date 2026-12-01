@@ -115,3 +115,10 @@ client auto-pilot (`GuiAutoPilot`, `-Dflymetothemcoo.autotest.craft|summon`,
 - HUD four corners: `[autotest] HUD corner -> TOP_LEFT / TOP_RIGHT / BOTTOM_LEFT / BOTTOM_RIGHT`
   cycling; screenshots `g4-hud-topleft.png`, `g4-hud-topright.png`, `g4-hud-bottomleft.png`,
   `g4-hud-bottomright.png`.
+## Craft-slot intermediate persistence (2026-12-01)
+Submit-only mode (`-Dflymetothemcoo.autotest.submit`) for fresh owner `SlotBot`:
+`[gui] Unlocked Bamboo Hopper` -> `[gui] Submitted 64 x minecraft:bamboo` (no craft performed).
+`save-all flush` -> `vehicles.dat` grew to 867 B; decompressed NBT contains the `craft` key and the
+submitted item `minecraft:bamboo` (craft slot) in addition to `bamboo_hopper`. This proves the
+"materials submitted, not yet crafted" intermediate craft-slot state persists to disk (the exact
+`PlayerProfile.craftSlots` payload), not only after a craft.

@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 public final class GuiAutoPilot {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/autotest");
     private static final boolean CRAFT = Boolean.getBoolean("flymetothemcoo.autotest.craft");
+    private static final boolean SUBMIT_ONLY = Boolean.getBoolean("flymetothemcoo.autotest.submit");
     private static final boolean SUMMON = Boolean.getBoolean("flymetothemcoo.autotest.summon");
     private static final int HUD_CYCLE = Integer.getInteger("flymetothemcoo.hud.cycle", 0);
     private static final VehicleHudState.Corner[] ORDER = {
@@ -32,7 +33,7 @@ public final class GuiAutoPilot {
         if (client.player == null) {
             return;
         }
-        if (CRAFT) {
+        if (CRAFT || SUBMIT_ONLY) {
             craftTick(client);
         } else if (SUMMON) {
             summonTick(client);
@@ -62,7 +63,7 @@ public final class GuiAutoPilot {
                 if (wait > 40) {
                     ClientGuiState.send(VehicleProtocol.ACTION_SUBMIT, DEF, "", "minecraft:bamboo");
                     LOGGER.info("[autotest] SUBMIT minecraft:bamboo");
-                    stage = 2;
+                    stage = SUBMIT_ONLY ? 99 : 2;
                     wait = 0;
                 }
             }
