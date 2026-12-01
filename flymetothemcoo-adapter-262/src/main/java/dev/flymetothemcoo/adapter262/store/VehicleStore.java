@@ -1,0 +1,240 @@
+package dev.flymetothemcoo.adapter262.store;
+
+import com.mojang.serialization.Codec;
+import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.core.InstanceState;
+import dev.flymetothemcoo.core.PlayerProfile;
+import dev.flymetothemcoo.core.VehicleInstance;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.datafix.DataFixTypes;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+public final class VehicleStore extends SavedData {
+    public static final Codec<VehicleStore> CODEC =
+            CompoundTag.CODEC.xmap(VehicleStore::new, VehicleStore::toTag);
+    public static final SavedDataType<VehicleStore> TYPE = new SavedDataType<>(
+            Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "vehicles"),
+            VehicleStore::new, CODEC, DataFixTypes.SAVED_DATA_MAP_DATA);
+
+    private static final String KEY_INSTANCES = "instances";
+    private static final String KEY_PROFILES = "profiles";
+
+    private final Map<UUID, VehicleInstance> instances = new LinkedHashMap<>();
+    private final Map<UUID, PlayerProfile> profiles = new LinkedHashMap<>();
+
+    public VehicleStore() {
+    }
+
+    public VehicleStore(CompoundTag tag) {
+        load(tag);
+    }
+
+    public Collection<VehicleInstance> instances() {
+        return List.copyOf(instances.values());
+    }
+
+    public Optional<VehicleInstance> instance(UUID id) {
+        return Optional.ofNullable(instances.get(id));
+    }
+
+    public Optional<VehicleInstance> instanceForEntity(Collection<String> tags, String prefix) {
+        for (String tag : tags) {
+            if (tag.startsWith(prefix)) {
+                try {
+                    return instance(UUID.fromString(tag.substring(prefix.length())));
+                } catch (IllegalArgumentException ignored) {
+                    return Optional.empty();
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    public Optional<VehicleInstance> activeForOwner(UUID owner) {
+        for (VehicleInstance instance : instances.values()) {
+            if (instance.owner().equals(owner) && instance.state() == InstanceState.ACTIVE) {
+                return Optional.of(instance);
+            }
+        }
+        return Optional.empty();
+    }
+
+    public List<VehicleInstance> ownedBy(UUID owner) {
+        List<VehicleInstance> result = new ArrayList<>();
+        for (VehicleInstance instance : instances.values()) {
+            if (instance.owner().equals(owner) && instance.state() != InstanceState.DESTROYED) {
+                result.add(instance);
+            }
+        }
+        return result;
+    }
+
+    public void put(VehicleInstance instance) {
+        instances.put(instance.instanceId(), instance);
+        setDirty();
+    }
+
+    public void remove(UUID id) {
+        if (instances.remove(id) != null) {
+            setDirty();
+        }
+    }
+
+    public PlayerProfile profile(UUID playerId) {
+        return profiles.computeIfAbsent(playerId, id -> {
+            setDirty();
+            return new PlayerProfile(id);
+        });
+    }
+
+    public PlayerProfile profileIfPresent(UUID playerId) {
+        return profiles.get(playerId);
+    }
+
+    public Collection<PlayerProfile> profiles() {
+        return List.copyOf(profiles.values());
+    }
+
+    private CompoundTag toTag() {
+        CompoundTag root = new CompoundTag();
+        ListTag instanceList = new ListTag();
+        for (VehicleInstance instance : instances.values()) {
+            instanceList.add(instanceList.size(), instanceToTag(instance));
+        }
+        root.put(KEY_INSTANCES, instanceList);
+        ListTag profileList = new ListTag();
+        for (PlayerProfile profile : profiles.values()) {
+            profileList.add(profileList.size(), profileToTag(profile));
+        }
+        root.put(KEY_PROFILES, profileList);
+        return root;
+    }
+
+    private void load(CompoundTag root) {
+        instances.clear();
+        profiles.clear();
+        ListTag instanceList = root.getListOrEmpty(KEY_INSTANCES);
+        for (int i = 0; i < instanceList.size(); i++) {
+            CompoundTag tag = instanceList.getCompoundOrEmpty(i);
+            VehicleInstance instance = instanceFromTag(tag);
+            if (instance != null) {
+                instances.put(instance.instanceId(), instance);
+            }
+        }
+        ListTag profileList = root.getListOrEmpty(KEY_PROFILES);
+        for (int i = 0; i < profileList.size(); i++) {
+            PlayerProfile profile = profileFromTag(profileList.getCompoundOrEmpty(i));
+            if (profile != null) {
+                profiles.put(profile.playerId(), profile);
+            }
+        }
+    }
+
+    private static CompoundTag instanceToTag(VehicleInstance instance) {
+        CompoundTag tag = new CompoundTag();
+        tag.putString("id", instance.instanceId().toString());
+        tag.putString("def", instance.definitionId());
+        tag.putString("owner", instance.owner().toString());
+        tag.putFloat("health", instance.health());
+        tag.putFloat("fuel", instance.fuel());
+        tag.putString("dim", instance.dimension() == null ? "" : instance.dimension());
+        tag.putDouble("x", instance.x());
+        tag.putDouble("y", instance.y());
+        tag.putDouble("z", instance.z());
+        tag.putFloat("yaw", instance.yaw());
+        tag.putFloat("pitch", instance.pitch());
+        tag.putString("state", instance.state().name());
+        return tag;
+    }
+
+    private static VehicleInstance instanceFromTag(CompoundTag tag) {
+        try {
+            return new VehicleInstance(
+                    UUID.fromString(tag.getStringOr("id", "")),
+                    tag.getStringOr("def", ""),
+                    UUID.fromString(tag.getStringOr("owner", "")),
+                    tag.getFloatOr("health", 0f),
+                    tag.getFloatOr("fuel", 0f),
+                    tag.getStringOr("dim", ""),
+                    tag.getDoubleOr("x", 0.0),
+                    tag.getDoubleOr("y", 0.0),
+                    tag.getDoubleOr("z", 0.0),
+                    tag.getFloatOr("yaw", 0f),
+                    tag.getFloatOr("pitch", 0f),
+                    parseState(tag.getStringOr("state", "STORED")));
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
+    }
+
+    private static CompoundTag profileToTag(PlayerProfile profile) {
+        CompoundTag tag = new CompoundTag();
+        tag.putString("player", profile.playerId().toString());
+        ListTag unlocked = new ListTag();
+        for (String id : profile.unlocked()) {
+            unlocked.add(unlocked.size(), StringTag.valueOf(id));
+        }
+        tag.put("unlocked", unlocked);
+        ListTag crafts = new ListTag();
+        profile.craftSlots().forEach((definitionId, slot) -> {
+            CompoundTag craftTag = new CompoundTag();
+            craftTag.putString("def", definitionId);
+            ListTag items = new ListTag();
+            slot.forEach((itemId, count) -> {
+                CompoundTag itemTag = new CompoundTag();
+                itemTag.putString("item", itemId);
+                itemTag.putInt("count", count);
+                items.add(items.size(), itemTag);
+            });
+            craftTag.put("items", items);
+            crafts.add(crafts.size(), craftTag);
+        });
+        tag.put("craft", crafts);
+        return tag;
+    }
+
+    private static PlayerProfile profileFromTag(CompoundTag tag) {
+        UUID playerId;
+        try {
+            playerId = UUID.fromString(tag.getStringOr("player", ""));
+        } catch (IllegalArgumentException exception) {
+            return null;
+        }
+        PlayerProfile profile = new PlayerProfile(playerId);
+        ListTag unlocked = tag.getListOrEmpty("unlocked");
+        for (int i = 0; i < unlocked.size(); i++) {
+            profile.unlock(unlocked.getStringOr(i, ""));
+        }
+        ListTag crafts = tag.getListOrEmpty("craft");
+        for (int i = 0; i < crafts.size(); i++) {
+            CompoundTag craftTag = crafts.getCompoundOrEmpty(i);
+            String definitionId = craftTag.getStringOr("def", "");
+            ListTag items = craftTag.getListOrEmpty("items");
+            for (int j = 0; j < items.size(); j++) {
+                CompoundTag itemTag = items.getCompoundOrEmpty(j);
+                profile.setSubmitted(definitionId, itemTag.getStringOr("item", ""),
+                        itemTag.getIntOr("count", 0));
+            }
+        }
+        return profile;
+    }
+
+    private static InstanceState parseState(String value) {
+        try {
+            return InstanceState.valueOf(value);
+        } catch (IllegalArgumentException exception) {
+            return InstanceState.STORED;
+        }
+    }
+}

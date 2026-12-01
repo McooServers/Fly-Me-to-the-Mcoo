@@ -1,0 +1,70 @@
+package dev.flymetothemcoo.core;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+public final class PlayerProfile {
+    private final UUID playerId;
+    private final Set<String> unlocked = new LinkedHashSet<>();
+    private final Map<String, Map<String, Integer>> craftSlots = new LinkedHashMap<>();
+
+    public PlayerProfile(UUID playerId) {
+        this.playerId = playerId;
+    }
+
+    public UUID playerId() {
+        return playerId;
+    }
+
+    public boolean isUnlocked(String definitionId) {
+        return unlocked.contains(definitionId);
+    }
+
+    public void unlock(String definitionId) {
+        unlocked.add(definitionId);
+    }
+
+    public Set<String> unlocked() {
+        return Collections.unmodifiableSet(unlocked);
+    }
+
+    public Map<String, Integer> submitted(String definitionId) {
+        return Collections.unmodifiableMap(craftSlots.getOrDefault(definitionId, Map.of()));
+    }
+
+    public int submittedCount(String definitionId, String itemId) {
+        Map<String, Integer> slot = craftSlots.get(definitionId);
+        return slot == null ? 0 : slot.getOrDefault(itemId, 0);
+    }
+
+    public void addSubmitted(String definitionId, String itemId, int count) {
+        craftSlots.computeIfAbsent(definitionId, key -> new LinkedHashMap<>())
+                .merge(itemId, count, Integer::sum);
+    }
+
+    public void setSubmitted(String definitionId, String itemId, int count) {
+        if (count <= 0) {
+            Map<String, Integer> slot = craftSlots.get(definitionId);
+            if (slot != null) {
+                slot.remove(itemId);
+            }
+            return;
+        }
+        craftSlots.computeIfAbsent(definitionId, key -> new LinkedHashMap<>()).put(itemId, count);
+    }
+
+    public void clearCraftSlot(String definitionId) {
+        craftSlots.remove(definitionId);
+    }
+
+    public Map<String, Map<String, Integer>> craftSlots() {
+        Map<String, Map<String, Integer>> copy = new LinkedHashMap<>();
+        craftSlots.forEach((definitionId, slot) ->
+                copy.put(definitionId, Collections.unmodifiableMap(new LinkedHashMap<>(slot))));
+        return Collections.unmodifiableMap(copy);
+    }
+}

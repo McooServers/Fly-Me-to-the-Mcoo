@@ -1,8 +1,15 @@
 package dev.flymetothemcoo.adapter262;
 
+import dev.flymetothemcoo.adapter262.definition.DefaultVehicleDefinitions;
+import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.server.ProxyEntityController;
+import dev.flymetothemcoo.adapter262.server.VehicleRuntimeRegistry;
+import dev.flymetothemcoo.adapter262.server.VehicleService;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import java.nio.file.Path;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -15,8 +22,15 @@ public final class FlyMeToTheMcooMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        LOGGER.info("Fly Me to the Mcoo protocol {} initialized (G2 proxy controller; no registry entries).",
-                FlyMeToTheMcoo.PROTOCOL_VERSION);
+        Path configDir = FabricLoader.getInstance().getConfigDir();
+        DefaultVehicleDefinitions.writeIfMissing(configDir, LOGGER);
+        DefinitionManager.reload(configDir, LOGGER);
+        LOGGER.info("Fly Me to the Mcoo protocol {} initialized ({} vehicle definitions; no registry entries).",
+                FlyMeToTheMcoo.PROTOCOL_VERSION, DefinitionManager.current().size());
+        VehicleNetworking.register();
+        VehicleProtocol.register();
         ProxyEntityController.register();
+        VehicleRuntimeRegistry.register();
+        VehicleService.register();
     }
 }

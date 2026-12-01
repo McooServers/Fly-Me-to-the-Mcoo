@@ -1,11 +1,25 @@
 package dev.flymetothemcoo.adapter262.server;
 
+import com.mojang.brigadier.arguments.FloatArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
+import dev.flymetothemcoo.adapter262.store.VehicleStore;
+import dev.flymetothemcoo.adapter262.store.VehicleStoreManager;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.core.InstanceState;
 import dev.flymetothemcoo.core.ProxyTags;
+import dev.flymetothemcoo.core.VehicleDefinition;
+import dev.flymetothemcoo.core.VehicleInput;
+import dev.flymetothemcoo.core.VehicleInstance;
+import dev.flymetothemcoo.core.VehicleProfile;
+import dev.flymetothemcoo.core.VehicleState;
+import dev.flymetothemcoo.core.VehicleType;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -13,6 +27,7 @@ import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permissions;
@@ -31,9 +46,6 @@ import net.minecraft.world.scores.TeamColor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * G2 proxy entity controller. Uses only vanilla entities and scoreboard tags; registers no registry content.
- */
 public final class ProxyEntityController {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/proxy");
     private static final String AIR_TEAM = FlyMeToTheMcoo.MOD_ID + "_air";
@@ -48,8 +60,34 @@ public final class ProxyEntityController {
                 dispatcher.register(Commands.literal(FlyMeToTheMcoo.MOD_ID)
                         .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_MODERATOR))
                         .then(Commands.literal("proxy")
-                                .then(Commands.literal("air").executes(context -> spawnFor(context.getSource(), true)))
-                                .then(Commands.literal("ground").executes(context -> spawnFor(context.getSource(), false))))));
+                                .then(Commands.literal("air").executes(context -> spawnDebug(context.getSource(), true)))
+                                .then(Commands.literal("ground").executes(context -> spawnDebug(context.getSource(), false))))
+                        .then(Commands.literal("fuel")
+                                .then(Commands.literal("add")
+                                        .then(Commands.argument("amount", FloatArgumentType.floatArg(0.1f, 10000f))
+                                                .executes(context -> addFuel(context.getSource(),
+                                                        FloatArgumentType.getFloat(context, "amount")))))
+                                .then(Commands.literal("set")
+                                        .then(Commands.argument("amount", FloatArgumentType.floatArg(0f, 10000f))
+                                                .executes(context -> setFuel(context.getSource(),
+                                                        FloatArgumentType.getFloat(context, "amount"))))))
+                        .then(Commands.literal("drive")
+                                .then(Commands.argument("throttle", FloatArgumentType.floatArg(-1f, 1f))
+                                        .then(Commands.argument("steer", FloatArgumentType.floatArg(-1f, 1f))
+                                                .then(Commands.argument("pitch", FloatArgumentType.floatArg(-1f, 1f))
+                                                        .then(Commands.argument("ticks",
+                                                                        IntegerArgumentType.integer(1, 600))
+                                                                .executes(context -> debugDrive(
+                                                                        context.getSource(),
+                                                                        FloatArgumentType.getFloat(context, "throttle"),
+                                                                        FloatArgumentType.getFloat(context, "steer"),
+                                                                        FloatArgumentType.getFloat(context, "pitch"),
+                                                                        IntegerArgumentType.getInteger(context,
+                                                                                "ticks"))))))))
+                        .then(Commands.literal("state").executes(context ->
+                                reportState(context.getSource())))
+                        .then(Commands.literal("reload").executes(context ->
+                                reloadDefinitions(context.getSource())))));
 
         UseEntityCallback.EVENT.register((player, level, hand, entity, hitResult) -> {
             if (level.isClientSide() || !ProxyTags.isProxy(entity.entityTags())) {
@@ -83,32 +121,68 @@ public final class ProxyEntityController {
         LOGGER.info("G2 proxy controller registered (owner-only, glowing teams, no registry entries).");
     }
 
-    private static int spawnFor(CommandSourceStack source, boolean air) throws CommandSyntaxException {
-        ServerPlayer player = source.getPlayerOrException();
-        Entity proxy = spawn(player, air);
-        if (proxy == null) {
-            source.sendFailure(Component.literal("Could not create proxy entity."));
-            return 0;
-        }
-
-        source.sendSuccess(() -> Component.literal("Spawned " + (air ? "air" : "ground") + " proxy."), true);
-        return 1;
+    public static Entity spawnVehicle(ServerPlayer player, VehicleDefinition definition) {
+        VehicleInstance instance = VehicleInstance.create(definition.id(), player.getUUID(),
+                definition.maxHealth(), definition.physics().fuelCapacity(), "", 0.0, 0.0, 0.0);
+        instance.setState(InstanceState.STORED);
+        return spawnForInstance(player, instance, definition);
     }
 
-    /**
-     * Spawns a single-driver proxy for the given player and mounts the owner.
-     */
-    public static Entity spawn(ServerPlayer player, boolean air) {
+    public static Entity spawnForInstance(ServerPlayer player, VehicleInstance instance,
+                                          VehicleDefinition definition) {
         ServerLevel level = player.level();
-        cleanupPlayerProxies(level, player);
-        Entity proxy = air
+        MinecraftServer server = level.getServer();
+        if (server == null) {
+            return null;
+        }
+        VehicleStore store = VehicleStoreManager.get(server);
+        if (store == null) {
+            return null;
+        }
+        storeVehicle(level, store, player.getUUID());
+
+        Vec3 position = player.position().add(player.getLookAngle().scale(2.0)).add(0.0, 1.0, 0.0);
+        instance.setDimension(level.dimension().identifier().toString());
+        instance.setPosition(position.x, position.y, position.z);
+        instance.setState(InstanceState.ACTIVE);
+
+        Entity proxy = createProxy(level, definition);
+        if (proxy == null) {
+            return null;
+        }
+        proxy.setPos(position.x, position.y, position.z);
+        proxy.addTag(ProxyTags.instanceTag(instance.instanceId()));
+        proxy.addTag(ProxyTags.ownerTag(player.getUUID()));
+        store.put(instance);
+        level.addFreshEntity(proxy);
+        PROXIES.add(proxy);
+        VehicleRuntimeRegistry.attach(proxy, instance, definition);
+        applyTeam(level, proxy, definition);
+        player.startRiding(proxy, true, true);
+        return proxy;
+    }
+
+    private static void storeVehicle(ServerLevel level, VehicleStore store, UUID owner) {
+        Optional<VehicleInstance> active = store.activeForOwner(owner);
+        active.ifPresent(instance -> {
+            Entity existing = VehicleRuntimeRegistry.findProxyByInstance(level, instance.instanceId());
+            if (existing != null) {
+                VehicleRuntimeRegistry.despawn(existing);
+            }
+            instance.setState(InstanceState.STORED);
+            store.put(instance);
+            LOGGER.info("Auto-stored previous active vehicle {} for owner {}", instance.instanceId(), owner);
+        });
+    }
+
+    private static Entity createProxy(ServerLevel level, VehicleDefinition definition) {
+        Entity proxy = definition.type() == VehicleType.AIR
                 ? EntityTypes.HAPPY_GHAST.create(level, EntitySpawnReason.COMMAND)
                 : EntityTypes.MINECART.create(level, EntitySpawnReason.COMMAND);
         if (proxy == null) {
             return null;
         }
-
-        if (proxy instanceof HappyGhast ghast) {
+        if (proxy instanceof HappyGhast ghast && definition.proxyBaby()) {
             ghast.setBaby(true);
             ghast.setAge(-32768);
         }
@@ -117,36 +191,119 @@ public final class ProxyEntityController {
             mob.setPersistenceRequired();
         }
         lockProxy(proxy);
-
-        proxy.setNoGravity(true);
-        proxy.setSilent(true);
-        proxy.setInvulnerable(true);
-        proxy.noPhysics = true;
         proxy.setGlowingTag(true);
         proxy.addTag(ProxyTags.PROXY);
-        proxy.addTag(air ? ProxyTags.TYPE_AIR : ProxyTags.TYPE_GROUND);
-        proxy.addTag(ProxyTags.ownerTag(player.getUUID()));
-        // Scoreboard tags are server-side only for client rendering; custom name is synced.
+        proxy.addTag(definition.type() == VehicleType.AIR ? ProxyTags.TYPE_AIR : ProxyTags.TYPE_GROUND);
+
         proxy.setCustomName(Component.literal(ProxyTags.PROXY));
         proxy.setCustomNameVisible(false);
-
-        Vec3 position = player.position().add(player.getLookAngle().scale(2.0)).add(0.0, 1.0, 0.0);
-        proxy.setPos(position.x, position.y, position.z);
-
-        level.addFreshEntity(proxy);
-        PROXIES.add(proxy);
-        applyTeam(level, proxy, air);
-        player.startRiding(proxy, true, true);
         return proxy;
     }
 
-    private static void cleanupPlayerProxies(ServerLevel level, ServerPlayer player) {
-        for (Entity existing : level.getAllEntities()) {
-            if (ProxyTags.isProxy(existing.entityTags())
-                    && ProxyTags.isOwner(existing.entityTags(), player.getUUID())) {
-                existing.discard();
+    private static int spawnDebug(CommandSourceStack source, boolean air) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        VehicleDefinition definition = debugDefinition(air);
+        if (definition == null) {
+            source.sendFailure(Component.literal("No suitable vehicle definition available."));
+            return 0;
+        }
+        Entity proxy = spawnVehicle(player, definition);
+        if (proxy == null) {
+            source.sendFailure(Component.literal("Could not create proxy entity."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("Summoned " + definition.id() + "."), true);
+        return 1;
+    }
+
+    private static VehicleDefinition debugDefinition(boolean air) {
+        VehicleType type = air ? VehicleType.AIR : VehicleType.GROUND;
+        for (VehicleDefinition definition : DefinitionManager.current().all().values()) {
+            if (definition.type() == type) {
+                return definition;
             }
         }
+        VehicleProfile profile = VehicleProfile.defaultAir();
+        if (air) {
+            return new VehicleDefinition("flymetothemcoo:debug_air", VehicleType.AIR, "Debug Air",
+                    "bamboo_hopper.bbmodel", "bamboo_hopper.png", profile, true, 0, List.of(), List.of(),
+                    100f, 1f, 1, 10, "minecraft:happy_ghast", true, "red");
+        }
+        return new VehicleDefinition("flymetothemcoo:debug_ground", VehicleType.GROUND, "Debug Ground",
+                "biplane.bbmodel", "biplane.png", profile, false, 0, List.of(), List.of(),
+                100f, 1f, 1, 10, "minecraft:minecart", false, "yellow");
+    }
+
+    private static int addFuel(CommandSourceStack source, float amount) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        VehicleRuntime runtime = VehicleRuntimeRegistry.current(player);
+        if (runtime == null) {
+            source.sendFailure(Component.literal("You are not riding a vehicle."));
+            return 0;
+        }
+        runtime.addFuel(amount);
+        VehicleState state = runtime.snapshot();
+        source.sendSuccess(() -> Component.literal("Fuel: " + Math.round(state.fuel()) + "/"
+                + Math.round(state.maxFuel())), true);
+        return 1;
+    }
+
+    private static int setFuel(CommandSourceStack source, float amount) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        VehicleRuntime runtime = VehicleRuntimeRegistry.current(player);
+        if (runtime == null) {
+            source.sendFailure(Component.literal("You are not riding a vehicle."));
+            return 0;
+        }
+        runtime.setFuel(amount);
+        VehicleState state = runtime.snapshot();
+        source.sendSuccess(() -> Component.literal("Fuel: " + Math.round(state.fuel()) + "/"
+                + Math.round(state.maxFuel())), true);
+        return 1;
+    }
+
+    private static int debugDrive(CommandSourceStack source, float throttle, float steer, float pitch,
+                                  int ticks) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        VehicleRuntime runtime = VehicleRuntimeRegistry.current(player);
+        if (runtime == null) {
+            source.sendFailure(Component.literal("You are not riding a vehicle."));
+            return 0;
+        }
+        runtime.debugInput(new VehicleInput(0, throttle, steer, pitch, false), ticks);
+        source.sendSuccess(() -> Component.literal("Drive input applied for " + ticks + " ticks."), true);
+        return 1;
+    }
+
+    private static int reportState(CommandSourceStack source) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        VehicleRuntime runtime = VehicleRuntimeRegistry.current(player);
+        if (runtime == null) {
+            source.sendFailure(Component.literal("You are not riding a vehicle."));
+            return 0;
+        }
+        VehicleState state = runtime.snapshot();
+        source.sendSuccess(() -> Component.literal(String.format(java.util.Locale.ROOT,
+                "speed=%.2f fuel=%.1f/%.1f health=%.1f/%.1f powered=%s pos=%.1f,%.1f,%.1f",
+                state.speed(), state.fuel(), state.maxFuel(), state.health(), state.maxHealth(),
+                state.powered(), state.x(), state.y(), state.z())), false);
+        return 1;
+    }
+
+    private static int reloadDefinitions(CommandSourceStack source) {
+        var registry = DefinitionManager.reload(
+                net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir(), LOGGER);
+        MinecraftServer server = source.getServer();
+        var manifest = VehicleService.buildManifest();
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(player,
+                    dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload.TYPE)) {
+                net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, manifest);
+            }
+        }
+        source.sendSuccess(() -> Component.literal("Reloaded " + registry.size()
+                + " vehicle definitions."), true);
+        return 1;
     }
 
     private static void lockProxy(Entity entity) {
@@ -163,7 +320,8 @@ public final class ProxyEntityController {
         entity.noPhysics = true;
     }
 
-    private static void applyTeam(Level level, Entity proxy, boolean air) {
+    private static void applyTeam(Level level, Entity proxy, VehicleDefinition definition) {
+        boolean air = definition.type() == VehicleType.AIR;
         Scoreboard scoreboard = level.getScoreboard();
         String teamName = air ? AIR_TEAM : GROUND_TEAM;
         PlayerTeam team = scoreboard.getPlayerTeam(teamName);

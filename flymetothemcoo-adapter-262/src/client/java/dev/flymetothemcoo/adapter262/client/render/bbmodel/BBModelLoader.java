@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import java.io.BufferedReader;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
@@ -13,7 +14,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Loads bundled .bbmodel resources. Server-distributed bytes replace this loader in G5.
+ * Loads .bbmodel graphs. Prefers server-distributed bytes (G5) cached in memory; falls back to the
+ * bundled classpath resource when no distributed copy has arrived yet.
  */
 public final class BBModelLoader {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/bbmodel");
@@ -34,6 +36,21 @@ public final class BBModelLoader {
         return model;
     }
 
+    public static BBModel putBytes(Identifier id, byte[] data) {
+        try {
+            JsonObject json = JsonParser.parseString(new String(data, StandardCharsets.UTF_8))
+                    .getAsJsonObject();
+            BBModel model = new BBModel(json, id);
+            CACHE.put(id, model);
+            LOGGER.info("Loaded distributed .bbmodel {} ({} objects, {} textures)", id,
+                    model.objects.size(), model.textures.size());
+            return model;
+        } catch (Exception exception) {
+            LOGGER.error("Invalid distributed .bbmodel {}", id, exception);
+            return null;
+        }
+    }
+
     private static BBModel load(Identifier id) {
         try {
             Resource resource = Minecraft.getInstance().getResourceManager().getResource(id).orElse(null);
@@ -44,7 +61,8 @@ public final class BBModelLoader {
             try (BufferedReader reader = resource.openAsReader()) {
                 JsonObject json = JsonParser.parseReader(reader).getAsJsonObject();
                 BBModel model = new BBModel(json, id);
-                LOGGER.info("Loaded .bbmodel {} ({} objects, {} textures)", id, model.objects.size(), model.textures.size());
+                LOGGER.info("Loaded .bbmodel {} ({} objects, {} textures)", id, model.objects.size(),
+                        model.textures.size());
                 return model;
             }
         } catch (Exception exception) {

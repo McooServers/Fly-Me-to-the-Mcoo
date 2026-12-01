@@ -11,12 +11,17 @@ public final class ProxyTags {
     public static final String TYPE_AIR = FlyMeToTheMcoo.MOD_ID + ":type:air";
     public static final String TYPE_GROUND = FlyMeToTheMcoo.MOD_ID + ":type:ground";
     public static final String OWNER_PREFIX = FlyMeToTheMcoo.MOD_ID + ":owner:";
+    public static final String INSTANCE_PREFIX = FlyMeToTheMcoo.MOD_ID + ":instance:";
 
     private ProxyTags() {
     }
 
     public static String ownerTag(UUID owner) {
         return OWNER_PREFIX + owner;
+    }
+
+    public static String instanceTag(UUID instance) {
+        return INSTANCE_PREFIX + instance;
     }
 
     public static boolean isProxy(Set<String> tags) {
@@ -29,5 +34,31 @@ public final class ProxyTags {
 
     public static boolean isAir(Set<String> tags) {
         return tags.contains(TYPE_AIR);
+    }
+
+    public static UUID ownerOf(Set<String> tags) {
+        for (String tag : tags) {
+            if (tag.startsWith(OWNER_PREFIX)) {
+                try {
+                    return UUID.fromString(tag.substring(OWNER_PREFIX.length()));
+                } catch (IllegalArgumentException ignored) {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
+    public static UUID instanceOf(Set<String> tags) {
+        for (String tag : tags) {
+            if (tag.startsWith(INSTANCE_PREFIX)) {
+                try {
+                    return UUID.fromString(tag.substring(INSTANCE_PREFIX.length()));
+                } catch (IllegalArgumentException ignored) {
+                    return null;
+                }
+            }
+        }
+        return null;
     }
 }

@@ -1,0 +1,258 @@
+package dev.flymetothemcoo.adapter262.client.gui;
+
+import dev.flymetothemcoo.adapter262.client.gui.preview.BbModelPreviewHandle;
+import dev.flymetothemcoo.adapter262.client.gui.preview.FlyMeModelPreviewRenderer;
+import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
+import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
+import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.MatView;
+import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.hiore.adapter262.HiOreHost;
+import dev.hiore.api.SceneSize;
+import dev.hiore.components.Orientation;
+import dev.hiore.components.OreTabs;
+import dev.hiore.components.OreTextField;
+import dev.hiore.components.OreWidget;
+import dev.hiore.components.scene.SceneBuilder;
+import dev.hiore.components.scene.SceneModel;
+import dev.hiore.components.ControlSize;
+import dev.hiore.components.ProgressStyle;
+import dev.hiore.theme.ButtonVariant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+
+public final class VehicleGarageScreen extends Screen {
+    private static final String[] TAB_LABELS = {"仓库", "研发", "设置"};
+
+    private final GuiStatePayload state;
+    private final int tab;
+    private HiOreHost host;
+    private OreTextField searchField;
+
+    public VehicleGarageScreen(GuiStatePayload state, int tab) {
+        super(Component.literal("Fly Me to the Mcoo"));
+        this.state = state;
+        this.tab = tab < 0 || tab >= TAB_LABELS.length ? 0 : tab;
+    }
+
+    public static VehicleGarageScreen demo() {
+        List<DefView> defs = List.of(
+                new DefView("flymetothemcoo:bamboo_hopper", "Bamboo Hopper", "AIR", 3, false,
+                        List.of(new MatView("minecraft:bamboo", 64, 0)), false),
+                new DefView("flymetothemcoo:biplane", "Biplane", "AIR", 5, true,
+                        List.of(new MatView("minecraft:bamboo", 128, 64),
+                                new MatView("minecraft:iron_ingot", 8, 3)), false));
+        List<InstView> instances = List.of(
+                new InstView(java.util.UUID.randomUUID().toString(), "flymetothemcoo:bamboo_hopper",
+                        "Bamboo Hopper", 80f, 100f, 40f, 100f, "ACTIVE"));
+        int tab = Integer.getInteger("flymetothemcoo.garage.demo.tab", 0);
+        return new VehicleGarageScreen(
+                new GuiStatePayload(0, 12, "演示数据（本地）", defs, instances), tab);
+    }
+
+    @Override
+    protected void init() {
+        if (host != null) {
+            return;
+        }
+        host = HiOreHost.mount(this, buildScene(), new FlyMeModelPreviewRenderer());
+        attach();
+    }
+
+    private SceneModel buildScene() {
+        SceneBuilder root = SceneBuilder.create(SceneSize.MEDIUM);
+        root.label("Fly Me to the Mcoo!");
+        root.row(SceneBuilder.column()
+                .button("关闭 ×", ButtonVariant.SECONDARY, ControlSize.SM, this::onClose));
+        root.tabs(Orientation.HORIZONTAL, TAB_LABELS);
+        switch (tab) {
+            case 1 -> buildResearch(root);
+            case 2 -> buildSettings(root);
+            default -> buildWarehouse(root);
+        }
+        return root.build();
+    }
+
+    private void buildSearch(SceneBuilder root) {
+        root.textField(ClientGuiState.search());
+        root.row(SceneBuilder.column()
+                .button("搜索", ButtonVariant.SECONDARY, ControlSize.SM, () -> {
+                    if (searchField != null) {
+                        ClientGuiState.setSearch(searchField.text());
+                    }
+                    rebuild(tab);
+                }));
+    }
+
+    private void buildWarehouse(SceneBuilder root) {
+        buildSearch(root);
+        List<InstView> instances = filterInstances(state.instances());
+        if (instances.isEmpty()) {
+            root.label("暂无匹配载具。前往「研发」页解锁并制造。");
+        } else {
+            root.modelPreview(BbModelPreviewHandle.load(modelFor(instances.get(0).defId())), false);
+            for (InstView instance : instances) {
+                root.divider(Orientation.HORIZONTAL);
+                root.label(instance.name() + "  耐久 " + Math.round(instance.health()) + "/"
+                        + Math.round(instance.maxHealth()) + "  燃料 " + Math.round(instance.fuel()) + "/"
+                        + Math.round(instance.maxFuel()) + "  [" + instance.state() + "]");
+                SceneBuilder actions = SceneBuilder.column();
+                actions.button("维修", ButtonVariant.SECONDARY, ControlSize.SM, () ->
+                        ClientGuiState.send(VehicleProtocol.ACTION_REPAIR, instance.defId(),
+                                instance.instanceId(), ""));
+                actions.button("召唤", ButtonVariant.PRIMARY, ControlSize.SM, () ->
+                        ClientGuiState.send(VehicleProtocol.ACTION_SUMMON, instance.defId(),
+                                instance.instanceId(), ""));
+                actions.button("收纳", ButtonVariant.SECONDARY, ControlSize.SM, () ->
+                        ClientGuiState.send(VehicleProtocol.ACTION_STORE, instance.defId(),
+                                instance.instanceId(), ""));
+                actions.button("加燃料(煤)", ButtonVariant.SECONDARY, ControlSize.SM, () ->
+                        ClientGuiState.send(VehicleProtocol.ACTION_REFUEL, instance.defId(),
+                                instance.instanceId(), "minecraft:coal"));
+                actions.button("销毁", ButtonVariant.SECONDARY, ControlSize.SM, () ->
+                        ClientGuiState.send(VehicleProtocol.ACTION_DESTROY, instance.defId(),
+                                instance.instanceId(), ""));
+                root.row(actions);
+            }
+        }
+    }
+
+    private void buildResearch(SceneBuilder root) {
+        buildSearch(root);
+        root.label("经验等级：" + state.experienceLevel());
+        List<DefView> defs = filterDefs(state.defs());
+        if (defs.isEmpty()) {
+            root.label("暂无匹配载具定义。");
+        }
+        for (DefView def : defs) {
+            root.divider(Orientation.HORIZONTAL);
+            root.label(def.name() + "  [" + def.type() + "]");
+            if (!def.unlocked()) {
+                root.label("消耗 " + def.researchLevels() + " 等级解锁");
+                root.button("解锁 " + def.name(), ButtonVariant.PRIMARY, ControlSize.SM, () ->
+                        ClientGuiState.send(VehicleProtocol.ACTION_RESEARCH, def.id(), "", ""));
+                continue;
+            }
+            SceneBuilder materials = SceneBuilder.column();
+            for (MatView material : def.materials()) {
+                root.label(shortId(material.itemId()) + "  " + material.submitted() + "/" + material.required());
+                materials.button("提交 " + shortId(material.itemId()), ButtonVariant.SECONDARY,
+                        ControlSize.SM, () -> ClientGuiState.send(VehicleProtocol.ACTION_SUBMIT,
+                                def.id(), "", material.itemId()));
+            }
+            root.row(materials);
+            root.progressBar(ProgressStyle.CONTINUOUS, craftProgress(def));
+            root.button("制造 " + def.name() + (def.craftable() ? "" : "（材料未齐）"),
+                    def.craftable(), () -> ClientGuiState.send(VehicleProtocol.ACTION_CRAFT, def.id(), "", ""));
+        }
+    }
+
+    private void buildSettings(SceneBuilder root) {
+        root.label("HUD 四角位置");
+        SceneBuilder hud = SceneBuilder.column();
+        hud.button("左上", ButtonVariant.SECONDARY, ControlSize.SM,
+                () -> VehicleHudState.setCorner(VehicleHudState.Corner.TOP_LEFT));
+        hud.button("右上", ButtonVariant.SECONDARY, ControlSize.SM,
+                () -> VehicleHudState.setCorner(VehicleHudState.Corner.TOP_RIGHT));
+        hud.button("左下", ButtonVariant.SECONDARY, ControlSize.SM,
+                () -> VehicleHudState.setCorner(VehicleHudState.Corner.BOTTOM_LEFT));
+        hud.button("右下", ButtonVariant.SECONDARY, ControlSize.SM,
+                () -> VehicleHudState.setCorner(VehicleHudState.Corner.BOTTOM_RIGHT));
+        hud.button("关闭 HUD", ButtonVariant.SECONDARY, ControlSize.SM,
+                () -> VehicleHudState.setCorner(VehicleHudState.Corner.OFF));
+        root.row(hud);
+        root.divider(Orientation.HORIZONTAL);
+        root.label("协议版本：" + FlyMeToTheMcoo.PROTOCOL_VERSION);
+        root.label("定义版本：" + ClientModelCache.version() + "  定义条目：" + ClientModelCache.size()
+                + "  已缓存模型：" + ClientModelCache.modelCount());
+        root.label("已拥有实例：" + state.instances().size() + "  经验等级：" + state.experienceLevel());
+        if (state.message() != null && !state.message().isEmpty()) {
+            root.label("最近操作：" + state.message());
+        }
+    }
+
+    private void attach() {
+        List<OreWidget> widgets = new ArrayList<>();
+        collect(host.scene().root(), widgets);
+        for (OreWidget widget : widgets) {
+            if (widget instanceof OreTabs tabs) {
+                tabs.setOnSelect(index -> {
+                    ClientGuiState.setTab(index);
+                    rebuild(index);
+                });
+            } else if (widget instanceof OreTextField field) {
+                searchField = field;
+            }
+        }
+    }
+
+    private void rebuild(int nextTab) {
+        Minecraft.getInstance().gui.setScreen(new VehicleGarageScreen(state, nextTab));
+    }
+
+    private List<InstView> filterInstances(List<InstView> instances) {
+        String query = ClientGuiState.search().toLowerCase(Locale.ROOT);
+        List<InstView> result = new ArrayList<>();
+        for (InstView instance : instances) {
+            if (query.isEmpty() || instance.name().toLowerCase(Locale.ROOT).contains(query)) {
+                result.add(instance);
+            }
+        }
+        return result;
+    }
+
+    private List<DefView> filterDefs(List<DefView> defs) {
+        String query = ClientGuiState.search().toLowerCase(Locale.ROOT);
+        List<DefView> result = new ArrayList<>();
+        for (DefView def : defs) {
+            if (query.isEmpty() || def.name().toLowerCase(Locale.ROOT).contains(query)) {
+                result.add(def);
+            }
+        }
+        return result;
+    }
+
+    private static float craftProgress(DefView def) {
+        if (def.materials().isEmpty()) {
+            return def.craftable() ? 1f : 0f;
+        }
+        int required = 0;
+        int submitted = 0;
+        for (MatView material : def.materials()) {
+            required += material.required();
+            submitted += Math.min(material.submitted(), material.required());
+        }
+        return required <= 0 ? 0f : Math.min(1f, (float) submitted / required);
+    }
+
+    private static Identifier modelFor(String definitionId) {
+        String path = definitionId.contains(":") ? definitionId.substring(definitionId.indexOf(':') + 1)
+                : definitionId;
+        return Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "objects/" + path + ".bbmodel");
+    }
+
+    private static String shortId(String itemId) {
+        return itemId.contains(":") ? itemId.substring(itemId.indexOf(':') + 1) : itemId;
+    }
+
+    private static void collect(OreWidget widget, List<OreWidget> out) {
+        out.add(widget);
+        for (OreWidget child : widget.children()) {
+            collect(child, out);
+        }
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+}

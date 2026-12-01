@@ -11,10 +11,10 @@
 
 ## 1. 当前状态
 
-- 日期：2026-11-30
-- 阶段：**Phase 0 — 可行性 Gate（Active）**
-- 代码：**G1/G2/G3 通过**；G4 物理/输入/燃料/HUD 核心通过（持久化/重连收尾中）；G3 收尾完成（HiOre 26.44.52 `OreModelPreview` 接入、真实模型 PIP、双端矩阵、Sodium/Iris、动画/LOD）
-- 当前版本：`26.5.4+26.2`（G1 兼容、G2 代理可见、G3 模型/预览、`OreModelPreview` 真实预览、动画/LOD；修复 4）
+- 日期：2026-12-01
+- 阶段：**Phase 0 — 可行性 Gate（Active）**；G4 持久化、G5 配置/分发、Phase 4 浏览器式 GUI 代码完成
+- 代码：**G1/G2/G3 通过**；**G4 done**（`VehicleStore` SavedData 持久化 fuel/health/位置、代理 UUID↔实例关联、重启/重连自愈、玩家进度与制造槽持久化、HUD 四角）；**G5 done**（config 加载、schema v1→v2 迁移、`reload` 原子切换、`Manifest`+SHA-256、默认配置首启写入、制造槽）；**Phase 4 浏览器式 GUI 代码完成**（仓库/研发/设置、无边框 `setChromeVisible(false)` 预览、服务端裁决）
+- 当前版本：`26.10.5+26.2`（HiOre 升级 26.45.52；G4 持久化 + G5 配置/分发 + Phase4 GUI；功能累计 10、修复累计 5）
 - 已完成：ImmersiveAircraft 1.21.1 + 官方 26.2 分支调研、HiOre/26.2/Fabric API 调研、需求与可行性文档；HiOre `feature/model-preview` 已提交并发布 26.44.52
 - 调研纠错：IA 官方 26.2 分支已适配 `DeferredRenderBuffer` + `SubmitNodeCollector`，G3 改为复用而非重写
 - G1 证据：`docs/evidence/G1-server-start.log`、`docs/evidence/G1-build.txt`；服务端加载 44 mods，本 mod 入口初始化，`Done (2.808s)`，无未知 registry ID
@@ -22,7 +22,7 @@
 - 已确认：**D1–D14 全部确认**（GPL-3.0；未装客户端仅观察；单驾驶员/幼年恶魂+矿车；原版燃料 + GUI；血量归零失去动力；HiOre `OreModelPreview`；**D7 已修订：即时完成、无 CD/队列、不返还**；无召唤冷却/自动收纳；owner-only/销毁确认；HUD 四角；config 目录；Velocity；删除定义立即清理；原版粒子）
 - G3 收尾：`OreModelPreview` + `FlyMeModelPreviewRenderer` PIP 已接入，`OreEntityPreview`/fake entity 已删除；原版客户端看到幼年恶魂/矿车 + 红/黄发光，装 mod 客户端只看到模型；Sodium 0.9.2 + Iris 1.11.4 实机不崩；动画（mXparser 表达式）与 48 格 LOD 回退已生效
 - GUI 设计已确认（2026-11-30）：浏览器式单窗口（标题栏 `×` + `OreTabs` 仓库/研发/设置）；左侧载具卡片网格 + 搜索/飞行地面过滤；右侧无边框 `OreModelPreview`（虚线仅标注）；研发即时扣经验解锁，制造逐项提交材料、全部到齐即时制造并自动入库；维修即时；快捷键与 `×` 均可关闭
-- 下一步：G4 收尾（持久化/重连、HUD 四角）→ G5 配置/分发 → Phase 4 浏览器式 GUI
+- 下一步：实机复验（玩家上线召唤/制造/维修、断线重连持久化、HUD 四角截图、GUI 截图）→ G6 许可/打包 → G7 Velocity
 
 ---
 
@@ -58,8 +58,8 @@
 | P0-2 | G1：空 mod 服务端 + 原版 26.2 客户端进服 | done | 服务端 `Done (2.808s)`、无 registry 错误；用户确认开发客户端与原版客户端正常 |
 | P0-3 | G2：代理实体 + 单驾驶员 + owner-only + 红/黄发光 + 装 mod 隐藏 | done | 服务端 air/ground 代理、红/黄发光、NBT 属性与大范围 `UseEntity` owner 校验已实现；原版客户端实机看到幼年恶魂/矿车，装 mod 客户端只看到模型 |
 | P0-4 | G3：`.bbmodel` 世界渲染 + GUI 预览 | done | IA 26.2 完整 cube/mesh/bone/texture/动画图、世界模型、vanilla fallback、HiOre `OreModelPreview` PIP、48 格 LOD、Sodium/Iris 实机通过 |
-| P0-5 | G4：服务端权威物理 + 输入 + 燃料/失控 + HUD + 重连 | partial | 20 Hz `ControlPayload`、服务端 `VehicleRuntime`、燃料耗尽滑行、HUD 三值已实机通过；断线/重启持久化与 HUD 四角截图待收尾 |
-| P0-6 | G5：reload + `Manifest`/hash 缓存差量 + GUI 刷新 + 删除定义清理 | pending | 首次同步 + 变更同步；失败回滚；schema v1→v2 迁移 |
+| P0-5 | G4：服务端权威物理 + 输入 + 燃料/失控 + HUD + 重连 | done | 20 Hz `ControlPayload`、`VehicleRuntime`、燃料耗尽滑行、HUD 三值实机通过；新增 `VehicleStore`(SavedData) 持久化实例 fuel/health/位置/状态、代理 UUID↔实例关联、重启/重连自愈、玩家进度与制造槽持久化；`reload` 运行时验证 `Reloaded 2 vehicle definitions`。HUD 四角实机截图待补 |
+| P0-6 | G5：reload + `Manifest`/hash 缓存差量 + GUI 刷新 + 删除定义清理 | done | `DefinitionLoader`/`DefinitionManager`（原子 reload）、schema v1→v2 迁移、`DefaultVehicleDefinitions` 首启写入、`ManifestPayload`+SHA-256 通告 + 客户端 `ClientModelCache`；制造槽（`PlayerProfile`）持久化。模型二进制按需分发保留后续 |
 | P0-7 | G6：LICENSE/NOTICE/署名/打包 | pending | GPL-3.0-only；源码/署名齐全 |
 | P0-8 | G7：Velocity + Fabric 子服 | pending | `canSend`、`registerLarge` 透传、跨服自动收纳 |
 | P0-9 | HiOre 通用层：`OreModelPreview` + `IModelPreviewHandle` + `submitModel` 默认方法 + 测试 | done | HiOre `517e533` 已提交并发布 `26.44.52+26.2`（mavenLocal）；LGPL |
@@ -166,4 +166,5 @@ G3 证据：`docs/evidence/G3-render.md`；`g3-model-preview-bamboo.png`、`g3-m
 | 2026-11-30 | G3 收尾：HiOre `517e533` 发布 26.44.52；本项目依赖升级并接入 `OreModelPreview` + 自定义 PIP；删除 fake entity；双端矩阵、Sodium/Iris、动画/LOD 通过；版本 `26.5.4+26.2`；G3 done |
 | 2026-11-30 | 本地提交 `2309d4b`；GitHub push 连接重置，待网络恢复补推 |
 | 2026-11-30 | 需求 v0.5：研发/制造整合，取消全部 CD/队列/离线等待；研发即时扣经验、制造逐项提交材料并自动入库；维修即时；D7 修订；schema v2 |
-| 2026-11-30 | GUI 设计确认：浏览器式单窗口（标题栏 × + OreTabs）、网格 + 搜索过滤、无边框 `OreModelPreview`（HiOre 新增 `setChromeVisible(false)`）、设置页；G4 物理/HUD 核心实机通过，持久化待收尾 |
+| 2026-11-30 | GUI 设计确认：浏览器式单窗口（标题栏 × + OreTabs）、网格 + 搜索过滤、无边框 `OreModelPreview`（HiOre 新增 `setChromeVisible(false)`）、设置页；G4 物理/HUD 核心实机通过，持久化待收尾 || 2026-12-01 | HiOre 升级 26.45.52（含 `setChromeVisible`）；G4 持久化收尾：`VehicleStore`(SavedData) 实例/进度/制造槽、代理 UUID 关联、重启自愈；G5：`DefinitionLoader`/`DefinitionManager` 原子 reload、schema v1→v2 迁移、默认配置首启写入、Manifest+SHA-256+客户端缓存；Phase 4 浏览器式 GUI（仓库/研发/设置、无边框预览、服务端裁决 research/submit/craft/repair/summon/store/destroy/refuel）；协议 v2；版本 `26.10.5+26.2`；`./gradlew build` 通过、core 5 测试类通过、服务端 runServer `Done (1.333s)`、RCON `reload` 返回 `Reloaded 2 vehicle definitions` |
+| 2026-12-01 | 待办：玩家实机复验（召唤/制造/维修/重连持久化、HUD 四角截图、GUI 截图）；模型二进制按需分发（registerLarge 分片落盘缓存）保留后续 || 2026-12-01 | 模型二进制按需分发完成：`ModelDataPayload`（`registerLarge` 8MB）+ 客户端 `ClientModelCache` 解析进 `BBModelLoader` 并落盘 `config/flymetothemcoo/cache/`，渲染/预览优先用分发字节；新增 `-Dflymetothemcoo.garage=true` 客户端自动打开 GUI（便于实机截图）。证据见 `docs/evidence/G4-G5-phase4.md` || 2026-12-01 | Phase 4 GUI 实机截图核验（客户端 26.2 + Sodium + RTX3060）：仓库页/研发页正常渲染（真实 bbmodel 无边框预览、三标签、材料进度、解锁/制造按钮态）；`docs/evidence/g4-phase4-warehouse.png`、`g4-phase4-research.png`。修复 `SceneSize.LARGE` 在 GUI scale 2 溢出（改 `MEDIUM`，G3 同类问题复现）。待补：HUD 四角与玩家召唤/制造/维修/断线重连的实时世界验证 || 2026-12-01 | G4 持久化重启/重连数据路径确定性验证：新增 `VehicleStoreTest#roundTripsAcrossRestart`（`VehicleStore.CODEC` 编码=世界保存 → 解码=服务器重启加载，实例 fuel/health/位置/旋转/状态/定义/owner 与玩家解锁/制造槽全部还原），`:flymetothemcoo-adapter-262:test` 通过。至此 G4 持久化收尾、G5 配置/schema/reload/分发、Phase 4 GUI 均有可复核证据 || 2026-12-01 | in-world E2E 实机（server+client 并发进服）：真实 GuiState GUI（`g4-phase4-live-empty.png`）、RCON 权威召唤 + `state` 骑行、HUD `Speed/Fuel/Health`（`g4-hud-live.png`）、`save-all flush` 后 `vehicles.dat` 282B 含 `bamboo_hopper/ACTIVE/instances/profiles/health`、重启日志 `Reconciled instance … to STORED (proxy missing)`、同 owner 重连 GUI 显示 `Bamboo Hopper 耐久100/100 燃料100/100 [STORED]`（`g4-phase4-persisted-stored.png`）；模型分发实测 `Loaded distributed .bbmodel …` + `config/flymetothemcoo/cache/*.bbmodel`；新增 `DefinitionLoaderMigrationTest`（v1→v2 加载、v9 拒绝）通过 || 2026-12-01 | GUI 动作全链路实机（走 `ClientGuiState.send` 同按钮网络链路，`GuiAutoPilot` 驱动，fresh owner CraftBot）：`[gui] Unlocked Bamboo Hopper`→`Submitted 64 x minecraft:bamboo`→`Submitted 16 x minecraft:string`→`Crafted Bamboo Hopper`（快捷栏剩 bamboo64/string16 佐证扣料）；`save-all` 后 `vehicles.dat` 282B→672B（制造实例持久化）；`[gui] Summoned Bamboo Hopper`（SUMMON 经 GuiRequest 非 RCON）；HUD 四角循环 `TOP_LEFT/TOP_RIGHT/BOTTOM_LEFT/BOTTOM_RIGHT`（`g4-hud-topleft/topright/bottomleft/bottomright.png`）；仓库页 `g4-phase4-crafted.png` 显示 [STORED] |

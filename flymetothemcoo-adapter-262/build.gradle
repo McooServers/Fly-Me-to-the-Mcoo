@@ -5,6 +5,12 @@ plugins {
 loom {
     splitEnvironmentSourceSets()
 
+    // Offline/CI escape hatch: point at a reachable 26.2 metadata JSON when piston-meta is blocked.
+    def customMetadataUrl = System.getenv('FLYME_MINECRAFT_METADATA')
+    if (customMetadataUrl) {
+        customMinecraftMetadata.set(customMetadataUrl)
+    }
+
     mods {
         'flymetothemcoo' {
             sourceSet sourceSets.main
@@ -19,17 +25,17 @@ dependencies {
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 
-    implementation "dev.hiore:hiore-adapter-262:26.44.52+26.2"
-    implementation "dev.hiore:hiore-components:26.44.52+26.2"
-    implementation "dev.hiore:hiore-core:26.44.52+26.2"
-    implementation "dev.hiore:hiore-layout:26.44.52+26.2"
-    implementation "dev.hiore:hiore-theme:26.44.52+26.2"
+    implementation "dev.hiore:hiore-adapter-262:26.45.52+26.2"
+    implementation "dev.hiore:hiore-components:26.45.52+26.2"
+    implementation "dev.hiore:hiore-core:26.45.52+26.2"
+    implementation "dev.hiore:hiore-layout:26.45.52+26.2"
+    implementation "dev.hiore:hiore-theme:26.45.52+26.2"
 
-    include "dev.hiore:hiore-adapter-262:26.44.52+26.2"
-    include "dev.hiore:hiore-components:26.44.52+26.2"
-    include "dev.hiore:hiore-core:26.44.52+26.2"
-    include "dev.hiore:hiore-layout:26.44.52+26.2"
-    include "dev.hiore:hiore-theme:26.44.52+26.2"
+    include "dev.hiore:hiore-adapter-262:26.45.52+26.2"
+    include "dev.hiore:hiore-components:26.45.52+26.2"
+    include "dev.hiore:hiore-core:26.45.52+26.2"
+    include "dev.hiore:hiore-layout:26.45.52+26.2"
+    include "dev.hiore:hiore-theme:26.45.52+26.2"
 
     implementation "org.mariuszgromada.math:MathParser.org-mXparser:5.2.1"
     include "org.mariuszgromada.math:MathParser.org-mXparser:5.2.1"
