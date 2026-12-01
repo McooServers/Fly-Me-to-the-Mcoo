@@ -17,7 +17,7 @@ A Fabric vehicle mod for **Minecraft Java Edition 26.2**. The server is authorit
 
 ## Current status
 
-Early development. The first milestone is the server/client skeleton and compatibility gate; vehicles are not yet playable.
+Playable in early form: server-authoritative flight, fuel/health, persistence & reconnect, a browser-style GUI (open with `/flymetothemcoo garage`), config-driven vehicle definitions with hot reload (`/flymetothemcoo reload`) and server-side model distribution. The project is moving toward a general, pack-driven vehicle platform.
 
 ## License
 

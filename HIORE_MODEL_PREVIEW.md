@@ -1,6 +1,6 @@
 # HiOre 3D 模型预览 — 契约与跨仓实施方案
 
-> 状态：Draft 0.1，2026-11-30。**仅定义契约与流程，未开始编码。**
+> 状态：**已实现（2026-12-01）**：HiOre `26.45.52+26.2` 已发布（含 `setChromeVisible(false)` 无边框预览），FlyMe 已接入 `OreModelPreview` + 自定义 PIP；本文件作为契约保留。
 > 关联：`REQUIREMENTS.md` FR-07 / D5，`FEASIBILITY.md` §4.5，`PLAN.md` Phase 0。
 > 目标：让 FlyMetotheMcoo 的 `.bbmodel` 能在 HiOre GUI 中 3D 预览，同时不把载具/模型代码塞进 HiOre。
 

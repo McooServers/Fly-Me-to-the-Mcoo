@@ -8,7 +8,7 @@
 
 ## 1. 项目定位与技术基线
 
-**定位**：Minecraft Java Edition **26.2**（Fabric）的双端载具 mod。服务端权威、客户端可选安装、全部交互在客户端 GUI（HiOre）。
+**定位**：Minecraft Java Edition **26.2**（Fabric）的**通用载具平台**（2026-12-01 起由"双端载具 mod"转型；当前代码为过渡版内置载具 `bamboo_hopper`/`biplane`，平台化规格见后续 `VEHICLE_PACK_SPEC.md`）。服务端权威、客户端可选安装、全部交互在客户端 GUI（HiOre）；各载具差异由"载具包"配置/模型驱动并热加载。
 
 | 项 | 值 | 说明 |
 | :--- | :--- | :--- |
@@ -115,7 +115,7 @@ flymetothemcoo-mod         → 资源、fabric.mod.json、打包
 - 状态变更/定时保存；禁止复制/丢失。
 - 启动时自愈“实例存在但实体丢失/实体存在但实例丢失”；记录诊断。
 - 每玩家同时仅 1 个 ACTIVE；召唤新载具自动收纳旧载具；空中默认拒绝。
-- Velocity 子服切换自动收纳，不跨服携带。
+- 目标部署为**单一生存服**，不做跨服/跨子服携带（D12 作废、G7 取消）；其他服务器仅供成员测试/创造/研究，不安装本 mod。
 
 ### 铁律十：故障隔离与可观测
 
@@ -140,7 +140,7 @@ flymetothemcoo-mod         → 资源、fabric.mod.json、打包
 - 发布产物包含 LICENSE/NOTICE/署名；README 含非官方免责声明。
 - `PLAN.md` 每阶段同步；`REQUIREMENTS.md`/`FEASIBILITY.md` 变更原地更新。
 - 模型/配置统一放 `config/flymetothemcoo/`；模型由服务端分发，客户端只缓存（D11）。
-- 目标部署 Velocity + Fabric 子服；payload/`canSend`/跨服需 Gate G7（D12）。
+- 部署为单一生存服；不做 Velocity 跨服（D12 作废、G7 取消）。载具包由服主在服务端手动投放，客户端缓存仅来自当前服务器。
 - D14 只用原版粒子；不注册自定义 `ParticleType`。
 - `README.md` 只写安装/使用/兼容/免责声明，不引用内部开发文档。
 
@@ -153,6 +153,7 @@ flymetothemcoo-mod         → 资源、fabric.mod.json、打包
 3. **Implement**：只改目标模块；跨层先改契约；同文件废弃逻辑当场删除。
 4. **Verify**：单测 + Gate 证据 + 实机截图/日志；失败不得跳过。
 5. **Sync**：更新 `PLAN.md`；需求/风险变化更新对应文档；协议/schema 变化记录版本；commit/push 到 GitHub；非平凡修复用 `alioth` 登记。
+6. **Docs（硬性 DoD）**：任何用户可见功能或设计决策变更，必须在**同一提交**内更新 `PLAN.md` 与相关 `REQUIREMENTS.md`/`FEASIBILITY.md`（决策变更标 superseded），否则视为未完成；“阶段”= **每个 Gate/里程碑**（Gx / Phase x），不是大 Phase。提交前必须跑 `./gradlew docsCheck`（pre-commit 亦会执行），失败不得提交。
 
 ---
 
@@ -176,6 +177,8 @@ flymetothemcoo-mod         → 资源、fabric.mod.json、打包
 - [ ] 已验证并 commit/push 到 GitHub（或记录网络阻塞原因）
 - [ ] 非平凡问题已在当次会话用 `alioth` 登记（现象/根因/修复/验证）
 - [ ] 没有在 README 引用内部文档
+- [ ] 已在同一提交更新 `PLAN.md` 与相关 `REQUIREMENTS.md`/`FEASIBILITY.md`（决策变更已标 superseded）
+- [ ] `./gradlew docsCheck` 通过（版本 / 过时词 / D 表 / Gate 证据 / 变更记录格式一致）
 
 ---
 
@@ -210,6 +213,7 @@ flymetothemcoo-mod         → 资源、fabric.mod.json、打包
 - 不得把未验证代码标为“完成”后推送；提交信息说明变更与验证结果。
 - 网络不可用时，先完成本地 commit，并在 `PLAN.md` 记录“已提交未推送”与原因；网络恢复后立即 push。
 - 文档与代码同仓同步；发布前必须确认远程包含最新 `PLAN.md` 与需求/契约文档。
+- 直接推送失败时立刻尝试使用SSH推送。
 
 ### 7.2 Alioth 经验登记（非平凡问题）
 
@@ -244,4 +248,4 @@ flymetothemcoo-mod         → 资源、fabric.mod.json、打包
 - 目标 Minecraft 跨年时：年份 +1、功能数 +1（移植本身计为一个功能），修复数保持不变。
 - 每个通过 Gate 的用户可见功能使功能数 +1；每个非平凡修复使修复数 +1。
 - 版本号写入 `gradle.properties` 的 `mod_version`，由 `fabric.mod.json` 的 `${version}` 展开；提交前核对 jar 名。
-- 当前基线：G1 原版兼容 + G2 代理可见性 + G3 模型/预览 + G3 收尾（`OreModelPreview` 真实模型预览、动画/LOD）计为 5 个功能，修复 4 个，版本 `26.5.4+26.2`。
+- 当前基线：G1 原版兼容 + G2 代理可见性 + G3 模型/预览 + G4 持久化/重连 + G5 配置/schema/分发 + Phase 4 浏览器式 GUI 计为 10 个功能、修复 5 个，版本 `26.10.5+26.2`（已提交并推送，见 `PLAN.md`）。

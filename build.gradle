@@ -42,3 +42,15 @@ subprojects {
         useJUnitPlatform()
     }
 }
+tasks.register('docsCheck', Exec) {
+    group = 'verification'
+    description = 'Validate development-doc consistency (version / stale terms / D-table / Gate evidence / changelog format).'
+    workingDir = rootProject.projectDir
+    commandLine 'python', 'tools/docs_check.py'
+}
+
+subprojects {
+    tasks.matching { it.name == 'check' }.configureEach {
+        dependsOn rootProject.tasks.named('docsCheck')
+    }
+}
