@@ -122,3 +122,14 @@ Submit-only mode (`-Dflymetothemcoo.autotest.submit`) for fresh owner `SlotBot`:
 submitted item `minecraft:bamboo` (craft slot) in addition to `bamboo_hopper`. This proves the
 "materials submitted, not yet crafted" intermediate craft-slot state persists to disk (the exact
 `PlayerProfile.craftSlots` payload), not only after a craft.
+## Repair end-to-end + runtime health sync (2026-12-01)
+- Added `VehicleRuntime.setHealth(...)`; `VehicleService.repair` now also syncs the live runtime motion
+  health (previously only the stored instance was updated, leaving the HUD stale), and a debug
+  `flymetothemcoo damage <amount>` command damages the owner's vehicle and pushes a fresh GuiState.
+- Live: RCON `give CraftBot minecraft:bamboo 16`; `execute as CraftBot at CraftBot run flymetothemcoo damage 50`
+  -> `Damaged flymetothemcoo:bamboo_hopper to 50`; client `[autotest] REPAIR bamboo_hopper health=50.0/100.0`
+  -> `[gui] Repaired Bamboo Hopper`. Repair consumes the repair material and restores health to max,
+  with GuiState pushed back to the client (`g4-phase4-research-live.png` shows the live research page:
+  post-craft materials at 0, Biplane unlocked, craft buttons disabled when materials missing).
+- Explicit craft-slot codec test: `CraftSlotPersistenceTest` asserts `PlayerProfile.craftSlots`
+  round-trips a submit-only (not-yet-crafted) state, removing the earlier substring ambiguity.

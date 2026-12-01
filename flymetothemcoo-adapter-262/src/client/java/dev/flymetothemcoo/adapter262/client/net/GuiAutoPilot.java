@@ -14,6 +14,7 @@ public final class GuiAutoPilot {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/autotest");
     private static final boolean CRAFT = Boolean.getBoolean("flymetothemcoo.autotest.craft");
     private static final boolean SUBMIT_ONLY = Boolean.getBoolean("flymetothemcoo.autotest.submit");
+    private static final boolean REPAIR = Boolean.getBoolean("flymetothemcoo.autotest.repair");
     private static final boolean SUMMON = Boolean.getBoolean("flymetothemcoo.autotest.summon");
     private static final int HUD_CYCLE = Integer.getInteger("flymetothemcoo.hud.cycle", 0);
     private static final VehicleHudState.Corner[] ORDER = {
@@ -35,6 +36,8 @@ public final class GuiAutoPilot {
         }
         if (CRAFT || SUBMIT_ONLY) {
             craftTick(client);
+        } else if (REPAIR) {
+            repairTick(client);
         } else if (SUMMON) {
             summonTick(client);
         }
@@ -92,6 +95,38 @@ public final class GuiAutoPilot {
                     }
                     stage = 5;
                     wait = 0;
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    private static void repairTick(Minecraft client) {
+        wait++;
+        switch (stage) {
+            case 0 -> {
+                if (wait > 40) {
+                    ClientGuiState.send(VehicleProtocol.ACTION_OPEN, "", "", "");
+                    LOGGER.info("[autotest] OPEN to fetch GuiState before repair");
+                    stage = 1;
+                    wait = 0;
+                }
+            }
+            case 1 -> {
+                GuiStatePayload state = ClientGuiState.latest();
+                if (state != null) {
+                    for (InstView inst : state.instances()) {
+                        if (inst.health() < inst.maxHealth()) {
+                            ClientGuiState.send(VehicleProtocol.ACTION_REPAIR, inst.defId(),
+                                    inst.instanceId(), "");
+                            LOGGER.info("[autotest] REPAIR {} health={}/{}", inst.defId(),
+                                    inst.health(), inst.maxHealth());
+                            stage = 2;
+                            wait = 0;
+                            break;
+                        }
+                    }
                 }
             }
             default -> {

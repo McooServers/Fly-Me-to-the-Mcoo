@@ -86,6 +86,10 @@ public final class ProxyEntityController {
                                                                                 "ticks"))))))))
                         .then(Commands.literal("state").executes(context ->
                                 reportState(context.getSource())))
+                        .then(Commands.literal("damage")
+                                .then(Commands.argument("amount", FloatArgumentType.floatArg(0.1f, 10000f))
+                                        .executes(context -> damage(context.getSource(),
+                                                FloatArgumentType.getFloat(context, "amount")))))
                         .then(Commands.literal("reload").executes(context ->
                                 reloadDefinitions(context.getSource())))));
 
@@ -287,6 +291,43 @@ public final class ProxyEntityController {
                 "speed=%.2f fuel=%.1f/%.1f health=%.1f/%.1f powered=%s pos=%.1f,%.1f,%.1f",
                 state.speed(), state.fuel(), state.maxFuel(), state.health(), state.maxHealth(),
                 state.powered(), state.x(), state.y(), state.z())), false);
+        return 1;
+    }
+
+    private static int damage(CommandSourceStack source, float amount) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        ServerLevel level = player.level();
+        MinecraftServer server = level.getServer();
+        VehicleStore store = server == null ? null : VehicleStoreManager.get(server);
+        if (store == null) {
+            source.sendFailure(Component.literal("No vehicle store."));
+            return 0;
+        }
+        var owned = store.ownedBy(player.getUUID());
+        if (owned.isEmpty()) {
+            source.sendFailure(Component.literal("No vehicle owned."));
+            return 0;
+        }
+        VehicleInstance instance = owned.get(0);
+        float next = Math.max(0f, instance.health() - amount);
+        instance.setHealth(next);
+        store.put(instance);
+        Entity proxy = VehicleRuntimeRegistry.findProxyByInstance(level, instance.instanceId());
+        if (proxy != null) {
+            VehicleRuntime runtime = VehicleRuntimeRegistry.find(proxy);
+            if (runtime != null) {
+                runtime.setHealth(next);
+            }
+        }
+        var state = VehicleService.process(player,
+                new dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiRequestPayload(0,
+                        dev.flymetothemcoo.adapter262.net.VehicleProtocol.ACTION_OPEN, "", "", ""));
+        if (net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(player,
+                dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload.TYPE)) {
+            net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(player, state);
+        }
+        source.sendSuccess(() -> Component.literal("Damaged " + instance.definitionId()
+                + " to " + Math.round(next)), true);
         return 1;
     }
 

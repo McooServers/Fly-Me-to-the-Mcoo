@@ -104,6 +104,12 @@ public final class VehicleRuntime {
         dirty = true;
     }
 
+    void setHealth(float amount) {
+        motion.setHealth(amount);
+        syncInstance();
+        dirty = true;
+    }
+
     VehicleState snapshot() {
         return motion.snapshot();
     }

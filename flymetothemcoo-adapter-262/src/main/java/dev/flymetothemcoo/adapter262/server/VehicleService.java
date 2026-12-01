@@ -210,6 +210,13 @@ public final class VehicleService {
             removeItem(player, item(requirement.item()), requirement.count());
         }
         instance.setHealth(definition.maxHealth());
+        Entity proxy = VehicleRuntimeRegistry.findProxyByInstance(player.level(), instance.instanceId());
+        if (proxy != null) {
+            VehicleRuntime runtime = VehicleRuntimeRegistry.find(proxy);
+            if (runtime != null) {
+                runtime.setHealth(definition.maxHealth());
+            }
+        }
         store.put(instance);
         store.setDirty();
         return "Repaired " + definition.displayName();
