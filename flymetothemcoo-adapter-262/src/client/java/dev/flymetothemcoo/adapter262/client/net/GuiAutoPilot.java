@@ -15,6 +15,7 @@ public final class GuiAutoPilot {
     private static final boolean CRAFT = Boolean.getBoolean("flymetothemcoo.autotest.craft");
     private static final boolean SUBMIT_ONLY = Boolean.getBoolean("flymetothemcoo.autotest.submit");
     private static final boolean REPAIR = Boolean.getBoolean("flymetothemcoo.autotest.repair");
+    private static final boolean WIDGET = Boolean.getBoolean("flymetothemcoo.autotest.widgetclick");
     private static final boolean SUMMON = Boolean.getBoolean("flymetothemcoo.autotest.summon");
     private static final int HUD_CYCLE = Integer.getInteger("flymetothemcoo.hud.cycle", 0);
     private static final VehicleHudState.Corner[] ORDER = {
@@ -38,6 +39,8 @@ public final class GuiAutoPilot {
             craftTick(client);
         } else if (REPAIR) {
             repairTick(client);
+        } else if (WIDGET) {
+            widgetTick(client);
         } else if (SUMMON) {
             summonTick(client);
         }
@@ -94,6 +97,41 @@ public final class GuiAutoPilot {
                         LOGGER.info("[autotest] opened garage, instances={}", state.instances().size());
                     }
                     stage = 5;
+                    wait = 0;
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    private static void widgetTick(Minecraft client) {
+        wait++;
+        switch (stage) {
+            case 0 -> {
+                if (wait > 40) {
+                    ClientGuiState.setTab(1);
+                    ClientGuiState.send(VehicleProtocol.ACTION_OPEN, "", "", "");
+                    LOGGER.info("[autotest] OPEN(research) for widget-click test");
+                    stage = 1;
+                    wait = 0;
+                }
+            }
+            case 1 -> {
+                GuiStatePayload state = ClientGuiState.latest();
+                if (state != null && wait > 10) {
+                    client.gui.setScreen(new VehicleGarageScreen(state, 1));
+                    LOGGER.info("[autotest] opened research garage for widget-click");
+                    stage = 2;
+                    wait = 0;
+                }
+            }
+            case 2 -> {
+                if (wait > 25) {
+                    VehicleGarageScreen screen = VehicleGarageScreen.last();
+                    boolean ok = screen != null && screen.clickButton(2);
+                    LOGGER.info("[autotest] widget pointer click button#2 (submit) ok={}", ok);
+                    stage = 3;
                     wait = 0;
                 }
             }

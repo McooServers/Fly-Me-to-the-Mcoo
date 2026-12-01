@@ -210,6 +210,7 @@ public final class VehicleService {
             removeItem(player, item(requirement.item()), requirement.count());
         }
         instance.setHealth(definition.maxHealth());
+        float repairedFrom = instance.health();
         Entity proxy = VehicleRuntimeRegistry.findProxyByInstance(player.level(), instance.instanceId());
         if (proxy != null) {
             VehicleRuntime runtime = VehicleRuntimeRegistry.find(proxy);
@@ -219,7 +220,8 @@ public final class VehicleService {
         }
         store.put(instance);
         store.setDirty();
-        return "Repaired " + definition.displayName();
+        return "Repaired " + definition.displayName() + " (health -> "
+                + Math.round(definition.maxHealth()) + "/" + Math.round(definition.maxHealth()) + ")";
     }
 
     private static String summon(ServerPlayer player, String instanceId) {

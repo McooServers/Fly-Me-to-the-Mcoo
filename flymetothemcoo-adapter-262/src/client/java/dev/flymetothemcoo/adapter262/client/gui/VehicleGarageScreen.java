@@ -59,6 +59,8 @@ public final class VehicleGarageScreen extends Screen {
                 new GuiStatePayload(0, 12, "演示数据（本地）", defs, instances), tab);
     }
 
+    private static volatile VehicleGarageScreen last;
+
     @Override
     protected void init() {
         if (host != null) {
@@ -66,6 +68,39 @@ public final class VehicleGarageScreen extends Screen {
         }
         host = HiOreHost.mount(this, buildScene(), new FlyMeModelPreviewRenderer());
         attach();
+        last = this;
+    }
+
+    public static VehicleGarageScreen last() {
+        return last;
+    }
+
+    public java.util.List<dev.hiore.components.OreButton> buttons() {
+        java.util.List<dev.hiore.components.OreButton> out = new ArrayList<>();
+        if (host == null) {
+            return out;
+        }
+        java.util.List<OreWidget> all = new ArrayList<>();
+        collect(host.scene().root(), all);
+        for (OreWidget widget : all) {
+            if (widget instanceof dev.hiore.components.OreButton button) {
+                out.add(button);
+            }
+        }
+        return out;
+    }
+
+    public boolean clickButton(int index) {
+        java.util.List<dev.hiore.components.OreButton> list = buttons();
+        if (index < 0 || index >= list.size()) {
+            return false;
+        }
+        dev.hiore.components.OreButton button = list.get(index);
+        float cx = button.bounds().x() + button.bounds().width() / 2f;
+        float cy = button.bounds().y() + button.bounds().height() / 2f;
+        boolean down = button.pointerDown(cx, cy);
+        boolean up = button.pointerUp(cx, cy);
+        return down && up;
     }
 
     private SceneModel buildScene() {
