@@ -1,7 +1,8 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.9（2026-12-02）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.10（2026-12-02）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
+> 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）、`GUI_DESIGN_MAPPING.md`（设计稿到 HiOre 布局映射，待即时设计稿到位后落档）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
 
 ---
@@ -45,7 +46,8 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 
 - 服务端资产统一存放在 `config/flymetothemcoo/`（PoC 过渡期为 `vehicles/<id>/`；平台化采用 **1 包 1 载具 `.zip`**，位于 `config/flymetothemcoo/packs/*.zip`，内含 `manifest`、`vehicle.json`、模型、动画与纹理，详规见 `VEHICLE_PACK_SPEC.md`）。
 - **仅允许服主在服务端手动投放载具包，禁止玩家在 GUI 中上传**（D16）；平台本体不内置第三方模型；客户端本地 `cache/` 仅缓存当前服务器下发的资产，不是事实源（D11）。
-- 载具包**必须显式声明**：`license`、`author`、载具类型（`AIR`/`GROUND`，直接决定使用哪套解析器与代理类型）、解锁经验、制造材料、维修材料、燃料（材料与燃料均支持单种或多种物品，但不可缺省）；其余所有差异项（模型、动画、速度、能耗、血量、绝对 Y 最大飞行高度、物理参数、各速度最大俯仰角、第一人称驾驶位/相机坐标、第三人称相机距离、碰撞箱等）均在载具包内配置，随开发持续梳理扩展。
+- **配置注释与协作友好**：`vehicle.json` 支持 **JSONC**（解析前通过自写状态机剥离 `//` 与 `/* */` 注释，字符串字面量内不动，不引入额外第三方依赖）；平台配套提供逐字段中文注释的 `vehicle.example.jsonc` 模板、`schema/vehicle.schema.json` 与 `VEHICLE_PACK_SPEC.md` 字段字典，便于协助者批量制作载具包。
+- 载具包**必须显式声明**：`license`、`author`、载具类型（`AIR`/`GROUND`，直接决定使用哪套解析器与代理类型）、解锁经验、制造材料、维修材料、燃料（材料与燃料均支持单种或多种物品，但不可缺省）；其余所有差异项（模型、动画、速度、能耗、血量、绝对 Y 最大飞行高度、物理参数、各速度最大俯仰角、第一人称驾驶位/相机坐标、第三人称相机距离、碰撞箱等）沿用 IA `VehicleData` 骨架并在载具包内配置（v1 保留 IA 武器/库存/升级字段兼容但不启用）。
 - `/flymetothemcoo reload` 重新扫描加载：**采用单包错误隔离 + 单包内部原子切换**（校验 zip 大小/面数/纹理尺寸/路径穿越与 schema 通过后再切换快照；单包失败保留该包旧快照或跳过，不影响其他正常载具）。
 - **删除载具包/定义并 reload 后，立即从 GUI 与世界清理对应实例、代理实体与制造槽，不返还材料**（D13）；正在驾驶的玩家先安全下机。
 - reload 后服务端向在线客户端同步新 `Manifest` 与变更资产，客户端无须重启即可刷新渲染与 GUI。
@@ -90,11 +92,13 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 4. **研发页**：左侧全部可用载具网格 + 搜索/过滤（平台化后支持按载具包筛选）；右侧无边框 3D 预览，未解锁显示经验解锁按钮，已解锁显示逐项材料提交格与制造按钮。
 5. **设置页**：HUD 四角位置与开关、打开 GUI 快捷键、协议版本、客户端缓存与诊断信息。
 
-约束：最小 320×240 逻辑像素；沿用 HiOre 视觉 Token；跨仓 3D 预览契约与许可边界见 `HIORE_MODEL_PREVIEW.md`。
+约束与布局模型：
+- 不打开原版容器 GUI；最小 320×240 逻辑像素；沿用 HiOre 视觉 Token；跨仓 3D 预览契约与许可边界见 `HIORE_MODEL_PREVIEW.md`。
+- **布局重构方案（平台化正式 GUI）**：当前 PoC 采用 HiOre `SceneBuilder` 纯流式 `row`/`column` 布局仅验证了网络裁决与 PIP 渲染管线，存在组件/文字堆叠与列内按钮 `bounds().width()==0` 缺陷，视觉不可用。正式平台 GUI 将由用户即时设计导出的 **SVG（主）+ PNG（@2x 对照）** 驱动，采用 **“设计基准坐标系（`baseW×baseH`）+ 外层等比自适应（FittedBox 居中）+ 内层弹性约束 / 小屏滚动”** 三层布局模型；具体坐标映射与 HiOre 需补充的最小布局原语（如基准容器 fit 缩放与约束原语）待设计稿到位后在 `GUI_DESIGN_MAPPING.md` 敲定。
 
 ### FR-08 操控、物理、动画、相机、燃料与 HUD
 
-- **能搬尽搬 Immersive Aircraft（D15）**：物理（`AircraftEntity` / `EngineVehicle` / `VehicleStat`）、动画（`BBAnimationVariables` + mXparser 物理变量表达式，还原不同速度/工况下的动画表现而非硬编码切段）、相机（`MouseFlight` / `VehicleCameraTransform` / `CameraMixin`）均直接移植复用 IA 26.2 成熟实现，避免重复造轮子。
+- **能搬尽搬 Immersive Aircraft（D15）**：**整体废弃 PoC 自造的 `VehicleMotion` / `VehicleProfile`**，以侧挂控制器（`VehicleSimulation`）直接移植复用 IA 26.2 成熟实现——物理（`AircraftEntity` / `EngineVehicle` / `VehicleStat`）、动画（`BBAnimationVariables` + mXparser 物理变量表达式，还原不同速度/工况动画而非硬编码切段）、相机与操控（**`MouseFlight` 鼠标转向飞行 + 自由视角**、`VehicleCameraTransform`、`CameraMixin`），避免重复造轮子。
 - 服务端权威模拟；客户端按 ≤ 20 Hz 发送油门、俯仰、偏航、刹车与单调 `seq`；单驾驶员（D3）。
 - **燃料系统**：载具包必须显式声明燃料配置（支持单种或多种物品，默认沿用 26.2 原版熔炉燃料 `FuelValues`），容量与消耗率由载具包配置，在 GUI 中加注（D4）。
 - 燃料耗尽或血量归零时失去动力：飞行载具滑行降落且无法起飞，地面载具滑行停稳。
@@ -107,7 +111,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 
 - 代理实体：AIR 为幼年 `minecraft:happy_ghast` + 红色发光；GROUND 为 `minecraft:minecart` + 黄色发光（D3）。
 - 代理实体必须无 AI、无重力、静音、无敌、持久化、`noPhysics`，仅承载 1 名驾驶员且拦截非 owner 及原版骑乘/喂养/拴绳/繁殖交互。
-- **统一碰撞箱（D17）**：识别载具包声明的碰撞箱（复用 IA `BoundingBoxDescriptor`）并直接反映/映射到原版代理实体之上，避免未装客户端视角中碰撞箱不一致导致误放方块将载具卡入方块掉血，同时减少服务端额外碰撞计算、优化性能。无 mod 客户端看到“原版代理实体 + 映射后的统一碰撞箱”。
+- **统一碰撞箱（D17）**：识别载具包声明的碰撞箱（复用 IA `BoundingBoxDescriptor`）并通过 Mixin 直接覆写/映射到原版代理实体的 `dimensions`/`AABB`（统一 `HappyGhast` 与 `Minecart` 控制器接口），减少服务端额外碰撞计算，并需结合原版同步机制（如 `LivingEntity` 的 `scale` 属性等）实测对齐未装客户端视角碰撞表现，防止误放方块将载具卡入方块掉血。无 mod 客户端看到“原版代理实体 + 映射后的统一碰撞箱”。
 - 装 mod 客户端识别代理实体并隐藏原版模型，改为渲染对应载具定义的 `.bbmodel`（**不得按代理实体类型硬编码单一模型**）；驾驶员仍由原版玩家渲染。
 - **定义标识同步**：原版 scoreboard tags 不会同步给客户端，服务端仅在内部用 tags/UUID 关联实例；客户端必须通过原版同步元数据或轻量网络映射获取每个代理实体对应的载具定义 ID。
 
@@ -174,7 +178,9 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 
 **平台化 schema v3 演进方向（待 `VEHICLE_PACK_SPEC.md` 冻结）**：
 - 采用 **1 包 1 载具 `.zip`**（`packs/*.zip`），解除 `id` 命名空间固定 `flymetothemcoo` 的限制，改为 `<pack_id>:<vehicle_id>`；
-- 包清单（`manifest.json` / `pack.json`）必含 `license`、`author`、包格式版本与载具类型（`AIR`/`GROUND`，决定解析器）；
+- **沿用 IA `VehicleData` 字段骨架**（`properties`/`passengerPositions`/`boundingBoxes`/`trails`，v1 保留 `inventorySlots`/`weaponMounts` 等字段兼容但不启用），同时叠加平台扩展字段，并复刻 `VehicleData` 的 `FriendlyByteBuf` 编解码范式用于服务端分发；
+- **支持 JSONC 中文注释**（加载前剥离 `//` 与 `/* */`），配套 `vehicle.example.jsonc` 注释模板与 `schema/vehicle.schema.json`；
+- 包清单（`manifest.json`）必含 `license`、`author`、包格式版本与载具类型（`AIR`/`GROUND`，决定解析器）；
 - 必含解锁经验、制造材料、维修材料与燃料声明（支持单种或多种物品，支持物品 ID 与 `#tag`）；
 - 新增**绝对 Y 最大飞行高度**、**第一人称驾驶位/相机坐标**、**第三人称相机距离**、统一碰撞箱定义与外置多纹理/物理变量动画配置。
 
@@ -255,3 +261,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-01 | 0.7 | 作废 D12（改为单一生存服、取消跨服）；明确转型为“通用载具平台（载具包驱动）”长期定位 |
 | 2026-12-02 | 0.8 | 明确两阶段范围（PoC 技术验证收尾 → 平台化一期）；修正协议 v2/v3 对照、FR-09 代理同步表述与平台化命名空间演进；统一本文件为唯一需求与 D 表事实源 |
 | 2026-12-02 | 0.9 | 补齐平台化核心决策 D15–D17：能搬尽搬 IA 不重造轮子、1 包 1 载具 `.zip`（仅服务端手动投放/不内置第三方模型/`license+author`/五版本独立）、统一代理碰撞箱、绝对 Y 最大高度与自定义第一/第三人称相机 |
+| 2026-12-02 | 0.10 | 同步昨晚架构决策细节：配置支持 JSONC 中文注释 + IA `VehicleData` 字段骨架（保留武器/库存/升级兼容）；整体废弃自造物理并引入 `MouseFlight`；明确 PoC 流式 GUI 不可用，正式 GUI 改为即时设计 SVG+@2x PNG 驱动的“基准坐标系+外层等比自适应+内层弹性/滚动”模型（后续落 `GUI_DESIGN_MAPPING.md`） |

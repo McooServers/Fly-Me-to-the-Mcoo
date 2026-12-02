@@ -29,9 +29,11 @@ ARCHIVED_DOCS = [
 ]
 PLANNED_OR_EXTERNAL_MD = {
     "VEHICLE_PACK_SPEC.md",
+    "GUI_DESIGN_MAPPING.md",
     "ARCHITECTURE_INDEX.md",
     "DESIGN_SYSTEM.md",
 }
+PLANNED_EVIDENCE_RE = re.compile(r"^docs/evidence/T\d+.*\.md$")
 errors = []
 
 
@@ -115,7 +117,7 @@ for fn in ACTIVE_DOCS:
 readme_text = read("README.md")
 INTERNAL_REFS = re.compile(
     r"AGENTS\.md|PLAN\.md|REQUIREMENTS\.md|FEASIBILITY\.md|HIORE_MODEL_PREVIEW\.md|"
-    r"HIORE_3D_PREVIEW_REQUIREMENTS\.md|VEHICLE_PACK_SPEC\.md|Phase\s*\d"
+    r"HIORE_3D_PREVIEW_REQUIREMENTS\.md|VEHICLE_PACK_SPEC\.md|GUI_DESIGN_MAPPING\.md|Phase\s*\d"
 )
 for i, line in enumerate(readme_text.splitlines(), 1):
     if INTERNAL_REFS.search(line):
@@ -128,7 +130,7 @@ for fn in ACTIVE_DOCS:
         if line.strip().startswith("| 2026-"):
             continue
         for ref in MD_REF.findall(line):
-            if ref in PLANNED_OR_EXTERNAL_MD:
+            if ref in PLANNED_OR_EXTERNAL_MD or PLANNED_EVIDENCE_RE.match(ref):
                 continue
             if not (ROOT / ref).is_file():
                 errors.append(f"{fn}:{i}: 引用了不存在的本地文档 `{ref}`")

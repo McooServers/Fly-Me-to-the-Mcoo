@@ -12,10 +12,12 @@
 
 - **日期**：2026-12-02
 - **当前版本**：`26.10.5+26.2`（唯一事实源：`gradle.properties`；HiOre 依赖 `26.45.52+26.2`）
-- **当前阶段**：**Stage 0 — 前期技术验证（PoC）收尾（Active）**
-- **定位策略**：现有代码作为**前期技术验证原型**，已证实核心创意与 26.2 技术路径可行（G1–G5 与浏览器 GUI 主链路均有实机证据）；补完剩余 5 项关键技术验证（**T1–T5**）后，即**全面转向通用载具平台（1 包 1 载具 `.zip` 驱动、能搬尽搬 Immersive Aircraft）正式开发**。
-- **同步状态**：已推送至 `origin/main`（SSH）并接入 Alioth 项目中枢（`flymetothemcoo`）。
-- **下一步**：依次收尾 Stage 0 剩余技术验证 **T1 → T2 → T3 → T4（G6）→ T5**，然后进入 **Phase 1：冻结 `VEHICLE_PACK_SPEC.md`**。
+- **当前阶段**：**Stage 0.2 — 前期技术验证（PoC）收尾（Active）**
+- **定位策略**：现有代码作为**前期技术验证原型**，已证实核心创意与 26.2 关键链路可行（G1–G5 均有实机证据）；补完剩余 5 项不依赖 UI 设计稿的后端/渲染/IA 移植技术验证（**T1–T5**）后，即冻结原型并全面转向**通用载具平台（1 包 1 载具 `.zip` 驱动、能搬尽搬 Immersive Aircraft）**正式开发。
+- **并行边界（与 UI 设计稿解耦）**：
+  - **现在即可换新对话直接推进**：`Stage 0.2` 的 **T1 → T2 → T3 → T4（G6）→ T5**，以及 `Phase 1` 中的 **`VEHICLE_PACK_SPEC.md`**（载具包格式、JSONC 注释模板与 IA 移植对照表）。
+  - **等待用户即时设计稿（SVG + @2x PNG + `baseW×baseH`）后推进**：`GUI_DESIGN_MAPPING.md`、共同敲定 HiOre 需补充的布局原语（基准容器等比 fit 缩放 / 约束原语）供作者统一开发发版，以及 `Phase 4` 正式 GUI 重构。
+- **同步状态**：已推送至 `origin/main`（SSH）并同步至 Alioth 项目中枢（`flymetothemcoo`）。
 
 ---
 
@@ -23,47 +25,90 @@
 
 ### 前期技术验证（PoC）
 - [x] **Stage 0.1 — 前期调研与需求冻结**：IA 1.21.1/26.2 分支、HiOre、MC 26.2/Fabric API 核对，D1–D17 确认（2026-11-30 ~ 2026-12-02）。
-- [ ] **Stage 0.2 — 技术验证（Active）**：G1–G5 核心原型已通过；待补完面向平台化的 5 项剩余技术验证（T1–T5），随后冻结原型代码。
+- [ ] **Stage 0.2 — 技术验证收尾（Active，无需 UI 设计稿）**：G1–G5 核心原型已通过；待按下方 §3.2 展开清单补完 **T1–T5**，随后冻结原型代码。
 
 ### 通用载具平台化开发（PoC 退出后全面启动）
-- [ ] **Phase 1 — 平台规格冻结**：落档 `VEHICLE_PACK_SPEC.md`（**1 包 1 载具 `.zip`**、`packs/*.zip`、`<pack_id>:<vehicle_id>`、仅服主手动投放、`license`/`author` 与必填经济/燃料/类型声明、绝对 Y 最大高度、自定义第一/第三人称相机、统一碰撞箱、五版本独立、schema v3 / 协议 v3）。
-- [ ] **Phase 2 — 载具包引擎与资产分发层**：`.zip` 安全校验/单包隔离原子热加载、D13 删除清理、`.bbmodel`+外置纹理按 SHA-256 真差量分片与当前服务器隔离缓存。
-- [ ] **Phase 3 — 完整移植 IA 核心（物理 / 动画 / 相机 / 统一碰撞箱）与多模型渲染**：贯彻能搬尽搬 IA 26.2（`AircraftEntity`/`EngineVehicle`/`VehicleStat`、`BBAnimationVariables`+mXparser、`MouseFlight`/`VehicleCameraTransform`/`CameraMixin`、`BoundingBoxDescriptor` 映射代理碰撞箱），动态 `entity ↔ definitionId` 绑定与伤害映射。
-- [ ] **Phase 4 — 平台级机库 GUI、经济与安全收口**：多包筛选、研发/制造/维修/燃料/召唤/收纳、销毁 10s/二步确认服务端 token、限频防重放与 OP 管理命令。
+- [ ] **Phase 1 — 平台规格冻结**：落档 `VEHICLE_PACK_SPEC.md`（1 包 1 载具 `.zip`、JSONC 注释 + IA `VehicleData` 骨架、`<pack_id>:<vehicle_id>`、五版本独立、schema v3 / 协议 v3、IA 类映射表）；待设计稿到位后同步落档 `GUI_DESIGN_MAPPING.md` 并敲定 HiOre 布局原语扩展清单。
+- [ ] **Phase 2 — 载具包引擎与资产分发层**：JSONC 剥离解析、`.zip` 安全校验/单包隔离原子热加载、D13 删除清理、`.bbmodel`+外置纹理按 SHA-256 真差量分片与当前服务器隔离缓存。
+- [ ] **Phase 3 — 完整移植 IA 核心（替换自造物理）与多模型渲染**：彻底废弃 PoC 自造 `VehicleMotion`/`VehicleProfile`，以侧挂控制器完整移植 IA 26.2 `AircraftEntity`/`EngineVehicle`/`VehicleStat`、`BBAnimationVariables`+mXparser、`MouseFlight`/`VehicleCameraTransform`/`CameraMixin`、`BoundingBoxDescriptor` 统一代理碰撞箱，以及动态 `entity ↔ definitionId` 渲染。
+- [ ] **Phase 4 — 平台级机库 GUI、经济与安全收口**：待 HiOre 补充布局原语并按即时设计稿 1:1 复刻（基准坐标系 + 外层等比 fit + 内层弹性/滚动）；补齐多包筛选、销毁 10s/二步确认服务端 token、请求限频防重放与 OP 管理命令。
 - [ ] **Phase 5 — 兼容压测与正式发布**：原版+装 mod 混服稳定性、Sodium/Iris 复验、剥离开发测试钩子、100 实例/带宽最终验收、平台不内置第三方模型与 GPL/LGPL 合规发布。
-- [ ] **Phase 6 — 生态扩展**：`GROUND` 地面载具解析器与操控物理、独立示例载具包。
+- [ ] **Phase 6 — 生态扩展**：`GROUND` 地面载具解析器与操控物理、独立示例载具包与 `vehicle.example.jsonc` / `schema/vehicle.schema.json`。
 
 ---
 
-## 3. Active 阶段：Stage 0.2 — 前期技术验证收尾
+## 3. Active 阶段：Stage 0.2 — 前期技术验证收尾（可换对话直接执行）
 
-### 3.1 已完成的核心技术验证（G1–G5 + 原型 GUI）
+### 3.1 已完成的核心技术验证（G1–G5）
 
-| ID | 验证项 | 状态 | 可复核证据与结论 |
+| ID | 验证项 | 状态 | 可复核证据与真实结论 |
 | :--- | :--- | :--- | :--- |
 | G1 | 空 mod 服务端 + 原版 26.2 客户端进服 | done | `docs/evidence/G1-server-start.log`、`G1-build.txt`；零同步 registry 污染，原版客户端正常登录游玩 |
-| G2 | 代理实体 + 单驾驶员 + owner-only + 红/黄发光 | done | `docs/evidence/G2-proxy.md`；幼年快乐恶魂（红）/矿车（黄）隔离、NBT 锁定与服务端 `UseEntityCallback` 校验通过（聚焦态手动右键留待复验） |
+| G2 | 代理实体 + 单驾驶员 + owner-only + 红/黄发光 | done | `docs/evidence/G2-proxy.md`；幼年快乐恶魂（红）/矿车（黄）隔离、NBT 锁定与服务端 `UseEntityCallback` 校验通过 |
 | G3 | `.bbmodel` 世界渲染 + HiOre `OreModelPreview` PIP + Sodium/Iris | done | `docs/evidence/G3-render.md`；HiOre `26.45.52+26.2` 落地 `OreModelPreview` + `setChromeVisible(false)`；Sodium 0.9.2 + Iris 1.11.4、mXparser 动画与 48 格 LOD 实机通过 |
-| G4 | 服务端权威物理 + 燃料/耐久 + 四角 HUD + SavedData 持久化/自愈 | done | `docs/evidence/G4-G5-phase4.md`；20 Hz 输入、燃料滑行、HUD 四角像素/OCR 量化、`vehicles.dat` 重启自愈与 `VehicleStoreTest`/`CraftSlotPersistenceTest` 通过 |
-| G5-PoC | 配置读取/schema 迁移 + 浏览器式 GUI 主链路 + 模型字节下发原型 | done | `docs/evidence/G4-G5-phase4.md`；v1→v2 迁移测试、浏览器三页 GUI 实机截图、真实按钮激活、研发/提交/制造/维修/召唤全链路与 `ModelDataPayload` 落盘原型通过 |
+| G4 | 服务端权威物理原型 + 燃料/耐久 + 四角 HUD + SavedData 持久化/自愈 | done | `docs/evidence/G4-G5-phase4.md`；20 Hz 输入、燃料滑行、HUD 四角像素/OCR 量化、`vehicles.dat` 重启自愈与单测通过（注：自造物理原型将在平台期整体替换为 IA 26.2 移植） |
+| G5-PoC | 配置迁移 + 服务端裁决 GUI 网络链路 + 模型字节下发原型 | done | `docs/evidence/G4-G5-phase4.md`；v1→v2 迁移、研发/制造/维修/召唤服务端裁决网络链路与 `ModelDataPayload` 落盘原型通过（注：PoC 流式 GUI 布局不可用，仅算管线验证，正式 GUI 待设计稿重构） |
 
-### 3.2 转向平台化前必须补完的剩余技术验证（T1–T5）
+### 3.2 剩余 5 项技术验证任务卡（无需 UI 设计稿，可直接按卡开工）
 
-> 目标：只验证**决定平台架构是否成立**的关键技术细节；业务打磨项（销毁 10s token、完整 OP 管理命令/限频、多包筛选 UI 等）不在原型上返工，留待 Phase 2–4 按平台架构一次性实现。
+> **执行原则**：每项只验证**决定平台架构是否无坑落地**的技术难点，验证完立刻留证到 `docs/evidence/` 并提交推送；不要在原型上过度打磨业务细节（如完整 OP 命令、销毁倒计时、旧流式 GUI 调样式）。
+> **推荐推进顺序**：`T1` → `T2` → `T3`（技术风险最高，亦可前置）→ `T4（G6）` → `T5`。
 
-| ID | 剩余技术验证项 | 状态 | 为什么必须先验 / 通过标准 |
-| :--- | :--- | :--- | :--- |
-| **T1** | 单代理类型多模型动态渲染绑定 | pending | 当前 `FlyMeToTheMcooClient` 按 `HAPPY_GHAST`/`MINECART` 硬绑两个模型；须验证服务端同步 `entityId ↔ definitionId` 后，同一 `HappyGhast` 代理在世界中能同时渲染多种不同载具模型（如同时显示 `bamboo_hopper` 与 `biplane`），且客户端零硬编码 |
-| **T2** | 1 包 1 载具 `.zip` 磁盘资产（含外置 `.png` 纹理）真差量分发 + 单包隔离热加载 + D13 清理 | pending | 当前模型字节仍从 jar `/assets/` 读取且每次开 GUI 全量发包；须验证从 `config/flymetothemcoo/packs/*.zip` 磁盘解析 `.bbmodel`+外置纹理、客户端 hash 协商仅下发缺失/变更资产、单包损坏隔离并保留旧快照、删除包 `reload` 后立即清理代理实体/实例/制造槽 |
-| **T3** | IA 核心移植验证（统一代理实体碰撞箱 + 自定义第一/第三人称相机 + 物理变量动画） | pending | 须在平台化前实测验证两项高风险点：（1）载具包碰撞箱（`BoundingBoxDescriptor`）直接映射到原版代理实体（Mixin 覆写尺寸 + 验证原版客户端侧碰撞/方块放置一致性，确认不出现原版视角不一致导致卡方块掉血）；（2）IA 26.2 `MouseFlight`/`VehicleCameraTransform`/`CameraMixin` 与自定义第一人称驾驶位/第三人称距离在代理实体上可正常工作且不破坏原版视角 |
-| **T4（G6）** | 双端打包、HiOre 服务端隔离与 GPL/LGPL 合规 | pending | 当前 `fabric.mod.json` 通用依赖 `hiore` 且 `build.gradle` 内嵌 HiOre，与 `NOTICE`“独立分发”声明及 client-only 边界冲突；须定案双端打包策略并实测**纯专用服务器**与**客户端**均可无错加载、原版客户端可进服、许可证与 `NOTICE` 严格一致 |
-| **T5** | 服务端 tick 与资产同步带宽基线实测 | pending | 当前性能与带宽数据仍为估算；须对 100 实例实测服务端 tick 耗时，以及首次/差量模型与纹理同步字节数，记录到 `docs/evidence/` 作为平台化性能基线 |
+#### T1：单代理类型多模型动态渲染绑定（`pending`）
+- **核心问题**：当前 `FlyMeToTheMcooClient` 将 `HAPPY_GHAST` 写死为 `bamboo_hopper.bbmodel`、`MINECART` 写死为 `biplane.bbmodel`，装 mod 客户端召唤同属 `AIR` 代理的 `biplane` 会渲染成错模型。
+- **涉及位置**：`ProxyEntityController.java`、`VehicleProtocol.java`、`FlyMeToTheMcooClient.java`、`ProxyModelRenderer.java`、`ClientModelCache.java`。
+- **验证切口**：
+  1. 设计并实现服务端 → 装 mod 客户端的轻量 `entityId ↔ definitionId` 同步（如实体进入追踪/召唤时下发映射 payload + 实体移除时清理，不依赖不同步的 scoreboard tags，也不污染原版客户端）；
+  2. 改造 `ProxyModelRenderer`，渲染时按同步的 `definitionId` 动态查询 `ClientModelCache` / `BBModelLoader` 加载对应模型（未收到映射或模型未就绪时安全回退原版代理实体）；移除 `FlyMeToTheMcooClient` 中的双模型硬编码；
+  3. 保持 `ServerPlayNetworking.canSend` 隔离，确保未装 mod 原版客户端完全不受影响。
+- **通过标准与证据（`docs/evidence/T1-dynamic-model.md`）**：
+  - 同一世界中**同时存在**两辆同用 `HappyGhast` 代理的不同 `AIR` 载具（`bamboo_hopper` + `biplane`）；
+  - 装 mod 客户端截图中两辆分别渲染正确模型且原版恶魂隐藏；原版客户端仅见两只幼年快乐恶魂 + 红色发光且零报错；新增单元测试覆盖映射增删与回退逻辑。
 
-### 3.3 退出 Stage 0（进入平台化）的条件
+#### T2：1 包 1 载具 `.zip` 磁盘资产（含外置 `.png`）真差量分发 + 单包隔离热加载 + D13 清理（`pending`）
+- **核心问题**：当前 `VehicleService` 仍从 jar 内 `/assets/` 读模型且每次开 GUI 全量发 `.bbmodel`（不发外置 `.png` 纹理）；`reload` 未实现单包损坏保留旧快照与 D13 删除清理。
+- **涉及位置**：`DefinitionLoader.java`、`DefinitionManager.java`、`VehicleService.java`、`VehicleProtocol.java`、`ClientModelCache.java`、`ProxyEntityController.java`、`BBTexture.java`。
+- **验证切口**：
+  1. 在 `config/flymetothemcoo/packs/` 下验证读取 **1 包 1 载具 `.zip`**（支持 JSONC 注释剥离状态机 + 安全校验：拒绝 `..`/绝对路径/超限体积，强校验 `license`/`author`/类型/经验/材料/燃料）；
+  2. 实现单包隔离热加载：损坏包跳过或保留该包旧快照，正常包原子生效；
+  3. 服务端按文件 SHA-256 计算 `.bbmodel` + 外置 `.png` 摘要，新增最小 `Hello`（客户端上报已有 hash 集合）→ 服务端仅差量下发缺失/变更字节并按 tick 限速；客户端注册动态纹理（`DynamicTexture`）而非写死 jar 资源路径；
+  4. 实现 D13：从 `packs/` 删除某载具包并 `/flymetothemcoo reload` 后，立即让驾驶员安全下机、移除世界代理实体、清理 `VehicleStore` 实例与玩家制造槽并通知客户端清理缓存与刷新状态。
+- **通过标准与证据（`docs/evidence/T2-pack-sync-reload.md`）**：
+  - 首次进服从磁盘 `.zip` 下发 `.bbmodel` + 外置 `.png` 并成功渲染；二次重连抓日志确认**发送 0 字节资产**（纯 hash 命中）；修改单包 `reload` 仅下发变更包；投放损坏 `.zip` `reload` 报错隔离且原载具不受影响；删除包 `reload` 后世界实体/存档/制造槽立即清空；配路径穿越、JSONC 剥离、单包隔离与 D13 清理单测。
 
-1. T1–T5 全部通过并在 `docs/evidence/` 留存可复核日志/截图/数据；
+#### T3：IA 26.2 核心移植验证（统一代理碰撞箱 + 侧挂物理/动画 + `MouseFlight` 与自定义相机）（`pending`）
+- **核心问题**：验证“能搬尽搬 IA 26.2”最核心的 3 处解耦风险——不注册自定义 `EntityType` 时，IA 物理、相机与统一碰撞箱能否无缝嫁接到原版 `HappyGhast` / `Minecart` 代理实体上。
+- **IA 源码参考**：本地 `.research/ia-262-src/` 中的 `AircraftEntity`、`EngineVehicle`、`VehicleStat`、`BBAnimationVariables`、`MouseFlight`、`VehicleCameraTransform`、`CameraMixin`、`CameraAccessorMixin`、`BoundingBoxDescriptor`、`VehicleEntity`。
+- **验证切口**：
+  1. **统一碰撞箱映射（重点排查原版客户端同步边界）**：通过 Mixin 覆写代理实体的 `getDimensions` / `AABB` 以匹配载具包 `BoundingBoxDescriptor`（同时抽象 `HappyGhast` 与 `Minecart` 统一控制器接口）；**必须实机双端核实**：原版未装 mod 客户端不运行我方 Mixin，需测试结合原版 `EntityAttributes.SCALE`（`HappyGhast`）同步后，原版玩家在载具周围放置方块时的实际命中盒表现与限制，并在证据文档中给出明确工程结论；
+  2. **侧挂物理与 mXparser 动画变量**：以侧挂控制器（`VehicleSimulation`）移植 IA `AircraftEntity`/`EngineVehicle` 核心步进（替换自造 `VehicleMotion` 试跑一个完整起飞→巡航→滑翔→降落闭环，验证绝对 Y 最大高度限制），并打通 `BBAnimationVariables` 实时喂值（`engine_rotation`、`pressing_interpolated_*`、`velocity_*`）；
+  3. **相机与 `MouseFlight`**：移植 `CameraMixin` / `VehicleCameraTransform` / `MouseFlight`，验证在代理实体上读取载具包自定义**第一人称驾驶位/相机坐标**与**第三人称相机距离**生效，下机后原版视角完全恢复无残留。
+- **通过标准与证据（`docs/evidence/T3-ia-port-hitbox-camera.md`）**：
+  - 实机验证记录与截图：自定义第一/第三人称相机切换与偏移、速度/引擎变量驱动螺旋桨与舵面动画、绝对 Y 限高生效、双端碰撞箱（含原版客户端在旁放方块实测结论）及零 registry 污染确认。
+
+#### T4（G6）：双端打包、HiOre 服务端隔离与 GPL/LGPL 合规验证（`pending`）
+- **核心问题**：当前 `fabric.mod.json` 写死通用 `"depends": { "hiore": "*" }` 且 `adapter-262/build.gradle` 用 `include` 内嵌了 HiOre 5 个 jar，与 `NOTICE`“HiOre is distributed as a separate dependency”声明及 HiOre client-only 定位冲突；同时生产包中混有 `GuiAutoPilot` / `demo` 测试钩子。
+- **涉及位置**：`flymetothemcoo-adapter-262/src/main/resources/fabric.mod.json`、`flymetothemcoo-adapter-262/build.gradle`、`NOTICE`、`LICENSE`、`README.md`、`FlyMeToTheMcooClient.java`。
+- **验证切口**：
+  1. 拍板并统一打包策略（建议核实 HiOre 的 `environment` 声明：服务端不应强依赖 client-only 的 HiOre，或者通过独立依赖/合规 Jar-in-Jar 附带 HiOre LICENSE+NOTICE 实现与 `NOTICE`、`fabric.mod.json` 完全一致）；
+  2. 隔离或门控开发测试钩子（`GuiAutoPilot`、`flymetothemcoo.garage.demo` 等不默认对玩家生效）；
+  3. 用打出的最终 `standaloneJar` 在**干净的专用服务器**（仅 Fabric Loader + Fabric API + 本 mod）和**客户端**分别实机启动，并用**原版 26.2 客户端**进服验证。
+- **通过标准与证据（`docs/evidence/T4-G6-packaging.md`）**：
+  - 专用服务器无 HiOre/客户端类加载错误启动、原版 26.2 客户端正常进服游玩、装 mod 客户端正常加载 GUI/渲染；jar 内 `LICENSE` / `NOTICE` / 署名与 `fabric.mod.json` 严格自洽。
+
+#### T5：100 实例服务端 tick 与资产分发带宽基线实测（`pending`）
+- **核心问题**：`AGENTS.md` 铁律十一要求 100 实例稳态 < 1 ms/tick 及带宽可复核实测，目前全为估算。
+- **验证切口**：
+  1. 编写可复现的压测命令或基准测试：在服务端生成 100 个活跃/托管载具实例（跑完 T3 的 IA 侧挂物理步进），采样连续 200+ ticks 的平均/P95/P99 tick 耗时；
+  2. 在 T2 真差量分发链路上统计单客户端首次同步（`.bbmodel` + `.png` 原始与压缩字节）与二次重连差量同步的真实收发字节数。
+- **通过标准与证据（`docs/evidence/T5-perf-bandwidth.md`）**：
+  - 产出含测试环境（CPU/JVM/MC 版本）、复现步骤、平均/P95 tick 耗时与真实带宽记录的基准报告，确认满足或记录需在平台期优化的具体瓶颈。
+
+### 3.3 退出 Stage 0（全面转向平台化开发）的条件
+
+1. **T1–T5** 全部通过并在 `docs/evidence/` 留存可复核证据；
 2. 无阻碍载具包平台的未知 MC 26.2 / Fabric / HiOre / IA 移植技术盲区；
-3. 随后冻结当前原型实现，启动 **Phase 1（编写并冻结 `VEHICLE_PACK_SPEC.md`）**。
+3. 冻结当前原型实现，进入 **Phase 1**：先落档 `VEHICLE_PACK_SPEC.md`；收到用户即时设计稿（SVG + @2x PNG）后落档 `GUI_DESIGN_MAPPING.md` 并统一敲定 HiOre 布局原语扩展。
 
 ---
 
@@ -75,6 +120,6 @@
 | 2026-11-30 | 通过 G1（原版 26.2 客户端进服零 registry 污染）与 G2（幼年快乐恶魂/矿车代理、发光、owner-only） |
 | 2026-11-30 | 完成 HiOre 跨仓 3D 预览扩展（`26.44.52` → `26.45.52` 含 `setChromeVisible`），通过 G3（`.bbmodel` 世界/PIP 渲染、Sodium/Iris、动画与 LOD） |
 | 2026-11-30 | 修订 D7（取消 CD/队列/离线等待，所见即所得即时完成），确定浏览器式三页 GUI 与 schema v2 |
-| 2026-12-01 | 完成 G4（物理/燃料/HUD 四角/SavedData 持久化自愈）、G5 原型（配置迁移/模型分发缓存）与 Phase 4 原型 GUI 全链路实机验证（版本 `26.10.5+26.2`） |
-| 2026-12-01 | 作废 D12（改为单一生存服，取消跨服与 G7）；明确转型为“通用载具平台（1 包 1 载具 `.zip`、能搬尽搬 IA）”，接入 `docsCheck` 门禁 |
-| 2026-12-02 | 文档精简与规划收口：归档 `FEASIBILITY.md` 与 `HIORE_3D_PREVIEW_REQUIREMENTS.md` 至 `docs/archive/`；补齐 D15–D17（IA 复用、1 包 1 载具治理、统一碰撞箱/绝对 Y/相机）；确立“Stage 0 补完 T1–T5 → Phase 1–6 平台化开发”双段路线图并接入 Alioth |
+| 2026-12-01 | 完成 G4（物理原型/燃料/HUD 四角/SavedData 持久化自愈）、G5 原型（配置迁移/模型分发缓存）与 GUI 服务端裁决管线验证（版本 `26.10.5+26.2`） |
+| 2026-12-01 | 作废 D12（改为单一生存服，取消跨服与 G7）；确立通用载具平台（1 包 1 载具 `.zip`、能搬尽搬 IA、JSONC + IA `VehicleData` 骨架、设计稿驱动自适应 GUI） |
+| 2026-12-02 | 文档精简与规划收口：归档 `FEASIBILITY.md` 与 `HIORE_3D_PREVIEW_REQUIREMENTS.md`；冻结 D15–D17（`REQUIREMENTS.md` v0.10）；展开 Stage 0.2 **T1–T5** 换对话可直接执行任务卡，接入 Alioth（`#620`） |
