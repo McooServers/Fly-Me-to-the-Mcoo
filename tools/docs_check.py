@@ -2,68 +2,136 @@
 """Development-doc consistency check for Fly Me to the Mcoo.
 
 Checks (fails with non-zero exit so it can gate commits / `gradle check`):
-  1. AGENTS "当前基线" version matches gradle.properties mod_version.
-  2. No un-marked stale terms (Velocity / D12 / G7 / 跨服) in AGENTS/REQUIREMENTS/FEASIBILITY
-     (dated historical table rows are exempt).
-  3. D12 must not still read "已确认 Velocity".
-  4. Each of G1..G5 has an evidence file under docs/evidence/.
-  5. Table rows contain no accidental " || " concatenation.
+  1. gradle.properties mod_version follows <year>.<features>.<fixes>+<mc> and matches PLAN.md.
+  2. No un-marked stale terms (Velocity / D12 / G7 / 跨服) or overturned facts
+     (REPAIRING / 切子服 / 会同步 scoreboard tags) in active docs.
+  3. D12 must not read "已确认" alongside "Velocity".
+  4. REQUIREMENTS.md header version (vX.Y) is recorded in its changelog table.
+  5. Historical docs stay archived in docs/archive/ (not duplicated in root) and G1..G5 evidence exists.
+  6. Table rows contain no accidental " || " concatenation.
+  7. README.md does not reference internal development documents.
+  8. Local .md file references in active docs resolve on disk (excluding planned/external docs).
 """
+import pathlib
 import re
 import sys
-import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+ACTIVE_DOCS = [
+    "AGENTS.md",
+    "PLAN.md",
+    "REQUIREMENTS.md",
+    "HIORE_MODEL_PREVIEW.md",
+]
+ARCHIVED_DOCS = [
+    "FEASIBILITY.md",
+    "HIORE_3D_PREVIEW_REQUIREMENTS.md",
+]
+PLANNED_OR_EXTERNAL_MD = {
+    "VEHICLE_PACK_SPEC.md",
+    "ARCHITECTURE_INDEX.md",
+    "DESIGN_SYSTEM.md",
+}
 errors = []
 
 
-def read(p):
-    return (ROOT / p).read_text(encoding="utf-8")
+def read(rel_path: str) -> str:
+    return (ROOT / rel_path).read_text(encoding="utf-8")
 
 
-# 1) version consistency
+# 1) version format & single-source consistency (gradle.properties -> PLAN.md)
 version = None
 m = re.search(r"^mod_version=(.+)$", read("gradle.properties"), re.M)
 if m:
     version = m.group(1).strip()
+    if not re.match(r"^\d+\.\d+\.\d+\+.+$", version):
+        errors.append(f"gradle.properties: mod_version '{version}' 不符合 <year>.<features>.<fixes>+<mc>")
 else:
     errors.append("gradle.properties: 缺少 mod_version")
 
-baseline = next((l for l in read("AGENTS.md").splitlines() if "当前基线" in l), "")
-if version and version not in baseline:
-    errors.append(f"AGENTS.md 的“当前基线”未包含当前版本 {version}")
+plan_text = read("PLAN.md")
+plan_ver_line = next((l for l in plan_text.splitlines() if "当前版本" in l), "")
+if version and version not in plan_ver_line:
+    errors.append(f"PLAN.md 的“当前版本”未包含 gradle.properties 中的 {version}")
 
-# 2) stale terms (skip dated history rows)
-ALLOW = ["作废", "取消", "不做跨服", "单一生存服", "仅保留历史", "历史", "不跨服", "已改"]
-STALE = re.compile(r"Velocity|D12|G7|跨服")
-for fn in ["AGENTS.md", "REQUIREMENTS.md", "FEASIBILITY.md"]:
+# 2) stale terms & overturned technical facts across all active docs (skip dated history rows)
+ALLOW_CROSS_SERVER = ["作废", "取消", "不做跨服", "单一生存服", "仅保留历史", "历史", "不跨服"]
+STALE_CROSS_SERVER = re.compile(r"Velocity|D12|G7|跨服")
+OVERTURNED_FACTS = re.compile(r"\bREPAIRING\b|切子服|会同步\s*scoreboard\s*tags")
+
+for fn in ACTIVE_DOCS:
     for i, line in enumerate(read(fn).splitlines(), 1):
         s = line.strip()
         if s.startswith("| 2026-"):
             continue
-        if STALE.search(line) and not any(a in line for a in ALLOW):
+        if STALE_CROSS_SERVER.search(line) and not any(a in line for a in ALLOW_CROSS_SERVER):
             errors.append(f"{fn}:{i}: 过时词未标注作废 -> {s[:80]}")
+        if OVERTURNED_FACTS.search(line):
+            errors.append(f"{fn}:{i}: 包含已推翻旧结论 -> {s[:80]}")
 
 # 3) D12 contradiction
-for fn in ["AGENTS.md", "REQUIREMENTS.md", "FEASIBILITY.md", "PLAN.md"]:
+for fn in ACTIVE_DOCS:
     for i, line in enumerate(read(fn).splitlines(), 1):
         if "Velocity" in line and "已确认" in line and "D12" in line:
             errors.append(f"{fn}:{i}: D12 仍写“已确认 Velocity”")
 
-# 4) gate evidence
+# 4) REQUIREMENTS.md header version matches changelog
+req_text = read("REQUIREMENTS.md")
+req_ver_match = re.search(r"状态：\*\*v(\d+\.\d+)", req_text)
+if not req_ver_match:
+    errors.append("REQUIREMENTS.md: 顶部缺少 '状态：**vX.Y' 版本标注")
+else:
+    req_ver = req_ver_match.group(1)
+    if not re.search(rf"^\|\s*\d{{4}}-\d{{2}}-\d{{2}}\s*\|\s*{re.escape(req_ver)}\s*\|", req_text, re.M):
+        errors.append(f"REQUIREMENTS.md: 变更记录缺少当前版本 {req_ver} 的条目")
+
+# 5) archive cleanliness & G1..G5 evidence presence
+for archived in ARCHIVED_DOCS:
+    if (ROOT / archived).exists():
+        errors.append(f"{archived} 应保留在 docs/archive/，不应留在根目录")
+    if not (ROOT / "docs" / "archive" / archived).is_file():
+        errors.append(f"docs/archive/{archived} 缺失")
+
 ev = ROOT / "docs" / "evidence"
 names = [p.name.lower() for p in ev.glob("*")] if ev.is_dir() else []
-gate_tokens = {"G1": ["g1"], "G2": ["g2"], "G3": ["g3"],
-               "G4": ["g4-g5", "g4"], "G5": ["g4-g5", "g5"]}
+gate_tokens = {
+    "G1": ["g1"],
+    "G2": ["g2"],
+    "G3": ["g3"],
+    "G4": ["g4-g5", "g4"],
+    "G5": ["g4-g5", "g5"],
+}
 for gate, toks in gate_tokens.items():
     if not any(any(t in n for t in toks) for n in names):
         errors.append(f"docs/evidence 缺少 {gate} 的证据文件")
 
-# 5) table " || " concatenation
-for fn in ["PLAN.md", "REQUIREMENTS.md", "AGENTS.md", "FEASIBILITY.md"]:
+# 6) table " || " concatenation
+for fn in ACTIVE_DOCS:
     for i, line in enumerate(read(fn).splitlines(), 1):
         if " || " in line:
             errors.append(f"{fn}:{i}: 表格出现 ' || ' 拼接")
+
+# 7) README.md must not reference internal dev docs
+readme_text = read("README.md")
+INTERNAL_REFS = re.compile(
+    r"AGENTS\.md|PLAN\.md|REQUIREMENTS\.md|FEASIBILITY\.md|HIORE_MODEL_PREVIEW\.md|"
+    r"HIORE_3D_PREVIEW_REQUIREMENTS\.md|VEHICLE_PACK_SPEC\.md|Phase\s*\d"
+)
+for i, line in enumerate(readme_text.splitlines(), 1):
+    if INTERNAL_REFS.search(line):
+        errors.append(f"README.md:{i}: 用户文档不得引用内部开发文档或 Phase -> {line.strip()[:80]}")
+
+# 8) backticked local .md references in active docs exist on disk (skip dated history rows)
+MD_REF = re.compile(r"`([A-Za-z0-9_./-]+\.md)`")
+for fn in ACTIVE_DOCS:
+    for i, line in enumerate(read(fn).splitlines(), 1):
+        if line.strip().startswith("| 2026-"):
+            continue
+        for ref in MD_REF.findall(line):
+            if ref in PLANNED_OR_EXTERNAL_MD:
+                continue
+            if not (ROOT / ref).is_file():
+                errors.append(f"{fn}:{i}: 引用了不存在的本地文档 `{ref}`")
 
 if errors:
     print("docsCheck FAILED:")
@@ -71,4 +139,4 @@ if errors:
         print("  -", e)
     sys.exit(1)
 
-print(f"docsCheck OK (version={version})")
+print(f"docsCheck OK (version={version}, active_docs={len(ACTIVE_DOCS)})")

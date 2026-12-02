@@ -1,8 +1,9 @@
-# HiOre 3D 模型预览 — 交给 HiOre 侧的需求（Handoff）
+# HiOre 3D 模型预览 — 交给 HiOre 侧的需求（Handoff，已归档）
 
-> 目标读者：HiOre 仓库的开发者/Agent。
-> 背景项目：Fly Me to the Mcoo（Minecraft 26.2 Fabric，GPL-3.0-only）。
-> 本文只定义 **HiOre 通用层**；`.bbmodel` 解析、载具模型、IA 派生代码全部留在 Fly Me to the Mcoo 的 adapter，**不得**进入 HiOre。
+> **状态：已归档（Archived，2026-12-02）**。该跨仓 Handoff 需求已随 HiOre `26.45.52+26.2`（含 `OreModelPreview` 与 `setChromeVisible`）完成交付与集成，本文件仅留作历史追溯。
+> 现行精简契约参考见根目录 `HIORE_MODEL_PREVIEW.md`。
+
+> 历史背景：目标读者为 HiOre 仓库的开发者/Agent；背景项目为 Fly Me to the Mcoo（Minecraft 26.2 Fabric，GPL-3.0-only）。本文只定义 **HiOre 通用层**；`.bbmodel` 解析、载具模型、IA 派生代码全部留在 Fly Me to the Mcoo 的 adapter，**不得**进入 HiOre。
 
 ---
 
