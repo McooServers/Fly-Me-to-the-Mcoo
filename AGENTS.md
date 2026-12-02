@@ -1,7 +1,7 @@
 # AGENTS.md — Fly Me to the Mcoo 开发宪法
 
 > 本文件是最高优先级长期开发约束；与临时判断冲突时以本文件为准。
-> 单一事实源分工：产品需求与 D1–D14 决策见 `REQUIREMENTS.md`；阶段进度与路线图见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`；当前版本号以 `gradle.properties` 的 `mod_version` 为准。
+> 单一事实源分工：产品需求与 D1–D17 决策见 `REQUIREMENTS.md`；阶段进度与路线图见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`；当前版本号以 `gradle.properties` 的 `mod_version` 为准。
 > 违反任一条铁律 = 任务不算完成。
 
 ---
@@ -55,11 +55,12 @@ flymetothemcoo-mod         → 纯静态资源（语言文件、默认/示例载
 - 所有成本扣除、伤害结算、召唤、收纳、研发/制造/维修/销毁均由服务端裁决。
 - 客户端插值/预测只用于视觉平滑，始终以服务端状态为准。
 
-### 铁律三：配置与载具包驱动
+### 铁律三：配置与载具包驱动（1 包 1 载具 + 能搬尽搬 IA）
 
-- 载具的模型、纹理、物理参数、成本、座位、碰撞箱、代理类型全部由外部定义/载具包驱动。
-- 禁止在代码中硬编码具体载具 ID（如 `bamboo_hopper`、`biplane`）的特殊分支；新增/删除载具不改 Java 代码。
-- 业务规则遵循 `REQUIREMENTS.md` 决策表（单驾驶员、原版燃料、即时完成无 CD/队列、销毁确认等）。
+- 采用 **1 包 1 载具 `.zip`**（`config/flymetothemcoo/packs/*.zip`）与热加载驱动，仅限服主在服务端手动投放，**禁止玩家通过 GUI 上传载具包**；平台本体不内置第三方模型，包必须声明 `license` / `author`、载具类型（`AIR`/`GROUND`，决定所用解析器）、解锁经验、制造/维修材料与燃料（支持单种或多种物品）。
+- 载具的模型、动画、纹理、物理参数（含各速度最大俯仰角、加速度、绝对 Y 最大高度）、第一/第三人称相机与驾驶位、碰撞箱、代理类型全部由载具包驱动；禁止在代码中硬编码具体载具 ID 分支，新增/删除载具不改 Java 代码。
+- **能搬尽搬 Immersive Aircraft，禁止重复造轮子**：本项目已是 GPL-3.0-only，凡 IA 26.2 已有成熟实现的模块——物理（`AircraftEntity` / `EngineVehicle` / `VehicleStat`）、物理变量动画（`BBAnimationVariables` + mXparser）、相机（`MouseFlight` / `VehicleCameraTransform` / `CameraMixin`）、碰撞箱（`BoundingBoxDescriptor`）、渲染（`VehicleEntityRenderer` / `BBModelRenderer` / `ModelPartRenderHandler` / `DeferredRenderBuffer`）——一律优先直接移植复用，仅解耦其自定义 `EntityType`/物品/武器/粒子/网络层，不自造简化替代品。
+- 业务规则遵循 `REQUIREMENTS.md` D1–D17 决策表（单驾驶员、原版燃料、即时完成无 CD/队列、销毁确认等）。
 
 ### 铁律四：热加载隔离与原子切换
 
@@ -70,18 +71,20 @@ flymetothemcoo-mod         → 纯静态资源（语言文件、默认/示例载
 ### 铁律五：版本隔离
 
 - 所有 MC / Fabric API 只允许出现在 `adapter-262`。
-- 协议版本、定义 schema 版本、模型格式版本各自独立演进；不匹配时安全降级，不崩溃。
+- **五版本各自独立演进**：MC 版本、网络协议版本、定义 schema 版本、载具包格式版本、模型格式版本各自独立；不匹配时安全降级，不崩溃。
 
 ### 铁律六：网络与安全
 
 - 所有自定义通信走 Fabric `CustomPacketPayload`；大资产用 `registerLarge` 分片传输。
 - 未装客户端不发送任何载具 payload，一律用 `ServerPlayNetworking.canSend` 判定。
+- 客户端缓存仅来自当前连接的服务器，按 SHA-256 校验，服务端为唯一事实源。
 - 服务端校验：实例归属（owner-only）、驾驶位、距离、频率、requestId/token、输入范围。
-- 路径、JSON、模型与纹理必须设大小/深度/面数/分辨率上限，拒绝 `..`、绝对路径与符号链接逃逸。
+- zip 包、路径、JSON、模型与纹理必须设大小/深度/面数/分辨率上限，拒绝 `..`、绝对路径与符号链接逃逸。
 
-### 铁律七：代理实体隔离
+### 铁律七：代理实体隔离与统一碰撞箱
 
 - 代理实体必须：无 AI、无重力、静音、无敌、持久化、`noPhysics`。
+- **统一碰撞箱**：识别载具包声明的碰撞箱并直接反映到原版代理实体之上，防止原版客户端视角碰撞箱不一致导致误放方块卡载具掉血，同时减少服务端额外碰撞计算。
 - 仅承载 1 名驾驶员且仅 owner 可上车；拦截非 owner 交互及原版喂养/拴绳/繁殖/骑乘控制。
 - 位置与旋转只由 `ProxyEntityController` 写入；team 与发光只影响代理实体，不影响玩家。
 
@@ -145,8 +148,9 @@ flymetothemcoo-mod         → 纯静态资源（语言文件、默认/示例载
 | 反模式 | 禁止原因 | 正确做法 |
 | :--- | :--- | :--- |
 | 注册自定义 `EntityType` / `Item` / `ParticleType` | 原版客户端无法进服 | 原版代理实体 + 原版粒子 + 配置驱动 |
-| 客户端直接改位置 / 血量 / 材料 / 解锁 | 可作弊、双端状态分叉 | 服务端权威裁决 + 输入/请求 payload |
-| 代码里写 `if (id.equals("biplane"))` 或按代理实体硬绑单一模型 | 违背通用载具平台 | 动态同步定义 ID + 配置字段驱动 |
+| 自造简陋物理/动画/相机/碰撞箱替代 IA 成熟代码 | 重复造轮子、引入不稳定性与额外 BUG | 能搬尽搬 IA 26.2（仅解耦自定义实体与网络层） |
+| 客户端直接改位置 / 血量 / 材料 / 解锁或经 GUI 上传载具包 | 可作弊、双端状态分叉、安全风险 | 服务端权威裁决 + 仅服主服务端手动投放载具包 |
+| 代码里写 `if (id.equals("biplane"))` 或按代理实体硬绑单一模型 | 违背通用载具平台 | 动态同步定义 ID + 载具包驱动 |
 | reload 时边解析边改状态 | 半新半旧导致崩溃 | 单包/单项全量校验后原子替换快照 |
 | 使用 raw OpenGL 画模型 | 违反 26.2 渲染契约且破坏光影兼容 | `SubmitNodeCollector` / `RenderPipeline` |
 | 把 IA/GPL 代码复制进 HiOre | 污染 LGPL 项目许可 | 通用层 LGPL 留 HiOre，模型层 GPL 留本项目 |
