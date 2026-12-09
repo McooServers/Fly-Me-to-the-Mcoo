@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.flymetothemcoo.adapter262.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "EntityDimensionsMixin",
+    "LivingEntityDimensionsMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

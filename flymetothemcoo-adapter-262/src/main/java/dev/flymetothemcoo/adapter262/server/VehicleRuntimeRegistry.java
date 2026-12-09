@@ -1,7 +1,8 @@
 package dev.flymetothemcoo.adapter262.server;
 
-import dev.flymetothemcoo.adapter262.FlyMeToTheMcooMod;
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.store.VehicleStore;
 import dev.flymetothemcoo.adapter262.store.VehicleStoreManager;
@@ -19,6 +20,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.EntityTrackingEvents;
+import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -43,8 +46,15 @@ public final class VehicleRuntimeRegistry {
                 (payload, context) -> context.server().execute(() ->
                         handleInput(context.player(), payload)));
 
+        EntityTrackingEvents.START_TRACKING.register((trackedEntity, player) -> {
+            VehicleRuntime runtime = find(trackedEntity);
+            if (runtime != null) {
+                sendConfigAndTelemetry(player, runtime);
+            }
+        });
+
         ServerTickEvents.END_SERVER_TICK.register(VehicleRuntimeRegistry::tickServer);
-        LOGGER.info("G4 authoritative runtime registered (20 Hz input, 10 Hz HUD, SavedData persistence).");
+        LOGGER.info("Authoritative IA runtime registered (20 Hz input, 10 Hz HUD/telemetry, SavedData persistence).");
     }
 
     public static VehicleRuntime attach(Entity proxy, VehicleInstance instance, VehicleDefinition definition) {
@@ -52,13 +62,26 @@ public final class VehicleRuntimeRegistry {
         if (existing != null) {
             return existing;
         }
+        ProxyEntityAdapter.forType(definition.type()).applyDefinition(proxy, definition, LOGGER);
         VehicleRuntime runtime = new VehicleRuntime(proxy, instance, definition);
         RUNTIMES.put(proxy.getUUID(), runtime);
+        for (ServerPlayer viewer : PlayerLookup.tracking(proxy)) {
+            sendConfigAndTelemetry(viewer, runtime);
+        }
         return runtime;
     }
 
+    private static void sendConfigAndTelemetry(ServerPlayer player, VehicleRuntime runtime) {
+        if (ServerPlayNetworking.canSend(player, ProxyConfigPayload.TYPE)) {
+            ServerPlayNetworking.send(player, runtime.buildConfigPayload());
+        }
+        if (ServerPlayNetworking.canSend(player, ProxyTelemetryPayload.TYPE)) {
+            ServerPlayNetworking.send(player, runtime.buildTelemetryPayload());
+        }
+    }
+
     public static VehicleRuntime find(Entity proxy) {
-        return RUNTIMES.get(proxy.getUUID());
+        return proxy == null ? null : RUNTIMES.get(proxy.getUUID());
     }
 
     public static VehicleRuntime current(ServerPlayer player) {

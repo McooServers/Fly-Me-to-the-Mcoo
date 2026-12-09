@@ -8,8 +8,9 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 
 /**
- * Fabric payload types for the G4 control/HUD channel. The client only sends input samples; every
- * state value comes back from the server.
+ * Fabric payload types for the vehicle control, HUD, proxy config, and flight telemetry channels.
+ * All S2C payloads are gated by {@code ServerPlayNetworking.canSend} so vanilla clients never
+ * receive custom vehicle packets.
  */
 public final class VehicleNetworking {
     private VehicleNetworking() {
@@ -18,6 +19,8 @@ public final class VehicleNetworking {
     public static void register() {
         PayloadTypeRegistry.serverboundPlay().register(ControlPayload.TYPE, ControlPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ProxyConfigPayload.TYPE, ProxyConfigPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ProxyTelemetryPayload.TYPE, ProxyTelemetryPayload.CODEC);
     }
 
     public record ControlPayload(int seq, float throttle, float steer, float pitch, boolean brake)
@@ -58,6 +61,117 @@ public final class VehicleNetworking {
                         },
                         buffer -> new HudPayload(buffer.readFloat(), buffer.readFloat(),
                                 buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                                buffer.readBoolean()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record ProxyConfigPayload(
+            int entityId,
+            String definitionId,
+            float hitboxWidth,
+            float hitboxHeight,
+            float seatX,
+            float seatY,
+            float seatZ,
+            float camOffsetX,
+            float camOffsetY,
+            float camOffsetZ,
+            float thirdPersonDistance,
+            float yawSpeed,
+            float pitchSpeed,
+            boolean airplane) implements CustomPacketPayload {
+        public static final Type<ProxyConfigPayload> TYPE = new Type<>(
+                Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "proxy_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ProxyConfigPayload> CODEC =
+                StreamCodec.of(
+                        (buffer, p) -> {
+                            buffer.writeVarInt(p.entityId);
+                            buffer.writeUtf(p.definitionId == null ? "" : p.definitionId);
+                            buffer.writeFloat(p.hitboxWidth);
+                            buffer.writeFloat(p.hitboxHeight);
+                            buffer.writeFloat(p.seatX);
+                            buffer.writeFloat(p.seatY);
+                            buffer.writeFloat(p.seatZ);
+                            buffer.writeFloat(p.camOffsetX);
+                            buffer.writeFloat(p.camOffsetY);
+                            buffer.writeFloat(p.camOffsetZ);
+                            buffer.writeFloat(p.thirdPersonDistance);
+                            buffer.writeFloat(p.yawSpeed);
+                            buffer.writeFloat(p.pitchSpeed);
+                            buffer.writeBoolean(p.airplane);
+                        },
+                        buffer -> new ProxyConfigPayload(
+                                buffer.readVarInt(),
+                                buffer.readUtf(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readBoolean()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record ProxyTelemetryPayload(
+            int entityId,
+            float yaw,
+            float pitch,
+            float roll,
+            float enginePower,
+            float engineTarget,
+            float pressingX,
+            float pressingY,
+            float pressingZ,
+            float vx,
+            float vy,
+            float vz,
+            boolean onGround) implements CustomPacketPayload {
+        public static final Type<ProxyTelemetryPayload> TYPE = new Type<>(
+                Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "proxy_telemetry"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ProxyTelemetryPayload> CODEC =
+                StreamCodec.of(
+                        (buffer, p) -> {
+                            buffer.writeVarInt(p.entityId);
+                            buffer.writeFloat(p.yaw);
+                            buffer.writeFloat(p.pitch);
+                            buffer.writeFloat(p.roll);
+                            buffer.writeFloat(p.enginePower);
+                            buffer.writeFloat(p.engineTarget);
+                            buffer.writeFloat(p.pressingX);
+                            buffer.writeFloat(p.pressingY);
+                            buffer.writeFloat(p.pressingZ);
+                            buffer.writeFloat(p.vx);
+                            buffer.writeFloat(p.vy);
+                            buffer.writeFloat(p.vz);
+                            buffer.writeBoolean(p.onGround);
+                        },
+                        buffer -> new ProxyTelemetryPayload(
+                                buffer.readVarInt(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
                                 buffer.readBoolean()));
 
         @Override

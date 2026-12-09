@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.client.hud;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
+import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
 import java.util.Locale;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
 import net.minecraft.client.DeltaTracker;
@@ -22,6 +23,7 @@ public final class VehicleHud implements HudElement {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor extractor, DeltaTracker deltaTracker) {
+        MouseFlight.renderHud(extractor);
         VehicleHudState.Corner corner = VehicleHudState.corner();
         if (corner == VehicleHudState.Corner.OFF) {
             return;

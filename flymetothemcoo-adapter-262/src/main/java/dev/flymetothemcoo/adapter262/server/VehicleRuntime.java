@@ -1,43 +1,43 @@
 package dev.flymetothemcoo.adapter262.server;
 
-import dev.flymetothemcoo.adapter262.FlyMeToTheMcooMod;
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
-import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
+import dev.flymetothemcoo.adapter262.proxy.EntityProxyAccess;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleInput;
 import dev.flymetothemcoo.core.VehicleInstance;
-import dev.flymetothemcoo.core.VehicleMotion;
 import dev.flymetothemcoo.core.VehicleState;
-import java.lang.reflect.Method;
+import dev.flymetothemcoo.core.VehicleType;
+import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
+import dev.flymetothemcoo.core.ia.SeatCameraConfig;
+import dev.flymetothemcoo.core.ia.VehicleSimulation;
+import dev.flymetothemcoo.core.ia.VehicleStat;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicBoolean;
+import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.levelgen.Heightmap;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 public final class VehicleRuntime {
-    private static final Logger LOGGER = LoggerFactory.getLogger(
-            FlyMeToTheMcoo.MOD_ID + "/physics");
-    private static final float TICK_SECONDS = 0.05f;
     private static final int HUD_INTERVAL = 2;
     private static final int INPUT_TIMEOUT_TICKS = 4;
-    private static final AtomicBoolean ROTATION_FAILURE_LOGGED = new AtomicBoolean();
-    private static final Method SET_ROT = resolveSetRot();
 
     private final Entity proxy;
     private final VehicleInstance instance;
     private final VehicleDefinition definition;
     private final UUID owner;
-    private final VehicleMotion motion;
+    private final VehicleSimulation simulation;
     private VehicleInput lastInput = VehicleInput.idle(0);
     private int lastSeq;
     private int ticksSinceInput = INPUT_TIMEOUT_TICKS + 1;
-    private int hudTicker;
+    private int telemetryTicker;
     private VehicleInput debugInput;
     private int debugTicks;
     private boolean dirty;
@@ -47,10 +47,21 @@ public final class VehicleRuntime {
         this.instance = instance;
         this.definition = definition;
         this.owner = instance.owner();
-        this.motion = new VehicleMotion(definition.physics(),
-                instance.x(), instance.y(), instance.z(),
-                instance.yaw(), instance.pitch(), 0f, 0.0, 0.0, 0.0,
-                instance.fuel(), instance.health());
+        this.simulation = new VehicleSimulation(
+                definition.iaProperties(),
+                definition.fuelCapacity(),
+                definition.fuelConsumption(),
+                definition.fuelEnabled(),
+                definition.maxHealth(),
+                definition.minDurability(),
+                definition.maxAltitudeY(),
+                instance.x(),
+                instance.y(),
+                instance.z(),
+                instance.yaw(),
+                instance.pitch(),
+                instance.fuel(),
+                instance.health());
     }
 
     public UUID owner() {
@@ -93,25 +104,78 @@ public final class VehicleRuntime {
     }
 
     void addFuel(float amount) {
-        motion.addFuel(amount);
+        simulation.addFuel(amount);
         syncInstance();
         dirty = true;
     }
 
     void setFuel(float amount) {
-        motion.setFuel(amount);
+        simulation.setFuel(amount);
         syncInstance();
         dirty = true;
     }
 
     void setHealth(float amount) {
-        motion.setHealth(amount);
+        simulation.setHealth(amount);
         syncInstance();
         dirty = true;
     }
 
+    void setMaxAltitudeY(double maxAltitudeY) {
+        simulation.setMaxAltitudeY(maxAltitudeY);
+    }
+
+    float enginePower() {
+        return simulation.enginePower();
+    }
+
+    boolean onGround() {
+        return simulation.onGround();
+    }
+
+    double maxAltitudeY() {
+        return simulation.maxAltitudeY();
+    }
+
     VehicleState snapshot() {
-        return motion.snapshot();
+        return simulation.snapshot();
+    }
+
+    ProxyConfigPayload buildConfigPayload() {
+        BoundingBoxDescriptor.UnifiedHitbox hitbox = definition.hitbox();
+        SeatCameraConfig cam = definition.seatCamera();
+        return new ProxyConfigPayload(
+                proxy.getId(),
+                definition.id(),
+                hitbox.width(),
+                hitbox.height(),
+                cam.seatX(),
+                cam.seatY(),
+                cam.seatZ(),
+                cam.cameraOffsetX(),
+                cam.cameraOffsetY(),
+                cam.cameraOffsetZ(),
+                cam.thirdPersonDistance(),
+                definition.iaProperties().get(VehicleStat.YAW_SPEED),
+                definition.iaProperties().get(VehicleStat.PITCH_SPEED),
+                definition.type() == VehicleType.AIR);
+    }
+
+    ProxyTelemetryPayload buildTelemetryPayload() {
+        return new ProxyTelemetryPayload(
+                proxy.getId(),
+                simulation.yaw(),
+                simulation.pitch(),
+                simulation.roll(),
+                simulation.enginePower(),
+                simulation.engineTarget(),
+                simulation.pressingX(),
+                simulation.pressingY(),
+                simulation.pressingZ(),
+                (float) simulation.vx(),
+                (float) simulation.vy(),
+                (float) simulation.vz(),
+                simulation.onGround());
     }
 
     boolean isRemoved() {
@@ -129,6 +193,7 @@ public final class VehicleRuntime {
         ServerPlayer pilot = proxy.getFirstPassenger() instanceof ServerPlayer player
                 && owner.equals(player.getUUID()) ? player : null;
 
+        boolean hasControl = pilot != null || (debugTicks > 0 && debugInput != null);
         VehicleInput input;
         if (debugTicks > 0 && debugInput != null) {
             input = debugInput;
@@ -140,68 +205,61 @@ public final class VehicleRuntime {
         }
 
         ticksSinceInput++;
-        motion.step(input, TICK_SECONDS);
-        clampToTerrain(level);
+        double groundY = sampleTerrainHeight(level);
+        simulation.step(input, hasControl, proxy.isInWater(), groundY);
         applyToEntity();
         syncInstance();
         dirty = true;
-        tickHud(pilot);
+        tickTelemetryAndHud(pilot);
         return true;
     }
 
     private void syncInstance() {
-        instance.setPosition(motion.x(), motion.y(), motion.z());
-        instance.setRotation(motion.yaw(), motion.pitch());
-        instance.setFuel(motion.fuel());
-        instance.setHealth(motion.health());
+        instance.setPosition(simulation.x(), simulation.y(), simulation.z());
+        instance.setRotation(simulation.yaw(), simulation.pitch());
+        instance.setFuel(simulation.fuel());
+        instance.setHealth(simulation.health());
     }
 
-    private void clampToTerrain(ServerLevel level) {
-        int blockX = Mth.floor(motion.x());
-        int blockZ = Mth.floor(motion.z());
+    private double sampleTerrainHeight(ServerLevel level) {
+        int blockX = Mth.floor(simulation.x());
+        int blockZ = Mth.floor(simulation.z());
         if (!level.hasChunk(blockX >> 4, blockZ >> 4)) {
-            return;
+            return level.getMinY();
         }
-        int height = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, blockX, blockZ);
-        motion.clampToGround(height + 0.5);
+        return level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, blockX, blockZ);
     }
 
     private void applyToEntity() {
-        proxy.setPos(motion.x(), motion.y(), motion.z());
-        if (SET_ROT != null) {
-            try {
-                SET_ROT.invoke(proxy, motion.yaw(), motion.pitch());
-            } catch (ReflectiveOperationException exception) {
-                if (ROTATION_FAILURE_LOGGED.compareAndSet(false, true)) {
-                    LOGGER.warn("Could not set proxy rotation via setRot", exception);
-                }
+        proxy.setPos(simulation.x(), simulation.y(), simulation.z());
+        EntityProxyAccess access = (EntityProxyAccess) proxy;
+        access.flyme$setRot(simulation.yaw(), simulation.pitch());
+        access.flyme$setFlightAttitude(simulation.yaw(), simulation.pitch(), simulation.roll());
+        proxy.setYHeadRot(simulation.yaw());
+        proxy.setDeltaMovement(simulation.vx(), simulation.vy(), simulation.vz());
+        proxy.setOnGround(simulation.onGround());
+    }
+
+    private void tickTelemetryAndHud(ServerPlayer pilot) {
+        if (++telemetryTicker % HUD_INTERVAL != 0) {
+            return;
+        }
+        if (pilot != null && ServerPlayNetworking.canSend(pilot, HudPayload.TYPE)) {
+            VehicleState state = simulation.snapshot();
+            ServerPlayNetworking.send(pilot, new HudPayload(
+                    (float) state.speed(), state.fuel(), state.maxFuel(), state.health(),
+                    state.maxHealth(), state.powered()));
+        }
+
+        ProxyTelemetryPayload telemetry = buildTelemetryPayload();
+        Set<ServerPlayer> recipients = new LinkedHashSet<>(PlayerLookup.tracking(proxy));
+        if (pilot != null) {
+            recipients.add(pilot);
+        }
+        for (ServerPlayer viewer : recipients) {
+            if (ServerPlayNetworking.canSend(viewer, ProxyTelemetryPayload.TYPE)) {
+                ServerPlayNetworking.send(viewer, telemetry);
             }
-        } else {
-            proxy.setYHeadRot(motion.yaw());
-        }
-        proxy.setDeltaMovement(motion.velocityX(), motion.velocityY(), motion.velocityZ());
-    }
-
-    private void tickHud(ServerPlayer pilot) {
-        if (++hudTicker % HUD_INTERVAL != 0 || pilot == null) {
-            return;
-        }
-        if (!ServerPlayNetworking.canSend(pilot, VehicleNetworking.HudPayload.TYPE)) {
-            return;
-        }
-        VehicleState state = motion.snapshot();
-        ServerPlayNetworking.send(pilot, new VehicleNetworking.HudPayload(
-                (float) state.speed(), state.fuel(), state.maxFuel(), state.health(),
-                state.maxHealth(), state.powered()));
-    }
-
-    private static Method resolveSetRot() {
-        try {
-            Method method = Entity.class.getDeclaredMethod("setRot", float.class, float.class);
-            method.setAccessible(true);
-            return method;
-        } catch (ReflectiveOperationException exception) {
-            return null;
         }
     }
 }

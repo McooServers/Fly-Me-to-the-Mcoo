@@ -11,7 +11,7 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-09
-- **当前版本**：`26.10.5+26.2`（唯一事实源：`gradle.properties`；HiOre 当前基线 `26.45.52+26.2`，扩展需求已落 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`）
+- **当前版本**：`26.11.5+26.2`（唯一事实源：`gradle.properties`；HiOre 当前基线 `26.45.52+26.2`，扩展需求已落 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`）
 - **当前阶段**：**Stage 0.2 — 前期技术验证（PoC）收尾（Active）**
 - **定位策略**：现有代码作为**前期技术验证原型**，已证实核心创意与 26.2 关键链路可行（G1–G5 均有实机证据）；补完剩余 5 项不依赖 GUI 重构的后端/渲染/IA 移植技术验证（**T1–T5**）后，即冻结原型并全面转向**通用载具平台（1 包 1 载具 `.zip` 驱动、能搬尽搬 Immersive Aircraft）**正式开发。
 - **双线并行边界**：
@@ -76,15 +76,13 @@
 - **通过标准与证据（`docs/evidence/T2-pack-sync-reload.md`）**：
   - 首次进服从磁盘 `.zip` 下发 `.bbmodel` + 外置 `.png` 并成功渲染；二次重连抓日志确认**发送 0 字节资产**（纯 hash 命中）；修改单包 `reload` 仅下发变更包；投放损坏 `.zip` `reload` 报错隔离且原载具不受影响；删除包 `reload` 后世界实体/存档/制造槽立即清空；配路径穿越、JSONC 剥离、单包隔离与 D13 清理单测。
 
-#### T3：IA 26.2 核心移植验证（统一代理碰撞箱 + 侧挂物理/动画 + `MouseFlight` 与自定义相机）（`pending`）
+#### T3：IA 26.2 核心移植验证（统一代理碰撞箱 + 侧挂物理/动画 + `MouseFlight` 与自定义相机）（`done`）
 - **核心问题**：验证“能搬尽搬 IA 26.2”最核心的 3 处解耦风险——不注册自定义 `EntityType` 时，IA 物理、相机与统一碰撞箱能否无缝嫁接到原版 `HappyGhast` / `Minecart` 代理实体上。
 - **IA 源码参考**：本地 `.research/ia-262-src/` 中的 `AircraftEntity`、`EngineVehicle`、`VehicleStat`、`BBAnimationVariables`、`MouseFlight`、`VehicleCameraTransform`、`CameraMixin`、`CameraAccessorMixin`、`BoundingBoxDescriptor`、`VehicleEntity`。
-- **验证切口**：
-  1. **统一碰撞箱映射（重点排查原版客户端同步边界）**：通过 Mixin 覆写代理实体的 `getDimensions` / `AABB` 以匹配载具包 `BoundingBoxDescriptor`（同时抽象 `HappyGhast` 与 `Minecart` 统一控制器接口）；**必须实机双端核实**：原版未装 mod 客户端不运行我方 Mixin，需测试结合原版 `EntityAttributes.SCALE`（`HappyGhast`）同步后，原版玩家在载具周围放置方块时的实际命中盒表现与限制，并在证据文档中给出明确工程结论；
-  2. **侧挂物理与 mXparser 动画变量**：以侧挂控制器（`VehicleSimulation`）移植 IA `AircraftEntity`/`EngineVehicle` 核心步进（替换自造 `VehicleMotion` 试跑一个完整起飞→巡航→滑翔→降落闭环，验证绝对 Y 最大高度限制），并打通 `BBAnimationVariables` 实时喂值（`engine_rotation`、`pressing_interpolated_*`、`velocity_*`）；
-  3. **相机与 `MouseFlight`**：移植 `CameraMixin` / `VehicleCameraTransform` / `MouseFlight`，验证在代理实体上读取载具包自定义**第一人称驾驶位/相机坐标**与**第三人称相机距离**生效，下机后原版视角完全恢复无残留。
-- **通过标准与证据（`docs/evidence/T3-ia-port-hitbox-camera.md`）**：
-  - 实机验证记录与截图：自定义第一/第三人称相机切换与偏移、速度/引擎变量驱动螺旋桨与舵面动画、绝对 Y 限高生效、双端碰撞箱（含原版客户端在旁放方块实测结论）及零 registry 污染确认。
+- **实机与单测结论（`docs/evidence/T3-ia-port-hitbox-camera.md`）**：
+  1. **统一碰撞箱（`ProxyEntityAdapter` + `EntityDimensionsMixin` / `LivingEntityDimensionsMixin`）**：`AIR`（`3.00×1.50×3.00`）与 `GROUND`（`1.80×1.00×1.80`）均实机拦截重叠方块放置（`testplace`）；核实 MC 26.2 `HappyGhast.sanitizeScale` 硬限制 `scale <= 1.0f`，幼年代理（`0.95×0.95`）在原版客户端不能放大，但服务端统一 AABB + `blocksBuilding` 权威回滚阻断，杜绝卡方块掉血（含 Phase 3 成年代理可选权衡结论）；
+  2. **侧挂物理与 mXparser 动画（`VehicleSimulation` 替换 `VehicleMotion` / `VehicleProfile`）**：单测与实机完整跑通起滑离地 → 盘旋爬升（`roll=-18.77°`、`pitch=-52.85°`、`11.88 m/s`）→ 绝对 Y 限高（`78.00` 严守不越界）→ `fuel=0` 滑翔落地；`BBAnimationVariables`（`engine_rotation` `0→404.41`、`pressing_interpolated_*`）驱动实机像素变化 `8.87%`；
+  3. **相机与 `MouseFlight` + 原版零污染**：第一人称驾驶位/相机偏移、第三人称距（`6.0`）、`MouseFlight` 准星与机头指示、下机完全恢复均截图验证（Sodium 0.9.2 + Iris 1.11.4）；未装 mod 原版 26.2 客户端 `T3Vanilla` 正常进服零报错。
 
 #### T4（G6）：双端打包、HiOre 服务端隔离与 GPL/LGPL 合规验证（`pending`）
 - **核心问题**：当前 `fabric.mod.json` 写死通用 `"depends": { "hiore": "*" }` 且 `adapter-262/build.gradle` 用 `include` 内嵌了 HiOre 5 个 jar，与 `NOTICE`“HiOre is distributed as a separate dependency”声明及 HiOre client-only 定位冲突；同时生产包中混有 `GuiAutoPilot` / `demo` 测试钩子。
@@ -124,3 +122,4 @@
 | 2026-12-01 | 作废 D12（改为单一生存服，取消跨服与 G7）；确立通用载具平台（1 包 1 载具 `.zip`、能搬尽搬 IA、JSONC + IA `VehicleData` 骨架、设计稿驱动自适应 GUI） |
 | 2026-12-02 | 文档精简与规划收口：归档 `FEASIBILITY.md` 与 `HIORE_3D_PREVIEW_REQUIREMENTS.md`；冻结 D15–D17（`REQUIREMENTS.md` v0.10）；展开 Stage 0.2 **T1–T5** 换对话可直接执行任务卡，接入 Alioth（`#620`） |
 | 2026-12-09 | 接入 `jsdesign` MCP 全量读取 8 屏设计稿，核对 HiOre `26.45.52` 源码；修订 D7/D9（弃用销毁、背包红绿全量扣料、实例快捷开关/加力/Mcoo-Flight-Simulator 软兼容、统计弹窗、HiOre 跨 Mod 切换抽屉）；落档 `GUI_DESIGN_MAPPING.md` 与 `HIORE_GUI_EXTENSION_REQUIREMENTS.md` |
+| 2026-12-09 | 完成 Stage 0.2 **T3**（版本 `26.11.5+26.2`）：废弃 `VehicleMotion`/`VehicleProfile`，移植 IA 26.2 `VehicleSimulation`/`VehicleStat`/`VehicleProperties`/`BoundingBoxDescriptor`/`MouseFlight`/`VehicleCameraTransform` 及统一代理碰撞箱 Mixin，通过装 mod + 纯原版 26.2 客户端双端实机与单测验证（`docs/evidence/T3-ia-port-hitbox-camera.md`） |

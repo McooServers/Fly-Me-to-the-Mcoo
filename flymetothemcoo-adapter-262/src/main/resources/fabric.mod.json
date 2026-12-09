@@ -17,6 +17,13 @@
       "dev.flymetothemcoo.adapter262.client.FlyMeToTheMcooClient"
     ]
   },
+  "mixins": [
+    "flymetothemcoo.mixins.json",
+    {
+      "config": "flymetothemcoo.client.mixins.json",
+      "environment": "client"
+    }
+  ],
   "depends": {
     "fabricloader": ">=0.19.3",
     "fabric-api": "*",

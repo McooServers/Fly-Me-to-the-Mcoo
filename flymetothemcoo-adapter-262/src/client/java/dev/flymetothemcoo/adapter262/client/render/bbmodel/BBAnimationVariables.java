@@ -3,16 +3,18 @@ package dev.flymetothemcoo.adapter262.client.render.bbmodel;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.mariuszgromada.math.mxparser.Argument;
+import org.mariuszgromada.math.mxparser.License;
 import org.mariuszgromada.math.mxparser.mXparser;
 
 /**
  * Animation argument registry ported from ImmersiveAircraft 26.2 (GPL-3.0). Expressions keep
  * references to the arguments, so values are updated in place each frame instead of recompiling.
  */
-final class BBAnimationVariables {
+public final class BBAnimationVariables {
     private static final Map<String, Argument> REGISTRY = new LinkedHashMap<>();
 
     static {
+        License.iConfirmNonCommercialUse("FlyMeToTheMcoo");
         mXparser.disableUlpRounding();
         mXparser.disableCanonicalRounding();
         mXparser.disableAlmostIntRounding();
@@ -43,7 +45,7 @@ final class BBAnimationVariables {
         return REGISTRY.values().toArray(new Argument[0]);
     }
 
-    static void set(String name, float value) {
+    public static void set(String name, float value) {
         Argument argument = REGISTRY.get(name);
         if (argument != null) {
             argument.setArgumentValue(value);

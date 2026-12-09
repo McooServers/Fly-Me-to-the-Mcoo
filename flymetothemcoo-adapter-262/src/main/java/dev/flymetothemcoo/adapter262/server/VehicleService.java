@@ -181,7 +181,7 @@ public final class VehicleService {
         ServerLevel level = player.level();
         Vec3 position = player.position();
         VehicleInstance instance = VehicleInstance.create(defId, player.getUUID(),
-                definition.maxHealth(), definition.physics().fuelCapacity(),
+                definition.maxHealth(), definition.fuelCapacity(),
                 level.dimension().identifier().toString(), position.x, position.y, position.z);
         instance.setState(InstanceState.STORED);
         store.put(instance);
@@ -334,7 +334,7 @@ public final class VehicleService {
                         .get(instance.definitionId()).orElse(null);
                 String name = definition == null ? instance.definitionId() : definition.displayName();
                 float maxHealth = definition == null ? 100f : definition.maxHealth();
-                float maxFuel = definition == null ? 100f : definition.physics().fuelCapacity();
+                float maxFuel = definition == null ? 100f : definition.fuelCapacity();
                 instances.add(new InstView(instance.instanceId().toString(), instance.definitionId(), name,
                         instance.health(), maxHealth, instance.fuel(), maxFuel, instance.state().name()));
             }

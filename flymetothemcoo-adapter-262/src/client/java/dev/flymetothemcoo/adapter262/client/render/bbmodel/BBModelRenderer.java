@@ -41,6 +41,18 @@ public final class BBModelRenderer {
         matrixStack.popPose();
     }
 
+    /**
+     * World-space render at 1:1 BlockBench scale using externally populated {@link BBAnimationVariables}.
+     */
+    public static void renderWorldModel(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
+                                        int light, float time, boolean near) {
+        if (model.root.isEmpty()) {
+            return;
+        }
+        model.root.forEach(object ->
+                renderObject(model, object, matrixStack, buffer, light, time, near));
+    }
+
     public static boolean isNear(float distanceToCameraSquared) {
         return distanceToCameraSquared < LOD_DISTANCE_SQUARED;
     }
