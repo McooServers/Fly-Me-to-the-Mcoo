@@ -8,7 +8,6 @@ import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelRenderer;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
-import dev.flymetothemcoo.core.ProxyTags;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -18,29 +17,25 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 
 /**
- * Client renderer for proxy entities. Proxy geometry uses the ported ImmersiveAircraft 26.2
- * BlockBench graph driven by {@link BBAnimationVariables}; non-proxy HappyGhasts/Minecarts
- * delegate to the vanilla renderer.
+ * Dynamic client renderer for proxy entities. Resolves each entity's BlockBench model by
+ * server-synced {@code entityId ↔ definitionId} mapping; safely falls back to the vanilla entity
+ * renderer when unmapped, out of LOD range, or when the model is not yet available.
  */
 public final class ProxyModelRenderer<T extends Entity>
         extends EntityRenderer<T, ProxyModelRenderer.ProxyRenderState<T>> {
     private static final double LOD_FALLBACK_DISTANCE_SQUARED = 48.0 * 48.0;
 
     private final EntityRenderer<?, ?> fallback;
-    private final Identifier modelId;
 
     public ProxyModelRenderer(EntityRendererProvider.Context context,
-                              EntityRenderer<?, ?> fallback,
-                              Identifier modelId) {
+                              EntityRenderer<?, ?> fallback) {
         super(context);
         this.fallback = fallback;
-        this.modelId = modelId;
     }
 
     @Override
     public ProxyRenderState<T> createRenderState() {
         ProxyRenderState<T> state = new ProxyRenderState<>();
-        state.modelId = modelId;
         state.fallbackState = ((EntityRenderer<?, ?>) fallback).createRenderState();
         return state;
     }
@@ -48,16 +43,14 @@ public final class ProxyModelRenderer<T extends Entity>
     @Override
     public void extractRenderState(T entity, ProxyRenderState<T> state, float tickDelta) {
         super.extractRenderState(entity, state, tickDelta);
-        boolean proxy = ClientProxyStateRegistry.isManagedProxy(entity)
-                || ProxyTags.isProxy(entity.entityTags())
-                || (entity.getCustomName() != null
-                && ProxyTags.PROXY.equals(entity.getCustomName().getString()));
-        state.proxy = proxy;
+        Identifier resolvedModel = ClientProxyStateRegistry.resolveModelId(entity).orElse(null);
+        state.modelId = resolvedModel;
+        state.proxy = resolvedModel != null;
 
-        // Keep the vanilla state populated even for proxies so distant LOD can fall back to it.
+        // Keep the vanilla state populated even for proxies so unmapped/LOD entities fall back cleanly.
         extractFallback(entity, state.fallbackState, tickDelta);
 
-        if (proxy) {
+        if (state.proxy) {
             state.entity = entity;
             state.light = getPackedLightCoords(entity, tickDelta);
             state.time = (entity.level().getGameTime() % 24000 + tickDelta) / 20.0f;
@@ -92,7 +85,7 @@ public final class ProxyModelRenderer<T extends Entity>
     @Override
     public void submit(ProxyRenderState<T> state, PoseStack matrixStack,
                        SubmitNodeCollector collector, CameraRenderState cameraState) {
-        if (!state.proxy || state.distanceToCameraSq > LOD_FALLBACK_DISTANCE_SQUARED) {
+        if (!state.proxy || state.modelId == null || state.distanceToCameraSq > LOD_FALLBACK_DISTANCE_SQUARED) {
             submitFallback(state.fallbackState, matrixStack, collector, cameraState);
             return;
         }

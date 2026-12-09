@@ -1,25 +1,32 @@
 package dev.flymetothemcoo.adapter262.client.state;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
+import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
+import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
 import dev.flymetothemcoo.adapter262.proxy.EntityProxyAccess;
+import dev.flymetothemcoo.core.ProxyModelRegistry;
 import dev.flymetothemcoo.core.ia.InterpolatedFloat;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 
 /**
- * Client-side mirror of active proxy configuration and smoothed flight telemetry.
- * Populated strictly from server payloads; never exists on vanilla clients.
+ * Client-side mirror of active proxy configuration, entity-to-definition model bindings, and
+ * smoothed flight telemetry. Populated strictly from server payloads; never exists on vanilla clients.
  */
 public final class ClientProxyStateRegistry {
     private static final Map<Integer, ClientProxyState> STATES = new ConcurrentHashMap<>();
+    private static final ProxyModelRegistry MODEL_REGISTRY = new ProxyModelRegistry();
 
     private ClientProxyStateRegistry() {
     }
@@ -29,8 +36,15 @@ public final class ClientProxyStateRegistry {
                 (payload, context) -> context.client().execute(() -> onConfig(context.client(), payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyTelemetryPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onTelemetry(context.client(), payload)));
+        ClientPlayNetworking.registerGlobalReceiver(ProxyRemovePayload.TYPE,
+                (payload, context) -> context.client().execute(() -> remove(payload.entityId())));
         ClientTickEvents.END_CLIENT_TICK.register(ClientProxyStateRegistry::tickClient);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> STATES.clear());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            STATES.clear();
+            MODEL_REGISTRY.clear();
+            ClientModelCache.clear();
+            BBModelLoader.clearMissing();
+        });
     }
 
     public static ClientProxyState get(Entity entity) {
@@ -41,9 +55,38 @@ public final class ClientProxyStateRegistry {
         return entity != null && STATES.containsKey(entity.getId());
     }
 
+    public static Optional<Identifier> resolveModelId(Entity entity) {
+        if (entity == null) {
+            return Optional.empty();
+        }
+        return MODEL_REGISTRY.resolveModelFile(
+                        entity.getId(),
+                        ClientModelCache::modelFileOf,
+                        file -> BBModelLoader.isAvailable(ClientModelCache.resolveIdentifier(file)))
+                .map(ClientModelCache::resolveIdentifier);
+    }
+
+    public static Optional<String> definitionOf(Entity entity) {
+        return entity == null ? Optional.empty() : MODEL_REGISTRY.definitionOf(entity.getId());
+    }
+
+    public static int boundModelCount() {
+        return MODEL_REGISTRY.size();
+    }
+
+    public static Map<Integer, ProxyModelRegistry.Binding> modelBindingsSnapshot() {
+        return MODEL_REGISTRY.snapshot();
+    }
+
+    private static void remove(int entityId) {
+        STATES.remove(entityId);
+        MODEL_REGISTRY.unbind(entityId);
+    }
+
     private static void onConfig(Minecraft client, ProxyConfigPayload payload) {
         ClientProxyState state = STATES.computeIfAbsent(payload.entityId(), id -> new ClientProxyState());
         state.config = payload;
+        MODEL_REGISTRY.bind(payload.entityId(), payload.definitionId(), payload.modelFile());
         if (client.level != null) {
             Entity entity = client.level.getEntity(payload.entityId());
             if (entity != null) {
@@ -88,6 +131,7 @@ public final class ClientProxyStateRegistry {
     private static void tickClient(Minecraft client) {
         if (client.level == null) {
             STATES.clear();
+            MODEL_REGISTRY.clear();
             return;
         }
         Iterator<Map.Entry<Integer, ClientProxyState>> iterator = STATES.entrySet().iterator();
@@ -98,6 +142,7 @@ public final class ClientProxyStateRegistry {
             if (entity == null || entity.isRemoved()) {
                 if (state.missingTicks++ > 40) {
                     iterator.remove();
+                    MODEL_REGISTRY.unbind(entry.getKey());
                 }
                 continue;
             }

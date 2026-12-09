@@ -11,7 +11,7 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-09
-- **当前版本**：`26.11.5+26.2`（唯一事实源：`gradle.properties`；HiOre 当前基线 `26.45.52+26.2`，扩展需求已落 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`）
+- **当前版本**：`26.12.5+26.2`（唯一事实源：`gradle.properties`；HiOre 当前基线 `26.45.52+26.2`，扩展需求已落 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`）
 - **当前阶段**：**Stage 0.2 — 前期技术验证（PoC）收尾（Active）**
 - **定位策略**：现有代码作为**前期技术验证原型**，已证实核心创意与 26.2 关键链路可行（G1–G5 均有实机证据）；补完剩余 5 项不依赖 GUI 重构的后端/渲染/IA 移植技术验证（**T1–T5**）后，即冻结原型并全面转向**通用载具平台（1 包 1 载具 `.zip` 驱动、能搬尽搬 Immersive Aircraft）**正式开发。
 - **双线并行边界**：
@@ -54,16 +54,13 @@
 > **执行原则**：每项只验证**决定平台架构是否无坑落地**的技术难点，验证完立刻留证到 `docs/evidence/` 并提交推送；不要在原型上过度打磨业务细节（如完整 OP 命令、旧流式 GUI 调样式）。
 > **推荐推进顺序**：`T1` → `T2` → `T3`（技术风险最高，亦可前置）→ `T4（G6）` → `T5`。
 
-#### T1：单代理类型多模型动态渲染绑定（`pending`）
+#### T1：单代理类型多模型动态渲染绑定（`done`，2026-12-09）
 - **核心问题**：当前 `FlyMeToTheMcooClient` 将 `HAPPY_GHAST` 写死为 `bamboo_hopper.bbmodel`、`MINECART` 写死为 `biplane.bbmodel`，装 mod 客户端召唤同属 `AIR` 代理的 `biplane` 会渲染成错模型。
-- **涉及位置**：`ProxyEntityController.java`、`VehicleProtocol.java`、`FlyMeToTheMcooClient.java`、`ProxyModelRenderer.java`、`ClientModelCache.java`。
-- **验证切口**：
-  1. 设计并实现服务端 → 装 mod 客户端的轻量 `entityId ↔ definitionId` 同步（如实体进入追踪/召唤时下发映射 payload + 实体移除时清理，不依赖不同步的 scoreboard tags，也不污染原版客户端）；
-  2. 改造 `ProxyModelRenderer`，渲染时按同步的 `definitionId` 动态查询 `ClientModelCache` / `BBModelLoader` 加载对应模型（未收到映射或模型未就绪时安全回退原版代理实体）；移除 `FlyMeToTheMcooClient` 中的双模型硬编码；
-  3. 保持 `ServerPlayNetworking.canSend` 隔离，确保未装 mod 原版客户端完全不受影响。
-- **通过标准与证据（`docs/evidence/T1-dynamic-model.md`）**：
-  - 同一世界中**同时存在**两辆同用 `HappyGhast` 代理的不同 `AIR` 载具（`bamboo_hopper` + `biplane`）；
-  - 装 mod 客户端截图中两辆分别渲染正确模型且原版恶魂隐藏；原版客户端仅见两只幼年快乐恶魂 + 红色发光且零报错；新增单元测试覆盖映射增删与回退逻辑。
+- **涉及位置**：`ProxyModelRegistry.java`、`VehicleNetworking.java`、`VehicleRuntime.java`、`VehicleRuntimeRegistry.java`、`ProxyEntityController.java`、`ClientModelCache.java`、`BBModelLoader.java`、`ClientProxyStateRegistry.java`、`ProxyModelRenderer.java`、`FlyMeToTheMcooClient.java`。
+- **实机验证结论与证据（`docs/evidence/T1-dynamic-model.md`）**：
+  - 核心新增 `ProxyModelRegistry` 维护 `entityId ↔ (definitionId, modelFile)` 并覆写 `ProxyConfigPayload` / `ProxyRemovePayload` 同步与 `STOP_TRACKING`/`store`/`despawn` 清理，严格以 `ServerPlayNetworking.canSend` 隔离原版端；移除 `FlyMeToTheMcooClient` 与 `ProxyModelRenderer` 双模型硬编码，未就绪或非安全路径安全回退原版渲染；
+  - 同世界同屏在两具 `minecraft:happy_ghast` 代理上并排正确渲染 `bamboo_hopper.bbmodel`（58 objects）与 `biplane.bbmodel`（9 objects）且隐藏原版恶魂（[t1-two-air-models.png](docs/evidence/t1-two-air-models.png)），`store` 收纳 `biplane` 后即时解绑移除（[t1-after-remove.png](docs/evidence/t1-after-remove.png)）；
+  - 纯净原版 26.2 客户端 `T1Vanilla` 正常进服见两只幼年红色发光快乐恶魂且零报错；`ProxyModelRegistryTest` 与 `./gradlew check`（含 `docsCheck`）全绿通过。
 
 #### T2：1 包 1 载具 `.zip` 磁盘资产（含外置 `.png`）真差量分发 + 单包隔离热加载 + D13 清理（`pending`）
 - **核心问题**：当前 `VehicleService` 仍从 jar 内 `/assets/` 读模型且每次开 GUI 全量发 `.bbmodel`（不发外置 `.png` 纹理）；`reload` 未实现单包损坏保留旧快照与 D13 删除清理。
@@ -123,3 +120,4 @@
 | 2026-12-02 | 文档精简与规划收口：归档 `FEASIBILITY.md` 与 `HIORE_3D_PREVIEW_REQUIREMENTS.md`；冻结 D15–D17（`REQUIREMENTS.md` v0.10）；展开 Stage 0.2 **T1–T5** 换对话可直接执行任务卡，接入 Alioth（`#620`） |
 | 2026-12-09 | 接入 `jsdesign` MCP 全量读取 8 屏设计稿，核对 HiOre `26.45.52` 源码；修订 D7/D9（弃用销毁、背包红绿全量扣料、实例快捷开关/加力/Mcoo-Flight-Simulator 软兼容、统计弹窗、HiOre 跨 Mod 切换抽屉）；落档 `GUI_DESIGN_MAPPING.md` 与 `HIORE_GUI_EXTENSION_REQUIREMENTS.md` |
 | 2026-12-09 | 完成 Stage 0.2 **T3**（版本 `26.11.5+26.2`）：废弃 `VehicleMotion`/`VehicleProfile`，移植 IA 26.2 `VehicleSimulation`/`VehicleStat`/`VehicleProperties`/`BoundingBoxDescriptor`/`MouseFlight`/`VehicleCameraTransform` 及统一代理碰撞箱 Mixin，通过装 mod + 纯原版 26.2 客户端双端实机与单测验证（`docs/evidence/T3-ia-port-hitbox-camera.md`） |
+| 2026-12-09 | 完成 Stage 0.2 **T1**（版本 `26.12.5+26.2`）：移除 `HAPPY_GHAST`/`MINECART` 双模型硬编码，落地 `ProxyModelRegistry`、`ProxyConfigPayload` + `ProxyRemovePayload` 实体模型同步/移除与 `ProxyModelRenderer` 动态解析回退；通过双端同屏双机型渲染、收纳移除及纯净原版 26.2 客户端零报错实机验证与单测（`docs/evidence/T1-dynamic-model.md`） |

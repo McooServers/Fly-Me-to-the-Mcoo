@@ -147,6 +147,7 @@ public final class VehicleRuntime {
         return new ProxyConfigPayload(
                 proxy.getId(),
                 definition.id(),
+                definition.modelFile(),
                 hitbox.width(),
                 hitbox.height(),
                 cam.seatX(),

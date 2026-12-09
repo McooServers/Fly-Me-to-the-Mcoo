@@ -45,14 +45,10 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        Identifier bambooModel = Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID,
-                "objects/bamboo_hopper.bbmodel");
-        Identifier biplaneModel = Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID,
-                "objects/biplane.bbmodel");
         EntityRenderers.register(EntityTypes.HAPPY_GHAST, context ->
-                new ProxyModelRenderer<>(context, new HappyGhastRenderer(context), bambooModel));
+                new ProxyModelRenderer<>(context, new HappyGhastRenderer(context)));
         EntityRenderers.register(EntityTypes.MINECART, context ->
-                new ProxyModelRenderer<>(context, new MinecartRenderer(context, ModelLayers.MINECART), biplaneModel));
+                new ProxyModelRenderer<>(context, new MinecartRenderer(context, ModelLayers.MINECART)));
 
         PictureInPictureRendererRegistry.register(context -> new ModelPreviewPipRenderer());
 
@@ -71,9 +67,15 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(MouseFlight::tick);
         ClientTickEvents.END_CLIENT_TICK.register(
                 dev.flymetothemcoo.adapter262.client.camera.T3VerificationProbe::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(
+                dev.flymetothemcoo.adapter262.client.render.T1VerificationProbe::tick);
         ClientTickEvents.END_CLIENT_TICK.register(VehicleInputSender::tick);
         ClientGuiState.register();
 
+        Identifier bambooModel = Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID,
+                "objects/bamboo_hopper.bbmodel");
+        Identifier biplaneModel = Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID,
+                "objects/biplane.bbmodel");
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
                 dispatcher.register(ClientCommands.literal(FlyMeToTheMcoo.MOD_ID)
                         .then(ClientCommands.literal("preview")

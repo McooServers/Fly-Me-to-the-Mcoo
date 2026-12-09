@@ -3,6 +3,7 @@ package dev.flymetothemcoo.adapter262.server;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
@@ -66,7 +67,13 @@ public final class ProxyEntityController {
                         .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_MODERATOR))
                         .then(Commands.literal("proxy")
                                 .then(Commands.literal("air").executes(context -> spawnDebug(context.getSource(), true)))
-                                .then(Commands.literal("ground").executes(context -> spawnDebug(context.getSource(), false))))
+                                .then(Commands.literal("ground").executes(context -> spawnDebug(context.getSource(), false)))
+                                .then(Commands.literal("def")
+                                        .then(Commands.argument("definitionId", StringArgumentType.string())
+                                                .executes(context -> spawnByDefinition(context.getSource(),
+                                                        StringArgumentType.getString(context, "definitionId"))))))
+                        .then(Commands.literal("store").executes(context ->
+                                storeCurrent(context.getSource())))
                         .then(Commands.literal("fuel")
                                 .then(Commands.literal("add")
                                         .then(Commands.argument("amount", FloatArgumentType.floatArg(0.1f, 10000f))
@@ -227,6 +234,49 @@ public final class ProxyEntityController {
                 "Summoned %s (hitbox=%.2fx%.2f, aabb=%.2fx%.2fx%.2f).",
                 definition.id(), definition.hitbox().width(), definition.hitbox().height(),
                 box.getXsize(), box.getYsize(), box.getZsize())), true);
+        return 1;
+    }
+
+    private static int spawnByDefinition(CommandSourceStack source, String rawId) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        String resolvedId = rawId.contains(":") ? rawId : FlyMeToTheMcoo.MOD_ID + ":" + rawId;
+        Optional<VehicleDefinition> found = DefinitionManager.current().get(resolvedId);
+        if (found.isEmpty()) {
+            source.sendFailure(Component.literal("Unknown vehicle definition: " + resolvedId));
+            return 0;
+        }
+        VehicleDefinition definition = found.get();
+        Entity proxy = spawnVehicle(player, definition);
+        if (proxy == null) {
+            source.sendFailure(Component.literal("Could not create proxy entity."));
+            return 0;
+        }
+        AABB box = proxy.getBoundingBox();
+        source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
+                "Summoned %s (entityId=%d, model=%s, aabb=%.2fx%.2fx%.2f).",
+                definition.id(), proxy.getId(), definition.modelFile(),
+                box.getXsize(), box.getYsize(), box.getZsize())), true);
+        return 1;
+    }
+
+    private static int storeCurrent(CommandSourceStack source) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        ServerLevel level = player.level();
+        MinecraftServer server = level.getServer();
+        VehicleStore store = server == null ? null : VehicleStoreManager.get(server);
+        if (store == null) {
+            source.sendFailure(Component.literal("No vehicle store."));
+            return 0;
+        }
+        Optional<VehicleInstance> active = store.activeForOwner(player.getUUID());
+        if (active.isEmpty()) {
+            source.sendFailure(Component.literal("No active owned vehicle."));
+            return 0;
+        }
+        VehicleInstance instance = active.get();
+        VehicleRuntimeRegistry.storeVehicle(level, instance);
+        store.setDirty();
+        source.sendSuccess(() -> Component.literal("Stored " + instance.definitionId()), true);
         return 1;
     }
 

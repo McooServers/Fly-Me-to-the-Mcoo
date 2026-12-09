@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262.server;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.store.VehicleStore;
@@ -53,6 +54,13 @@ public final class VehicleRuntimeRegistry {
             }
         });
 
+        EntityTrackingEvents.STOP_TRACKING.register((trackedEntity, player) -> {
+            if (ProxyTags.isProxy(trackedEntity.entityTags())
+                    && ServerPlayNetworking.canSend(player, ProxyRemovePayload.TYPE)) {
+                ServerPlayNetworking.send(player, new ProxyRemovePayload(trackedEntity.getId()));
+            }
+        });
+
         ServerTickEvents.END_SERVER_TICK.register(VehicleRuntimeRegistry::tickServer);
         LOGGER.info("Authoritative IA runtime registered (20 Hz input, 10 Hz HUD/telemetry, SavedData persistence).");
     }
@@ -65,7 +73,14 @@ public final class VehicleRuntimeRegistry {
         ProxyEntityAdapter.forType(definition.type()).applyDefinition(proxy, definition, LOGGER);
         VehicleRuntime runtime = new VehicleRuntime(proxy, instance, definition);
         RUNTIMES.put(proxy.getUUID(), runtime);
-        for (ServerPlayer viewer : PlayerLookup.tracking(proxy)) {
+        java.util.Set<ServerPlayer> recipients = new java.util.LinkedHashSet<>(PlayerLookup.tracking(proxy));
+        if (proxy.level() instanceof ServerLevel level && level.getServer() != null) {
+            ServerPlayer ownerPlayer = level.getServer().getPlayerList().getPlayer(instance.owner());
+            if (ownerPlayer != null && ownerPlayer.level() == level) {
+                recipients.add(ownerPlayer);
+            }
+        }
+        for (ServerPlayer viewer : recipients) {
             sendConfigAndTelemetry(viewer, runtime);
         }
         return runtime;
@@ -93,6 +108,7 @@ public final class VehicleRuntimeRegistry {
         if (proxy == null) {
             return;
         }
+        notifyRemoved(proxy);
         RUNTIMES.remove(proxy.getUUID());
         proxy.discard();
     }
@@ -110,6 +126,7 @@ public final class VehicleRuntimeRegistry {
     public static void storeVehicle(ServerLevel level, VehicleInstance instance) {
         Entity proxy = findProxyByInstance(level, instance.instanceId());
         if (proxy != null) {
+            notifyRemoved(proxy);
             RUNTIMES.remove(proxy.getUUID());
             proxy.discard();
         }
@@ -119,6 +136,22 @@ public final class VehicleRuntimeRegistry {
             VehicleStore store = VehicleStoreManager.get(server);
             if (store != null) {
                 store.put(instance);
+            }
+        }
+    }
+
+    private static void notifyRemoved(Entity proxy) {
+        if (!(proxy.level() instanceof ServerLevel)) {
+            return;
+        }
+        ProxyRemovePayload payload = new ProxyRemovePayload(proxy.getId());
+        Set<ServerPlayer> recipients = new HashSet<>(PlayerLookup.tracking(proxy));
+        if (proxy.getFirstPassenger() instanceof ServerPlayer pilot) {
+            recipients.add(pilot);
+        }
+        for (ServerPlayer viewer : recipients) {
+            if (ServerPlayNetworking.canSend(viewer, ProxyRemovePayload.TYPE)) {
+                ServerPlayNetworking.send(viewer, payload);
             }
         }
     }

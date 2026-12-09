@@ -21,6 +21,7 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyConfigPayload.TYPE, ProxyConfigPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyTelemetryPayload.TYPE, ProxyTelemetryPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ProxyRemovePayload.TYPE, ProxyRemovePayload.CODEC);
     }
 
     public record ControlPayload(int seq, float throttle, float steer, float pitch, boolean brake)
@@ -72,6 +73,7 @@ public final class VehicleNetworking {
     public record ProxyConfigPayload(
             int entityId,
             String definitionId,
+            String modelFile,
             float hitboxWidth,
             float hitboxHeight,
             float seatX,
@@ -91,6 +93,7 @@ public final class VehicleNetworking {
                         (buffer, p) -> {
                             buffer.writeVarInt(p.entityId);
                             buffer.writeUtf(p.definitionId == null ? "" : p.definitionId);
+                            buffer.writeUtf(p.modelFile == null ? "" : p.modelFile);
                             buffer.writeFloat(p.hitboxWidth);
                             buffer.writeFloat(p.hitboxHeight);
                             buffer.writeFloat(p.seatX);
@@ -107,6 +110,7 @@ public final class VehicleNetworking {
                         buffer -> new ProxyConfigPayload(
                                 buffer.readVarInt(),
                                 buffer.readUtf(),
+                                buffer.readUtf(),
                                 buffer.readFloat(),
                                 buffer.readFloat(),
                                 buffer.readFloat(),
@@ -119,6 +123,20 @@ public final class VehicleNetworking {
                                 buffer.readFloat(),
                                 buffer.readFloat(),
                                 buffer.readBoolean()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record ProxyRemovePayload(int entityId) implements CustomPacketPayload {
+        public static final Type<ProxyRemovePayload> TYPE = new Type<>(
+                Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "proxy_remove"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ProxyRemovePayload> CODEC =
+                StreamCodec.of(
+                        (buffer, p) -> buffer.writeVarInt(p.entityId),
+                        buffer -> new ProxyRemovePayload(buffer.readVarInt()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
