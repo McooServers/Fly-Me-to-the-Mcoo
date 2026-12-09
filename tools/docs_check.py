@@ -22,6 +22,8 @@ ACTIVE_DOCS = [
     "PLAN.md",
     "REQUIREMENTS.md",
     "HIORE_MODEL_PREVIEW.md",
+    "GUI_DESIGN_MAPPING.md",
+    "HIORE_GUI_EXTENSION_REQUIREMENTS.md",
 ]
 ARCHIVED_DOCS = [
     "FEASIBILITY.md",
@@ -29,7 +31,6 @@ ARCHIVED_DOCS = [
 ]
 PLANNED_OR_EXTERNAL_MD = {
     "VEHICLE_PACK_SPEC.md",
-    "GUI_DESIGN_MAPPING.md",
     "ARCHITECTURE_INDEX.md",
     "DESIGN_SYSTEM.md",
 }
@@ -107,17 +108,18 @@ for gate, toks in gate_tokens.items():
     if not any(any(t in n for t in toks) for n in names):
         errors.append(f"docs/evidence 缺少 {gate} 的证据文件")
 
-# 6) table " || " concatenation
+# 6) table " || " concatenation (only on Markdown table rows, not Java boolean expressions)
 for fn in ACTIVE_DOCS:
     for i, line in enumerate(read(fn).splitlines(), 1):
-        if " || " in line:
+        if line.lstrip().startswith("|") and " || " in line:
             errors.append(f"{fn}:{i}: 表格出现 ' || ' 拼接")
 
 # 7) README.md must not reference internal dev docs
 readme_text = read("README.md")
 INTERNAL_REFS = re.compile(
     r"AGENTS\.md|PLAN\.md|REQUIREMENTS\.md|FEASIBILITY\.md|HIORE_MODEL_PREVIEW\.md|"
-    r"HIORE_3D_PREVIEW_REQUIREMENTS\.md|VEHICLE_PACK_SPEC\.md|GUI_DESIGN_MAPPING\.md|Phase\s*\d"
+    r"HIORE_3D_PREVIEW_REQUIREMENTS\.md|HIORE_GUI_EXTENSION_REQUIREMENTS\.md|"
+    r"VEHICLE_PACK_SPEC\.md|GUI_DESIGN_MAPPING\.md|Phase\s*\d"
 )
 for i, line in enumerate(readme_text.splitlines(), 1):
     if INTERNAL_REFS.search(line):

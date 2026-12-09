@@ -10,13 +10,13 @@
 
 ## 1. 当前状态
 
-- **日期**：2026-12-02
-- **当前版本**：`26.10.5+26.2`（唯一事实源：`gradle.properties`；HiOre 依赖 `26.45.52+26.2`）
+- **日期**：2026-12-09
+- **当前版本**：`26.10.5+26.2`（唯一事实源：`gradle.properties`；HiOre 当前基线 `26.45.52+26.2`，扩展需求已落 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`）
 - **当前阶段**：**Stage 0.2 — 前期技术验证（PoC）收尾（Active）**
-- **定位策略**：现有代码作为**前期技术验证原型**，已证实核心创意与 26.2 关键链路可行（G1–G5 均有实机证据）；补完剩余 5 项不依赖 UI 设计稿的后端/渲染/IA 移植技术验证（**T1–T5**）后，即冻结原型并全面转向**通用载具平台（1 包 1 载具 `.zip` 驱动、能搬尽搬 Immersive Aircraft）**正式开发。
-- **并行边界（与 UI 设计稿解耦）**：
-  - **现在即可换新对话直接推进**：`Stage 0.2` 的 **T1 → T2 → T3 → T4（G6）→ T5**，以及 `Phase 1` 中的 **`VEHICLE_PACK_SPEC.md`**（载具包格式、JSONC 注释模板与 IA 移植对照表）。
-  - **等待用户即时设计稿（SVG + @2x PNG + `baseW×baseH`）后推进**：`GUI_DESIGN_MAPPING.md`、共同敲定 HiOre 需补充的布局原语（基准容器等比 fit 缩放 / 约束原语）供作者统一开发发版，以及 `Phase 4` 正式 GUI 重构。
+- **定位策略**：现有代码作为**前期技术验证原型**，已证实核心创意与 26.2 关键链路可行（G1–G5 均有实机证据）；补完剩余 5 项不依赖 GUI 重构的后端/渲染/IA 移植技术验证（**T1–T5**）后，即冻结原型并全面转向**通用载具平台（1 包 1 载具 `.zip` 驱动、能搬尽搬 Immersive Aircraft）**正式开发。
+- **双线并行边界**：
+  - **FlyMe 侧（现在即可换新对话推进）**：`Stage 0.2` 的 **T1 → T2 → T3 → T4（G6）→ T5**，以及 `Phase 1` 的 **`VEHICLE_PACK_SPEC.md`**。
+  - **HiOre 侧（已交接可并行推进）**：8 屏设计稿已通过 `jsdesign` MCP 解析落档 `GUI_DESIGN_MAPPING.md`，面向 DeepSeek 维护者的无歧义接口规范已落档 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；待 HiOre 补齐能力发版且列表弹窗底部搜索/筛选补图后，在 `Phase 4` 按图 1:1 实现。
 - **同步状态**：已推送至 `origin/main`（SSH）并同步至 Alioth 项目中枢（`flymetothemcoo`）。
 
 ---
@@ -28,10 +28,10 @@
 - [ ] **Stage 0.2 — 技术验证收尾（Active，无需 UI 设计稿）**：G1–G5 核心原型已通过；待按下方 §3.2 展开清单补完 **T1–T5**，随后冻结原型代码。
 
 ### 通用载具平台化开发（PoC 退出后全面启动）
-- [ ] **Phase 1 — 平台规格冻结**：落档 `VEHICLE_PACK_SPEC.md`（1 包 1 载具 `.zip`、JSONC 注释 + IA `VehicleData` 骨架、`<pack_id>:<vehicle_id>`、五版本独立、schema v3 / 协议 v3、IA 类映射表）；待设计稿到位后同步落档 `GUI_DESIGN_MAPPING.md` 并敲定 HiOre 布局原语扩展清单。
+- [ ] **Phase 1 — 平台规格冻结**：落档 `VEHICLE_PACK_SPEC.md`（1 包 1 载具 `.zip`、JSONC 注释 + IA `VehicleData` 骨架、`<pack_id>:<vehicle_id>`、五版本独立、schema v3 / 协议 v3、IA 类映射表）；`GUI_DESIGN_MAPPING.md` 与 `HIORE_GUI_EXTENSION_REQUIREMENTS.md` 已先行落档（待列表弹窗底部搜索/筛选补图微调）。
 - [ ] **Phase 2 — 载具包引擎与资产分发层**：JSONC 剥离解析、`.zip` 安全校验/单包隔离原子热加载、D13 删除清理、`.bbmodel`+外置纹理按 SHA-256 真差量分片与当前服务器隔离缓存。
-- [ ] **Phase 3 — 完整移植 IA 核心（替换自造物理）与多模型渲染**：彻底废弃 PoC 自造 `VehicleMotion`/`VehicleProfile`，以侧挂控制器完整移植 IA 26.2 `AircraftEntity`/`EngineVehicle`/`VehicleStat`、`BBAnimationVariables`+mXparser、`MouseFlight`/`VehicleCameraTransform`/`CameraMixin`、`BoundingBoxDescriptor` 统一代理碰撞箱，以及动态 `entity ↔ definitionId` 渲染。
-- [ ] **Phase 4 — 平台级机库 GUI、经济与安全收口**：待 HiOre 补充布局原语并按即时设计稿 1:1 复刻（基准坐标系 + 外层等比 fit + 内层弹性/滚动）；补齐多包筛选、销毁 10s/二步确认服务端 token、请求限频防重放与 OP 管理命令。
+- [ ] **Phase 3 — 完整移植 IA 核心（替换自造物理）与多模型渲染**：彻底废弃 PoC 自造 `VehicleMotion`/`VehicleProfile`，以侧挂控制器完整移植 IA 26.2 `AircraftEntity`/`EngineVehicle`/`VehicleStat`、`BBAnimationVariables`+mXparser、`MouseFlight`/`VehicleCameraTransform`/`CameraMixin`、`BoundingBoxDescriptor` 统一代理碰撞箱，以及动态 `entity ↔ definitionId` 渲染；支持加力倍速与 `Mcoo-Flight-Simulator` 软兼容开关接口。
+- [ ] **Phase 4 — 平台级 8 屏机库 GUI、经济与安全收口**：接入升级后的 HiOre（Fit-Scale 缩放、多内容弹窗、图标按钮、红绿数量槽、跨 Mod 切换抽屉），按 `GUI_DESIGN_MAPPING.md` 1:1 复刻全部 8 屏；补齐背包全量红/绿校验扣料、实例统计、收藏列表、请求限频防重放与 OP 管理命令（D9 主动销毁已弃用）。
 - [ ] **Phase 5 — 兼容压测与正式发布**：原版+装 mod 混服稳定性、Sodium/Iris 复验、剥离开发测试钩子、100 实例/带宽最终验收、平台不内置第三方模型与 GPL/LGPL 合规发布。
 - [ ] **Phase 6 — 生态扩展**：`GROUND` 地面载具解析器与操控物理、独立示例载具包与 `vehicle.example.jsonc` / `schema/vehicle.schema.json`。
 
@@ -51,7 +51,7 @@
 
 ### 3.2 剩余 5 项技术验证任务卡（无需 UI 设计稿，可直接按卡开工）
 
-> **执行原则**：每项只验证**决定平台架构是否无坑落地**的技术难点，验证完立刻留证到 `docs/evidence/` 并提交推送；不要在原型上过度打磨业务细节（如完整 OP 命令、销毁倒计时、旧流式 GUI 调样式）。
+> **执行原则**：每项只验证**决定平台架构是否无坑落地**的技术难点，验证完立刻留证到 `docs/evidence/` 并提交推送；不要在原型上过度打磨业务细节（如完整 OP 命令、旧流式 GUI 调样式）。
 > **推荐推进顺序**：`T1` → `T2` → `T3`（技术风险最高，亦可前置）→ `T4（G6）` → `T5`。
 
 #### T1：单代理类型多模型动态渲染绑定（`pending`）
@@ -123,3 +123,4 @@
 | 2026-12-01 | 完成 G4（物理原型/燃料/HUD 四角/SavedData 持久化自愈）、G5 原型（配置迁移/模型分发缓存）与 GUI 服务端裁决管线验证（版本 `26.10.5+26.2`） |
 | 2026-12-01 | 作废 D12（改为单一生存服，取消跨服与 G7）；确立通用载具平台（1 包 1 载具 `.zip`、能搬尽搬 IA、JSONC + IA `VehicleData` 骨架、设计稿驱动自适应 GUI） |
 | 2026-12-02 | 文档精简与规划收口：归档 `FEASIBILITY.md` 与 `HIORE_3D_PREVIEW_REQUIREMENTS.md`；冻结 D15–D17（`REQUIREMENTS.md` v0.10）；展开 Stage 0.2 **T1–T5** 换对话可直接执行任务卡，接入 Alioth（`#620`） |
+| 2026-12-09 | 接入 `jsdesign` MCP 全量读取 8 屏设计稿，核对 HiOre `26.45.52` 源码；修订 D7/D9（弃用销毁、背包红绿全量扣料、实例快捷开关/加力/Mcoo-Flight-Simulator 软兼容、统计弹窗、HiOre 跨 Mod 切换抽屉）；落档 `GUI_DESIGN_MAPPING.md` 与 `HIORE_GUI_EXTENSION_REQUIREMENTS.md` |

@@ -1,7 +1,7 @@
 # AGENTS.md — Fly Me to the Mcoo 开发宪法
 
 > 本文件是最高优先级长期开发约束；与临时判断冲突时以本文件为准。
-> 单一事实源分工：产品需求与 D1–D17 决策见 `REQUIREMENTS.md`；阶段进度与路线图见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`；当前版本号以 `gradle.properties` 的 `mod_version` 为准。
+> 单一事实源分工：产品需求与 D1–D17 决策见 `REQUIREMENTS.md`；阶段进度与路线图见 `PLAN.md`；GUI 设计映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；HiOre 通用 GUI 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`；当前版本号以 `gradle.properties` 的 `mod_version` 为准。
 > 违反任一条铁律 = 任务不算完成。
 
 ---
@@ -52,7 +52,7 @@ flymetothemcoo-mod         → 纯静态资源（语言文件、默认/示例载
 ### 铁律二：服务端权威
 
 - 客户端只发送输入与操作请求；不得直接修改位置、血量、燃料、材料、经验或解锁状态。
-- 所有成本扣除、伤害结算、召唤、收纳、研发/制造/维修/销毁均由服务端裁决。
+- 所有成本扣除、伤害结算、召唤、收纳、研发/制造/维修/加注均由服务端裁决。
 - 客户端插值/预测只用于视觉平滑，始终以服务端状态为准。
 
 ### 铁律三：配置与载具包驱动（1 包 1 载具 + 能搬尽搬 IA）
@@ -60,7 +60,7 @@ flymetothemcoo-mod         → 纯静态资源（语言文件、默认/示例载
 - 采用 **1 包 1 载具 `.zip`**（`config/flymetothemcoo/packs/*.zip`）与热加载驱动，仅限服主在服务端手动投放，**禁止玩家通过 GUI 上传载具包**；平台本体不内置第三方模型，包必须声明 `license` / `author`、载具类型（`AIR`/`GROUND`，决定所用解析器）、解锁经验、制造/维修材料与燃料（支持单种或多种物品）。
 - 载具的模型、动画、纹理、物理参数（含各速度最大俯仰角、加速度、绝对 Y 最大高度）、第一/第三人称相机与驾驶位、碰撞箱、代理类型全部由载具包驱动；禁止在代码中硬编码具体载具 ID 分支，新增/删除载具不改 Java 代码。
 - **能搬尽搬 Immersive Aircraft，禁止重复造轮子**：本项目已是 GPL-3.0-only，凡 IA 26.2 已有成熟实现的模块——物理（`AircraftEntity` / `EngineVehicle` / `VehicleStat`）、物理变量动画（`BBAnimationVariables` + mXparser）、相机（`MouseFlight` / `VehicleCameraTransform` / `CameraMixin`）、碰撞箱（`BoundingBoxDescriptor`）、渲染（`VehicleEntityRenderer` / `BBModelRenderer` / `ModelPartRenderHandler` / `DeferredRenderBuffer`）——一律优先直接移植复用，仅解耦其自定义 `EntityType`/物品/武器/粒子/网络层，不自造简化替代品。
-- 业务规则遵循 `REQUIREMENTS.md` D1–D17 决策表（单驾驶员、原版燃料、即时完成无 CD/队列、销毁确认等）。
+- 业务规则遵循 `REQUIREMENTS.md` D1–D17 决策表（单驾驶员、原版燃料、即时完成无 CD/队列、弃用主动销毁、按实例快捷开关与统计等）。
 
 ### 铁律四：热加载隔离与原子切换
 
