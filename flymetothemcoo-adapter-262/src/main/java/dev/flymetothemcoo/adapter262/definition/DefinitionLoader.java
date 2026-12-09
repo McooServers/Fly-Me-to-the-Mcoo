@@ -12,6 +12,7 @@ import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
+import dev.flymetothemcoo.core.pack.JsoncStripper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
@@ -65,22 +66,44 @@ public final class DefinitionLoader {
         return new VehicleDefinitionRegistry(definitions, version);
     }
 
-    private static VehicleDefinition parse(Path json, Logger logger) throws IOException {
+    static VehicleDefinition parse(Path json, Logger logger) throws IOException {
         String content = Files.readString(json, StandardCharsets.UTF_8);
-        JsonObject root = JsonParser.parseString(content).getAsJsonObject();
+        JsonObject root = JsonParser.parseString(JsoncStripper.strip(content)).getAsJsonObject();
+        return parseJsonObject(root, json.toString(), false, logger);
+    }
+
+    static VehicleDefinition parseJsonObject(JsonObject root, String sourceLabel, boolean strictPackMode,
+                                             Logger logger) {
         int schema = root.has("schema_version") ? root.get("schema_version").getAsInt() : 1;
         if (schema > FlyMeToTheMcoo.DEFINITION_SCHEMA_VERSION) {
             logger.warn("Vehicle definition {} uses schema {} newer than supported {}; skipped",
-                    json, schema, FlyMeToTheMcoo.DEFINITION_SCHEMA_VERSION);
+                    sourceLabel, schema, FlyMeToTheMcoo.DEFINITION_SCHEMA_VERSION);
             return null;
         }
         if (schema < 2) {
             logger.info("Migrating vehicle definition {} from schema {} to {} (legacy wait/queue fields ignored)",
-                    json, schema, FlyMeToTheMcoo.DEFINITION_SCHEMA_VERSION);
+                    sourceLabel, schema, FlyMeToTheMcoo.DEFINITION_SCHEMA_VERSION);
         }
 
         String id = requireString(root, "id");
-        VehicleType type = VehicleType.fromString(optString(root, "type", "AIR"));
+        String author = optString(root, "author", "");
+        String license = optString(root, "license", "");
+        if (strictPackMode) {
+            if (author.isBlank()) {
+                throw new IllegalArgumentException("missing required pack field: author");
+            }
+            if (license.isBlank()) {
+                throw new IllegalArgumentException("missing required pack field: license");
+            }
+            if (!root.has("type") || root.get("type").isJsonNull()) {
+                throw new IllegalArgumentException("missing required pack field: type");
+            }
+        }
+        String rawType = optString(root, "type", "AIR");
+        if (strictPackMode && !"AIR".equalsIgnoreCase(rawType) && !"GROUND".equalsIgnoreCase(rawType)) {
+            throw new IllegalArgumentException("unsupported vehicle type: " + rawType);
+        }
+        VehicleType type = VehicleType.fromString(rawType);
 
         String displayName = id;
         if (root.has("display") && root.get("display").isJsonObject()) {
@@ -95,6 +118,9 @@ public final class DefinitionLoader {
             modelFile = optString(model, "file", "");
             textureFile = optString(model, "texture", "");
         }
+        if (strictPackMode && modelFile.isBlank()) {
+            throw new IllegalArgumentException("missing required pack field: model.file");
+        }
 
         VehicleProperties baseProps = id.contains("biplane")
                 ? VehicleProperties.biplaneDefaults()
@@ -104,6 +130,7 @@ public final class DefinitionLoader {
         float fuelCapacity = 100f;
         float fuelConsumption = 1.5f;
         boolean fuelEnabled = true;
+        List<String> acceptedFuels = new ArrayList<>();
         if (root.has("fuel_system") && root.get("fuel_system").isJsonObject()) {
             JsonObject fuel = root.getAsJsonObject("fuel_system");
             fuelEnabled = !fuel.has("enabled") || fuel.get("enabled").getAsBoolean();
@@ -113,6 +140,29 @@ public final class DefinitionLoader {
             if (fuel.has("consumption")) {
                 fuelConsumption = Math.max(0f, fuel.get("consumption").getAsFloat());
             }
+            if (fuel.has("accepted") && !fuel.get("accepted").isJsonNull()) {
+                JsonElement acceptedEl = fuel.get("accepted");
+                if (acceptedEl.isJsonPrimitive()) {
+                    String val = acceptedEl.getAsString().trim();
+                    if (!val.isEmpty()) {
+                        acceptedFuels.add(val);
+                    }
+                } else if (acceptedEl.isJsonArray()) {
+                    for (JsonElement elem : acceptedEl.getAsJsonArray()) {
+                        if (elem.isJsonPrimitive() && !elem.getAsString().isBlank()) {
+                            acceptedFuels.add(elem.getAsString().trim());
+                        }
+                    }
+                }
+            }
+        } else if (strictPackMode) {
+            throw new IllegalArgumentException("missing required pack section: fuel_system");
+        }
+        if (strictPackMode && fuelEnabled && acceptedFuels.isEmpty()) {
+            throw new IllegalArgumentException("pack fuel_system requires non-empty accepted fuel(s) when enabled");
+        }
+        if (acceptedFuels.isEmpty()) {
+            acceptedFuels.add("vanilla_furnace_fuel");
         }
 
         float maxHealth = 100f;
@@ -141,11 +191,23 @@ public final class DefinitionLoader {
 
         int researchLevels = 0;
         if (root.has("research") && root.get("research").isJsonObject()) {
-            researchLevels = Math.max(0, optInt(root.getAsJsonObject("research"), "levels", 0));
+            JsonObject research = root.getAsJsonObject("research");
+            if (strictPackMode && (!research.has("levels") || research.get("levels").isJsonNull())) {
+                throw new IllegalArgumentException("missing required pack field: research.levels");
+            }
+            researchLevels = Math.max(0, optInt(research, "levels", 0));
+        } else if (strictPackMode) {
+            throw new IllegalArgumentException("missing required pack section: research");
         }
 
         List<MaterialRequirement> craftMaterials = readMaterials(root, "craft");
         List<MaterialRequirement> repairMaterials = readMaterials(root, "repair");
+        if (strictPackMode && craftMaterials.isEmpty()) {
+            throw new IllegalArgumentException("pack requires non-empty craft.materials");
+        }
+        if (strictPackMode && repairMaterials.isEmpty()) {
+            throw new IllegalArgumentException("pack requires non-empty repair.materials");
+        }
 
         String proxyEntity = type == VehicleType.AIR ? "minecraft:happy_ghast" : "minecraft:minecart";
         boolean proxyBaby = type == VehicleType.AIR;
@@ -178,7 +240,7 @@ public final class DefinitionLoader {
         return new VehicleDefinition(id, type, displayName, modelFile, textureFile, iaProperties,
                 fuelEnabled, fuelCapacity, fuelConsumption, researchLevels, craftMaterials, repairMaterials,
                 maxHealth, minDurability, maxAltitudeY, maxOwned, destroyConfirmSeconds, proxyEntity,
-                proxyBaby, glowColor, hitbox, boundingBoxes, seatCamera);
+                proxyBaby, glowColor, hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels);
     }
 
     private static VehicleProperties readProperties(JsonObject root, VehicleProperties base) {

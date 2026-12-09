@@ -31,7 +31,40 @@ public record VehicleDefinition(
         String glowColor,
         BoundingBoxDescriptor.UnifiedHitbox hitbox,
         List<BoundingBoxDescriptor> boundingBoxes,
-        SeatCameraConfig seatCamera) {
+        SeatCameraConfig seatCamera,
+        String author,
+        String license,
+        List<String> acceptedFuels) {
+
+    public VehicleDefinition(
+            String id,
+            VehicleType type,
+            String displayName,
+            String modelFile,
+            String textureFile,
+            VehicleProperties iaProperties,
+            boolean fuelEnabled,
+            float fuelCapacity,
+            float fuelConsumption,
+            int researchLevels,
+            List<MaterialRequirement> craftMaterials,
+            List<MaterialRequirement> repairMaterials,
+            float maxHealth,
+            float minDurability,
+            double maxAltitudeY,
+            int maxOwned,
+            int destroyConfirmSeconds,
+            String proxyEntity,
+            boolean proxyBaby,
+            String glowColor,
+            BoundingBoxDescriptor.UnifiedHitbox hitbox,
+            List<BoundingBoxDescriptor> boundingBoxes,
+            SeatCameraConfig seatCamera) {
+        this(id, type, displayName, modelFile, textureFile, iaProperties, fuelEnabled, fuelCapacity,
+                fuelConsumption, researchLevels, craftMaterials, repairMaterials, maxHealth, minDurability,
+                maxAltitudeY, maxOwned, destroyConfirmSeconds, proxyEntity, proxyBaby, glowColor,
+                hitbox, boundingBoxes, seatCamera, "", "", List.of("vanilla_furnace_fuel"));
+    }
 
     public VehicleDefinition {
         if (id == null || id.isBlank()) {
@@ -57,6 +90,11 @@ public record VehicleDefinition(
         seatCamera = seatCamera == null
                 ? (type == VehicleType.AIR ? SeatCameraConfig.bambooHopperDefault() : SeatCameraConfig.groundDefault())
                 : seatCamera;
+        author = author == null ? "" : author;
+        license = license == null ? "" : license;
+        acceptedFuels = (acceptedFuels == null || acceptedFuels.isEmpty())
+                ? List.of("vanilla_furnace_fuel")
+                : List.copyOf(acceptedFuels);
     }
 
     public float researchCost() {

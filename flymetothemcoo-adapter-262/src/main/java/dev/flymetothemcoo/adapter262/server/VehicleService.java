@@ -1,15 +1,15 @@
 package dev.flymetothemcoo.adapter262.server;
 
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
+import dev.flymetothemcoo.adapter262.definition.LoadedPack.PackAssetData;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiRequestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestEntry;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestAssetEntry;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.MatView;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ModelDataPayload;
 import dev.flymetothemcoo.adapter262.store.VehicleStore;
 import dev.flymetothemcoo.adapter262.store.VehicleStoreManager;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
@@ -18,8 +18,6 @@ import dev.flymetothemcoo.core.MaterialRequirement;
 import dev.flymetothemcoo.core.PlayerProfile;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleInstance;
-import java.io.InputStream;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -54,32 +52,9 @@ public final class VehicleService {
         if (ServerPlayNetworking.canSend(player, GuiStatePayload.TYPE)) {
             ServerPlayNetworking.send(player, state);
         }
-        if (request.action() == VehicleProtocol.ACTION_OPEN) {
-            if (ServerPlayNetworking.canSend(player, ManifestPayload.TYPE)) {
-                ServerPlayNetworking.send(player, buildManifest());
-            }
-            sendModelData(player);
-        }
-    }
-
-    private static void sendModelData(ServerPlayer player) {
-        for (VehicleDefinition definition : DefinitionManager.current().all().values()) {
-            String file = definition.modelFile();
-            if (file == null || file.isBlank()) {
-                continue;
-            }
-            try (InputStream in = VehicleService.class.getResourceAsStream(
-                    "/assets/flymetothemcoo/objects/" + file)) {
-                if (in == null) {
-                    continue;
-                }
-                byte[] data = in.readAllBytes();
-                if (ServerPlayNetworking.canSend(player, ModelDataPayload.TYPE)) {
-                    ServerPlayNetworking.send(player, new ModelDataPayload(definition.id(), file, data));
-                }
-            } catch (Exception exception) {
-                LOGGER.warn("Failed to send model {}: {}", file, exception.toString());
-            }
+        if (request.action() == VehicleProtocol.ACTION_OPEN
+                && ServerPlayNetworking.canSend(player, ManifestPayload.TYPE)) {
+            ServerPlayNetworking.send(player, buildManifest());
         }
     }
 
@@ -287,8 +262,9 @@ public final class VehicleService {
         }
         ServerLevel level = player.level();
         ItemStack sample = new ItemStack(item);
-        if (!level.fuelValues().isFuel(sample)) {
-            return "Not a valid fuel";
+        VehicleDefinition definition = definition(instance.definitionId());
+        if (!isAcceptedFuel(level, definition, itemId, sample)) {
+            return "Not an accepted fuel";
         }
         if (countItem(player, item) < 1) {
             return "No " + itemId + " in inventory";
@@ -342,37 +318,41 @@ public final class VehicleService {
         return new GuiStatePayload(requestId, experienceLevel, message, defs, instances);
     }
 
-    public static ManifestPayload buildManifest() {
-        List<ManifestEntry> entries = new ArrayList<>();
-        for (VehicleDefinition definition : DefinitionManager.current().all().values()) {
-            entries.add(new ManifestEntry(definition.id(), sha256OfModel(definition.modelFile())));
-        }
-        return new ManifestPayload(DefinitionManager.current().version(), entries);
+    public static GuiStatePayload buildStateForPlayer(ServerPlayer player, String message) {
+        return buildState(player, 0, message == null ? "" : message);
     }
 
-    private static String sha256OfModel(String file) {
-        if (file == null || file.isBlank()) {
-            return "";
+    public static ManifestPayload buildManifest() {
+        List<String> activeDefs = new ArrayList<>(DefinitionManager.current().all().keySet());
+        List<ManifestAssetEntry> entries = new ArrayList<>();
+        for (PackAssetData asset : DefinitionManager.allPackAssets()) {
+            entries.add(new ManifestAssetEntry(
+                    asset.ref().definitionId(),
+                    asset.ref().kind(),
+                    asset.ref().fileName(),
+                    asset.ref().sha256(),
+                    asset.ref().sizeBytes()));
         }
-        try (InputStream in = VehicleService.class.getResourceAsStream(
-                "/assets/flymetothemcoo/objects/" + file)) {
-            if (in == null) {
-                return "";
-            }
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = in.read(buffer)) > 0) {
-                digest.update(buffer, 0, read);
-            }
-            StringBuilder builder = new StringBuilder();
-            for (byte value : digest.digest()) {
-                builder.append(String.format("%02x", value));
-            }
-            return builder.toString();
-        } catch (Exception exception) {
-            return "";
+        return new ManifestPayload(DefinitionManager.current().version(), activeDefs, entries);
+    }
+
+    private static boolean isAcceptedFuel(ServerLevel level, VehicleDefinition definition,
+                                          String itemId, ItemStack sample) {
+        if (definition == null) {
+            return level.fuelValues().isFuel(sample);
         }
+        if (!definition.fuelEnabled()) {
+            return false;
+        }
+        for (String rule : definition.acceptedFuels()) {
+            if ("vanilla_furnace_fuel".equalsIgnoreCase(rule) && level.fuelValues().isFuel(sample)) {
+                return true;
+            }
+            if (rule.equalsIgnoreCase(itemId)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static VehicleStore store(ServerPlayer player) {

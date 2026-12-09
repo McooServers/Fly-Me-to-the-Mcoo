@@ -61,6 +61,15 @@ public final class PlayerProfile {
         craftSlots.remove(definitionId);
     }
 
+    public boolean removeDefinition(String definitionId) {
+        if (definitionId == null) {
+            return false;
+        }
+        boolean removedUnlock = unlocked.remove(definitionId);
+        boolean removedCraft = craftSlots.remove(definitionId) != null;
+        return removedUnlock || removedCraft;
+    }
+
     public Map<String, Map<String, Integer>> craftSlots() {
         Map<String, Map<String, Integer>> copy = new LinkedHashMap<>();
         craftSlots.forEach((definitionId, slot) ->

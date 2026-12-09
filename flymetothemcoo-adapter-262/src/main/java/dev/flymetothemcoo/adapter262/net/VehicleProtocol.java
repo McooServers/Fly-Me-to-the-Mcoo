@@ -20,15 +20,48 @@ public final class VehicleProtocol {
     public static final int ACTION_DESTROY = 7;
     public static final int ACTION_REFUEL = 8;
 
+    private static final int MAX_HELLO_HASHES = 512;
+
     private VehicleProtocol() {
     }
 
     public static void register() {
         PayloadTypeRegistry.serverboundPlay().register(GuiRequestPayload.TYPE, GuiRequestPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ClientHelloPayload.TYPE, ClientHelloPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(GuiStatePayload.TYPE, GuiStatePayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ManifestPayload.TYPE, ManifestPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().registerLarge(ModelDataPayload.TYPE, ModelDataPayload.CODEC,
                 8 * 1024 * 1024);
+    }
+
+    public record ClientHelloPayload(String protocolVersion, List<String> knownHashes)
+            implements CustomPacketPayload {
+        public static final Type<ClientHelloPayload> TYPE = new Type<>(
+                Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "client_hello"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ClientHelloPayload> CODEC = StreamCodec.of(
+                (buffer, payload) -> {
+                    buffer.writeUtf(nullToEmpty(payload.protocolVersion), 32);
+                    List<String> hashes = payload.knownHashes == null ? List.of() : payload.knownHashes;
+                    int count = Math.min(MAX_HELLO_HASHES, hashes.size());
+                    buffer.writeVarInt(count);
+                    for (int i = 0; i < count; i++) {
+                        buffer.writeUtf(nullToEmpty(hashes.get(i)), 64);
+                    }
+                },
+                buffer -> {
+                    String protocolVersion = buffer.readUtf(32);
+                    int count = Math.min(MAX_HELLO_HASHES, Math.max(0, buffer.readVarInt()));
+                    List<String> hashes = new ArrayList<>(count);
+                    for (int i = 0; i < count; i++) {
+                        hashes.add(buffer.readUtf(64));
+                    }
+                    return new ClientHelloPayload(protocolVersion, hashes);
+                });
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
     }
 
     public record GuiRequestPayload(int requestId, int action, String defId, String instanceId, String itemId)
@@ -137,30 +170,45 @@ public final class VehicleProtocol {
         }
     }
 
-    public record ManifestEntry(String id, String modelHash) {
+    public record ManifestAssetEntry(String definitionId, String kind, String fileName, String sha256, int sizeBytes) {
     }
 
-    public record ManifestPayload(long definitionVersion, List<ManifestEntry> entries)
+    public record ManifestPayload(long definitionVersion, List<String> activeDefinitionIds,
+                                  List<ManifestAssetEntry> assets)
             implements CustomPacketPayload {
         public static final Type<ManifestPayload> TYPE = new Type<>(
                 Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "manifest"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ManifestPayload> CODEC = StreamCodec.of(
                 (buffer, payload) -> {
                     buffer.writeLong(payload.definitionVersion);
-                    buffer.writeVarInt(payload.entries.size());
-                    for (ManifestEntry entry : payload.entries) {
-                        buffer.writeUtf(entry.id());
-                        buffer.writeUtf(entry.modelHash());
+                    buffer.writeVarInt(payload.activeDefinitionIds.size());
+                    for (String defId : payload.activeDefinitionIds) {
+                        buffer.writeUtf(nullToEmpty(defId));
+                    }
+                    buffer.writeVarInt(payload.assets.size());
+                    for (ManifestAssetEntry entry : payload.assets) {
+                        buffer.writeUtf(nullToEmpty(entry.definitionId()));
+                        buffer.writeUtf(nullToEmpty(entry.kind()), 16);
+                        buffer.writeUtf(nullToEmpty(entry.fileName()), 128);
+                        buffer.writeUtf(nullToEmpty(entry.sha256()), 64);
+                        buffer.writeVarInt(entry.sizeBytes());
                     }
                 },
                 buffer -> {
                     long version = buffer.readLong();
-                    int count = buffer.readVarInt();
-                    List<ManifestEntry> entries = new ArrayList<>(count);
-                    for (int i = 0; i < count; i++) {
-                        entries.add(new ManifestEntry(buffer.readUtf(), buffer.readUtf()));
+                    int defCount = Math.max(0, buffer.readVarInt());
+                    List<String> activeDefs = new ArrayList<>(defCount);
+                    for (int i = 0; i < defCount; i++) {
+                        activeDefs.add(buffer.readUtf());
                     }
-                    return new ManifestPayload(version, entries);
+                    int assetCount = Math.max(0, buffer.readVarInt());
+                    List<ManifestAssetEntry> assets = new ArrayList<>(assetCount);
+                    for (int i = 0; i < assetCount; i++) {
+                        assets.add(new ManifestAssetEntry(
+                                buffer.readUtf(), buffer.readUtf(16), buffer.readUtf(128),
+                                buffer.readUtf(64), buffer.readVarInt()));
+                    }
+                    return new ManifestPayload(version, activeDefs, assets);
                 });
 
         @Override
@@ -169,17 +217,20 @@ public final class VehicleProtocol {
         }
     }
 
-    public record ModelDataPayload(String definitionId, String file, byte[] data)
+    public record ModelDataPayload(String definitionId, String kind, String fileName, String sha256, byte[] data)
             implements CustomPacketPayload {
         public static final Type<ModelDataPayload> TYPE = new Type<>(
                 Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "model_data"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ModelDataPayload> CODEC = StreamCodec.of(
                 (buffer, payload) -> {
-                    buffer.writeUtf(payload.definitionId);
-                    buffer.writeUtf(payload.file);
+                    buffer.writeUtf(nullToEmpty(payload.definitionId));
+                    buffer.writeUtf(nullToEmpty(payload.kind), 16);
+                    buffer.writeUtf(nullToEmpty(payload.fileName), 128);
+                    buffer.writeUtf(nullToEmpty(payload.sha256), 64);
                     buffer.writeByteArray(payload.data);
                 },
-                buffer -> new ModelDataPayload(buffer.readUtf(), buffer.readUtf(), buffer.readByteArray()));
+                buffer -> new ModelDataPayload(buffer.readUtf(), buffer.readUtf(16),
+                        buffer.readUtf(128), buffer.readUtf(64), buffer.readByteArray()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {

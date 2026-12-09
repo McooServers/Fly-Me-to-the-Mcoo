@@ -3,6 +3,7 @@ package dev.flymetothemcoo.adapter262;
 import dev.flymetothemcoo.adapter262.definition.DefaultVehicleDefinitions;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
+import dev.flymetothemcoo.adapter262.server.PackSyncManager;
 import dev.flymetothemcoo.adapter262.server.ProxyEntityController;
 import dev.flymetothemcoo.adapter262.server.VehicleRuntimeRegistry;
 import dev.flymetothemcoo.adapter262.server.VehicleService;
@@ -29,6 +30,7 @@ public final class FlyMeToTheMcooMod implements ModInitializer {
                 FlyMeToTheMcoo.PROTOCOL_VERSION, DefinitionManager.current().size());
         VehicleNetworking.register();
         VehicleProtocol.register();
+        PackSyncManager.register();
         ProxyEntityController.register();
         VehicleRuntimeRegistry.register();
         VehicleService.register();

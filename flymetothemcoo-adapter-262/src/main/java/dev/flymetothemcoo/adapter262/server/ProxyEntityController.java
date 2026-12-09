@@ -115,7 +115,16 @@ public final class ProxyEntityController {
                                         .executes(context -> damage(context.getSource(),
                                                 FloatArgumentType.getFloat(context, "amount")))))
                         .then(Commands.literal("reload").executes(context ->
-                                reloadDefinitions(context.getSource())))));
+                                reloadDefinitions(context.getSource())))
+                        .then(Commands.literal("debug")
+                                .then(Commands.literal("seedslot")
+                                        .then(Commands.argument("definitionId", StringArgumentType.string())
+                                                .executes(context -> debugSeedSlot(context.getSource(),
+                                                        StringArgumentType.getString(context, "definitionId")))))
+                                .then(Commands.literal("storestats")
+                                        .then(Commands.argument("definitionId", StringArgumentType.string())
+                                                .executes(context -> debugStoreStats(context.getSource(),
+                                                        StringArgumentType.getString(context, "definitionId"))))))));
 
         UseEntityCallback.EVENT.register((player, level, hand, entity, hitResult) -> {
             if (level.isClientSide() || !ProxyTags.isProxy(entity.entityTags())) {
@@ -443,17 +452,68 @@ public final class ProxyEntityController {
     }
 
     private static int reloadDefinitions(CommandSourceStack source) {
-        var registry = DefinitionManager.reload(
+        var report = DefinitionManager.reloadWithReport(
                 net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir(), LOGGER);
         MinecraftServer server = source.getServer();
-        var manifest = VehicleService.buildManifest();
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            if (ServerPlayNetworking.canSend(player, VehicleProtocol.ManifestPayload.TYPE)) {
-                ServerPlayNetworking.send(player, manifest);
+        var cleanupStats = VehicleCleanup.cleanupRemovedDefinitions(server, report.removedDefIds());
+        PackSyncManager.onReload(server, report.removedDefIds());
+        source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
+                "Reloaded %d vehicle definitions (errors=%d, removed=%d, proxiesRemoved=%d, instancesRemoved=%d).",
+                report.loadedCount(), report.errors().size(), report.removedDefIds().size(),
+                cleanupStats.proxiesRemoved(), cleanupStats.instancesRemoved())), true);
+        return 1;
+    }
+
+    private static int debugSeedSlot(CommandSourceStack source, String rawId) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        String defId = rawId.contains(":") ? rawId : FlyMeToTheMcoo.MOD_ID + ":" + rawId;
+        VehicleStore store = VehicleStoreManager.get(source.getServer());
+        if (store == null) {
+            source.sendFailure(Component.literal("No vehicle store."));
+            return 0;
+        }
+        var profile = store.profile(player.getUUID());
+        profile.unlock(defId);
+        profile.addSubmitted(defId, "minecraft:bamboo", 16);
+        store.setDirty();
+        source.sendSuccess(() -> Component.literal("Seeded unlock & craft slot for " + defId), true);
+        return 1;
+    }
+
+    private static int debugStoreStats(CommandSourceStack source, String rawId) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        String defId = rawId.contains(":") ? rawId : FlyMeToTheMcoo.MOD_ID + ":" + rawId;
+        VehicleStore store = VehicleStoreManager.get(source.getServer());
+        if (store == null) {
+            source.sendFailure(Component.literal("No vehicle store."));
+            return 0;
+        }
+        int instances = 0;
+        for (VehicleInstance inst : store.instances()) {
+            if (defId.equals(inst.definitionId())) {
+                instances++;
             }
         }
-        source.sendSuccess(() -> Component.literal("Reloaded " + registry.size()
-                + " vehicle definitions."), true);
+        var profile = store.profileIfPresent(player.getUUID());
+        int craftSlots = profile != null && !profile.submitted(defId).isEmpty() ? 1 : 0;
+        boolean unlocked = profile != null && profile.isUnlocked(defId);
+        int proxies = 0;
+        for (ServerLevel level : source.getServer().getAllLevels()) {
+            for (Entity entity : level.getAllEntities()) {
+                if (ProxyTags.isProxy(entity.entityTags())) {
+                    VehicleRuntime rt = VehicleRuntimeRegistry.find(entity);
+                    if (rt != null && defId.equals(rt.definition().id())) {
+                        proxies++;
+                    }
+                }
+            }
+        }
+        boolean mounted = player.getVehicle() != null && ProxyTags.isProxy(player.getVehicle().entityTags());
+        final int fInst = instances;
+        final int fProxies = proxies;
+        source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
+                "stats def=%s instances=%d craftSlots=%d unlocked=%s proxies=%d mounted=%s",
+                defId, fInst, craftSlots, unlocked, fProxies, mounted)), false);
         return 1;
     }
 

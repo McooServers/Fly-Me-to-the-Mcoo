@@ -11,7 +11,7 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-09
-- **当前版本**：`26.12.5+26.2`（唯一事实源：`gradle.properties`；HiOre 当前基线 `26.45.52+26.2`，扩展需求已落 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`）
+- **当前版本**：`26.13.5+26.2`（唯一事实源：`gradle.properties`；HiOre 当前基线 `26.45.52+26.2`，扩展需求已落 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`）
 - **当前阶段**：**Stage 0.2 — 前期技术验证（PoC）收尾（Active）**
 - **定位策略**：现有代码作为**前期技术验证原型**，已证实核心创意与 26.2 关键链路可行（G1–G5 均有实机证据）；补完剩余 5 项不依赖 GUI 重构的后端/渲染/IA 移植技术验证（**T1–T5**）后，即冻结原型并全面转向**通用载具平台（1 包 1 载具 `.zip` 驱动、能搬尽搬 Immersive Aircraft）**正式开发。
 - **双线并行边界**：
@@ -62,16 +62,13 @@
   - 同世界同屏在两具 `minecraft:happy_ghast` 代理上并排正确渲染 `bamboo_hopper.bbmodel`（58 objects）与 `biplane.bbmodel`（9 objects）且隐藏原版恶魂（[t1-two-air-models.png](docs/evidence/t1-two-air-models.png)），`store` 收纳 `biplane` 后即时解绑移除（[t1-after-remove.png](docs/evidence/t1-after-remove.png)）；
   - 纯净原版 26.2 客户端 `T1Vanilla` 正常进服见两只幼年红色发光快乐恶魂且零报错；`ProxyModelRegistryTest` 与 `./gradlew check`（含 `docsCheck`）全绿通过。
 
-#### T2：1 包 1 载具 `.zip` 磁盘资产（含外置 `.png`）真差量分发 + 单包隔离热加载 + D13 清理（`pending`）
+#### T2：1 包 1 载具 `.zip` 磁盘资产（含外置 `.png`）真差量分发 + 单包隔离热加载 + D13 清理（`done`，2026-12-09）
 - **核心问题**：当前 `VehicleService` 仍从 jar 内 `/assets/` 读模型且每次开 GUI 全量发 `.bbmodel`（不发外置 `.png` 纹理）；`reload` 未实现单包损坏保留旧快照与 D13 删除清理。
-- **涉及位置**：`DefinitionLoader.java`、`DefinitionManager.java`、`VehicleService.java`、`VehicleProtocol.java`、`ClientModelCache.java`、`ProxyEntityController.java`、`BBTexture.java`。
-- **验证切口**：
-  1. 在 `config/flymetothemcoo/packs/` 下验证读取 **1 包 1 载具 `.zip`**（支持 JSONC 注释剥离状态机 + 安全校验：拒绝 `..`/绝对路径/超限体积，强校验 `license`/`author`/类型/经验/材料/燃料）；
-  2. 实现单包隔离热加载：损坏包跳过或保留该包旧快照，正常包原子生效；
-  3. 服务端按文件 SHA-256 计算 `.bbmodel` + 外置 `.png` 摘要，新增最小 `Hello`（客户端上报已有 hash 集合）→ 服务端仅差量下发缺失/变更字节并按 tick 限速；客户端注册动态纹理（`DynamicTexture`）而非写死 jar 资源路径；
-  4. 实现 D13：从 `packs/` 删除某载具包并 `/flymetothemcoo reload` 后，立即让驾驶员安全下机、移除世界代理实体、清理 `VehicleStore` 实例与玩家制造槽并通知客户端清理缓存与刷新状态。
-- **通过标准与证据（`docs/evidence/T2-pack-sync-reload.md`）**：
-  - 首次进服从磁盘 `.zip` 下发 `.bbmodel` + 外置 `.png` 并成功渲染；二次重连抓日志确认**发送 0 字节资产**（纯 hash 命中）；修改单包 `reload` 仅下发变更包；投放损坏 `.zip` `reload` 报错隔离且原载具不受影响；删除包 `reload` 后世界实体/存档/制造槽立即清空；配路径穿越、JSONC 剥离、单包隔离与 D13 清理单测。
+- **涉及位置**：`core/pack/*`、`PackZipLoader.java`、`DefinitionLoader.java`、`DefinitionManager.java`、`PackSyncManager.java`、`VehicleCleanup.java`、`VehicleService.java`、`VehicleProtocol.java`、`ClientModelCache.java`、`ProxyEntityController.java`、`BBTexture.java`、`BBModelLoader.java`、`BBModelRenderer.java`。
+- **实机与单测结论（`docs/evidence/T2-pack-sync-reload.md`）**：
+  1. 落地 `core/pack/` 纯 Java 状态机（`JsoncStripper`、`PackSecurity`、`AssetDiff`、`PackReloadPlanner`、`PackCleanupPlan`）与 `PackZipLoader`，在 `config/flymetothemcoo/packs/*.zip` 实现 1 包 1 载具安全加载、JSONC 剥离、单包错误隔离及原子快照保留；
+  2. 新增 `ClientHelloPayload` + SHA-256 限速队列（`PackSyncManager`）+ `ClientModelCache` 按服磁盘缓存与 `DynamicTexture` 注册；实机验证首次冷入服同步 2 份磁盘 `.zip` 包（`t2pack:sky_hopper` 青蓝 + `t2pack:crimson_biplane` 绯红，[t2-disk-packs-render.png](docs/evidence/t2-disk-packs-render.png)）、二次重连发送 `0` 字节（`knownHashes=8 -> deltaAssets=0`）、仅改单包纹理热加载仅下发 `1` 份 PNG（[t2-after-texture-reload.png](docs/evidence/t2-after-texture-reload.png)）、损坏及 `../escape.txt` 包错误隔离保留旧快照；
+  3. 落地 `VehicleCleanup` D13 清理，删包 `reload` 后即时安全下机、`ProxyRemovePayload` 销毁代理并清空 `VehicleStore` 实例/制造槽/解锁与客户端缓存（[t2-after-d13-delete.png](docs/evidence/t2-after-d13-delete.png)）；纯净原版 26.2 客户端 `T2Vanilla` 全程零报错；`./gradlew check`（含 `docsCheck`、`core/pack/*Test`、`PackZipLoaderTest`）全绿通过。
 
 #### T3：IA 26.2 核心移植验证（统一代理碰撞箱 + 侧挂物理/动画 + `MouseFlight` 与自定义相机）（`done`）
 - **核心问题**：验证“能搬尽搬 IA 26.2”最核心的 3 处解耦风险——不注册自定义 `EntityType` 时，IA 物理、相机与统一碰撞箱能否无缝嫁接到原版 `HappyGhast` / `Minecart` 代理实体上。
@@ -121,3 +118,4 @@
 | 2026-12-09 | 接入 `jsdesign` MCP 全量读取 8 屏设计稿，核对 HiOre `26.45.52` 源码；修订 D7/D9（弃用销毁、背包红绿全量扣料、实例快捷开关/加力/Mcoo-Flight-Simulator 软兼容、统计弹窗、HiOre 跨 Mod 切换抽屉）；落档 `GUI_DESIGN_MAPPING.md` 与 `HIORE_GUI_EXTENSION_REQUIREMENTS.md` |
 | 2026-12-09 | 完成 Stage 0.2 **T3**（版本 `26.11.5+26.2`）：废弃 `VehicleMotion`/`VehicleProfile`，移植 IA 26.2 `VehicleSimulation`/`VehicleStat`/`VehicleProperties`/`BoundingBoxDescriptor`/`MouseFlight`/`VehicleCameraTransform` 及统一代理碰撞箱 Mixin，通过装 mod + 纯原版 26.2 客户端双端实机与单测验证（`docs/evidence/T3-ia-port-hitbox-camera.md`） |
 | 2026-12-09 | 完成 Stage 0.2 **T1**（版本 `26.12.5+26.2`）：移除 `HAPPY_GHAST`/`MINECART` 双模型硬编码，落地 `ProxyModelRegistry`、`ProxyConfigPayload` + `ProxyRemovePayload` 实体模型同步/移除与 `ProxyModelRenderer` 动态解析回退；通过双端同屏双机型渲染、收纳移除及纯净原版 26.2 客户端零报错实机验证与单测（`docs/evidence/T1-dynamic-model.md`） |
+| 2026-12-09 | 完成 Stage 0.2 **T2**（版本 `26.13.5+26.2`）：落地 `core/pack/`、`PackZipLoader`（1 包 1 载具 JSONC `.zip` 安全加载）、单包隔离原子热加载、`ClientHelloPayload` + `PackSyncManager` SHA-256 限速差量下发、客户端 `DynamicTexture` 缓存与 D13 删除清理；通过 5 场景双端实机与单测验证（`docs/evidence/T2-pack-sync-reload.md`） |

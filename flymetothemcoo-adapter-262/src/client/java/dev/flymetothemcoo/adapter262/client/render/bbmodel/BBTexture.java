@@ -2,10 +2,13 @@ package dev.flymetothemcoo.adapter262.client.render.bbmodel;
 
 import com.google.gson.JsonObject;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BbUtil;
+import dev.flymetothemcoo.core.pack.PackSecurity;
+import java.util.function.Function;
 import net.minecraft.resources.Identifier;
 
 public class BBTexture {
     public static final BBTexture MISSING = new BBTexture();
+    private static volatile Function<String, Identifier> dynamicTextureResolver = name -> null;
 
     public final String uuid;
     public final String id;
@@ -43,5 +46,22 @@ public class BBTexture {
         } else {
             this.location = Identifier.fromNamespaceAndPath(identifier.getNamespace(), "textures/entity/" + this.name);
         }
+    }
+
+    public static void setDynamicTextureResolver(Function<String, Identifier> resolver) {
+        dynamicTextureResolver = resolver == null ? name -> null : resolver;
+    }
+
+    public Identifier resolveLocation() {
+        if (this.name != null && !this.name.isBlank() && !this.name.contains(":")) {
+            try {
+                Identifier dynamic = dynamicTextureResolver.apply(PackSecurity.sanitizeFileName(this.name));
+                if (dynamic != null) {
+                    return dynamic;
+                }
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return this.location;
     }
 }

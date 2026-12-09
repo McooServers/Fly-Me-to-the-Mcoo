@@ -42,7 +42,7 @@ public final class ClientProxyStateRegistry {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             STATES.clear();
             MODEL_REGISTRY.clear();
-            ClientModelCache.clear();
+            ClientModelCache.clear(client);
             BBModelLoader.clearMissing();
         });
     }

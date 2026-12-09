@@ -52,6 +52,13 @@ public final class BBModelLoader {
         MISSING.clear();
     }
 
+    public static void remove(Identifier id) {
+        if (id != null) {
+            CACHE.remove(id);
+            MISSING.remove(id);
+        }
+    }
+
     public static BBModel putBytes(Identifier id, byte[] data) {
         try {
             JsonObject json = JsonParser.parseString(new String(data, StandardCharsets.UTF_8))

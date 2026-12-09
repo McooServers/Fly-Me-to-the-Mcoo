@@ -7,6 +7,8 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ModelDataPayload;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -25,12 +27,16 @@ public final class ClientGuiState {
     }
 
     public static void register() {
+        ClientModelCache.init();
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
+                client.execute(() -> ClientModelCache.onJoin(client)));
+        ClientTickEvents.END_CLIENT_TICK.register(ClientModelCache::tick);
         ClientPlayNetworking.registerGlobalReceiver(GuiStatePayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onState(context.client(), payload)));
         ClientPlayNetworking.registerGlobalReceiver(ManifestPayload.TYPE,
-                (payload, context) -> context.client().execute(() -> ClientModelCache.accept(payload)));
+                (payload, context) -> context.client().execute(() -> ClientModelCache.accept(context.client(), payload)));
         ClientPlayNetworking.registerGlobalReceiver(ModelDataPayload.TYPE,
-                (payload, context) -> context.client().execute(() -> ClientModelCache.acceptModel(payload)));
+                (payload, context) -> context.client().execute(() -> ClientModelCache.acceptModel(context.client(), payload)));
     }
 
     public static void requestOpen(Minecraft client) {

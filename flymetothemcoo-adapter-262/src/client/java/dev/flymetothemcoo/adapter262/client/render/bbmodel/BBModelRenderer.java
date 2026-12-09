@@ -113,9 +113,10 @@ public final class BBModelRenderer {
             if (face.texture == null) {
                 continue;
             }
+            net.minecraft.resources.Identifier texLoc = face.texture.resolveLocation();
             VertexConsumer vertices = buffer.getBuffer(container.enableCulling()
-                    ? RenderTypes.entityCutoutCull(face.texture.location)
-                    : RenderTypes.entityCutout(face.texture.location));
+                    ? RenderTypes.entityCutoutCull(texLoc)
+                    : RenderTypes.entityCutout(texLoc));
             for (BBFace.BBVertex vertex : face.vertices) {
                 vertices.addVertex(matrix, vertex.x, vertex.y, vertex.z)
                         .setColor(255, 255, 255, 255)
