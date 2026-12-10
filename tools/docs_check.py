@@ -24,17 +24,17 @@ ACTIVE_DOCS = [
     "HIORE_MODEL_PREVIEW.md",
     "GUI_DESIGN_MAPPING.md",
     "HIORE_GUI_EXTENSION_REQUIREMENTS.md",
+    "VEHICLE_PACK_SPEC.md",
 ]
 ARCHIVED_DOCS = [
     "FEASIBILITY.md",
     "HIORE_3D_PREVIEW_REQUIREMENTS.md",
 ]
 PLANNED_OR_EXTERNAL_MD = {
-    "VEHICLE_PACK_SPEC.md",
     "ARCHITECTURE_INDEX.md",
     "DESIGN_SYSTEM.md",
 }
-PLANNED_EVIDENCE_RE = re.compile(r"^docs/evidence/T\d+.*\.md$")
+PLANNED_EVIDENCE_RE = re.compile(r"^docs/evidence/(T\d+|Phase\d+).*\.md$")
 errors = []
 
 

@@ -12,10 +12,10 @@
 
 - **日期**：2026-12-10
 - **当前版本**：`26.15.5+26.2`（唯一事实源：`gradle.properties`；HiOre 当前基线 `26.45.52+26.2`，扩展需求已落 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`）
-- **当前阶段**：**Phase 1 — 平台规格冻结（Active）**（Stage 0 前期技术验证 G1–G5 + T1–T5 已全部通过并冻结退出）
-- **定位策略**：Stage 0 原型验证已全部收口，无未知 MC 26.2 / Fabric / HiOre / IA 移植盲区；现全面转向**通用载具平台（1 包 1 载具 `.zip` 驱动、能搬尽搬 Immersive Aircraft）**正式开发。
+- **当前阶段**：**Phase 2 — 载具包引擎与资产分发层（Active）**（Stage 0 前期技术验证与 Phase 1 平台规格冻结均已完成）
+- **定位策略**：Stage 0 原型验证与 Phase 1 规格冻结（`VEHICLE_PACK_SPEC.md` v1.0）已全部收口；现按冻结契约进入平台化核心实现（**Phase 2** 载具包引擎与协议 v3 分发层 → **Phase 3** IA 26.2 完整移植 → **Phase 4** 8 屏 GUI 收口）。
 - **双线并行边界**：
-  - **FlyMe 侧（当前主线）**：推进 `Phase 1` 落档 `VEHICLE_PACK_SPEC.md`（随后依次进入 `Phase 2` 载具包引擎与 `Phase 3` IA 完整移植）。
+  - **FlyMe 侧（当前主线）**：推进 `Phase 2`（载具包 v1 + schema v3 + 协议 v3 握手/全局去重资产分发/双限速 + D13 清理），随后进入 `Phase 3` IA 完整移植。
   - **HiOre 侧（已交接可并行推进）**：8 屏设计稿已通过 `jsdesign` MCP 解析落档 `GUI_DESIGN_MAPPING.md`，面向 DeepSeek 维护者的无歧义接口规范已落档 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；待 HiOre 补齐能力发版且列表弹窗底部搜索/筛选补图后，在 `Phase 4` 按图 1:1 实现。
 - **同步状态**：已推送至 `origin/main`（SSH）并同步至 Alioth 项目中枢（`flymetothemcoo`）。
 
@@ -28,8 +28,8 @@
 - [x] **Stage 0.2 — 技术验证收尾**：G1–G5 与 T1–T5 全部通过并在 `docs/evidence/` 留存可复核实机证据（2026-12-09 ~ 2026-12-10），PoC 正式收口退出。
 
 ### 通用载具平台化开发（PoC 退出后全面启动）
-- [ ] **Phase 1 — 平台规格冻结（Active）**：落档 `VEHICLE_PACK_SPEC.md`（1 包 1 载具 `.zip`、JSONC 注释 + IA `VehicleData` 骨架、`<pack_id>:<vehicle_id>`、五版本独立、schema v3 / 协议 v3、IA 类映射表）；`GUI_DESIGN_MAPPING.md` 与 `HIORE_GUI_EXTENSION_REQUIREMENTS.md` 已先行落档（待列表弹窗底部搜索/筛选补图微调）。
-- [ ] **Phase 2 — 载具包引擎与资产分发层**：JSONC 剥离解析、`.zip` 安全校验/单包隔离原子热加载、D13 删除清理、`.bbmodel`+外置纹理按 SHA-256 真差量分片与当前服务器隔离缓存。
+- [x] **Phase 1 — 平台规格冻结**：落档 `VEHICLE_PACK_SPEC.md` v1.0（五版本独立矩阵、1 包 1 载具 `pack_format=1`、JSONC + IA `VehicleData` 26 键 schema v3、协议 v3、SavedData v3、IA 26.2 类映射表、第三方载具包许可边界与 `elytra_flight_simulator` 软兼容契约，2026-12-10）并纳入 `docsCheck`；`GUI_DESIGN_MAPPING.md` 与 `HIORE_GUI_EXTENSION_REQUIREMENTS.md` 已先行落档。
+- [ ] **Phase 2 — 载具包引擎与资产分发层（Active）**：按 `VEHICLE_PACK_SPEC.md` §2–§6 落地 `pack_format=1` 与 `vehicle.jsonc` schema v3 解析/迁移、安全上限与单包隔离热加载、D13 清理、协议 v3（`flymetothemcoo:v3/*` 握手协商、全服 SHA-256 去重 `AssetDataPayload`、单人+全服双限速、`lang` 资产同步）与当前服务器隔离缓存。
 - [ ] **Phase 3 — 完整移植 IA 核心（替换自造物理）与多模型渲染**：彻底废弃 PoC 自造 `VehicleMotion`/`VehicleProfile`，以侧挂控制器完整移植 IA 26.2 `AircraftEntity`/`EngineVehicle`/`VehicleStat`、`BBAnimationVariables`+mXparser、`MouseFlight`/`VehicleCameraTransform`/`CameraMixin`、`BoundingBoxDescriptor` 统一代理碰撞箱，以及动态 `entity ↔ definitionId` 渲染；支持加力倍速与 `Mcoo-Flight-Simulator` 软兼容开关接口。
 - [ ] **Phase 4 — 平台级 8 屏机库 GUI、经济与安全收口**：接入升级后的 HiOre（Fit-Scale 缩放、多内容弹窗、图标按钮、红绿数量槽、跨 Mod 切换抽屉），按 `GUI_DESIGN_MAPPING.md` 1:1 复刻全部 8 屏；补齐背包全量红/绿校验扣料、实例统计、收藏列表、请求限频防重放与 OP 管理命令（D9 主动销毁已弃用）。
 - [ ] **Phase 5 — 兼容压测与正式发布**：原版+装 mod 混服稳定性、Sodium/Iris 复验、剥离开发测试钩子、100 实例/带宽最终验收、平台不内置第三方模型与 GPL/LGPL 合规发布。
@@ -37,7 +37,7 @@
 
 ---
 
-## 3. 已完成的前期技术验证（Stage 0）与 Active 阶段（Phase 1）
+## 3. 已完成的前期技术验证（Stage 0）与 Active 阶段（Phase 2）
 
 ### 3.1 Stage 0 技术验证收口总览（G1–G5 + T1–T5 全部通过）
 
@@ -54,16 +54,21 @@
 | T4（G6） | 双端打包、HiOre 服务端隔离与 GPL/LGPL 合规 | done | `docs/evidence/T4-G6-packaging.md`；定案 HiOre 独立客户端依赖、`recommends` + `HiOreSupport` 缺失安全降级、`DevHooks` 统一门控、`standaloneJar` 四端实机与合规审计通过 |
 | T5 | 100 实例服务端 tick 与资产分发带宽基线实测 | done | `docs/evidence/T5-perf-bandwidth.md`；100 实例实机 FlyMe tick Avg `0.229` / P95 `0.523` / P99 `0.696 ms/tick`（远低于 `1.0 ms/tick`），纯 core `0.089 ms/tick`；冷入服 8 资产 4 tick / 热重连 `0` 资产字节 / 每驾驶员 C2S `0.74` + S2C `1.14 KB/s` |
 
-### 3.2 Active 阶段：Phase 1 — 平台规格冻结
+### 3.2 Active 阶段：Phase 2 — 载具包引擎与资产分发层
 
-1. **落档 `VEHICLE_PACK_SPEC.md`**：
-   - 定义 1 包 1 载具 `.zip` 目录结构、`vehicle.jsonc` 完整 schema v3（JSONC 注释 + IA `VehicleData` 骨架、`<pack_id>:<vehicle_id>`、`author`/`license`、`AIR`/`GROUND` 类型、经济/多燃料/加力倍速与 `Mcoo-Flight-Simulator` 软兼容字段）；
-   - 明确五版本独立演进矩阵（MC / 协议 v3 / 定义 schema v3 / 载具包格式 / 模型格式）与不匹配降级契约；
-   - 固化 IA 26.2 核心类映射表（复用 vs 解耦适配边界），以及 Phase 2/3/4 验收标准。
-2. **收口 GUI 与 HiOre 协作接口**：
-   - 已落档 `GUI_DESIGN_MAPPING.md` 与 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；待补齐列表弹窗底部搜索/筛选细节并跟踪 HiOre 新版发布。
-3. **退出 Phase 1 条件**：
-   - `VEHICLE_PACK_SPEC.md` 评审冻结且 `./gradlew docsCheck` 全绿，即可并行推进 `Phase 2` 载具包引擎与 `Phase 3` IA 完整移植。
+按 `VEHICLE_PACK_SPEC.md` §10.2 验收映射逐项落地：
+
+1. **载具包解析与 Schema v3（`flymetothemcoo-core` + `PackZipLoader`）**：
+   - 支持 `pack_format=1`（`manifest.json`/`manifest.jsonc` 互斥校验、`entry` 指定 `vehicle.jsonc`/`vehicle.json`、`<pack_id>:<vehicle_id>` 第三方命名空间并保留 `flymetothemcoo:`）；
+   - 完整实现 schema v3（含 26 个 IA `VehicleStat` 键 + 未知键容忍警告、`altitude.max_y`、`afterburner`、`flight_simulator`、`camera`、`boundingBoxes`、`craft`/`repair`/`fuel_system` 单/多物品与 `#tag`、`lang/*.json`），兼容 PoC v1/v2 与 `pack_format=0` 迁移；
+   - 补齐 `PackSecurity` 安全上限（可执行文件拒绝 `.class`/`.jar`/`.dll`、`meta.format_version` 4.0–4.10、面数 ≤ 2000、JSON 深度与文件大小上限）与确定性字典序重复 ID 隔离。
+2. **协议 v3 握手与全局去重资产分发（`VehicleProtocol` + `PackSyncManager` + `ClientModelCache`）**：
+   - 升级至版本化标识 `flymetothemcoo:v3/*`：实现 `ClientHelloPayload`（含 `capabilities`）+ `ServerHelloAckPayload` 版本协商与安全降级（含 v2 丢弃接收器）；
+   - `ManifestPayload` 输出按 SHA-256 去重的全服 `assets[]` 索引（`model`/`texture`/`lang`），`AssetDataPayload` 仅按 SHA-256 单次传输；落地单玩家 `256 KiB/tick` + `2 assets/tick` 与**全服 `1 MiB/tick` 轮转调度**，支持 `SyncRequestPayload` 手动同步；
+   - 客户端按 `serverCacheKey` 隔离缓存 `.bbmodel` / `.png` / `lang` 覆盖并在 `ManifestPayload` 变更时按 D13 裁剪过期资产。
+3. **验证与退出条件**：
+   - 单元测试覆盖 JSONC、manifest/entry 冲突、重复 ID、可执行文件拒绝、面数上限、v2→v3 迁移、SHA-256 跨定义去重、全服 1 MiB/tick 轮转限速与协议版本不匹配降级；
+   - 实机验证 2+ 第三方命名空间 `.zip` 包冷入服/热重连/单包热更/坏包隔离/D13 删除与原版 26.2 客户端零报错，证据写入 `docs/evidence/Phase2-pack-engine.md`。
 
 ---
 
@@ -84,3 +89,4 @@
 | 2026-12-09 | 完成 Stage 0.2 **T2**（版本 `26.13.5+26.2`）：落地 `core/pack/`、`PackZipLoader`（1 包 1 载具 JSONC `.zip` 安全加载）、单包隔离原子热加载、`ClientHelloPayload` + `PackSyncManager` SHA-256 限速差量下发、客户端 `DynamicTexture` 缓存与 D13 删除清理；通过 5 场景双端实机与单测验证（`docs/evidence/T2-pack-sync-reload.md`） |
 | 2026-12-10 | 完成 Stage 0.2 **T4（G6）**（版本 `26.14.5+26.2`）：定案 HiOre 独立客户端依赖（移除 5 个 HiOre JiJ、`fabric.mod.json` 改 `recommends`）、`include project(':flymetothemcoo-core')` 合规嵌套、`HiOreSupport`/`HiOreScreens` 缺失安全降级、`DevHooks` 统一门控与 `NOTICE`/`README.md` 合规收口；通过真实 `standaloneJar` 四端实机（独立专用服无 HiOre、原版 26.2 端、Fabric 端无/含 HiOre）与单测验证（`docs/evidence/T4-G6-packaging.md`） |
 | 2026-12-10 | 完成 Stage 0.2 **T5** 并正式收口退出 Stage 0（版本 `26.15.5+26.2`）：落地 `LatencyStats`、`VehicleBenchmark`（devHooks 门控）、`PayloadWireMetrics`、`T5TrafficProbe` 及热路径零分配优化；实机 100 实例 FlyMe tick Avg `0.229` / P95 `0.523` / P99 `0.696 ms/tick`（满足 `< 1.0 ms/tick`），纯 core `0.089 ms/tick`，T2 冷同步/单纹理热更/热重连与稳态 20 Hz / 10 Hz 带宽全部留证（`docs/evidence/T5-perf-bandwidth.md`），进入 Phase 1 平台规格冻结 |
+| 2026-12-10 | 完成 **Phase 1 — 平台规格冻结**：对照本地 IA 26.2 源码与 Stage 0 证据落档 `VEHICLE_PACK_SPEC.md` v1.0（五版本独立矩阵、1 包 1 载具 `pack_format=1`、26 键 IA `VehicleStat` + schema v3、版本化协议 `flymetothemcoo:v3/*`、SavedData v3、IA 26.2 类映射表、第三方载具包许可边界与 `elytra_flight_simulator` 软兼容契约），纳入 `docsCheck` 并转入 **Phase 2** |
