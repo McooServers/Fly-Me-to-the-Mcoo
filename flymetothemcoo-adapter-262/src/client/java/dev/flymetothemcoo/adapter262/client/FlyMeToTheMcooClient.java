@@ -163,6 +163,8 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         });
         ClientTickEvents.END_CLIENT_TICK.register(
                 dev.flymetothemcoo.adapter262.client.net.GuiAutoPilot::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(
+                dev.flymetothemcoo.adapter262.client.net.Phase4AAutopilot::tick);
 
         if (!HiOreSupport.isAvailable()) {
             LOGGER.warn("HiOre not detected: Garage/3D preview GUI disabled; driving, HUD and world "

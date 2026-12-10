@@ -12,6 +12,7 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.AssetDataPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ClientHelloPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefinitionAssetSummary;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.FuelView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiRequestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.HelloReason;
@@ -23,6 +24,7 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestFileRef;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ServerHelloAckPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.SyncRequestPayload;
+import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
 import dev.flymetothemcoo.core.pack.CooldownGate;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
@@ -187,32 +189,50 @@ class ProtocolV3CodecTest {
     @Test
     void guiToggleFavoriteRequestAndInstanceStateRoundTrip() {
         GuiRequestPayload toggleRequest = roundTrip(GuiRequestPayload.CODEC,
-                new GuiRequestPayload(7, VehicleProtocol.ACTION_SET_TOGGLE, "", "instance-uuid", "",
-                        "AFTERBURNER", true));
+                new GuiRequestPayload("req-toggle", VehicleProtocol.ACTION_SET_TOGGLE, "",
+                        "instance-uuid", "", "AFTERBURNER", true));
+        assertEquals("req-toggle", toggleRequest.requestId());
         assertEquals(VehicleProtocol.ACTION_SET_TOGGLE, toggleRequest.action());
         assertEquals("instance-uuid", toggleRequest.instanceId());
         assertEquals("AFTERBURNER", toggleRequest.toggle());
         assertTrue(toggleRequest.value());
 
         GuiRequestPayload favoriteRequest = roundTrip(GuiRequestPayload.CODEC,
-                new GuiRequestPayload(8, VehicleProtocol.ACTION_SET_FAVORITE, "p:alpha", "", "",
-                        "", true));
+                new GuiRequestPayload("req-favorite", VehicleProtocol.ACTION_SET_FAVORITE,
+                        "p:alpha", "", "", "", true));
+        assertEquals("req-favorite", favoriteRequest.requestId());
         assertEquals(VehicleProtocol.ACTION_SET_FAVORITE, favoriteRequest.action());
         assertEquals("p:alpha", favoriteRequest.defId());
         assertTrue(favoriteRequest.value());
 
-        List<DefView> defs = List.of(new DefView("p:alpha", "Alpha", "AIR", 3, true,
-                List.of(new MatView("minecraft:bamboo", 10, 10)), true));
+        List<DefView> defs = List.of(new DefView("p:alpha", "Alpha", "AIR", 3, true, true,
+                List.of(new MatView("minecraft:bamboo", 10, 6, 4),
+                        new MatView("#minecraft:planks", 8, 8, 0)),
+                List.of(new MatView("minecraft:iron_ingot", 4, 4, 0)),
+                List.of(new FuelView("minecraft:coal", 1, 2, 80f),
+                        new FuelView("#minecraft:coals", 1, 3, 80f)), true));
         List<InstView> instances = List.of(new InstView("instance-uuid", "p:alpha", "Alpha",
                 90f, 100f, 10f, 20f, "ACTIVE",
                 new ToggleView(true, false, true, false),
                 new StatsView(1.5, 2.5, 3L, 4, 5, 6), 99L));
-        GuiStatePayload state = new GuiStatePayload(9, 12, "ok", defs, instances,
-                List.of("p:alpha"));
+        GuiStatePayload state = new GuiStatePayload("req-9", 12, ResultCode.MATERIALS_MISSING,
+                "缺材料", defs, instances, List.of("p:alpha"));
         GuiStatePayload decoded = roundTrip(GuiStatePayload.CODEC, state);
 
-        assertEquals(9, decoded.requestId());
+        assertEquals("req-9", decoded.requestId());
+        assertEquals(ResultCode.MATERIALS_MISSING, decoded.resultCode());
+        assertEquals("flymetothemcoo.result.materials_missing", decoded.messageKey());
+        assertEquals("缺材料", decoded.message());
         assertEquals(List.of("p:alpha"), decoded.favorites());
+        DefView decodedDef = decoded.defs().get(0);
+        assertTrue(decodedDef.unlocked());
+        assertTrue(decodedDef.submitted());
+        assertTrue(decodedDef.craftable());
+        assertEquals(4, decodedDef.craftMaterials().get(0).submitted());
+        assertEquals(6, decodedDef.craftMaterials().get(0).available());
+        assertEquals("#minecraft:planks", decodedDef.craftMaterials().get(1).itemOrTag());
+        assertEquals(4, decodedDef.repairMaterials().get(0).available());
+        assertEquals(80f, decodedDef.fuels().get(0).fuelValue(), 0.001f);
         InstView inst = decoded.instances().get(0);
         assertEquals("instance-uuid", inst.instanceId());
         assertTrue(inst.toggles().afterburner());
@@ -225,6 +245,17 @@ class ProtocolV3CodecTest {
         assertEquals(5, inst.stats().summonCount());
         assertEquals(6, inst.stats().repairCount());
         assertEquals(99L, inst.lastUsedAt());
+    }
+
+    @Test
+    void guiActionsAreFrozenToZeroThroughNineAndLegacyDestroyIsRejected() {
+        for (int action = 0; action <= 9; action++) {
+            assertTrue(VehicleProtocol.isValidAction(action), "action must be valid: " + action);
+        }
+        assertFalse(VehicleProtocol.isValidAction(-1));
+        assertFalse(VehicleProtocol.isValidAction(10));
+        assertFalse(VehicleProtocol.isValidAction(Integer.MAX_VALUE));
+        assertEquals(2, VehicleProtocol.ACTION_SUBMIT_MATERIALS);
     }
 
 

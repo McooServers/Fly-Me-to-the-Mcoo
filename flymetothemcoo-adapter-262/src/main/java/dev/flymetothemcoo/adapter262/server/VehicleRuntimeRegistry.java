@@ -194,6 +194,14 @@ public final class VehicleRuntimeRegistry {
         if (runtime == null || !runtime.owner().equals(player.getUUID())) {
             return;
         }
+        VehicleRequestGate gate = VehicleService.requestGate();
+        if (!gate.allowControlPacket(player.getUUID())) {
+            if (gate.shouldLogControlRateLimit(player.getUUID())) {
+                LOGGER.warn("event=net.rate_control player={} channel=control limit={}/s",
+                        player.getScoreboardName(), VehicleRequestGate.CONTROL_PACKETS_PER_SECOND);
+            }
+            return;
+        }
         runtime.applyInput(new VehicleInput(payload.seq(), payload.throttle(),
                 payload.steer(), payload.pitch(), payload.brake()));
     }
@@ -277,7 +285,9 @@ public final class VehicleRuntimeRegistry {
             return;
         }
         for (VehicleInstance instance : store.instances()) {
-            if (instance.state() == InstanceState.ACTIVE && !liveInstanceIds.contains(instance.instanceId())) {
+            if (instance.state() != InstanceState.STORED
+                    && instance.state() != InstanceState.DESTROYED
+                    && !liveInstanceIds.contains(instance.instanceId())) {
                 instance.setState(InstanceState.STORED);
                 store.put(instance);
                 LOGGER.info("Reconciled instance {} to STORED (proxy missing)", instance.instanceId());

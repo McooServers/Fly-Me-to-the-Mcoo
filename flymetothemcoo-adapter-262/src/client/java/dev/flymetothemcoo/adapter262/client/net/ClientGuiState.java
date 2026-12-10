@@ -9,6 +9,7 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ServerHelloAckPayload;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.VehicleToggle;
+import java.util.UUID;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -22,7 +23,6 @@ public final class ClientGuiState {
     private static volatile boolean pendingOpen;
     private static volatile int tab;
     private static volatile String search = "";
-    private static int counter;
 
     private ClientGuiState() {
     }
@@ -81,19 +81,33 @@ public final class ClientGuiState {
 
     private static void send(int action, String defId, String instanceId, String itemId,
                              String toggle, boolean value) {
+        sendRaw(UUID.randomUUID().toString(), action, defId, instanceId, itemId, toggle, value);
+    }
+
+    /**
+     * Sends a GUI request with a caller-supplied request id. Used by the dev-only Phase 4A
+     * verification autopilot to exercise replay/invalid-request handling.
+     */
+    static String sendRaw(String requestId, int action, String defId, String instanceId,
+                           String itemId) {
+        sendRaw(requestId, action, defId, instanceId, itemId, "", false);
+        return requestId;
+    }
+
+    private static void sendRaw(String requestId, int action, String defId, String instanceId,
+                                String itemId, String toggle, boolean value) {
         if (!ClientHandshake.isOperational() || !ClientPlayNetworking.canSend(GuiRequestPayload.TYPE)) {
             return;
         }
-        ClientPlayNetworking.send(new GuiRequestPayload(counter++, action,
+        ClientPlayNetworking.send(new GuiRequestPayload(requestId, action,
                 defId == null ? "" : defId, instanceId == null ? "" : instanceId,
                 itemId == null ? "" : itemId, toggle == null ? "" : toggle, value));
     }
 
     private static void onState(Minecraft client, GuiStatePayload payload) {
         latest = payload;
-        if (payload.message() != null && !payload.message().isEmpty()) {
-            LOGGER.info("[gui] {}", payload.message());
-        }
+        LOGGER.info("[gui] req={} result={} key={} msg={}", payload.requestId(),
+                payload.resultCode(), payload.messageKey(), payload.message());
         boolean garageOpen = HiOreSupport.isGarageScreen(client.gui.screen());
         if (pendingOpen || garageOpen) {
             pendingOpen = false;

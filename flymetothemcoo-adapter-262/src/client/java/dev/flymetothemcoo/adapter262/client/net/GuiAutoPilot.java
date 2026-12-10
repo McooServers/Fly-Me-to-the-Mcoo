@@ -68,36 +68,28 @@ public final class GuiAutoPilot {
             }
             case 1 -> {
                 if (wait > 40) {
-                    ClientGuiState.send(VehicleProtocol.ACTION_SUBMIT, DEF, "", "minecraft:bamboo");
-                    LOGGER.info("[autotest] SUBMIT minecraft:bamboo");
+                    ClientGuiState.send(VehicleProtocol.ACTION_SUBMIT_MATERIALS, DEF, "", "");
+                    LOGGER.info("[autotest] SUBMIT_MATERIALS {}", DEF);
                     stage = SUBMIT_ONLY ? 99 : 2;
                     wait = 0;
                 }
             }
             case 2 -> {
                 if (wait > 40) {
-                    ClientGuiState.send(VehicleProtocol.ACTION_SUBMIT, DEF, "", "minecraft:string");
-                    LOGGER.info("[autotest] SUBMIT minecraft:string");
+                    ClientGuiState.send(VehicleProtocol.ACTION_CRAFT, DEF, "", "");
+                    LOGGER.info("[autotest] CRAFT {}", DEF);
                     stage = 3;
                     wait = 0;
                 }
             }
             case 3 -> {
                 if (wait > 40) {
-                    ClientGuiState.send(VehicleProtocol.ACTION_CRAFT, DEF, "", "");
-                    LOGGER.info("[autotest] CRAFT {}", DEF);
-                    stage = 4;
-                    wait = 0;
-                }
-            }
-            case 4 -> {
-                if (wait > 40) {
                     GuiStatePayload state = ClientGuiState.latest();
                     if (state != null) {
                         client.gui.setScreen(new VehicleGarageScreen(state, 0));
                         LOGGER.info("[autotest] opened garage, instances={}", state.instances().size());
                     }
-                    stage = 5;
+                    stage = 4;
                     wait = 0;
                 }
             }

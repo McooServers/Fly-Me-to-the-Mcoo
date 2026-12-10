@@ -6,6 +6,7 @@ import dev.flymetothemcoo.adapter262.net.PayloadWireMetrics;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefinitionAssetSummary;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.FuelView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiRequestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
@@ -20,9 +21,11 @@ import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.InstanceState;
 import dev.flymetothemcoo.core.MaterialRequirement;
 import dev.flymetothemcoo.core.PlayerProfile;
+import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleInstance;
 import dev.flymetothemcoo.core.VehicleToggle;
+import dev.flymetothemcoo.core.economy.MaterialReservation;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
 import dev.flymetothemcoo.core.pack.GlobalAssetIndex;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
@@ -31,31 +34,47 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+/**
+ * Server-authoritative GUI actions, economy, and structured result feedback.
+ *
+ * <p>Every {@code GuiRequestPayload} passes the token bucket + replay gate before dispatch.
+ * Material and fuel operations are all-or-nothing using {@link InventoryEconomy}. No client
+ * request can mutate positions, health, fuel, experience, or unlocks directly.</p>
+ */
 public final class VehicleService {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/service");
+    private static final double MAX_SUMMON_DISTANCE = 16.0;
+    private static final VehicleRequestGate GATE = VehicleRequestGate.production();
 
     private VehicleService() {
+    }
+
+    static VehicleRequestGate requestGate() {
+        return GATE;
     }
 
     public static void register() {
         ServerPlayNetworking.registerGlobalReceiver(GuiRequestPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handle(context.player(), payload)));
-        LOGGER.info("Vehicle service registered (GUI request handler, server-authoritative actions).");
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            if (handler.player != null) {
+                GATE.onDisconnect(handler.player.getUUID());
+            }
+        });
+        LOGGER.info("Vehicle service registered (GUI request handler, server-authoritative actions, "
+                + "token bucket 8/5s, requestId window 256/30s).");
     }
 
     private static void handle(ServerPlayer player, GuiRequestPayload request) {
@@ -64,7 +83,7 @@ public final class VehicleService {
             ServerPlayNetworking.send(player, state);
         }
         MinecraftServer server = player.level().getServer();
-        if (request.action() == VehicleProtocol.ACTION_OPEN
+        if (state.ok() && request.action() == VehicleProtocol.ACTION_OPEN
                 && ServerPlayNetworking.canSend(player, ManifestPayload.TYPE)) {
             ManifestPayload manifest = buildManifest(PackSyncManager.serverCacheKey(server));
             if (PackSyncManager.sendManifest(player, manifest)) {
@@ -73,221 +92,326 @@ public final class VehicleService {
         }
     }
 
+    /**
+     * Applies security checks, executes the action, and returns a structured snapshot.
+     */
     public static GuiStatePayload process(ServerPlayer player, GuiRequestPayload request) {
-        String message = "";
-        try {
-            message = dispatch(player, request);
-        } catch (RuntimeException exception) {
-            LOGGER.error("GUI action {} failed", request.action(), exception);
-            message = "Error: " + exception.getMessage();
+        ResultCode gate = GATE.checkGuiRequest(player.getUUID(), request.requestId());
+        if (!gate.isOk()) {
+            return buildState(player, request.requestId(), gate, defaultMessage(gate));
         }
-        return buildState(player, request.requestId(), message);
+        ActionResult result;
+        try {
+            result = dispatch(player, request);
+        } catch (RuntimeException exception) {
+            LOGGER.error("event=gui.action_failed player={} action={}",
+                    player.getScoreboardName(), request.action(), exception);
+            result = ActionResult.failure(ResultCode.INVALID_REQUEST);
+        }
+        return buildState(player, request.requestId(), result.code(), result.message());
     }
 
-    private static String dispatch(ServerPlayer player, GuiRequestPayload request) {
+    private static ActionResult dispatch(ServerPlayer player, GuiRequestPayload request) {
+        if (!VehicleProtocol.isValidAction(request.action())) {
+            return ActionResult.failure(ResultCode.INVALID_REQUEST);
+        }
         return switch (request.action()) {
-            case VehicleProtocol.ACTION_OPEN -> "";
+            case VehicleProtocol.ACTION_OPEN -> ActionResult.success("已打开机库");
             case VehicleProtocol.ACTION_RESEARCH -> research(player, request.defId());
-            case VehicleProtocol.ACTION_SUBMIT -> submit(player, request.defId(), request.itemId());
+            case VehicleProtocol.ACTION_SUBMIT_MATERIALS -> submit(player, request.defId());
             case VehicleProtocol.ACTION_CRAFT -> craft(player, request.defId());
             case VehicleProtocol.ACTION_REPAIR -> repair(player, request.instanceId());
             case VehicleProtocol.ACTION_SUMMON -> summon(player, request.instanceId());
             case VehicleProtocol.ACTION_SET_TOGGLE -> setToggle(player, request);
             case VehicleProtocol.ACTION_SET_FAVORITE -> setFavorite(player, request);
             case VehicleProtocol.ACTION_STORE -> store(player, request.instanceId());
-            case VehicleProtocol.ACTION_REFUEL -> refuel(player, request.instanceId(), request.itemId());
-            default -> "INVALID_REQUEST";
+            case VehicleProtocol.ACTION_REFUEL -> refuel(player, request.instanceId());
+            default -> ActionResult.failure(ResultCode.INVALID_REQUEST);
         };
     }
 
-    private static String research(ServerPlayer player, String defId) {
+    private static ActionResult research(ServerPlayer player, String defId) {
         VehicleDefinition definition = definition(defId);
         VehicleStore store = store(player);
-        if (definition == null || store == null) {
-            return "Unknown vehicle";
+        if (definition == null) {
+            return ActionResult.failure(ResultCode.UNKNOWN_DEFINITION);
+        }
+        if (store == null) {
+            return ActionResult.failure(ResultCode.INVALID_REQUEST);
         }
         PlayerProfile profile = store.profile(player.getUUID());
         if (profile.isUnlocked(defId)) {
-            return "Already unlocked";
+            return ActionResult.success("已解锁 " + definition.displayName());
         }
-        if (player.experienceLevel < definition.researchLevels()) {
-            return "Requires " + definition.researchLevels() + " levels";
+        int levels = Math.max(0, definition.researchLevels());
+        if (player.experienceLevel < levels) {
+            return ActionResult.failure(ResultCode.INSUFFICIENT_XP);
         }
-        player.giveExperienceLevels(-definition.researchLevels());
+        if (levels > 0) {
+            player.giveExperienceLevels(-levels);
+        }
         profile.unlock(defId);
         store.setDirty();
-        return "Unlocked " + definition.displayName();
+        LOGGER.info("event=economy.research player={} def={} levels={}",
+                player.getScoreboardName(), defId, levels);
+        return ActionResult.success("已解锁 " + definition.displayName());
     }
 
-    private static String submit(ServerPlayer player, String defId, String itemId) {
+    private static ActionResult submit(ServerPlayer player, String defId) {
         VehicleDefinition definition = definition(defId);
         VehicleStore store = store(player);
-        if (definition == null || store == null) {
-            return "Unknown vehicle";
+        if (definition == null) {
+            return ActionResult.failure(ResultCode.UNKNOWN_DEFINITION);
+        }
+        if (store == null) {
+            return ActionResult.failure(ResultCode.INVALID_REQUEST);
         }
         PlayerProfile profile = store.profile(player.getUUID());
         if (!profile.isUnlocked(defId)) {
-            return "Vehicle locked";
+            return ActionResult.failure(ResultCode.LOCKED);
         }
-        MaterialRequirement requirement = findRequirement(definition.craftMaterials(), itemId);
-        if (requirement == null) {
-            return "Unknown material";
+        if (isCraftSubmitted(profile, definition)) {
+            return ActionResult.success("制造材料已提交");
         }
-        int need = requirement.count() - profile.submittedCount(defId, itemId);
-        if (need <= 0) {
-            return "Already complete";
+        if (store.ownedCount(player.getUUID(), defId) >= definition.maxOwned()) {
+            return ActionResult.failure(ResultCode.MAX_OWNED);
         }
-        Item item = item(itemId);
-        if (item == null) {
-            return "Unknown item";
+        List<MaterialRequirement> remaining = remainingCraft(profile, definition);
+        InventoryEconomy.Reservation reservation = InventoryEconomy.reserve(player, remaining);
+        MaterialReservation.Plan plan = reservation.plan();
+        if (!plan.allSatisfied()) {
+            return ActionResult.failure(ResultCode.MATERIALS_MISSING);
         }
-        int give = Math.min(need, countItem(player, item));
-        if (give <= 0) {
-            return "No " + itemId + " in inventory";
-        }
-        removeItem(player, item, give);
-        profile.addSubmitted(defId, itemId, give);
-        store.setDirty();
-        return "Submitted " + give + " x " + itemId;
-    }
-
-    private static String craft(ServerPlayer player, String defId) {
-        VehicleDefinition definition = definition(defId);
-        VehicleStore store = store(player);
-        if (definition == null || store == null) {
-            return "Unknown vehicle";
-        }
-        PlayerProfile profile = store.profile(player.getUUID());
-        if (!profile.isUnlocked(defId)) {
-            return "Vehicle locked";
+        if (!InventoryEconomy.applyDeduction(player, reservation.slots(), plan.deductPerSlot())) {
+            return ActionResult.failure(ResultCode.INVALID_REQUEST);
         }
         for (MaterialRequirement requirement : definition.craftMaterials()) {
-            if (profile.submittedCount(defId, requirement.item()) < requirement.count()) {
-                return "Materials incomplete";
-            }
+            profile.setSubmitted(defId, requirement.item(), requirement.count());
         }
-        if (store.ownedBy(player.getUUID()).size() >= definition.maxOwned()) {
-            return "Reached max owned";
+        store.setDirty();
+        LOGGER.info("event=economy.submit player={} def={} items={}",
+                player.getScoreboardName(), defId, plan.totalDeducted());
+        return ActionResult.success("已提交 " + plan.totalDeducted() + " 件制造材料");
+    }
+
+    private static ActionResult craft(ServerPlayer player, String defId) {
+        VehicleDefinition definition = definition(defId);
+        VehicleStore store = store(player);
+        if (definition == null) {
+            return ActionResult.failure(ResultCode.UNKNOWN_DEFINITION);
+        }
+        if (store == null) {
+            return ActionResult.failure(ResultCode.INVALID_REQUEST);
+        }
+        PlayerProfile profile = store.profile(player.getUUID());
+        if (!profile.isUnlocked(defId)) {
+            return ActionResult.failure(ResultCode.LOCKED);
+        }
+        if (!isCraftSubmitted(profile, definition)) {
+            return ActionResult.failure(ResultCode.MATERIALS_INCOMPLETE);
+        }
+        if (store.ownedCount(player.getUUID(), defId) >= definition.maxOwned()) {
+            return ActionResult.failure(ResultCode.MAX_OWNED);
         }
         ServerLevel level = player.level();
         Vec3 position = player.position();
+        float initialFuel = definition.fuelEnabled() ? definition.fuelCapacity() : 0f;
         VehicleInstance instance = VehicleInstance.create(defId, player.getUUID(),
-                definition.maxHealth(), definition.fuelCapacity(),
-                level.dimension().identifier().toString(), position.x, position.y, position.z);
+                definition.maxHealth(), initialFuel, level.dimension().identifier().toString(),
+                position.x, position.y, position.z);
         instance.setState(InstanceState.STORED);
         store.put(instance);
         profile.clearCraftSlot(defId);
         store.setDirty();
-        return "Crafted " + definition.displayName();
+        LOGGER.info("event=economy.craft player={} def={} instance={}",
+                player.getScoreboardName(), defId, instance.instanceId());
+        return ActionResult.success("已制造 " + definition.displayName());
     }
 
-    private static String repair(ServerPlayer player, String instanceId) {
+    private static ActionResult repair(ServerPlayer player, String instanceId) {
         VehicleStore store = store(player);
-        VehicleInstance instance = instance(store, instanceId);
-        if (instance == null || !instance.owner().equals(player.getUUID())) {
-            return "No such vehicle";
+        InstanceLookup lookup = lookup(store, player, instanceId);
+        if (lookup.failure() != null) {
+            return lookup.failure();
         }
+        VehicleInstance instance = lookup.instance();
         VehicleDefinition definition = definition(instance.definitionId());
         if (definition == null) {
-            return "Unknown definition";
+            return ActionResult.failure(ResultCode.UNKNOWN_DEFINITION);
         }
-        if (instance.health() >= definition.maxHealth()) {
-            return "Health full";
+        if (InventoryEconomy.repairPrecheck(instance.health(), definition.maxHealth())
+                != ResultCode.OK) {
+            return ActionResult.failure(ResultCode.HEALTH_FULL);
         }
-        long materialsUsed = 0L;
-        for (MaterialRequirement requirement : definition.repairMaterials()) {
-            Item item = item(requirement.item());
-            if (item == null || countItem(player, item) < requirement.count()) {
-                return "Need " + requirement.count() + " x " + requirement.item();
-            }
+        InventoryEconomy.Reservation reservation =
+                InventoryEconomy.reserve(player, definition.repairMaterials());
+        MaterialReservation.Plan plan = reservation.plan();
+        if (!plan.allSatisfied()) {
+            return ActionResult.failure(ResultCode.MATERIALS_MISSING);
         }
-        for (MaterialRequirement requirement : definition.repairMaterials()) {
-            removeItem(player, item(requirement.item()), requirement.count());
-            materialsUsed += requirement.count();
+        if (!InventoryEconomy.applyDeduction(player, reservation.slots(), plan.deductPerSlot())) {
+            return ActionResult.failure(ResultCode.INVALID_REQUEST);
         }
-        instance.setHealth(definition.maxHealth());
-        instance.stats().addRepairMaterialsUsed(materialsUsed);
+        float nextHealth = Math.min(definition.maxHealth(),
+                instance.health() + definition.repairHealthPerBatch());
+        instance.setHealth(nextHealth);
+        instance.stats().addRepairMaterialsUsed(plan.totalDeducted());
         instance.stats().incrementRepairCount();
         instance.touch(System.currentTimeMillis());
-        Entity proxy = VehicleRuntimeRegistry.findProxyByInstance(player.level(), instance.instanceId());
-        if (proxy != null) {
-            VehicleRuntime runtime = VehicleRuntimeRegistry.find(proxy);
-            if (runtime != null) {
-                runtime.setHealth(definition.maxHealth());
-            }
-        }
+        applyHealthToRuntime(player.level().getServer(), instance.instanceId(), nextHealth);
         store.put(instance);
         store.setDirty();
-        return "Repaired " + definition.displayName() + " (health -> "
-                + Math.round(definition.maxHealth()) + "/" + Math.round(definition.maxHealth()) + ")";
+        LOGGER.info("event=economy.repair player={} instance={} health={} items={}",
+                player.getScoreboardName(), instance.instanceId(), nextHealth, plan.totalDeducted());
+        return ActionResult.success("已修复 " + definition.displayName() + " 至 "
+                + Math.round(nextHealth) + "/" + Math.round(definition.maxHealth()));
     }
 
-    private static String summon(ServerPlayer player, String instanceId) {
+    private static ActionResult refuel(ServerPlayer player, String instanceId) {
         VehicleStore store = store(player);
-        VehicleInstance instance = instance(store, instanceId);
-        if (instance == null || !instance.owner().equals(player.getUUID())) {
-            return "No such vehicle";
+        InstanceLookup lookup = lookup(store, player, instanceId);
+        if (lookup.failure() != null) {
+            return lookup.failure();
         }
-        if (instance.state() == InstanceState.ACTIVE) {
-            return "Already active";
+        VehicleInstance instance = lookup.instance();
+        VehicleDefinition definition = definition(instance.definitionId());
+        if (definition == null) {
+            return ActionResult.failure(ResultCode.UNKNOWN_DEFINITION);
+        }
+        ResultCode precheck = InventoryEconomy.refuelPrecheck(definition.fuelEnabled(),
+                instance.fuel(), definition.fuelCapacity());
+        if (precheck != ResultCode.OK) {
+            return ActionResult.failure(precheck);
+        }
+        InventoryEconomy.FuelSelection selection = InventoryEconomy.findFuel(player, definition);
+        if (selection.result() != ResultCode.OK) {
+            return ActionResult.failure(selection.result());
+        }
+        if (!InventoryEconomy.applyDeduction(player, selection.slots(),
+                selection.deductPerSlot())) {
+            return ActionResult.failure(ResultCode.INVALID_REQUEST);
+        }
+        VehicleRuntime runtime = findRuntime(player.level().getServer(), instance.instanceId());
+        float current = runtime != null ? runtime.snapshot().fuel() : instance.fuel();
+        float next = Math.min(definition.fuelCapacity(), current + selection.gain());
+        instance.setFuel(next);
+        if (runtime != null) {
+            runtime.setFuel(next);
+        }
+        instance.stats().incrementRefuelCount();
+        instance.touch(System.currentTimeMillis());
+        store.put(instance);
+        store.setDirty();
+        LOGGER.info("event=economy.refuel player={} instance={} item={} count={} gain={} fuel={}",
+                player.getScoreboardName(), instance.instanceId(), selection.itemId(),
+                selection.quantity(), selection.gain(), next);
+        return ActionResult.success("已加注 +" + Math.round(selection.gain())
+                + " 燃料（" + selection.itemId() + "）");
+    }
+
+    private static ActionResult summon(ServerPlayer player, String instanceId) {
+        VehicleStore store = store(player);
+        InstanceLookup lookup = lookup(store, player, instanceId);
+        if (lookup.failure() != null) {
+            return lookup.failure();
+        }
+        VehicleInstance instance = lookup.instance();
+        if (instance.state() != InstanceState.STORED) {
+            return ActionResult.failure(ResultCode.ALREADY_ACTIVE);
+        }
+        VehicleDefinition definition = definition(instance.definitionId());
+        if (definition == null) {
+            return ActionResult.failure(ResultCode.UNKNOWN_DEFINITION);
         }
         if (!player.onGround()) {
-            return "Land before summoning";
+            return ActionResult.failure(ResultCode.AIRBORNE);
         }
-        VehicleDefinition definition = definition(instance.definitionId());
-        if (definition == null) {
-            return "Unknown definition";
+        ServerLevel level = player.level();
+        Vec3 target = ProxyEntityController.spawnPosition(player);
+        if (player.position().distanceTo(target) > MAX_SUMMON_DISTANCE) {
+            return ActionResult.failure(ResultCode.NO_SPACE);
+        }
+        if (!hasSpace(level, definition, target)) {
+            return ActionResult.failure(ResultCode.NO_SPACE);
         }
         Entity proxy = ProxyEntityController.spawnForInstance(player, instance, definition);
-        if (proxy != null) {
-            instance.stats().incrementSummonCount();
-            instance.touch(System.currentTimeMillis());
-            store.put(instance);
-            store.setDirty();
+        if (proxy == null) {
+            return ActionResult.failure(ResultCode.NO_SPACE);
         }
-        return proxy != null ? "Summoned " + definition.displayName() : "Cannot summon here";
+        instance.stats().incrementSummonCount();
+        instance.touch(System.currentTimeMillis());
+        store.put(instance);
+        store.setDirty();
+        LOGGER.info("event=economy.summon player={} instance={} def={} proxy={}",
+                player.getScoreboardName(), instance.instanceId(), definition.id(), proxy.getId());
+        return ActionResult.success("已召唤 " + definition.displayName());
     }
 
-    private static String setToggle(ServerPlayer player, GuiRequestPayload request) {
+    private static ActionResult store(ServerPlayer player, String instanceId) {
         VehicleStore store = store(player);
-        VehicleInstance instance = instance(store, request.instanceId());
-        if (instance == null || !instance.owner().equals(player.getUUID())) {
-            return "No such vehicle";
+        InstanceLookup lookup = lookup(store, player, instanceId);
+        if (lookup.failure() != null) {
+            return lookup.failure();
         }
+        VehicleInstance instance = lookup.instance();
+        if (instance.state() != InstanceState.ACTIVE
+                && instance.state() != InstanceState.ACTIVE_DISABLED) {
+            return ActionResult.failure(ResultCode.NOT_ACTIVE);
+        }
+        MinecraftServer server = player.level().getServer();
+        Entity proxy = findProxy(server, instance.instanceId());
+        if (proxy != null) {
+            if (player.getVehicle() == proxy) {
+                player.stopRiding();
+            }
+            proxy.ejectPassengers();
+        }
+        ServerLevel level = proxyLevel(server, instance, player.level());
+        VehicleRuntimeRegistry.storeVehicle(level, instance);
+        store.setDirty();
+        LOGGER.info("event=economy.store player={} instance={} def={}",
+                player.getScoreboardName(), instance.instanceId(), instance.definitionId());
+        return ActionResult.success("已收纳 " + instance.definitionId());
+    }
+
+    private static ActionResult setToggle(ServerPlayer player, GuiRequestPayload request) {
+        VehicleStore store = store(player);
+        InstanceLookup lookup = lookup(store, player, request.instanceId());
+        if (lookup.failure() != null) {
+            return lookup.failure();
+        }
+        VehicleInstance instance = lookup.instance();
         VehicleDefinition definition = definition(instance.definitionId());
         if (definition == null) {
-            return "Unknown definition";
+            return ActionResult.failure(ResultCode.UNKNOWN_DEFINITION);
         }
         VehicleToggle toggle = VehicleToggle.byName(request.toggle());
-        if (toggle == null) {
-            return "INVALID_REQUEST";
-        }
-        if (!isToggleAllowed(definition, toggle)) {
-            return "Toggle unavailable";
+        if (toggle == null || !isToggleAllowed(definition, toggle)) {
+            return ActionResult.failure(ResultCode.INVALID_REQUEST);
         }
         instance.toggles().set(toggle, request.value());
         instance.applyToggleCapabilities(definition);
         store.put(instance);
         store.setDirty();
-        Entity proxy = VehicleRuntimeRegistry.findProxyByInstance(player.level(), instance.instanceId());
-        VehicleRuntime runtime = proxy == null ? null : VehicleRuntimeRegistry.find(proxy);
+        VehicleRuntime runtime = findRuntime(player.level().getServer(), instance.instanceId());
         if (runtime != null) {
             runtime.markDirty();
             VehicleRuntimeRegistry.broadcastConfig(runtime);
         }
-        return "Toggle " + toggle.name() + "=" + request.value();
+        return ActionResult.success("开关 " + toggle.name() + "=" + request.value());
     }
 
-    private static String setFavorite(ServerPlayer player, GuiRequestPayload request) {
+    private static ActionResult setFavorite(ServerPlayer player, GuiRequestPayload request) {
         VehicleStore store = store(player);
         VehicleDefinition definition = definition(request.defId());
         if (store == null || definition == null) {
-            return "Unknown vehicle";
+            return ActionResult.failure(ResultCode.UNKNOWN_DEFINITION);
         }
         PlayerProfile profile = store.profile(player.getUUID());
         profile.setFavorite(definition.id(), request.value());
         store.setDirty();
-        return (request.value() ? "Favorited " : "Unfavorited ") + definition.id();
+        return ActionResult.success((request.value() ? "已收藏 " : "已取消收藏 ")
+                + definition.id());
     }
 
     private static boolean isToggleAllowed(VehicleDefinition definition, VehicleToggle toggle) {
@@ -299,61 +423,17 @@ public final class VehicleService {
         };
     }
 
-    private static String store(ServerPlayer player, String instanceId) {
-        VehicleStore store = store(player);
-        VehicleInstance instance = instance(store, instanceId);
-        if (instance == null || !instance.owner().equals(player.getUUID())) {
-            return "No such vehicle";
-        }
-        if (instance.state() != InstanceState.ACTIVE) {
-            return "Not active";
-        }
-        VehicleRuntimeRegistry.storeVehicle(player.level(), instance);
-        store.setDirty();
-        return "Stored " + instance.definitionId();
+    private static boolean hasSpace(ServerLevel level, VehicleDefinition definition, Vec3 target) {
+        double width = Math.max(0.1f, definition.hitbox().width());
+        double height = Math.max(0.1f, definition.hitbox().height());
+        AABB box = new AABB(target.x - width / 2.0, target.y, target.z - width / 2.0,
+                target.x + width / 2.0, target.y + height, target.z + width / 2.0)
+                .deflate(1.0e-4);
+        return level.noBlockCollision(null, box);
     }
 
-    private static String refuel(ServerPlayer player, String instanceId, String itemId) {
-        VehicleStore store = store(player);
-        VehicleInstance instance = instance(store, instanceId);
-        if (instance == null || !instance.owner().equals(player.getUUID())) {
-            return "No such vehicle";
-        }
-        if (instance.state() != InstanceState.ACTIVE) {
-            return "Must be active to refuel";
-        }
-        Item item = item(itemId);
-        if (item == null) {
-            return "Unknown item";
-        }
-        ServerLevel level = player.level();
-        ItemStack sample = new ItemStack(item);
-        VehicleDefinition definition = definition(instance.definitionId());
-        if (!isAcceptedFuel(level, definition, itemId, sample)) {
-            return "Not an accepted fuel";
-        }
-        if (instance.fuel() >= definition.fuelCapacity()) {
-            return "Fuel full";
-        }
-        if (countItem(player, item) < 1) {
-            return "No " + itemId + " in inventory";
-        }
-        Entity proxy = VehicleRuntimeRegistry.findProxyByInstance(level, instance.instanceId());
-        VehicleRuntime runtime = proxy == null ? null : VehicleRuntimeRegistry.find(proxy);
-        if (runtime == null) {
-            return "Vehicle not spawned";
-        }
-        float gain = Math.max(1f, level.fuelValues().burnDuration(sample) / 20f);
-        removeItem(player, item, 1);
-        runtime.addFuel(gain);
-        instance.stats().incrementRefuelCount();
-        instance.touch(System.currentTimeMillis());
-        store.put(instance);
-        store.setDirty();
-        return "Refueled +" + Math.round(gain);
-    }
-
-    private static GuiStatePayload buildState(ServerPlayer player, int requestId, String message) {
+    private static GuiStatePayload buildState(ServerPlayer player, String requestId,
+                                              ResultCode resultCode, String message) {
         VehicleStore store = store(player);
         List<DefView> defs = new ArrayList<>();
         List<InstView> instances = new ArrayList<>();
@@ -362,21 +442,24 @@ public final class VehicleService {
         if (store != null) {
             PlayerProfile profile = store.profile(player.getUUID());
             favorites = new ArrayList<>(profile.favorites());
-            int owned = store.ownedBy(player.getUUID()).size();
             for (VehicleDefinition definition : DefinitionManager.current().all().values()) {
                 boolean unlocked = profile.isUnlocked(definition.id());
-                List<MatView> materials = new ArrayList<>();
-                boolean allSubmitted = true;
-                for (MaterialRequirement requirement : definition.craftMaterials()) {
-                    int submitted = profile.submittedCount(definition.id(), requirement.item());
-                    materials.add(new MatView(requirement.item(), requirement.count(), submitted));
-                    if (submitted < requirement.count()) {
-                        allSubmitted = false;
-                    }
+                boolean submitted = isCraftSubmitted(profile, definition);
+                List<MatView> craftPreview = craftPreview(player, profile, definition);
+                MaterialReservation.Plan repairPlan = InventoryEconomy.reserve(player,
+                        definition.repairMaterials()).plan();
+                List<MatView> repairPreview = new ArrayList<>();
+                for (MaterialReservation.RequirementAvailability availability
+                        : repairPlan.requirements()) {
+                    repairPreview.add(new MatView(availability.itemOrTag(),
+                            availability.required(), availability.available(), 0));
                 }
-                boolean craftable = unlocked && allSubmitted && owned < definition.maxOwned();
+                List<FuelView> fuels = InventoryEconomy.fuelPreviews(player, definition);
+                int owned = store.ownedCount(player.getUUID(), definition.id());
+                boolean craftable = unlocked && submitted && owned < definition.maxOwned();
                 defs.add(new DefView(definition.id(), definition.displayName(),
-                        definition.type().name(), definition.researchLevels(), unlocked, materials, craftable));
+                        definition.type().name(), definition.researchLevels(), unlocked, submitted,
+                        craftPreview, repairPreview, fuels, craftable));
             }
             for (VehicleInstance instance : store.ownedBy(player.getUUID())) {
                 VehicleDefinition definition = DefinitionManager.current()
@@ -394,16 +477,125 @@ public final class VehicleService {
                         instance.stats().fuelConsumed(), instance.stats().repairMaterialsUsed(),
                         instance.stats().refuelCount(), instance.stats().summonCount(),
                         instance.stats().repairCount());
-                instances.add(new InstView(instance.instanceId().toString(), instance.definitionId(), name,
-                        instance.health(), maxHealth, instance.fuel(), maxFuel, instance.state().name(),
-                        toggles, stats, instance.lastUsedAt()));
+                instances.add(new InstView(instance.instanceId().toString(), instance.definitionId(),
+                        name, instance.health(), maxHealth, instance.fuel(), maxFuel,
+                        instance.state().name(), toggles, stats, instance.lastUsedAt()));
             }
         }
-        return new GuiStatePayload(requestId, experienceLevel, message, defs, instances, favorites);
+        return new GuiStatePayload(requestId, experienceLevel, resultCode,
+                resultCode.messageKey(), message, defs, instances, favorites);
     }
 
+    private static List<MatView> craftPreview(ServerPlayer player, PlayerProfile profile,
+                                              VehicleDefinition definition) {
+        List<MaterialRequirement> requirements = definition.craftMaterials();
+        List<MaterialRequirement> needs = new ArrayList<>();
+        int[] needIndex = new int[requirements.size()];
+        int[] credited = new int[requirements.size()];
+        java.util.Arrays.fill(needIndex, -1);
+        for (int i = 0; i < requirements.size(); i++) {
+            MaterialRequirement requirement = requirements.get(i);
+            int credit = Math.min(requirement.count(),
+                    profile.submittedCount(definition.id(), requirement.item()));
+            credited[i] = credit;
+            int remaining = requirement.count() - credit;
+            if (remaining > 0) {
+                needIndex[i] = needs.size();
+                needs.add(new MaterialRequirement(requirement.item(), remaining));
+            }
+        }
+        MaterialReservation.Plan plan = InventoryEconomy.reserve(player, needs).plan();
+        List<MatView> preview = new ArrayList<>(requirements.size());
+        for (int i = 0; i < requirements.size(); i++) {
+            MaterialRequirement requirement = requirements.get(i);
+            int available = credited[i];
+            if (needIndex[i] >= 0) {
+                available += plan.requirements().get(needIndex[i]).available();
+            }
+            preview.add(new MatView(requirement.item(), requirement.count(),
+                    Math.min(requirement.count(), available), credited[i]));
+        }
+        return List.copyOf(preview);
+    }
+
+    private static boolean isCraftSubmitted(PlayerProfile profile, VehicleDefinition definition) {
+        for (MaterialRequirement requirement : definition.craftMaterials()) {
+            if (profile.submittedCount(definition.id(), requirement.item()) < requirement.count()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static List<MaterialRequirement> remainingCraft(PlayerProfile profile,
+                                                            VehicleDefinition definition) {
+        List<MaterialRequirement> remaining = new ArrayList<>();
+        for (MaterialRequirement requirement : definition.craftMaterials()) {
+            int credit = Math.min(requirement.count(),
+                    profile.submittedCount(definition.id(), requirement.item()));
+            int need = requirement.count() - credit;
+            if (need > 0) {
+                remaining.add(new MaterialRequirement(requirement.item(), need));
+            }
+        }
+        return remaining;
+    }
+
+    private static void applyHealthToRuntime(MinecraftServer server, UUID instanceId, float health) {
+        VehicleRuntime runtime = findRuntime(server, instanceId);
+        if (runtime != null) {
+            runtime.setHealth(health);
+        }
+    }
+
+    private static VehicleRuntime findRuntime(MinecraftServer server, UUID instanceId) {
+        Entity proxy = findProxy(server, instanceId);
+        return proxy == null ? null : VehicleRuntimeRegistry.find(proxy);
+    }
+
+    private static Entity findProxy(MinecraftServer server, UUID instanceId) {
+        if (server == null) {
+            return null;
+        }
+        for (ServerLevel level : server.getAllLevels()) {
+            Entity proxy = VehicleRuntimeRegistry.findProxyByInstance(level, instanceId);
+            if (proxy != null) {
+                return proxy;
+            }
+        }
+        return null;
+    }
+
+    private static ServerLevel proxyLevel(MinecraftServer server, VehicleInstance instance,
+                                          ServerLevel fallback) {
+        if (server != null && instance.dimension() != null && !instance.dimension().isBlank()) {
+            for (ServerLevel level : server.getAllLevels()) {
+                if (instance.dimension().equals(level.dimension().identifier().toString())) {
+                    return level;
+                }
+            }
+        }
+        return fallback;
+    }
+
+    private static InstanceLookup lookup(VehicleStore store, ServerPlayer player,
+                                         String instanceId) {
+        if (store == null) {
+            return InstanceLookup.failure(ResultCode.INVALID_REQUEST);
+        }
+        VehicleInstance instance = instance(store, instanceId);
+        if (instance == null) {
+            return InstanceLookup.failure(ResultCode.UNKNOWN_INSTANCE);
+        }
+        if (!instance.owner().equals(player.getUUID())) {
+            return InstanceLookup.failure(ResultCode.NOT_OWNER);
+        }
+        return InstanceLookup.success(instance);
+    }
+
+    /** Builds the full snapshot without a specific request result (reload broadcasts). */
     public static GuiStatePayload buildStateForPlayer(ServerPlayer player, String message) {
-        return buildState(player, 0, message == null ? "" : message);
+        return buildState(player, "", ResultCode.OK, message == null ? "" : message);
     }
 
     /**
@@ -455,27 +647,8 @@ public final class VehicleService {
         }
     }
 
-    private static boolean isAcceptedFuel(ServerLevel level, VehicleDefinition definition,
-                                          String itemId, ItemStack sample) {
-        if (definition == null) {
-            return level.fuelValues().isFuel(sample);
-        }
-        if (!definition.fuelEnabled()) {
-            return false;
-        }
-        for (String rule : definition.acceptedFuels()) {
-            if ("vanilla_furnace_fuel".equalsIgnoreCase(rule) && level.fuelValues().isFuel(sample)) {
-                return true;
-            }
-            if (rule.equalsIgnoreCase(itemId)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private static VehicleStore store(ServerPlayer player) {
-        net.minecraft.server.MinecraftServer server = player.level().getServer();
+        MinecraftServer server = player.level().getServer();
         return server == null ? null : VehicleStoreManager.get(server);
     }
 
@@ -494,48 +667,48 @@ public final class VehicleService {
         }
     }
 
-    private static MaterialRequirement findRequirement(List<MaterialRequirement> requirements, String itemId) {
-        for (MaterialRequirement requirement : requirements) {
-            if (requirement.item().equals(itemId)) {
-                return requirement;
-            }
-        }
-        return null;
+    private static String defaultMessage(ResultCode code) {
+        return switch (code) {
+            case OK -> "操作成功";
+            case UNKNOWN_DEFINITION -> "未知载具定义";
+            case UNKNOWN_INSTANCE -> "未知载具实例";
+            case NOT_OWNER -> "该载具不属于你";
+            case LOCKED -> "载具尚未解锁";
+            case INSUFFICIENT_XP -> "经验等级不足";
+            case MATERIALS_INCOMPLETE -> "制造材料尚未提交";
+            case MATERIALS_MISSING -> "背包材料不足";
+            case MAX_OWNED -> "已达到拥有上限";
+            case ALREADY_ACTIVE -> "载具已处于召唤状态";
+            case NOT_ACTIVE -> "载具未处于召唤状态";
+            case AIRBORNE -> "请先落地再召唤";
+            case NO_SPACE -> "此处空间不足";
+            case FUEL_FULL -> "燃料已满";
+            case FUEL_NOT_ACCEPTED -> "背包中没有可接受的燃料";
+            case HEALTH_FULL -> "耐久已满";
+            case RATE_LIMITED -> "请求过于频繁";
+            case REPLAY_REJECTED -> "重复请求已被拒绝";
+            case PROTOCOL_REJECTED -> "协议请求被拒绝";
+            case INVALID_REQUEST -> "无效请求";
+        };
     }
 
-    private static Item item(String itemId) {
-        if (itemId == null || itemId.isBlank()) {
-            return null;
+    private record ActionResult(ResultCode code, String message) {
+        private static ActionResult success(String message) {
+            return new ActionResult(ResultCode.OK, message);
         }
-        Identifier identifier = Identifier.tryParse(itemId);
-        return identifier == null ? null : BuiltInRegistries.ITEM.getOptional(identifier).orElse(null);
+
+        private static ActionResult failure(ResultCode code) {
+            return new ActionResult(code, defaultMessage(code));
+        }
     }
 
-    private static int countItem(ServerPlayer player, Item item) {
-        Inventory inventory = player.getInventory();
-        int total = 0;
-        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
-            ItemStack stack = inventory.getItem(slot);
-            if (!stack.isEmpty() && stack.getItem() == item) {
-                total += stack.getCount();
-            }
+    private record InstanceLookup(VehicleInstance instance, ActionResult failure) {
+        private static InstanceLookup success(VehicleInstance instance) {
+            return new InstanceLookup(instance, null);
         }
-        return total;
-    }
 
-    private static void removeItem(ServerPlayer player, Item item, int count) {
-        Inventory inventory = player.getInventory();
-        int remaining = count;
-        for (int slot = 0; slot < inventory.getContainerSize() && remaining > 0; slot++) {
-            ItemStack stack = inventory.getItem(slot);
-            if (!stack.isEmpty() && stack.getItem() == item) {
-                int take = Math.min(remaining, stack.getCount());
-                stack.shrink(take);
-                remaining -= take;
-                if (stack.isEmpty()) {
-                    inventory.setItem(slot, ItemStack.EMPTY);
-                }
-            }
+        private static InstanceLookup failure(ResultCode code) {
+            return new InstanceLookup(null, ActionResult.failure(code));
         }
     }
 }

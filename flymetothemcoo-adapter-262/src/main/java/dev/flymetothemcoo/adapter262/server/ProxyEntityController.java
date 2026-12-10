@@ -40,7 +40,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -66,9 +65,13 @@ public final class ProxyEntityController {
 public static void register() {
         CommandRegistrationCallback.EVENT.register((dispatcher, buildContext, selection) -> {
             var root = Commands.literal(FlyMeToTheMcoo.MOD_ID)
-                    .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_MODERATOR))
+                    // Must use the vanilla PermissionCheck wrapper: a bare lambda is not
+                    // serializable by the 26.2 command-tree packet and makes the whole
+                    // subtree invisible to connected clients.
+                    .requires(Commands.hasPermission(Commands.LEVEL_MODERATORS))
                     .then(Commands.literal("reload").executes(context ->
                             reloadDefinitions(context.getSource())));
+            AdminVehicleCommands.register(root);
             if (DevHooks.enabled()) {
                 root.then(VehicleBenchmark.command());
                 root.then(Commands.literal("proxy")
@@ -199,7 +202,7 @@ public static void register() {
         }
         storeVehicle(level, store, player.getUUID());
 
-        Vec3 position = player.position().add(player.getLookAngle().scale(2.0)).add(0.0, 1.0, 0.0);
+        Vec3 position = spawnPosition(player);
         instance.setDimension(level.dimension().identifier().toString());
         instance.setPosition(position.x, position.y, position.z);
         instance.setState(InstanceState.ACTIVE);
@@ -220,17 +223,38 @@ public static void register() {
         return proxy;
     }
 
+    /** Shared summon position: two blocks in front of the player, one block above the feet. */
+    public static Vec3 spawnPosition(ServerPlayer player) {
+        return player.position().add(player.getLookAngle().scale(2.0)).add(0.0, 1.0, 0.0);
+    }
+
     private static void storeVehicle(ServerLevel level, VehicleStore store, UUID owner) {
         Optional<VehicleInstance> active = store.activeForOwner(owner);
         active.ifPresent(instance -> {
-            Entity existing = VehicleRuntimeRegistry.findProxyByInstance(level, instance.instanceId());
+            Entity existing = findProxyAcrossLevels(level.getServer(), instance.instanceId());
             if (existing != null) {
-                VehicleRuntimeRegistry.despawn(existing);
+                ServerLevel existingLevel = (ServerLevel) existing.level();
+                VehicleRuntimeRegistry.storeVehicle(existingLevel, instance);
+            } else {
+                instance.setState(InstanceState.STORED);
+                store.put(instance);
             }
-            instance.setState(InstanceState.STORED);
-            store.put(instance);
-            LOGGER.info("Auto-stored previous active vehicle {} for owner {}", instance.instanceId(), owner);
+            LOGGER.info("Auto-stored previous active vehicle {} for owner {}",
+                    instance.instanceId(), owner);
         });
+    }
+
+    private static Entity findProxyAcrossLevels(MinecraftServer server, UUID instanceId) {
+        if (server == null) {
+            return null;
+        }
+        for (ServerLevel level : server.getAllLevels()) {
+            Entity proxy = VehicleRuntimeRegistry.findProxyByInstance(level, instanceId);
+            if (proxy != null) {
+                return proxy;
+            }
+        }
+        return null;
     }
 
     private static Entity createProxy(ServerLevel level, VehicleDefinition definition) {
@@ -341,6 +365,8 @@ public static void register() {
             return 0;
         }
         runtime.addFuel(amount);
+        runtime.instance().setFuel(runtime.snapshot().fuel());
+        markStoreDirty(player);
         VehicleState state = runtime.snapshot();
         source.sendSuccess(() -> Component.literal("Fuel: " + Math.round(state.fuel()) + "/"
                 + Math.round(state.maxFuel())), true);
@@ -355,10 +381,20 @@ public static void register() {
             return 0;
         }
         runtime.setFuel(amount);
+        runtime.instance().setFuel(amount);
+        markStoreDirty(player);
         VehicleState state = runtime.snapshot();
         source.sendSuccess(() -> Component.literal("Fuel: " + Math.round(state.fuel()) + "/"
                 + Math.round(state.maxFuel())), true);
         return 1;
+    }
+
+    private static void markStoreDirty(ServerPlayer player) {
+        MinecraftServer server = player.level().getServer();
+        VehicleStore store = server == null ? null : VehicleStoreManager.get(server);
+        if (store != null) {
+            store.setDirty();
+        }
     }
 
     private static int setMaxAltitude(CommandSourceStack source, double altitude) throws CommandSyntaxException {
@@ -422,12 +458,12 @@ public static void register() {
             throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         VehicleProtocol.GuiRequestPayload request = new VehicleProtocol.GuiRequestPayload(
-                0, VehicleProtocol.ACTION_SUMMON, "", instanceId, "");
+                UUID.randomUUID().toString(), VehicleProtocol.ACTION_SUMMON, "", instanceId, "");
         VehicleProtocol.GuiStatePayload state = VehicleService.process(player, request);
         if (state != null && ServerPlayNetworking.canSend(player, VehicleProtocol.GuiStatePayload.TYPE)) {
             ServerPlayNetworking.send(player, state);
         }
-        String message = state == null ? "no state" : state.message();
+        String message = state == null ? "no state" : state.resultCode() + ": " + state.message();
         source.sendSuccess(() -> Component.literal("Summon request: " + message), true);
         return 1;
     }
@@ -441,7 +477,7 @@ public static void register() {
             return 0;
         }
         VehicleProtocol.GuiRequestPayload request = new VehicleProtocol.GuiRequestPayload(
-                0, VehicleProtocol.ACTION_SET_TOGGLE, "",
+                UUID.randomUUID().toString(), VehicleProtocol.ACTION_SET_TOGGLE, "",
                 runtime.instance().instanceId().toString(), "",
                 toggle.toUpperCase(Locale.ROOT), value);
         VehicleProtocol.GuiStatePayload state = VehicleService.process(player, request);
@@ -486,19 +522,24 @@ public static void register() {
             source.sendFailure(Component.literal("No vehicle owned."));
             return 0;
         }
-        VehicleInstance instance = owned.get(0);
+        VehicleRuntime current = VehicleRuntimeRegistry.current(player);
+        VehicleInstance instance = current != null ? current.instance() : owned.get(0);
         float next = Math.max(0f, instance.health() - amount);
         instance.setHealth(next);
         store.put(instance);
-        Entity proxy = VehicleRuntimeRegistry.findProxyByInstance(level, instance.instanceId());
-        if (proxy != null) {
-            VehicleRuntime runtime = VehicleRuntimeRegistry.find(proxy);
-            if (runtime != null) {
-                runtime.setHealth(next);
+        if (current != null) {
+            current.setHealth(next);
+        } else {
+            Entity proxy = VehicleRuntimeRegistry.findProxyByInstance(level, instance.instanceId());
+            if (proxy != null) {
+                VehicleRuntime runtime = VehicleRuntimeRegistry.find(proxy);
+                if (runtime != null) {
+                    runtime.setHealth(next);
+                }
             }
         }
-        var state = VehicleService.process(player,
-                new VehicleProtocol.GuiRequestPayload(0, VehicleProtocol.ACTION_OPEN, "", "", ""));
+        var state = VehicleService.process(player, new VehicleProtocol.GuiRequestPayload(
+                UUID.randomUUID().toString(), VehicleProtocol.ACTION_OPEN, "", "", ""));
         if (ServerPlayNetworking.canSend(player, VehicleProtocol.GuiStatePayload.TYPE)) {
             ServerPlayNetworking.send(player, state);
         }
@@ -513,6 +554,11 @@ public static void register() {
         MinecraftServer server = source.getServer();
         var cleanupStats = VehicleCleanup.cleanupRemovedDefinitions(server, report.removedDefIds());
         PackSyncManager.onReload(server, report.removedDefIds());
+        LOGGER.info("event=admin.reload actor={} loaded={} errors={} removed={} "
+                        + "proxiesRemoved={} instancesRemoved={}",
+                source.getTextName(), report.loadedCount(), report.errors().size(),
+                report.removedDefIds().size(), cleanupStats.proxiesRemoved(),
+                cleanupStats.instancesRemoved());
         source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
                 "Reloaded %d vehicle definitions (errors=%d, removed=%d, proxiesRemoved=%d, instancesRemoved=%d).",
                 report.loadedCount(), report.errors().size(), report.removedDefIds().size(),

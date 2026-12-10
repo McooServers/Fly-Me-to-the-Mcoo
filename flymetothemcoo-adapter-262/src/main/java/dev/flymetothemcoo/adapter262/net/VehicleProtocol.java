@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.net;
 
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackSecurity;
@@ -15,15 +16,15 @@ import net.minecraft.resources.Identifier;
 /**
  * Versioned v3 payload identifiers and codecs ({@code flymetothemcoo:v3/*}).
  *
- * <p>All identifiers are version-prefixed so a v2 client can never mis-decode a v3 body. Legacy v2
- * S2C identifiers are only registered (as discard receivers) on the client.</p>
+ * <p>All identifiers are version-prefixed so an older client can never mis-decode a v3 body.
+ * Legacy v2 S2C identifiers are only registered (as discard receivers) on the client.</p>
  */
 public final class VehicleProtocol {
     public static final String V3_PREFIX = "v3/";
 
     public static final int ACTION_OPEN = 0;
     public static final int ACTION_RESEARCH = 1;
-    public static final int ACTION_SUBMIT = 2;
+    public static final int ACTION_SUBMIT_MATERIALS = 2;
     public static final int ACTION_CRAFT = 3;
     public static final int ACTION_REPAIR = 4;
     public static final int ACTION_REFUEL = 5;
@@ -32,15 +33,7 @@ public final class VehicleProtocol {
     public static final int ACTION_SET_TOGGLE = 8;
     public static final int ACTION_SET_FAVORITE = 9;
 
-    /**
-     * D9 retired active destroy. Kept as an out-of-range value only so the current PoC garage
-     * screen still compiles; the server rejects it with {@code INVALID_REQUEST} and must never
-     * execute it.
-     *
-     * @deprecated removed by {@code VEHICLE_PACK_SPEC.md} §6.6 / D9
-     */
-    @Deprecated
-    public static final int ACTION_DESTROY = -1;
+    public static final int MAX_ACTION = ACTION_SET_FAVORITE;
 
     public static final int CAPABILITY_HAS_HIORE = 1;
     public static final int CAPABILITY_HAS_FLIGHT_SIM = 1 << 1;
@@ -60,12 +53,20 @@ public final class VehicleProtocol {
     public static final int MAX_MANIFEST_ASSETS = 4096;
     public static final int MAX_MANIFEST_RAW_BYTES = 512 * 1024;
     public static final int MAX_ASSET_DATA_BYTES = 8 * 1024 * 1024;
+    public static final int MAX_REQUEST_ID_CHARS = 64;
+    public static final int MAX_MESSAGE_KEY_CHARS = 128;
+    public static final int MAX_PREVIEW_ENTRIES = 64;
 
     private VehicleProtocol() {
     }
 
     public static Identifier v3(String shortName) {
         return Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, V3_PREFIX + shortName);
+    }
+
+    /** @return true for the ten frozen v3 GUI actions {@code 0..9} */
+    public static boolean isValidAction(int action) {
+        return action >= ACTION_OPEN && action <= MAX_ACTION;
     }
 
     public static void register() {
@@ -162,13 +163,17 @@ public final class VehicleProtocol {
         }
     }
 
-    public record GuiRequestPayload(int requestId, int action, String defId, String instanceId,
+    /**
+     * One GUI action request. {@code requestId} is a client-generated non-blank unique token used
+     * for the server replay window (fresh id for every request, including {@code OPEN}).
+     */
+    public record GuiRequestPayload(String requestId, int action, String defId, String instanceId,
                                     String itemId, String toggle, boolean value)
             implements CustomPacketPayload {
         public static final Type<GuiRequestPayload> TYPE = new Type<>(v3("gui_request"));
         public static final StreamCodec<RegistryFriendlyByteBuf, GuiRequestPayload> CODEC = StreamCodec.of(
                 (buffer, payload) -> {
-                    buffer.writeVarInt(payload.requestId);
+                    buffer.writeUtf(nullToEmpty(payload.requestId), MAX_REQUEST_ID_CHARS);
                     buffer.writeVarInt(payload.action);
                     buffer.writeUtf(nullToEmpty(payload.defId));
                     buffer.writeUtf(nullToEmpty(payload.instanceId));
@@ -176,11 +181,11 @@ public final class VehicleProtocol {
                     buffer.writeUtf(nullToEmpty(payload.toggle), 32);
                     buffer.writeBoolean(payload.value);
                 },
-                buffer -> new GuiRequestPayload(buffer.readVarInt(), buffer.readVarInt(),
-                        buffer.readUtf(), buffer.readUtf(), buffer.readUtf(), buffer.readUtf(32),
-                        buffer.readBoolean()));
+                buffer -> new GuiRequestPayload(buffer.readUtf(MAX_REQUEST_ID_CHARS),
+                        buffer.readVarInt(), buffer.readUtf(), buffer.readUtf(), buffer.readUtf(),
+                        buffer.readUtf(32), buffer.readBoolean()));
 
-        public GuiRequestPayload(int requestId, int action, String defId, String instanceId,
+        public GuiRequestPayload(String requestId, int action, String defId, String instanceId,
                                  String itemId) {
             this(requestId, action, defId, instanceId, itemId, "", false);
         }
@@ -191,11 +196,67 @@ public final class VehicleProtocol {
         }
     }
 
-    public record MatView(String itemId, int required, int submitted) {
+    /**
+     * Authoritative material preview. {@code itemOrTag} is either an exact item id or a
+     * {@code #tag} reference; {@code available} is the maximum-flow allocation so overlapping
+     * tag/exact requirements never double-count one stack. {@code submitted} is the persisted
+     * craft credit for this slot.
+     */
+    public record MatView(String itemOrTag, int required, int available, int submitted) {
+        public MatView {
+            itemOrTag = itemOrTag == null ? "" : itemOrTag;
+            required = Math.max(0, required);
+            available = Math.max(0, available);
+            submitted = Math.max(0, submitted);
+        }
+
+        /** Legacy accessor used by the PoC screen. */
+        public String itemId() {
+            return itemOrTag;
+        }
+
+        public boolean satisfied() {
+            return submitted + available >= required;
+        }
+    }
+
+    /** One accepted fuel entry preview. */
+    public record FuelView(String itemOrTag, int required, int available, float fuelValue) {
+        public FuelView {
+            itemOrTag = itemOrTag == null ? "" : itemOrTag;
+            required = Math.max(0, required);
+            available = Math.max(0, available);
+            fuelValue = Math.max(0f, fuelValue);
+        }
+
+        public boolean satisfied() {
+            return available >= required;
+        }
     }
 
     public record DefView(String id, String name, String type, int researchLevels, boolean unlocked,
-                          List<MatView> materials, boolean craftable) {
+                          boolean submitted, List<MatView> craftMaterials,
+                          List<MatView> repairMaterials, List<FuelView> fuels, boolean craftable) {
+        public DefView {
+            craftMaterials = craftMaterials == null ? List.of() : List.copyOf(craftMaterials);
+            repairMaterials = repairMaterials == null ? List.of() : List.copyOf(repairMaterials);
+            fuels = fuels == null ? List.of() : List.copyOf(fuels);
+        }
+
+        /** Legacy accessor: craft materials. */
+        public List<MatView> materials() {
+            return craftMaterials;
+        }
+
+        /** True when every craft slot is covered by inventory or persisted credit. */
+        public boolean materialsAvailable() {
+            for (MatView material : craftMaterials) {
+                if (!material.satisfied()) {
+                    return false;
+                }
+            }
+            return true;
+        }
     }
 
     public record ToggleView(boolean afterburner, boolean flightSimulator, boolean lowFuelAlert,
@@ -211,16 +272,24 @@ public final class VehicleProtocol {
                            StatsView stats, long lastUsedAt) {
     }
 
-    public record GuiStatePayload(int requestId, int experienceLevel, String message,
-                                  List<DefView> defs, List<InstView> instances,
-                                  List<String> favorites)
+    /**
+     * Authoritative GUI snapshot plus the structured result of the originating request. The
+     * request id is echoed so clients can correlate responses; {@code messageKey} is the i18n key
+     * and {@code message} is a safe short fallback only.
+     */
+    public record GuiStatePayload(String requestId, int experienceLevel, ResultCode resultCode,
+                                  String messageKey, String message, List<DefView> defs,
+                                  List<InstView> instances, List<String> favorites)
             implements CustomPacketPayload {
         public static final Type<GuiStatePayload> TYPE = new Type<>(v3("gui_state"));
         public static final StreamCodec<RegistryFriendlyByteBuf, GuiStatePayload> CODEC = StreamCodec.of(
                 (buffer, payload) -> {
-                    buffer.writeVarInt(payload.requestId);
+                    buffer.writeUtf(nullToEmpty(payload.requestId), MAX_REQUEST_ID_CHARS);
                     buffer.writeVarInt(payload.experienceLevel);
-                    buffer.writeUtf(payload.message == null ? "" : payload.message);
+                    ResultCode code = payload.resultCode == null ? ResultCode.OK : payload.resultCode;
+                    buffer.writeUtf(code.name(), 32);
+                    buffer.writeUtf(nullToEmpty(payload.messageKey), MAX_MESSAGE_KEY_CHARS);
+                    buffer.writeUtf(nullToEmpty(payload.message));
                     buffer.writeVarInt(payload.defs.size());
                     for (DefView def : payload.defs) {
                         buffer.writeUtf(def.id());
@@ -228,12 +297,16 @@ public final class VehicleProtocol {
                         buffer.writeUtf(def.type());
                         buffer.writeVarInt(def.researchLevels());
                         buffer.writeBoolean(def.unlocked());
+                        buffer.writeBoolean(def.submitted());
                         buffer.writeBoolean(def.craftable());
-                        buffer.writeVarInt(def.materials().size());
-                        for (MatView mat : def.materials()) {
-                            buffer.writeUtf(mat.itemId());
-                            buffer.writeVarInt(mat.required());
-                            buffer.writeVarInt(mat.submitted());
+                        writeMaterials(buffer, def.craftMaterials(), true);
+                        writeMaterials(buffer, def.repairMaterials(), false);
+                        buffer.writeVarInt(def.fuels().size());
+                        for (FuelView fuel : def.fuels()) {
+                            buffer.writeUtf(fuel.itemOrTag());
+                            buffer.writeVarInt(fuel.required());
+                            buffer.writeVarInt(fuel.available());
+                            buffer.writeFloat(fuel.fuelValue());
                         }
                     }
                     buffer.writeVarInt(payload.instances.size());
@@ -257,8 +330,10 @@ public final class VehicleProtocol {
                     }
                 },
                 buffer -> {
-                    int requestId = buffer.readVarInt();
+                    String requestId = buffer.readUtf(MAX_REQUEST_ID_CHARS);
                     int experienceLevel = buffer.readVarInt();
+                    ResultCode resultCode = ResultCode.byName(buffer.readUtf(32));
+                    String messageKey = buffer.readUtf(MAX_MESSAGE_KEY_CHARS);
                     String message = buffer.readUtf();
                     int defCount = Math.min(MAX_MANIFEST_DEFINITIONS, Math.max(0, buffer.readVarInt()));
                     List<DefView> defs = new ArrayList<>(defCount);
@@ -268,14 +343,19 @@ public final class VehicleProtocol {
                         String type = buffer.readUtf();
                         int researchLevels = buffer.readVarInt();
                         boolean unlocked = buffer.readBoolean();
+                        boolean submitted = buffer.readBoolean();
                         boolean craftable = buffer.readBoolean();
-                        int matCount = Math.min(64, Math.max(0, buffer.readVarInt()));
-                        List<MatView> materials = new ArrayList<>(matCount);
-                        for (int j = 0; j < matCount; j++) {
-                            materials.add(new MatView(buffer.readUtf(), buffer.readVarInt(),
-                                    buffer.readVarInt()));
+                        List<MatView> craftMaterials = readMaterials(buffer, true);
+                        List<MatView> repairMaterials = readMaterials(buffer, false);
+                        int fuelCount = Math.min(MAX_PREVIEW_ENTRIES,
+                                Math.max(0, buffer.readVarInt()));
+                        List<FuelView> fuels = new ArrayList<>(fuelCount);
+                        for (int j = 0; j < fuelCount; j++) {
+                            fuels.add(new FuelView(buffer.readUtf(), buffer.readVarInt(),
+                                    buffer.readVarInt(), buffer.readFloat()));
                         }
-                        defs.add(new DefView(id, name, type, researchLevels, unlocked, materials, craftable));
+                        defs.add(new DefView(id, name, type, researchLevels, unlocked, submitted,
+                                craftMaterials, repairMaterials, fuels, craftable));
                     }
                     int instCount = Math.min(MAX_MANIFEST_DEFINITIONS, Math.max(0, buffer.readVarInt()));
                     List<InstView> instances = new ArrayList<>(instCount);
@@ -291,19 +371,63 @@ public final class VehicleProtocol {
                     for (int i = 0; i < favoriteCount; i++) {
                         favorites.add(buffer.readUtf());
                     }
-                    return new GuiStatePayload(requestId, experienceLevel, message, defs, instances,
-                            favorites);
+                    return new GuiStatePayload(requestId, experienceLevel, resultCode, messageKey,
+                            message, defs, instances, favorites);
                 });
 
-        public GuiStatePayload(int requestId, int experienceLevel, String message,
-                               List<DefView> defs, List<InstView> instances) {
-            this(requestId, experienceLevel, message, defs, instances, List.of());
+        public GuiStatePayload {
+            requestId = requestId == null ? "" : requestId;
+            resultCode = resultCode == null ? ResultCode.OK : resultCode;
+            messageKey = messageKey == null || messageKey.isBlank()
+                    ? resultCode.messageKey() : messageKey;
+            message = message == null ? "" : message;
+            defs = defs == null ? List.of() : List.copyOf(defs);
+            instances = instances == null ? List.of() : List.copyOf(instances);
+            favorites = favorites == null ? List.of() : List.copyOf(favorites);
+        }
+
+        public GuiStatePayload(String requestId, int experienceLevel, ResultCode resultCode,
+                               String message, List<DefView> defs, List<InstView> instances,
+                               List<String> favorites) {
+            this(requestId, experienceLevel, resultCode, resultCode.messageKey(), message,
+                    defs, instances, favorites);
+        }
+
+        public boolean ok() {
+            return resultCode == ResultCode.OK;
         }
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
             return TYPE;
         }
+    }
+
+    private static void writeMaterials(RegistryFriendlyByteBuf buffer, List<MatView> materials,
+                                       boolean withSubmitted) {
+        buffer.writeVarInt(materials.size());
+        for (MatView mat : materials) {
+            buffer.writeUtf(mat.itemOrTag());
+            buffer.writeVarInt(mat.required());
+            buffer.writeVarInt(mat.available());
+            if (withSubmitted) {
+                buffer.writeVarInt(mat.submitted());
+            }
+        }
+    }
+
+    private static List<MatView> readMaterials(RegistryFriendlyByteBuf buffer,
+                                               boolean withSubmitted) {
+        int count = Math.min(MAX_PREVIEW_ENTRIES, Math.max(0, buffer.readVarInt()));
+        List<MatView> materials = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            String item = buffer.readUtf();
+            int required = buffer.readVarInt();
+            int available = buffer.readVarInt();
+            int submitted = withSubmitted ? buffer.readVarInt() : 0;
+            materials.add(new MatView(item, required, available, submitted));
+        }
+        return materials;
     }
 
     private static void writeToggles(RegistryFriendlyByteBuf buffer, ToggleView toggles) {

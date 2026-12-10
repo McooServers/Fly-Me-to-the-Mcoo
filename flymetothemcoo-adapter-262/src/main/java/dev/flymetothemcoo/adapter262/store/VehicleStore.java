@@ -70,7 +70,9 @@ public final class VehicleStore extends SavedData {
 
     public Optional<VehicleInstance> activeForOwner(UUID owner) {
         for (VehicleInstance instance : instances.values()) {
-            if (instance.owner().equals(owner) && instance.state() == InstanceState.ACTIVE) {
+            if (instance.owner().equals(owner)
+                    && (instance.state() == InstanceState.ACTIVE
+                    || instance.state() == InstanceState.ACTIVE_DISABLED)) {
                 return Optional.of(instance);
             }
         }
@@ -85,6 +87,24 @@ public final class VehicleStore extends SavedData {
             }
         }
         return result;
+    }
+
+    /**
+     * Live (non-DESTROYED) instances of one definition owned by the player.
+     *
+     * <p>{@code max_owned} is a per-definition cap: owning one biplane must not block
+     * crafting/gaining a different vehicle.</p>
+     */
+    public int ownedCount(UUID owner, String definitionId) {
+        int count = 0;
+        for (VehicleInstance instance : instances.values()) {
+            if (instance.owner().equals(owner)
+                    && instance.state() != InstanceState.DESTROYED
+                    && instance.definitionId().equals(definitionId)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     public void put(VehicleInstance instance) {

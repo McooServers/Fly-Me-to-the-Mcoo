@@ -9,12 +9,14 @@ import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
 import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.FuelView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.MatView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.StatsView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ToggleView;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.core.ResultCode;
 import dev.hiore.adapter262.HiOreHost;
 import dev.hiore.api.SceneSize;
 import dev.hiore.components.Orientation;
@@ -50,19 +52,24 @@ public final class VehicleGarageScreen extends Screen {
 
     public static VehicleGarageScreen demo() {
         List<DefView> defs = List.of(
-                new DefView("flymetothemcoo:bamboo_hopper", "Bamboo Hopper", "AIR", 3, false,
-                        List.of(new MatView("minecraft:bamboo", 64, 0)), false),
-                new DefView("flymetothemcoo:biplane", "Biplane", "AIR", 5, true,
-                        List.of(new MatView("minecraft:bamboo", 128, 64),
-                                new MatView("minecraft:iron_ingot", 8, 3)), false));
+                new DefView("flymetothemcoo:bamboo_hopper", "Bamboo Hopper", "AIR", 3, false, false,
+                        List.of(new MatView("minecraft:bamboo", 64, 0, 0)),
+                        List.of(new MatView("minecraft:bamboo", 16, 0, 0)),
+                        List.of(new FuelView("minecraft:coal", 1, 0, 80f)), false),
+                new DefView("flymetothemcoo:biplane", "Biplane", "AIR", 5, true, true,
+                        List.of(new MatView("minecraft:bamboo", 128, 128, 128),
+                                new MatView("#minecraft:planks", 8, 8, 0)),
+                        List.of(new MatView("minecraft:iron_ingot", 4, 4, 0)),
+                        List.of(new FuelView("minecraft:coal", 1, 4, 80f),
+                                new FuelView("#minecraft:coals", 1, 4, 80f)), true));
         List<InstView> instances = List.of(
                 new InstView(java.util.UUID.randomUUID().toString(), "flymetothemcoo:bamboo_hopper",
                         "Bamboo Hopper", 80f, 100f, 40f, 100f, "ACTIVE",
                         new ToggleView(false, false, true, true),
                         new StatsView(0.0, 0.0, 0L, 0, 0, 0), 0L));
         int tab = DevHooks.intValue("flymetothemcoo.garage.demo.tab", 0);
-        return new VehicleGarageScreen(
-                new GuiStatePayload(0, 12, "演示数据（本地）", defs, instances), tab);
+        return new VehicleGarageScreen(new GuiStatePayload("demo-0", 12, ResultCode.OK,
+                "演示数据（本地）", defs, instances, List.of()), tab);
     }
 
     private static volatile VehicleGarageScreen last;
@@ -165,9 +172,9 @@ public final class VehicleGarageScreen extends Screen {
                 actions.button("收纳", ButtonVariant.SECONDARY, ControlSize.SM, () ->
                         ClientGuiState.send(VehicleProtocol.ACTION_STORE, instance.defId(),
                                 instance.instanceId(), ""));
-                actions.button("加燃料(煤)", ButtonVariant.SECONDARY, ControlSize.SM, () ->
+                actions.button("加注燃料", ButtonVariant.SECONDARY, ControlSize.SM, () ->
                         ClientGuiState.send(VehicleProtocol.ACTION_REFUEL, instance.defId(),
-                                instance.instanceId(), "minecraft:coal"));
+                                instance.instanceId(), ""));
                 root.row(actions);
             }
         }
@@ -189,18 +196,34 @@ public final class VehicleGarageScreen extends Screen {
                         ClientGuiState.send(VehicleProtocol.ACTION_RESEARCH, def.id(), "", ""));
                 continue;
             }
-            SceneBuilder materials = SceneBuilder.column();
-            for (MatView material : def.materials()) {
-                root.label(shortId(material.itemId()) + "  " + material.submitted() + "/" + material.required());
-                materials.button("提交 " + shortId(material.itemId()), ButtonVariant.SECONDARY,
-                        ControlSize.SM, () -> ClientGuiState.send(VehicleProtocol.ACTION_SUBMIT,
-                                def.id(), "", material.itemId()));
+            for (MatView material : def.craftMaterials()) {
+                int have = Math.min(material.required(), material.submitted() + material.available());
+                root.label((material.satisfied() ? "✔ " : "✘ ") + shortId(material.itemOrTag())
+                        + "  " + have + "/" + material.required()
+                        + (material.submitted() > 0 ? "（已提交 " + material.submitted() + "）" : ""));
             }
-            root.row(materials);
+            boolean canSubmit = !def.submitted() && def.materialsAvailable();
+            root.button(def.submitted() ? "材料已提交" : "提交材料", canSubmit, () ->
+                    ClientGuiState.send(VehicleProtocol.ACTION_SUBMIT_MATERIALS, def.id(), "", ""));
             root.progressBar(ProgressStyle.CONTINUOUS, craftProgress(def));
             root.button("制造 " + ClientPackLangOverlay.resolve(def.name())
-                            + (def.craftable() ? "" : "（材料未齐）"),
+                            + (def.craftable() ? "" : "（条件未满足）"),
                     def.craftable(), () -> ClientGuiState.send(VehicleProtocol.ACTION_CRAFT, def.id(), "", ""));
+            if (!def.repairMaterials().isEmpty()) {
+                root.label("维修材料：");
+                for (MatView material : def.repairMaterials()) {
+                    root.label((material.satisfied() ? "✔ " : "✘ ") + shortId(material.itemOrTag())
+                            + "  " + material.available() + "/" + material.required());
+                }
+            }
+            if (!def.fuels().isEmpty()) {
+                root.label("燃料：");
+                for (FuelView fuel : def.fuels()) {
+                    String value = fuel.fuelValue() > 0f ? " +" + Math.round(fuel.fuelValue()) : "";
+                    root.label((fuel.satisfied() ? "✔ " : "✘ ") + shortId(fuel.itemOrTag())
+                            + "  " + fuel.available() + "/" + fuel.required() + value);
+                }
+            }
         }
     }
 
@@ -223,6 +246,7 @@ public final class VehicleGarageScreen extends Screen {
         root.label("定义版本：" + ClientModelCache.version() + "  定义条目：" + ClientModelCache.size()
                 + "  已缓存模型：" + ClientModelCache.modelCount());
         root.label("已拥有实例：" + state.instances().size() + "  经验等级：" + state.experienceLevel());
+        root.label("最近结果：" + state.resultCode() + "  " + state.messageKey());
         if (state.message() != null && !state.message().isEmpty()) {
             root.label("最近操作：" + state.message());
         }
@@ -270,16 +294,17 @@ public final class VehicleGarageScreen extends Screen {
     }
 
     private static float craftProgress(DefView def) {
-        if (def.materials().isEmpty()) {
+        if (def.craftMaterials().isEmpty()) {
             return def.craftable() ? 1f : 0f;
         }
         int required = 0;
-        int submitted = 0;
-        for (MatView material : def.materials()) {
+        int available = 0;
+        for (MatView material : def.craftMaterials()) {
             required += material.required();
-            submitted += Math.min(material.submitted(), material.required());
+            available += Math.min(material.required(),
+                    material.submitted() + material.available());
         }
-        return required <= 0 ? 0f : Math.min(1f, (float) submitted / required);
+        return required <= 0 ? 0f : Math.min(1f, (float) available / required);
     }
 
     private static Identifier modelFor(String definitionId) {
@@ -289,7 +314,8 @@ public final class VehicleGarageScreen extends Screen {
     }
 
     private static String shortId(String itemId) {
-        return itemId.contains(":") ? itemId.substring(itemId.indexOf(':') + 1) : itemId;
+        String bare = itemId.startsWith("#") ? itemId.substring(1) : itemId;
+        return bare.contains(":") ? bare.substring(bare.indexOf(':') + 1) : bare;
     }
 
     private static void collect(OreWidget widget, List<OreWidget> out) {

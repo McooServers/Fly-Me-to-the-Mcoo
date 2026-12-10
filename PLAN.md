@@ -11,12 +11,12 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-10
-- **当前版本**：`26.17.5+26.2`（唯一事实源：`gradle.properties`；HiOre 当前基线 `26.45.52+26.2`，扩展需求已落 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`）
-- **当前阶段**：**Phase 4 — 平台级 8 屏机库 GUI、经济与安全收口（Active）**（Stage 0、Phase 1、Phase 2 与 Phase 3 均已完成）
-- **定位策略**：Stage 0 原型验证、Phase 1 规格冻结、Phase 2 载具包引擎/协议 v3 与 Phase 3 IA 26.2 核心移植均已通过实机验收；现进入 **Phase 4**，先落地不依赖 HiOre 发版的**后端经济/限频/防重放/OP 管理命令（Phase 4A）**，待 HiOre 扩展发版及补图到位后完成 **8 屏机库 GUI 1:1 复刻（Phase 4B）**。
+- **当前版本**：`26.18.5+26.2`（唯一事实源：`gradle.properties`；HiOre 已发布 **`26.52.60+26.2`** 且 E1–E6 全部就绪，见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`）
+- **当前阶段**：**Phase 4 — 平台级 8 屏机库 GUI、经济与安全收口（Active：Wave 4A 已完成 → Wave 4B 就绪）**
+- **定位策略**：Stage 0、Phase 1、Phase 2、Phase 3 与 Phase 4A（服务端经济闭环、限频防重放与 OP 管理命令）均已通过实机验收；HiOre `26.52.60+26.2` 已发布并含 E1–E6 全部能力，现可直接推进 **Wave 4B（8 屏机库 GUI 1:1 复刻与跨 Mod 切换抽屉）**。
 - **双线并行边界**：
-  - **FlyMe 侧（当前主线）**：立即推进 `Phase 4A`（背包 `#tag`/多物品红绿全量校验与扣料、`fuel_value` 燃料加注、GUI 令牌桶/`requestId` 去重/`Control` 25/s 限频、`ResultCode` 结构化反馈、正式 OP level 2 管理命令），随后对接升级版 HiOre 完成 `Phase 4B` 8 屏 GUI。
-  - **HiOre 侧（已交接可并行推进）**：8 屏设计稿已通过 `jsdesign` MCP 解析落档 `GUI_DESIGN_MAPPING.md`，面向 DeepSeek 维护者的无歧义接口规范已落档 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；待 HiOre 补齐能力发版且列表弹窗底部搜索/筛选补图后，在 `Phase 4` 按图 1:1 实现。
+  - **FlyMe 侧（当前主线）**：Wave 4A 已收口，下一步将依赖升级至 HiOre `26.52.60+26.2` 并按 `GUI_DESIGN_MAPPING.md` 实施 **Wave 4B**（8 屏 GUI 复刻与双端实机验证）。
+  - **HiOre 侧（已完成发版）**：HiOre `26.52.60+26.2` 已落地 E1–E6（`OreBox`/`FitPolicy.CONTAIN`/`OreModal` 多层自定义弹窗/`OreItemSlot` 单数与 ARGB 着色/`OreIconButton`+外部纹理/`HiOreScreenRegistry`+`OreModSwitcherDrawer`）并发布至 `mavenLocal` 及独立 jar。
 - **同步状态**：已推送至 `origin/main`（SSH）并同步至 Alioth 项目中枢（`flymetothemcoo`）。
 
 ---
@@ -31,7 +31,7 @@
 - [x] **Phase 1 — 平台规格冻结**：落档 `VEHICLE_PACK_SPEC.md` v1.0（五版本独立矩阵、1 包 1 载具 `pack_format=1`、JSONC + IA `VehicleData` 26 键 schema v3、协议 v3、SavedData v3、IA 26.2 类映射表、第三方载具包许可边界与 `elytra_flight_simulator` 软兼容契约，2026-12-10）并纳入 `docsCheck`；`GUI_DESIGN_MAPPING.md` 与 `HIORE_GUI_EXTENSION_REQUIREMENTS.md` 已先行落档。
 - [x] **Phase 2 — 载具包引擎与资产分发层**：按 `VEHICLE_PACK_SPEC.md` §2–§6 落地 `pack_format=1` + `vehicle.jsonc` schema v3（含 26 键 IA `VehicleStat`、`lang/*.json` 与 v1/v2 迁移）、`PackSecurity` 全部上限、D13 收藏清理、版本化协议 `flymetothemcoo:v3/*`、全服 SHA-256 去重 `AssetDataPayload`、单人 256 KiB + 全服 1 MiB/tick 轮转双限速与 `serverCacheKey` 隔离缓存；通过 72 单测、6 场景双端/原版/v2 兼容实机与六类负面包隔离验收（`docs/evidence/Phase2-pack-engine.md`，2026-12-10）。
 - [x] **Phase 3 — 完整移植 IA 核心（替换自造物理）与多模型渲染**：落地纯 Java `VehiclePhysicsSolver`（`AIRPLANE`/`AIRSHIP`/`ROTORCRAFT`/`QUADCOPTER` 四类 `flight_profile` + 26 键 `VehicleStat` + 加力 + `altitude.max_y` + `GROUND` 占位）、SavedData v3 实例 `toggles`/`stats` 持久化与自愈、`McooFlightSimCompat`（`elytra_flight_simulator`）软兼容 API、17 变量 `BBAnimationVariables` + `ModelPartRenderHandler`、`model.lod_distance` 驱动 `lod0`/`lod1` 与数据驱动相机/`MouseFlight`；通过 98 单测、Sodium 0.9.2 + Iris 1.11.4、跨重启持久化、统一碰撞箱回归与官方原版 26.2 实机验收（`docs/evidence/Phase3-ia-core.md`，2026-12-10）。
-- [ ] **Phase 4 — 平台级 8 屏机库 GUI、经济与安全收口（Active）**：分两波推进——**4A（可立即推进）** 落地后端背包全量 `#tag`/多物品校验与原子扣料、`fuel_value` 多燃料加注、GUI 令牌桶/`requestId` 30 s 去重/`Control` 25/s 限频、结构化 `ResultCode` 与 OP level 2 管理命令；**4B（待 HiOre 新版发版与补图）** 接入升级后的 HiOre，按 `GUI_DESIGN_MAPPING.md` 1:1 复刻全部 8 屏与跨 Mod 切换抽屉。
+- [ ] **Phase 4 — 平台级 8 屏机库 GUI、经济与安全收口（Active）**：**Wave 4A 已完成**（背包 `#tag`/多物品红绿校验与原子扣料、`fuel_value` 多燃料、GUI 令牌桶/`requestId` 30 s 去重/`Control` 25/s 限频、20 项 `ResultCode` 与正式 OP level 2 命令，`docs/evidence/Phase4A-economy-security-op.md`）；**Wave 4B 就绪**（HiOre `26.52.60+26.2` 已发布 E1–E6，按 `GUI_DESIGN_MAPPING.md` 1:1 复刻全部 8 屏与跨 Mod 切换抽屉）。
 - [ ] **Phase 5 — 兼容压测与正式发布**：原版+装 mod 混服稳定性、Sodium/Iris 复验、剥离开发测试钩子、100 实例/带宽最终验收、平台不内置第三方模型与 GPL/LGPL 合规发布。
 - [ ] **Phase 6 — 生态扩展**：`GROUND` 地面载具解析器与操控物理、独立示例载具包与 `vehicle.example.jsonc` / `schema/vehicle.schema.json`。
 
@@ -58,13 +58,13 @@
 
 按 `VEHICLE_PACK_SPEC.md` §6.6–§6.7、§10.4 与 `GUI_DESIGN_MAPPING.md` 分两波推进：
 
-1. **Wave 4A — 服务端经济、安全限频与 OP 管理命令（无 HiOre 阻塞，可立即执行）**：
-   - **经济闭环（D4 / D7 / FR-03–05）**：背包全量校验与一次性原子扣除支持物品 ID 与 `#tag`（`SUBMIT_MATERIALS`、`REPAIR`、`REFUEL` 按 `fuel_value` / `vanilla_furnace_fuel`），`GuiStatePayload` 返回每格背包红/绿 `available`/`required` 精确状态；彻底清理旧 `DESTROY` 残留；
-   - **安全限频与防重放（§6.7 / NFR-02）**：落地纯 Java 令牌桶（`GuiRequest` 8 burst / 5 Hz）、`requestId` 30 s / 256 槽去重（`REPLAY_REJECTED`）、`ControlPayload` 25 包/s 滑窗、结构化 20 项 `ResultCode` + `messageKey`、`SUMMON` 归属/维度/距离（≤16 格）/地面/空间校验；
-   - **OP 管理命令（FR-12）**：注册正式 OP level 2 命令（`reload`/`give`/`remove`/`list`/`summon`/`store`），带审计日志，保持 `DevHooks` 调试命令隔离。
-2. **Wave 4B — 8 屏 HiOre GUI 1:1 复刻（待 HiOre 扩展发版与列表弹窗底部补图）**：
-   - 接入升级后的 HiOre（Fit-Scale 缩放、多内容弹窗、图标按钮、红绿数量槽、跨 Mod 全局切换抽屉）；
-   - 按 `GUI_DESIGN_MAPPING.md` 1:1 复刻仓库/设置/关于 3 页与全部载具/收藏列表/解锁/维护/统计 5 弹窗，绑定 `GuiStatePayload`、`SyncRequestPayload` 与 `ClientPackLangOverlay`；
+1. **Wave 4A — 服务端经济、安全限频与 OP 管理命令（`done`，2026-12-10，`docs/evidence/Phase4A-economy-security-op.md`）**：
+   - 落地纯 Java 20 项 `ResultCode`、`TokenBucketRateLimiter`（8 burst / 5 Hz）、`RequestDeduplicator`（256 / 30 s）、`ControlRateLimiter`（25/s + 5 s 日志节流）与不重复计数的 `MaterialReservation`；
+   - 落地 `InventoryEconomy`（物品 ID + `#tag` 全量红绿校验与一次性原子扣料、`fuel_value` / `vanilla_furnace_fuel` 多燃料加注）、`VehicleRequestGate`、结构化 `GuiStatePayload` 槽位预览、中英 20 项 `flymetothemcoo.result.*` 本地化与正式 OP level 2 命令（`reload`/`list`/`give`/`remove`/`summon`/`store` + `event=admin.*` 审计日志）；修复 `max_owned` 跨定义误计数与 `fuel set` 落盘同步；
+   - **128 单测全绿**（core 69 + adapter 59），生产模式专用服（无 devHooks/无 HiOre）与 Fabric 客户端实机完整通过全链路经济/安全/限频/重放验收。
+2. **Wave 4B — 8 屏 HiOre GUI 1:1 复刻（`pending`，HiOre `26.52.60+26.2` 已就绪）**：
+   - 升级依赖至 HiOre **`26.52.60+26.2`**（`build.gradle`、`fabric.mod.json`、`HiOreSupport.MINIMUM_VERSION`、`README.md`），导出/落地 `assets/flymetothemcoo/textures/gui/icons/*.png` 2× 自定义矢量图标；
+   - 按 `GUI_DESIGN_MAPPING.md` 1:1 复刻仓库/设置/关于 3 页与全部载具/收藏列表/解锁/维护/统计 5 弹窗（含 `FitPolicy.CONTAIN`、`OreModal` 二层叠加、红绿 `OreItemSlot`、底部搜索/类型过滤与 `HiOreScreenRegistry`/`OreModSwitcherDrawer` 跨 Mod 切换抽屉）；
    - 保持 T4 结论：无 HiOre 时安全降级，驾驶/HUD/世界渲染正常；证据写入 `docs/evidence/Phase4-gui-economy.md`。
 
 ---
@@ -89,3 +89,4 @@
 | 2026-12-10 | 完成 **Phase 1 — 平台规格冻结**：对照本地 IA 26.2 源码与 Stage 0 证据落档 `VEHICLE_PACK_SPEC.md` v1.0（五版本独立矩阵、1 包 1 载具 `pack_format=1`、26 键 IA `VehicleStat` + schema v3、版本化协议 `flymetothemcoo:v3/*`、SavedData v3、IA 26.2 类映射表、第三方载具包许可边界与 `elytra_flight_simulator` 软兼容契约），纳入 `docsCheck` 并转入 **Phase 2** |
 | 2026-12-10 | 完成 **Phase 2 — 载具包引擎与资产分发层**（版本 `26.16.5+26.2`）：落地 `pack_format=1` / `schema_version=3`（26 键 IA `VehicleStat`、`lang/*.json`、`#tag` 材料/多燃料、v1/v2 迁移）、`PackSecurity` 全部硬上限、版本化协议 `flymetothemcoo:v3/*`、全服 SHA-256 去重 `AssetDataPayload`、单人 256 KiB + 全服 1 MiB/tick 轮转双限速、`serverCacheKey` 隔离缓存与 D13 清理；通过 72 单测及 6 场景双端/原版/v2 降级/六类负面包实机验收（`docs/evidence/Phase2-pack-engine.md`），转入 **Phase 3** |
 | 2026-12-10 | 完成 **Phase 3 — IA 核心完整移植与多模型渲染**（版本 `26.17.5+26.2`）：落地纯 Java `VehiclePhysicsSolver`（`AIRPLANE`/`AIRSHIP`/`ROTORCRAFT`/`QUADCOPTER` 四类 `flight_profile`、26 键、加力、`altitude.max_y`、`GROUND` 占位）、SavedData v3 实例 `toggles`/`stats` 持久化与重启自愈、`McooFlightSimCompat`（`elytra_flight_simulator`）软兼容 API、17 变量 `BBAnimationVariables` + `ModelPartRenderHandler`、`model.lod_distance` 驱动 `lod0`/`lod1` 与数据驱动相机/`MouseFlight`；通过 98 单测、Sodium 0.9.2 + Iris 1.11.4、跨重启持久化、统一碰撞箱与官方原版 26.2 实机验收（`docs/evidence/Phase3-ia-core.md`），转入 **Phase 4** |
+| 2026-12-10 | 完成 **Phase 4A — 服务端经济闭环、安全限频与 OP 管理命令**（版本 `26.18.5+26.2`）：落地 20 项 `ResultCode`、`TokenBucketRateLimiter`（8/5 Hz）、`RequestDeduplicator`（256/30 s）、`ControlRateLimiter`（25/s）、`InventoryEconomy`（`#tag`+精确物品全量红绿校验与原子扣料、多燃料加注）与正式 OP level 2 命令（`reload`/`list`/`give`/`remove`/`summon`/`store`）；修复 `max_owned` 按定义计数与燃料同步；通过 128 单测与生产模式专用服/原版/Fabric 实机验收（`docs/evidence/Phase4A-economy-security-op.md`）；核实 HiOre `26.52.60+26.2` E1–E6 全部就绪，准备进入 **Wave 4B** |
