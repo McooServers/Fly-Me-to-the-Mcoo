@@ -9,8 +9,10 @@ import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelRenderer;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.LodSelection;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.ModelPartContext;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.ModelPartRenderHandler;
+import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -66,7 +68,8 @@ public final class ProxyModelRenderer<T extends Entity>
             state.lodDistance = 0.0f;
             if (proxyState != null && proxyState.config != null) {
                 state.modelScale = proxyState.config.modelScale();
-                state.lodDistance = proxyState.config.lodDistance();
+                state.lodDistance = proxyState.config.lodDistance()
+                        * ClientSettings.get().lodDistanceScale();
             }
             if (proxyState != null && proxyState.hasTelemetry) {
                 state.yaw = proxyState.yaw(tickDelta);
@@ -106,6 +109,13 @@ public final class ProxyModelRenderer<T extends Entity>
     @Override
     public void submit(ProxyRenderState<T> state, PoseStack matrixStack,
                        SubmitNodeCollector collector, CameraRenderState cameraState) {
+        Minecraft client = Minecraft.getInstance();
+        if (state.proxy && !ClientSettings.get().firstPersonModelVisible()
+                && client.options.getCameraType().isFirstPerson()
+                && state.entity != null
+                && state.entity.getFirstPassenger() == client.player) {
+            return;
+        }
         if (!state.proxy || state.modelId == null) {
             submitFallback(state.fallbackState, matrixStack, collector, cameraState);
             return;

@@ -21,7 +21,7 @@
 | GUI 渲染 / 变换 | `GuiGraphicsExtractor` + `GuiRenderState` / `Matrix3x2fStack` | 无 `GuiGraphics`、无 GUI `PoseStack` |
 | 世界实体渲染 | `EntityRenderer.submit(PoseStack, SubmitNodeCollector, CameraRenderState)` | 世界渲染仍有 `PoseStack` |
 | 渲染后端 | Blaze3D / `RenderPipeline` | 禁止 raw OpenGL |
-| GUI 前置依赖 | HiOre `26.45.52+26.2` | 客户端 GUI；LGPL-3.0-only |
+| GUI 前置依赖 | HiOre `26.52.60+26.2` | 客户端 GUI；LGPL-3.0-only |
 
 **不可假设**：任何 1.21 时代的类名/方法名（`GuiGraphics`、`RenderSystem#setShader`、`core shader`）一律先核实；第三方库接入前确认支持 26.2 且无混淆问题；关键数值与协议先落文档再写代码。
 

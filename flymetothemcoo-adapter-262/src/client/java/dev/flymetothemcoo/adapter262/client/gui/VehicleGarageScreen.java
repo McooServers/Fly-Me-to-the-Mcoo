@@ -1,12 +1,10 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.flymetothemcoo.adapter262.DevHooks;
-import dev.flymetothemcoo.adapter262.client.gui.preview.BbModelPreviewHandle;
+import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.gui.preview.FlyMeModelPreviewRenderer;
-import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
 import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
-import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
-import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
+import dev.flymetothemcoo.adapter262.gui.GarageViewLogic;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.FuelView;
@@ -15,307 +13,518 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.MatView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.StatsView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ToggleView;
-import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.ResultCode;
+import dev.flymetothemcoo.core.VehicleToggle;
 import dev.hiore.adapter262.HiOreHost;
-import dev.hiore.api.SceneSize;
-import dev.hiore.components.Orientation;
-import dev.hiore.components.OreTabs;
-import dev.hiore.components.OreTextField;
+import dev.hiore.api.FitPolicy;
+import dev.hiore.components.ComponentContext;
+import dev.hiore.components.OreButton;
+import dev.hiore.components.OreIconButton;
+import dev.hiore.components.OreIcons;
+import dev.hiore.components.OreSurface;
 import dev.hiore.components.OreWidget;
+import dev.hiore.components.OverlayManager;
+import dev.hiore.components.SurfaceVariant;
+import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.components.scene.SceneBuilder;
 import dev.hiore.components.scene.SceneModel;
-import dev.hiore.components.ControlSize;
-import dev.hiore.components.ProgressStyle;
-import dev.hiore.theme.ButtonVariant;
+import dev.hiore.layout.LayoutStyle;
+import dev.hiore.theme.Space;
+import dev.hiore.theme.TypeRole;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
-import net.minecraft.client.Minecraft;
+import java.util.Map;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 
+/**
+ * Eight-screen garage shell: 800×450 CONTAIN scene, shared title/tab strip, three tab pages and
+ * the modal stack (list → unlock L2, maintenance, stats) plus the HiOre cross-mod drawer.
+ *
+ * <p>State refreshes call {@link #updateState(GuiStatePayload)} in place; the screen and any open
+ * modal are never rebuilt, so search text, selection and the overlay stack survive every response
+ * from the server.</p>
+ */
 public final class VehicleGarageScreen extends Screen {
-    private static final String[] TAB_LABELS = {"仓库", "研发", "设置"};
+    private static final String MOD_SWITCHER_ID = "flymetothemcoo:garage";
 
-    private final GuiStatePayload state;
-    private final int tab;
+    private static volatile VehicleGarageScreen last;
+
+    private GuiStatePayload state;
+    private int tab;
     private HiOreHost host;
-    private OreTextField searchField;
+    private GarageContext garageContext;
+    private OreWidget root;
+    private GarageTabBar tabBar;
+    private OreWidget activePage;
+    private GarageFeedbackBar feedbackBar;
+    private final Map<Integer, OreWidget> pages = new HashMap<>();
+    private String selectedDefId = "";
+    private String selectedInstanceId = "";
+    private boolean showNextResult;
+    private int feedbackTicks;
+    private boolean uiBuilt;
+
+    private VehicleListModal listModal;
+    private VehicleUnlockModal unlockModal;
+    private VehicleMaintenanceModal maintenanceModal;
+    private VehicleStatsModal statsModal;
 
     public VehicleGarageScreen(GuiStatePayload state, int tab) {
         super(Component.literal("Fly Me to the Mcoo"));
         this.state = state;
-        this.tab = tab < 0 || tab >= TAB_LABELS.length ? 0 : tab;
+        this.tab = Math.max(0, Math.min(2, tab));
+        ensureSelection();
     }
 
     public static VehicleGarageScreen demo() {
         List<DefView> defs = List.of(
-                new DefView("flymetothemcoo:bamboo_hopper", "Bamboo Hopper", "AIR", 3, false, false,
-                        List.of(new MatView("minecraft:bamboo", 64, 0, 0)),
-                        List.of(new MatView("minecraft:bamboo", 16, 0, 0)),
-                        List.of(new FuelView("minecraft:coal", 1, 0, 80f)), false),
-                new DefView("flymetothemcoo:biplane", "Biplane", "AIR", 5, true, true,
-                        List.of(new MatView("minecraft:bamboo", 128, 128, 128),
+                new DefView("flymetothemcoo:bamboo_hopper", "竹跃机", "AIR", 3, true, true,
+                        List.of(new MatView("minecraft:bamboo", 64, 64, 0),
                                 new MatView("#minecraft:planks", 8, 8, 0)),
                         List.of(new MatView("minecraft:iron_ingot", 4, 4, 0)),
                         List.of(new FuelView("minecraft:coal", 1, 4, 80f),
-                                new FuelView("#minecraft:coals", 1, 4, 80f)), true));
+                                new FuelView("#minecraft:coals", 1, 4, 80f)),
+                        false, "竹林里蹦出来的轻型飞行器，轻巧、灵便，适合短途巡航。",
+                        12.5f, 256, 100f, 2, true),
+                new DefView("flymetothemcoo:biplane", "双翼机", "AIR", 5, true, false,
+                        List.of(new MatView("minecraft:bamboo", 128, 64, 0),
+                                new MatView("#minecraft:planks", 16, 16, 0)),
+                        List.of(new MatView("minecraft:iron_ingot", 4, 2, 0)),
+                        List.of(new FuelView("minecraft:coal", 1, 0, 80f),
+                                new FuelView("#minecraft:coals", 1, 0, 80f)),
+                        false, "经典的双翼机，拥有更高的速度与更敏捷的俯仰响应。",
+                        13.75f, 320, 120f, 1, true),
+                new DefView("flymetothemcoo:glow_glider", "武装滑翔机", "AIR", 8, false, false,
+                        List.of(new MatView("minecraft:glowstone_dust", 8, 8, 0),
+                                new MatView("minecraft:phantom_membrane", 2, 0, 0)),
+                        List.of(new MatView("minecraft:phantom_membrane", 2, 0, 0)),
+                        List.of(new FuelView("minecraft:glowstone_dust", 1, 8, 40f)),
+                        false, "在夜色中散发着柔和荧光的滑翔载具，等待被解锁。",
+                        9.0f, 180, 80f, 1, false));
         List<InstView> instances = List.of(
-                new InstView(java.util.UUID.randomUUID().toString(), "flymetothemcoo:bamboo_hopper",
-                        "Bamboo Hopper", 80f, 100f, 40f, 100f, "ACTIVE",
-                        new ToggleView(false, false, true, true),
-                        new StatsView(0.0, 0.0, 0L, 0, 0, 0), 0L));
-        int tab = DevHooks.intValue("flymetothemcoo.garage.demo.tab", 0);
+                new InstView("demo-instance-bamboo", "flymetothemcoo:bamboo_hopper", "竹跃机",
+                        62f, 100f, 35f, 100f, "ACTIVE",
+                        new ToggleView(false, true, true, true),
+                        new StatsView(1284.5, 62.0, 3L, 2, 5, 1),
+                        System.currentTimeMillis() - 60_000L));
+        int selectedTab = DevHooks.intValue("flymetothemcoo.garage.demo.tab", 0);
         return new VehicleGarageScreen(new GuiStatePayload("demo-0", 12, ResultCode.OK,
-                "演示数据（本地）", defs, instances, List.of()), tab);
-    }
-
-    private static volatile VehicleGarageScreen last;
-
-    @Override
-    protected void init() {
-        if (host != null) {
-            return;
-        }
-        host = HiOreHost.mount(this, buildScene(), new FlyMeModelPreviewRenderer());
-        attach();
-        last = this;
+                "演示数据（本地）", defs, instances, List.of("flymetothemcoo:bamboo_hopper")),
+                selectedTab);
     }
 
     public static VehicleGarageScreen last() {
         return last;
     }
 
-    public java.util.List<dev.hiore.components.OreButton> buttons() {
-        java.util.List<dev.hiore.components.OreButton> out = new ArrayList<>();
-        if (host == null) {
-            return out;
+    @Override
+    protected void init() {
+        garageContext = garageContext == null ? new GarageContext() : garageContext;
+        ScreenEvents.beforeExtract(this).register((screen, extractor, mouseX, mouseY, tickDelta) ->
+                garageContext.bindExtractor(extractor, tickDelta));
+        SceneModel scene = SceneBuilder.create(800f, 450f)
+                .padding(Space.NONE)
+                .gap(Space.NONE)
+                .fitPolicy(FitPolicy.CONTAIN)
+                .minFitScale(0.25f)
+                .maxFitScale(1.0f)
+                .fitMargin(0f)
+                .build();
+        host = HiOreHost.mount(this, scene, garageContext.theme(),
+                new FlyMeModelPreviewRenderer());
+        if (!uiBuilt) {
+            root = host.scene().root();
+            if (root instanceof OreSurface surface) {
+                surface.setVariant(SurfaceVariant.CARD);
+            }
+            root.style().padding(new dev.hiore.core.geom.Insets(0f, 0f, 0f, 0f)).gap(0f);
+            buildUi();
+            uiBuilt = true;
         }
-        java.util.List<OreWidget> all = new ArrayList<>();
-        collect(host.scene().root(), all);
-        for (OreWidget widget : all) {
-            if (widget instanceof dev.hiore.components.OreButton button) {
-                out.add(button);
+        last = this;
+    }
+
+    private void buildUi() {
+        root.addChild(new GarageChrome(garageContext.context(), "Fly Me to the Mcoo!", true));
+
+        tabBar = new GarageTabBar(garageContext.context(), tab);
+        tabBar.setOnSelect(this::switchTab);
+        root.addChild(tabBar);
+
+        activePage = buildPage(tab);
+        root.addChild(activePage);
+
+        OreIconButton menu = new OreIconButton(garageContext.context(), OreIcons.MENU, 12,
+                this::openModSwitcher);
+        menu.setHitPadding(2f);
+        menu.style().position(LayoutStyle.Position.ABSOLUTE)
+                .left(7f).top(4f).width(12f).height(12f);
+        root.addChild(menu);
+
+        OreIconButton close = new OreIconButton(garageContext.context(), OreIcons.CLOSE, 14,
+                this::onClose);
+        close.setHitPadding(2f);
+        close.style().position(LayoutStyle.Position.ABSOLUTE)
+                .left(783f).top(3f).width(14f).height(14f);
+        root.addChild(close);
+
+        feedbackBar = new GarageFeedbackBar(garageContext.context());
+        feedbackBar.style().position(LayoutStyle.Position.ABSOLUTE)
+                .left(280f).top(398f).width(240f).height(22f);
+        root.addChild(feedbackBar);
+    }
+
+    private OreWidget buildPage(int index) {
+        ComponentContext context = garageContext.context();
+        return switch (index) {
+            case 1 -> {
+                SettingsTabBuilder settings = new SettingsTabBuilder(this, context);
+                settingsPollTarget = settings;
+                yield settings.page();
+            }
+            case 2 -> new AboutTabBuilder(context).page();
+            default -> new WarehouseTabBuilder(this, context).page();
+        };
+    }
+
+    private void switchTab(int next) {
+        int target = Math.max(0, Math.min(2, next));
+        if (root == null) {
+            tab = target;
+            return;
+        }
+        if (activePage != null) {
+            root.removeChild(activePage);
+        }
+        pages.remove(target);
+        activePage = buildPage(target);
+        root.addChild(activePage);
+        promoteFeedback();
+        tab = target;
+        tabBar.setCurrent(target);
+        ClientGuiState.setTab(target);
+    }
+
+    private void promoteFeedback() {
+        if (feedbackBar == null) {
+            return;
+        }
+        root.removeChild(feedbackBar);
+        root.addChild(feedbackBar);
+    }
+
+    /** Rebuilds the current tab page after a local setting change (e.g. HUD corner). */
+    void refreshCurrentPage() {
+        refreshPage();
+    }
+
+    /** Rebuilds only the active page; the screen, selection and modals stay untouched. */
+    private void refreshPage() {
+        if (root == null) {
+            return;
+        }
+        if (activePage != null) {
+            root.removeChild(activePage);
+        }
+        pages.clear();
+        activePage = buildPage(tab);
+        root.addChild(activePage);
+        promoteFeedback();
+    }
+
+    public void updateState(GuiStatePayload payload) {
+        if (payload == null) {
+            return;
+        }
+        this.state = payload;
+        ensureSelection();
+        if (root != null) {
+            refreshPage();
+            if (tabBar != null) {
+                tabBar.setCurrent(tab);
             }
         }
-        return out;
+        if (listModal != null && listModal.isOpen()) {
+            listModal.update(payload);
+        }
+        if (unlockModal != null && unlockModal.modal().isOpen()) {
+            unlockModal.update(payload);
+        }
+        if (maintenanceModal != null && maintenanceModal.modal().isOpen()) {
+            maintenanceModal.update(payload);
+        }
+        if (statsModal != null && statsModal.modal().isOpen()) {
+            statsModal.update(payload);
+        }
+        if (showNextResult) {
+            showNextResult = false;
+            showResult(payload);
+        }
+    }
+
+    private void showResult(GuiStatePayload payload) {
+        if (!ClientSettings.get().actionFeedbackVisible()) {
+            return;
+        }
+        String text = GarageTexts.tr(payload.messageKey(), payload.message());
+        showFeedback(text, payload.resultCode() != ResultCode.OK);
+    }
+
+    public void showFeedback(String text, boolean error) {
+        if (feedbackBar == null || text == null || text.isBlank()) {
+            return;
+        }
+        feedbackBar.show(text, error);
+        feedbackTicks = 80;
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (feedbackTicks > 0) {
+            feedbackTicks--;
+            if (feedbackTicks == 0 && feedbackBar != null) {
+                feedbackBar.hide();
+            }
+        }
+        if (listModal != null && listModal.isOpen()) {
+            listModal.poll();
+        }
+        if (tab == 1) {
+            // The segmented control has no callback; poll its selection for the HUD corner.
+            SettingsTabBuilder builder = settingsPollTarget;
+            if (builder != null) {
+                builder.poll();
+            }
+        }
+    }
+
+    private SettingsTabBuilder settingsPollTarget;
+
+    private void ensureSelection() {
+        if (GarageViewLogic.findDef(state.defs(), selectedDefId) == null) {
+            InstView first = state.instances().isEmpty() ? null : state.instances().get(0);
+            selectedDefId = first != null ? first.defId()
+                    : (state.defs().isEmpty() ? "" : state.defs().get(0).id());
+            selectedInstanceId = first != null ? first.instanceId() : "";
+        }
+        InstView instance = GarageViewLogic.findInstance(state.instances(), selectedInstanceId);
+        if (instance == null || !instance.defId().equals(selectedDefId)) {
+            InstView match = GarageViewLogic.firstInstance(state.instances(), selectedDefId);
+            selectedInstanceId = match == null ? "" : match.instanceId();
+        }
+    }
+
+    public GuiStatePayload state() {
+        return state;
+    }
+
+    public int experienceLevel() {
+        return state.experienceLevel();
+    }
+
+    public List<String> favorites() {
+        return state.favorites();
+    }
+
+    public DefView selectedDef() {
+        return GarageViewLogic.findDef(state.defs(), selectedDefId);
+    }
+
+    public InstView selectedInstance() {
+        InstView instance = GarageViewLogic.findInstance(state.instances(), selectedInstanceId);
+        if (instance != null && instance.defId().equals(selectedDefId)) {
+            return instance;
+        }
+        return GarageViewLogic.firstInstance(state.instances(), selectedDefId);
+    }
+
+    public OverlayManager overlayManager() {
+        return host.scene().tree().overlayManager();
+    }
+
+    public void sendAction(int action, String defId, String instanceId, String itemId) {
+        if (action != VehicleProtocol.ACTION_OPEN) {
+            showNextResult = true;
+        }
+        ClientGuiState.send(action, defId == null ? "" : defId,
+                instanceId == null ? "" : instanceId, itemId == null ? "" : itemId);
+    }
+
+    public void sendToggle(String instanceId, VehicleToggle toggle, boolean value) {
+        showNextResult = true;
+        ClientGuiState.setToggle(instanceId, toggle, value);
+    }
+
+    public void toggleFavorite(String defId) {
+        if (defId == null || defId.isBlank()) {
+            return;
+        }
+        showNextResult = true;
+        ClientGuiState.setFavorite(defId, !GarageViewLogic.isFavorite(state.favorites(), defId));
+    }
+
+    public void summonSelected() {
+        InstView instance = selectedInstance();
+        if (instance != null) {
+            sendAction(VehicleProtocol.ACTION_SUMMON, instance.defId(), instance.instanceId(), "");
+        }
+    }
+
+    public void storeSelected() {
+        InstView instance = selectedInstance();
+        if (instance != null) {
+            sendAction(VehicleProtocol.ACTION_STORE, instance.defId(), instance.instanceId(), "");
+        }
+    }
+
+    public void showDefinition(String defId, String instanceId) {
+        selectedDefId = defId == null ? "" : defId;
+        selectedInstanceId = instanceId == null ? "" : instanceId;
+        if (tab != 0) {
+            tab = 0;
+            ClientGuiState.setTab(0);
+        }
+        if (root != null) {
+            refreshPage();
+            tabBar.setCurrent(0);
+        }
+    }
+
+    public void onListClosed() {
+        // Keep the reference so a later payload can update a re-opened list, but release the
+        // strongly-held card widgets through the modal's own lifecycle.
+    }
+
+    public void openAllVehicles() {
+        openList(false);
+    }
+
+    public void openFavorites() {
+        openList(true);
+    }
+
+    private void openList(boolean favoritesOnly) {
+        listModal = new VehicleListModal(this, garageContext.context(), favoritesOnly);
+        listModal.open();
+    }
+
+    public void openUnlock(DefView def) {
+        if (def == null) {
+            return;
+        }
+        if (listModal != null) {
+            listModal.clearFocus();
+        }
+        unlockModal = new VehicleUnlockModal(this, garageContext.context(), def);
+        unlockModal.open();
+    }
+
+    public void openMaintenance() {
+        InstView instance = selectedInstance();
+        DefView def = selectedDef();
+        if (instance == null || def == null) {
+            return;
+        }
+        maintenanceModal = new VehicleMaintenanceModal(this, garageContext.context(), def,
+                instance);
+        maintenanceModal.open();
+    }
+
+    public void openStats() {
+        InstView instance = selectedInstance();
+        DefView def = selectedDef();
+        if (instance == null || def == null) {
+            return;
+        }
+        statsModal = new VehicleStatsModal(this, garageContext.context(), def, instance);
+        statsModal.open();
+    }
+
+    public void openModSwitcher() {
+        if (host != null) {
+            host.openModSwitcher(MOD_SWITCHER_ID);
+        }
+    }
+
+    public void openModSwitcherForCapture() {
+        openModSwitcher();
+    }
+
+    public void openAllVehiclesForCapture() {
+        openAllVehicles();
+    }
+
+    public void openUnlockForCapture(int defIndex) {
+        List<DefView> defs = GarageViewLogic.filterDefs(state.defs(), "", GarageViewLogic.FILTER_ALL);
+        if (defIndex >= 0 && defIndex < defs.size()) {
+            openUnlock(defs.get(defIndex));
+        }
+    }
+
+    public void openMaintenanceForCapture() {
+        openMaintenance();
+    }
+
+    public void openStatsForCapture() {
+        openStats();
+    }
+
+    public void openFavoritesForCapture() {
+        openFavorites();
+    }
+
+    public void selectTabForCapture(int index) {
+        switchTab(index);
+    }
+
+    public void closeTopModalForCapture() {
+        OverlayManager overlays = overlayManager();
+        overlays.closeTop();
+    }
+
+    public List<OreButton> buttons() {
+        List<OreButton> result = new ArrayList<>();
+        if (host == null) {
+            return result;
+        }
+        List<OreWidget> all = new ArrayList<>();
+        collect(host.scene().root(), all);
+        for (OreWidget overlay : overlayManager().overlays()) {
+            collect(overlay, all);
+        }
+        for (OreWidget widget : all) {
+            if (widget instanceof OreButton button) {
+                result.add(button);
+            }
+        }
+        return result;
     }
 
     public String clickButton(int index) {
-        java.util.List<dev.hiore.components.OreButton> list = buttons();
+        List<OreButton> list = buttons();
         if (index < 0 || index >= list.size()) {
             return "no-button(size=" + list.size() + ")";
         }
-        dev.hiore.components.OreButton button = list.get(index);
+        OreButton button = list.get(index);
         var rect = button.bounds();
         int cx = (int) (rect.x() + rect.width() / 2f);
         int cy = (int) (rect.y() + rect.height() / 2f);
         boolean down = button.pointerDown(cx, cy);
         boolean up = down && button.pointerUp(cx, cy);
-        String bounds = "[" + (int) rect.x() + "," + (int) rect.y() + "," + (int) rect.width()
-                + "," + (int) rect.height() + "]";
+        String bounds = "[" + (int) rect.x() + "," + (int) rect.y() + ","
+                + (int) rect.width() + "," + (int) rect.height() + "]";
         if (down && up) {
-            return "pointer ok @[" + cx + "," + cy + "] bounds=" + bounds + " enabled=" + button.isEnabled();
+            return "pointer ok @[" + cx + "," + cy + "] bounds=" + bounds
+                    + " enabled=" + button.isEnabled();
         }
         boolean key = button.isEnabled()
                 && button.keyPressed(dev.hiore.components.KeyCodes.ENTER, 0);
         return "pointer down=" + down + " up=" + up + " bounds=" + bounds + " enabled="
                 + button.isEnabled() + " -> keyactivate=" + key;
-    }
-
-    private SceneModel buildScene() {
-        SceneBuilder root = SceneBuilder.create(SceneSize.MEDIUM);
-        root.label("Fly Me to the Mcoo!");
-        root.row(SceneBuilder.column()
-                .button("关闭 ×", ButtonVariant.SECONDARY, ControlSize.SM, this::onClose));
-        root.tabs(Orientation.HORIZONTAL, TAB_LABELS);
-        switch (tab) {
-            case 1 -> buildResearch(root);
-            case 2 -> buildSettings(root);
-            default -> buildWarehouse(root);
-        }
-        return root.build();
-    }
-
-    private void buildSearch(SceneBuilder root) {
-        root.textField(ClientGuiState.search());
-        root.row(SceneBuilder.column()
-                .button("搜索", ButtonVariant.SECONDARY, ControlSize.SM, () -> {
-                    if (searchField != null) {
-                        ClientGuiState.setSearch(searchField.text());
-                    }
-                    rebuild(tab);
-                }));
-    }
-
-    private void buildWarehouse(SceneBuilder root) {
-        buildSearch(root);
-        List<InstView> instances = filterInstances(state.instances());
-        if (instances.isEmpty()) {
-            root.label("暂无匹配载具。前往「研发」页解锁并制造。");
-        } else {
-            root.modelPreview(BbModelPreviewHandle.load(modelFor(instances.get(0).defId())), false);
-            for (InstView instance : instances) {
-                root.divider(Orientation.HORIZONTAL);
-                root.label(ClientPackLangOverlay.resolve(instance.name()) + "  耐久 " + Math.round(instance.health()) + "/"
-                        + Math.round(instance.maxHealth()) + "  燃料 " + Math.round(instance.fuel()) + "/"
-                        + Math.round(instance.maxFuel()) + "  [" + instance.state() + "]");
-                SceneBuilder actions = SceneBuilder.column();
-                actions.button("维修", ButtonVariant.SECONDARY, ControlSize.SM, () ->
-                        ClientGuiState.send(VehicleProtocol.ACTION_REPAIR, instance.defId(),
-                                instance.instanceId(), ""));
-                actions.button("召唤", ButtonVariant.PRIMARY, ControlSize.SM, () ->
-                        ClientGuiState.send(VehicleProtocol.ACTION_SUMMON, instance.defId(),
-                                instance.instanceId(), ""));
-                actions.button("收纳", ButtonVariant.SECONDARY, ControlSize.SM, () ->
-                        ClientGuiState.send(VehicleProtocol.ACTION_STORE, instance.defId(),
-                                instance.instanceId(), ""));
-                actions.button("加注燃料", ButtonVariant.SECONDARY, ControlSize.SM, () ->
-                        ClientGuiState.send(VehicleProtocol.ACTION_REFUEL, instance.defId(),
-                                instance.instanceId(), ""));
-                root.row(actions);
-            }
-        }
-    }
-
-    private void buildResearch(SceneBuilder root) {
-        buildSearch(root);
-        root.label("经验等级：" + state.experienceLevel());
-        List<DefView> defs = filterDefs(state.defs());
-        if (defs.isEmpty()) {
-            root.label("暂无匹配载具定义。");
-        }
-        for (DefView def : defs) {
-            root.divider(Orientation.HORIZONTAL);
-            root.label(ClientPackLangOverlay.resolve(def.name()) + "  [" + def.type() + "]");
-            if (!def.unlocked()) {
-                root.label("消耗 " + def.researchLevels() + " 等级解锁");
-                root.button("解锁 " + ClientPackLangOverlay.resolve(def.name()), ButtonVariant.PRIMARY, ControlSize.SM, () ->
-                        ClientGuiState.send(VehicleProtocol.ACTION_RESEARCH, def.id(), "", ""));
-                continue;
-            }
-            for (MatView material : def.craftMaterials()) {
-                int have = Math.min(material.required(), material.submitted() + material.available());
-                root.label((material.satisfied() ? "✔ " : "✘ ") + shortId(material.itemOrTag())
-                        + "  " + have + "/" + material.required()
-                        + (material.submitted() > 0 ? "（已提交 " + material.submitted() + "）" : ""));
-            }
-            boolean canSubmit = !def.submitted() && def.materialsAvailable();
-            root.button(def.submitted() ? "材料已提交" : "提交材料", canSubmit, () ->
-                    ClientGuiState.send(VehicleProtocol.ACTION_SUBMIT_MATERIALS, def.id(), "", ""));
-            root.progressBar(ProgressStyle.CONTINUOUS, craftProgress(def));
-            root.button("制造 " + ClientPackLangOverlay.resolve(def.name())
-                            + (def.craftable() ? "" : "（条件未满足）"),
-                    def.craftable(), () -> ClientGuiState.send(VehicleProtocol.ACTION_CRAFT, def.id(), "", ""));
-            if (!def.repairMaterials().isEmpty()) {
-                root.label("维修材料：");
-                for (MatView material : def.repairMaterials()) {
-                    root.label((material.satisfied() ? "✔ " : "✘ ") + shortId(material.itemOrTag())
-                            + "  " + material.available() + "/" + material.required());
-                }
-            }
-            if (!def.fuels().isEmpty()) {
-                root.label("燃料：");
-                for (FuelView fuel : def.fuels()) {
-                    String value = fuel.fuelValue() > 0f ? " +" + Math.round(fuel.fuelValue()) : "";
-                    root.label((fuel.satisfied() ? "✔ " : "✘ ") + shortId(fuel.itemOrTag())
-                            + "  " + fuel.available() + "/" + fuel.required() + value);
-                }
-            }
-        }
-    }
-
-    private void buildSettings(SceneBuilder root) {
-        root.label("HUD 四角位置");
-        SceneBuilder hud = SceneBuilder.column();
-        hud.button("左上", ButtonVariant.SECONDARY, ControlSize.SM,
-                () -> VehicleHudState.setCorner(VehicleHudState.Corner.TOP_LEFT));
-        hud.button("右上", ButtonVariant.SECONDARY, ControlSize.SM,
-                () -> VehicleHudState.setCorner(VehicleHudState.Corner.TOP_RIGHT));
-        hud.button("左下", ButtonVariant.SECONDARY, ControlSize.SM,
-                () -> VehicleHudState.setCorner(VehicleHudState.Corner.BOTTOM_LEFT));
-        hud.button("右下", ButtonVariant.SECONDARY, ControlSize.SM,
-                () -> VehicleHudState.setCorner(VehicleHudState.Corner.BOTTOM_RIGHT));
-        hud.button("关闭 HUD", ButtonVariant.SECONDARY, ControlSize.SM,
-                () -> VehicleHudState.setCorner(VehicleHudState.Corner.OFF));
-        root.row(hud);
-        root.divider(Orientation.HORIZONTAL);
-        root.label("协议版本：" + FlyMeToTheMcoo.PROTOCOL_VERSION);
-        root.label("定义版本：" + ClientModelCache.version() + "  定义条目：" + ClientModelCache.size()
-                + "  已缓存模型：" + ClientModelCache.modelCount());
-        root.label("已拥有实例：" + state.instances().size() + "  经验等级：" + state.experienceLevel());
-        root.label("最近结果：" + state.resultCode() + "  " + state.messageKey());
-        if (state.message() != null && !state.message().isEmpty()) {
-            root.label("最近操作：" + state.message());
-        }
-    }
-
-    private void attach() {
-        List<OreWidget> widgets = new ArrayList<>();
-        collect(host.scene().root(), widgets);
-        for (OreWidget widget : widgets) {
-            if (widget instanceof OreTabs tabs) {
-                tabs.setOnSelect(index -> {
-                    ClientGuiState.setTab(index);
-                    rebuild(index);
-                });
-            } else if (widget instanceof OreTextField field) {
-                searchField = field;
-            }
-        }
-    }
-
-    private void rebuild(int nextTab) {
-        Minecraft.getInstance().gui.setScreen(new VehicleGarageScreen(state, nextTab));
-    }
-
-    private List<InstView> filterInstances(List<InstView> instances) {
-        String query = ClientGuiState.search().toLowerCase(Locale.ROOT);
-        List<InstView> result = new ArrayList<>();
-        for (InstView instance : instances) {
-            if (query.isEmpty() || ClientPackLangOverlay.resolve(instance.name()).toLowerCase(Locale.ROOT).contains(query)) {
-                result.add(instance);
-            }
-        }
-        return result;
-    }
-
-    private List<DefView> filterDefs(List<DefView> defs) {
-        String query = ClientGuiState.search().toLowerCase(Locale.ROOT);
-        List<DefView> result = new ArrayList<>();
-        for (DefView def : defs) {
-            if (query.isEmpty() || ClientPackLangOverlay.resolve(def.name()).toLowerCase(Locale.ROOT).contains(query)) {
-                result.add(def);
-            }
-        }
-        return result;
-    }
-
-    private static float craftProgress(DefView def) {
-        if (def.craftMaterials().isEmpty()) {
-            return def.craftable() ? 1f : 0f;
-        }
-        int required = 0;
-        int available = 0;
-        for (MatView material : def.craftMaterials()) {
-            required += material.required();
-            available += Math.min(material.required(),
-                    material.submitted() + material.available());
-        }
-        return required <= 0 ? 0f : Math.min(1f, (float) available / required);
-    }
-
-    private static Identifier modelFor(String definitionId) {
-        String path = definitionId.contains(":") ? definitionId.substring(definitionId.indexOf(':') + 1)
-                : definitionId;
-        return Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "objects/" + path + ".bbmodel");
-    }
-
-    private static String shortId(String itemId) {
-        String bare = itemId.startsWith("#") ? itemId.substring(1) : itemId;
-        return bare.contains(":") ? bare.substring(bare.indexOf(':') + 1) : bare;
     }
 
     private static void collect(OreWidget widget, List<OreWidget> out) {
@@ -326,7 +535,56 @@ public final class VehicleGarageScreen extends Screen {
     }
 
     @Override
+    public void removed() {
+        if (garageContext != null) {
+            garageContext.unbindExtractor();
+        }
+        if (last == this) {
+            last = null;
+        }
+        super.removed();
+    }
+
+    @Override
     public boolean isPauseScreen() {
         return false;
+    }
+
+    /** Bottom-centre transient result banner; never steals pointer input. */
+    private static final class GarageFeedbackBar extends GarageWidget {
+        private String text = "";
+        private boolean error;
+
+        private GarageFeedbackBar(ComponentContext context) {
+            super(context);
+        }
+
+        private void show(String text, boolean error) {
+            this.text = text == null ? "" : text;
+            this.error = error;
+        }
+
+        private void hide() {
+            text = "";
+        }
+
+        @Override
+        public boolean contains(float x, float y) {
+            return false;
+        }
+
+        @Override
+        public void renderBackground(IRenderContext ctx) {
+            if (text == null || text.isBlank()) {
+                return;
+            }
+            float x = bounds().x();
+            float y = bounds().y();
+            rect(ctx, x, y, bounds().width(), bounds().height(), 0xE0141415);
+            outline(ctx, x, y, bounds().width(), bounds().height(), 1f,
+                    error ? 0xFFC33636 : 0xFF3C8527);
+            textCentered(ctx, text, x + bounds().width() * 0.5f, y + 5f, TypeRole.BODY,
+                    error ? 0xFFFF8A8A : 0xFFE6E6E6);
+        }
     }
 }

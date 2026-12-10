@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262.client.camera;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
+import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
@@ -88,12 +89,13 @@ public final class MouseFlight {
                     : "Mouse Flight: OFF"));
         }
 
-        // Apply the pack's mouse_flight.enabled_by_default once the synced config is available.
+        // Apply the local default first, then the pack's mouse_flight.enabled_by_default.
         if (player != null && activeProxy != null && !defaultApplied) {
             ClientProxyState state = ClientProxyStateRegistry.get(activeProxy);
             if (state != null && state.config != null) {
                 defaultApplied = true;
-                if (state.config.mouseFlightEnabled() && !disabledByUser) {
+                if ((ClientSettings.get().mouseFlightDefault() || state.config.mouseFlightEnabled())
+                        && !disabledByUser) {
                     setEnabled(client, player, true);
                 }
             }
@@ -205,7 +207,8 @@ public final class MouseFlight {
         ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
         ProxyConfigPayload config = state != null ? state.config : null;
         float speed = config != null ? config.yawSpeed() : 3.5f;
-        float sensitivity = config != null ? config.mouseFlightSensitivity() : 1.0f;
+        float sensitivity = (config != null ? config.mouseFlightSensitivity() : 1.0f)
+                * ClientSettings.get().mouseFlightSensitivity();
         float deadzone = config != null ? config.mouseFlightDeadzone() : 0.0f;
         float vehicleYaw = state != null && state.hasTelemetry ? state.yaw : vehicle.getYRot();
         float pressingX = state != null ? state.pressingInterpolatedX.getSmooth() : 0.0f;
@@ -226,8 +229,9 @@ public final class MouseFlight {
             return manualInput;
         }
         float speed = state != null && state.config != null ? state.config.pitchSpeed() : 3.5f;
-        float sensitivity = state != null && state.config != null
-                ? state.config.mouseFlightSensitivity() : 1.0f;
+        float sensitivity = (state != null && state.config != null
+                ? state.config.mouseFlightSensitivity() : 1.0f)
+                * ClientSettings.get().mouseFlightSensitivity();
         float deadzone = state != null && state.config != null
                 ? state.config.mouseFlightDeadzone() : 0.0f;
         float vehiclePitch = state != null && state.hasTelemetry ? state.pitch : vehicle.getXRot();

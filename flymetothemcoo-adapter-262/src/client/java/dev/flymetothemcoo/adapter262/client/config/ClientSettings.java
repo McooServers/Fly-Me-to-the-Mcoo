@@ -1,0 +1,280 @@
+package dev.flymetothemcoo.adapter262.client.config;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
+import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import net.fabricmc.loader.api.FabricLoader;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Local, per-client preferences persisted to {@code config/flymetothemcoo/client.json}.
+ *
+ * <p>Only presentation/ergonomics live here. Vehicle economy, position, fuel and unlock state are
+ * always server-authoritative and are never written by this class.</p>
+ */
+public final class ClientSettings {
+    private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/settings");
+
+    public static final float SENSITIVITY_MIN = 0.2f;
+    public static final float SENSITIVITY_MAX = 2.5f;
+    public static final float SCALE_MIN = 0.5f;
+    public static final float SCALE_MAX = 2.0f;
+
+    private static ClientSettings instance;
+
+    private boolean hudEnabled = true;
+    private VehicleHudState.Corner hudCorner = VehicleHudState.Corner.TOP_RIGHT;
+    private boolean alertSoundEnabled = true;
+    private boolean firstPersonModelVisible = true;
+    private boolean mouseFlightDefault = false;
+    private boolean previewAutoRotate = false;
+    private float mouseFlightSensitivity = 1.0f;
+    private float thirdPersonDistanceScale = 1.0f;
+    private float lodDistanceScale = 1.0f;
+    private boolean actionFeedbackVisible = true;
+
+    private ClientSettings() {
+    }
+
+    /** Loads the client configuration once and applies the persisted HUD state. */
+    public static ClientSettings load() {
+        if (instance != null) {
+            applyHud();
+            return instance;
+        }
+        ClientSettings settings = new ClientSettings();
+        Path file = configFile();
+        if (Files.isRegularFile(file)) {
+            try {
+                String raw = Files.readString(file, StandardCharsets.UTF_8);
+                JsonObject json = JsonParser.parseString(raw).getAsJsonObject();
+                settings.read(json);
+            } catch (RuntimeException | IOException exception) {
+                LOGGER.warn("[settings] ignoring corrupt {}: {}", file, exception.toString());
+            }
+        }
+        instance = settings;
+        applyHud();
+        return settings;
+    }
+
+    public static ClientSettings get() {
+        return instance == null ? load() : instance;
+    }
+
+    /** Applies the persisted HUD on/off and corner to the live HUD state. */
+    public static void applyHud() {
+        ClientSettings settings = get();
+        VehicleHudState.setCorner(settings.hudEnabled ? settings.hudCorner : VehicleHudState.Corner.OFF);
+    }
+
+    public void save() {
+        Path file = configFile();
+        try {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, toJson().toString(), StandardCharsets.UTF_8);
+        } catch (IOException exception) {
+            LOGGER.warn("[settings] could not persist {}: {}", file, exception.toString());
+        }
+    }
+
+    private JsonObject toJson() {
+        JsonObject json = new JsonObject();
+        json.addProperty("hudEnabled", hudEnabled);
+        json.addProperty("hudCorner", hudCorner.name());
+        json.addProperty("alertSoundEnabled", alertSoundEnabled);
+        json.addProperty("firstPersonModelVisible", firstPersonModelVisible);
+        json.addProperty("mouseFlightDefault", mouseFlightDefault);
+        json.addProperty("previewAutoRotate", previewAutoRotate);
+        json.addProperty("mouseFlightSensitivity", mouseFlightSensitivity);
+        json.addProperty("thirdPersonDistanceScale", thirdPersonDistanceScale);
+        json.addProperty("lodDistanceScale", lodDistanceScale);
+        json.addProperty("actionFeedbackVisible", actionFeedbackVisible);
+        return json;
+    }
+
+    /** Disk-free parser used by unit tests and by {@link #load()}. */
+    static ClientSettings fromJsonForTest(String raw) {
+        ClientSettings settings = new ClientSettings();
+        try {
+            JsonObject json = JsonParser.parseString(raw).getAsJsonObject();
+            settings.read(json);
+        } catch (RuntimeException exception) {
+            LOGGER.warn("[settings] ignoring corrupt client.json: {}", exception.toString());
+        }
+        return settings;
+    }
+
+    /** Disk-free serialiser used by unit tests. */
+    String toJsonForTest() {
+        return toJson().toString();
+    }
+
+    private void read(JsonObject json) {
+        hudEnabled = optBoolean(json, "hudEnabled", hudEnabled);
+        String corner = optString(json, "hudCorner", hudCorner.name());
+        try {
+            hudCorner = VehicleHudState.Corner.valueOf(corner);
+        } catch (IllegalArgumentException exception) {
+            hudCorner = VehicleHudState.Corner.TOP_RIGHT;
+        }
+        alertSoundEnabled = optBoolean(json, "alertSoundEnabled", alertSoundEnabled);
+        firstPersonModelVisible = optBoolean(json, "firstPersonModelVisible",
+                firstPersonModelVisible);
+        mouseFlightDefault = optBoolean(json, "mouseFlightDefault", mouseFlightDefault);
+        previewAutoRotate = optBoolean(json, "previewAutoRotate", previewAutoRotate);
+        mouseFlightSensitivity = clamp(optFloat(json, "mouseFlightSensitivity",
+                mouseFlightSensitivity), SENSITIVITY_MIN, SENSITIVITY_MAX);
+        thirdPersonDistanceScale = clamp(optFloat(json, "thirdPersonDistanceScale",
+                thirdPersonDistanceScale), SCALE_MIN, SCALE_MAX);
+        lodDistanceScale = clamp(optFloat(json, "lodDistanceScale", lodDistanceScale),
+                SCALE_MIN, SCALE_MAX);
+        actionFeedbackVisible = optBoolean(json, "actionFeedbackVisible", actionFeedbackVisible);
+    }
+
+    private static boolean optBoolean(JsonObject json, String key, boolean fallback) {
+        try {
+            return json.has(key) ? json.get(key).getAsBoolean() : fallback;
+        } catch (RuntimeException exception) {
+            return fallback;
+        }
+    }
+
+    private static float optFloat(JsonObject json, String key, float fallback) {
+        try {
+            float value = json.has(key) ? json.get(key).getAsFloat() : fallback;
+            return Float.isFinite(value) ? value : fallback;
+        } catch (RuntimeException exception) {
+            return fallback;
+        }
+    }
+
+    private static String optString(JsonObject json, String key, String fallback) {
+        try {
+            return json.has(key) ? json.get(key).getAsString() : fallback;
+        } catch (RuntimeException exception) {
+            return fallback;
+        }
+    }
+
+    static float clamp(float value, float min, float max) {
+        if (!Float.isFinite(value)) {
+            return min <= 1f && max >= 1f ? 1f : min;
+        }
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static Path configFile() {
+        return FabricLoader.getInstance().getConfigDir()
+                .resolve(FlyMeToTheMcoo.MOD_ID).resolve("client.json");
+    }
+
+    public boolean hudEnabled() {
+        return hudEnabled;
+    }
+
+    public void setHudEnabled(boolean value) {
+        hudEnabled = value;
+        applyHud();
+        save();
+    }
+
+    public VehicleHudState.Corner hudCorner() {
+        return hudCorner;
+    }
+
+    public void setHudCorner(VehicleHudState.Corner value) {
+        hudCorner = value == null || value == VehicleHudState.Corner.OFF
+                ? VehicleHudState.Corner.TOP_RIGHT : value;
+        applyHud();
+        save();
+    }
+
+    public boolean alertSoundEnabled() {
+        return alertSoundEnabled;
+    }
+
+    public void setAlertSoundEnabled(boolean value) {
+        alertSoundEnabled = value;
+        save();
+    }
+
+    public boolean firstPersonModelVisible() {
+        return firstPersonModelVisible;
+    }
+
+    public void setFirstPersonModelVisible(boolean value) {
+        firstPersonModelVisible = value;
+        save();
+    }
+
+    public boolean mouseFlightDefault() {
+        return mouseFlightDefault;
+    }
+
+    public void setMouseFlightDefault(boolean value) {
+        mouseFlightDefault = value;
+        save();
+    }
+
+    public boolean previewAutoRotate() {
+        return previewAutoRotate;
+    }
+
+    public void setPreviewAutoRotate(boolean value) {
+        previewAutoRotate = value;
+        save();
+    }
+
+    public float mouseFlightSensitivity() {
+        return mouseFlightSensitivity;
+    }
+
+    public void setMouseFlightSensitivity(float value) {
+        mouseFlightSensitivity = clamp(value, SENSITIVITY_MIN, SENSITIVITY_MAX);
+        save();
+    }
+
+    public float thirdPersonDistanceScale() {
+        return thirdPersonDistanceScale;
+    }
+
+    public void setThirdPersonDistanceScale(float value) {
+        thirdPersonDistanceScale = clamp(value, SCALE_MIN, SCALE_MAX);
+        save();
+    }
+
+    public float lodDistanceScale() {
+        return lodDistanceScale;
+    }
+
+    public void setLodDistanceScale(float value) {
+        lodDistanceScale = clamp(value, SCALE_MIN, SCALE_MAX);
+        save();
+    }
+
+    public boolean actionFeedbackVisible() {
+        return actionFeedbackVisible;
+    }
+
+    public void setActionFeedbackVisible(boolean value) {
+        actionFeedbackVisible = value;
+        save();
+    }
+
+    /** Test seam: replaces the cached singleton (package-private through reflection-free factory). */
+    static void installForTest(ClientSettings settings) {
+        instance = settings;
+    }
+
+    /** Test seam: a blank in-memory instance without touching disk. */
+    public static ClientSettings blankForTest() {
+        return new ClientSettings();
+    }
+}

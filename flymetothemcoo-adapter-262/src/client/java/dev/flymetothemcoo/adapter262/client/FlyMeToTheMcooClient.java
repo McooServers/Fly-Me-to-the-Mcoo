@@ -4,6 +4,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.flymetothemcoo.adapter262.DevHooks;
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
+import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.gui.preview.ModelPreviewPipRenderer;
 import dev.flymetothemcoo.adapter262.client.hiore.HiOreSupport;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHud;
@@ -47,6 +48,7 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        ClientSettings.load();
         EntityRenderers.register(EntityTypes.HAPPY_GHAST, context ->
                 new ProxyModelRenderer<>(context, new HappyGhastRenderer(context)));
         EntityRenderers.register(EntityTypes.MINECART, context ->
@@ -54,6 +56,8 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
 
         if (HiOreSupport.isAvailable()) {
             PictureInPictureRendererRegistry.register(context -> new ModelPreviewPipRenderer());
+            HiOreSupport.registerModSwitcher();
+            HiOreSupport.registerVerificationProbes();
         }
 
         MouseFlight.init();

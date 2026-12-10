@@ -26,7 +26,9 @@ import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleInstance;
 import dev.flymetothemcoo.core.VehicleToggle;
 import dev.flymetothemcoo.core.economy.MaterialReservation;
+import dev.flymetothemcoo.core.ia.VehicleStat;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
+import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
 import dev.flymetothemcoo.core.pack.GlobalAssetIndex;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import java.util.ArrayList;
@@ -457,9 +459,18 @@ public final class VehicleService {
                 List<FuelView> fuels = InventoryEconomy.fuelPreviews(player, definition);
                 int owned = store.ownedCount(player.getUUID(), definition.id());
                 boolean craftable = unlocked && submitted && owned < definition.maxOwned();
+                float maxSpeed = definition.iaProperties().get(VehicleStat.ENGINE_SPEED)
+                        * AirPhysicsSolver.ENGINE_SPEED_TO_MAX_SPEED;
+                int maxAltitude = (int) Math.round(definition.maxAltitudeY());
+                boolean hasAfterburner = definition.afterburner() != null
+                        && definition.afterburner().enabled();
+                String description = definition.performanceSummary().getOrDefault(
+                        VehicleDefinition.DESCRIPTION_KEY_SUMMARY, definition.description());
                 defs.add(new DefView(definition.id(), definition.displayName(),
                         definition.type().name(), definition.researchLevels(), unlocked, submitted,
-                        craftPreview, repairPreview, fuels, craftable));
+                        craftPreview, repairPreview, fuels, craftable, description,
+                        maxSpeed, maxAltitude, definition.maxHealth(), definition.maxOwned(),
+                        hasAfterburner));
             }
             for (VehicleInstance instance : store.ownedBy(player.getUUID())) {
                 VehicleDefinition definition = DefinitionManager.current()

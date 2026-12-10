@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import dev.flymetothemcoo.adapter262.client.camera.CameraFovAccess;
 import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
 import dev.flymetothemcoo.adapter262.client.camera.VehicleCameraTransform;
+import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import net.minecraft.client.Camera;
@@ -101,7 +102,8 @@ public abstract class CameraMixin implements CameraFovAccess {
         if (isDetached() && vehicle != null) {
             ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
             if (state != null && state.config != null && state.config.thirdPersonDistance() > 0.0f) {
-                move(-getMaxZoom(state.config.thirdPersonDistance()),
+                move(-getMaxZoom(state.config.thirdPersonDistance()
+                                * ClientSettings.get().thirdPersonDistanceScale()),
                         state.config.thirdPersonYOffset(), 0.0f);
             }
         } else if (!isDetached() && entity instanceof Player player && player.isLocalPlayer()) {

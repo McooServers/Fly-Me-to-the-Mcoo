@@ -22,7 +22,7 @@ public final class HiOreSupport {
     /** Fabric mod id of the optional GUI dependency. */
     public static final String HIORE_MOD_ID = "hiore";
     /** Minimum HiOre release understood by the current GUI contract. */
-    public static final String MINIMUM_VERSION = "26.45.52+26.2";
+    public static final String MINIMUM_VERSION = "26.52.60+26.2";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/hiore");
     private static final String MISSING_MESSAGE =
@@ -80,6 +80,31 @@ public final class HiOreSupport {
             return;
         }
         HiOreScreens.openGarage(client, state, tab);
+    }
+
+    /** Applies a fresh authoritative snapshot to the already-open Garage without rebuilding it. */
+    public static void updateGarage(Minecraft client, GuiStatePayload state) {
+        if (!isAvailable() || state == null) {
+            return;
+        }
+        HiOreScreens.updateGarage(client, state);
+    }
+
+    /** Registers the cross-mod switcher entry when HiOre is present. */
+    public static boolean registerModSwitcher() {
+        if (!isAvailable()) {
+            return false;
+        }
+        HiOreScreens.registerModSwitcher();
+        return true;
+    }
+
+    /** Registers HiOre-only verification probes; a client without HiOre never loads them. */
+    public static void registerVerificationProbes() {
+        if (!isAvailable()) {
+            return;
+        }
+        HiOreScreens.registerVerificationProbes();
     }
 
     /** @return true when the current screen is the HiOre-backed Garage screen. */

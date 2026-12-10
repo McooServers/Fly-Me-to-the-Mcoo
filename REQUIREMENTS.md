@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.11（2026-12-09）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.12（2026-12-10）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -102,6 +102,9 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
    - `载具维护弹窗`（`640×360`）：耐久/燃料条、维修材料与燃料预览格（背包红/绿校验）、`修复载具` + `加注燃料`（`PRIMARY`）；
    - `统计信息弹窗`（`640×360`）：单载具累计行驶里程、消耗燃料、维修材料及加注/召唤/维修次数（后续结合数据补图表排版）。
 4. **设置页（`1600×900`）与关于页（`1600×900`）**：设置页采用三栏分隔布局（开关分组 A/B/D、滑块分组 C、分组 E 含 `同步服务端模型` 按钮）；关于页展示项目简介、开源协议与作者署名。
+   - 设置页真实接入并持久化客户端偏好至 `config/flymetothemcoo/client.json`：HUD 开关与四角、低燃料/低耐久告警音、第一人称载具模型显隐、MouseFlight 默认开关与灵敏度倍率、第三人称距离倍率、LOD 距离倍率、预览自动旋转与操作反馈；损坏时回退默认值。
+   - 服务端 `GuiStatePayload` 返回时当前机库界面**原地刷新**，不得重建整屏或关闭已打开弹窗；列表弹窗采用固定 `5×2` 分页与右侧滚动指示，避免 PIP 模型不随 `OreScrollPane` 变换而错位。
+   - `DefView` 展示字段包含本地化简介、最大速度、最大绝对高度、载具耐久、拥有上限与是否支持加力；`description_key` 优先于原文描述，由客户端 `ClientPackLangOverlay` 解析。
 
 约束与布局模型：
 - 不打开原版容器 GUI；沿用 HiOre 视觉 Token；跨仓 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`。
@@ -274,3 +277,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-02 | 0.9 | 补齐平台化核心决策 D15–D17：能搬尽搬 IA 不重造轮子、1 包 1 载具 `.zip`（仅服务端手动投放/不内置第三方模型/`license+author`/五版本独立）、统一代理碰撞箱、绝对 Y 最大高度与自定义第一/第三人称相机 |
 | 2026-12-02 | 0.10 | 同步昨晚架构决策细节：配置支持 JSONC 中文注释 + IA `VehicleData` 字段骨架（保留武器/库存/升级兼容）；整体废弃自造物理并引入 `MouseFlight`；明确 PoC 流式 GUI 不可用，正式 GUI 改为即时设计 SVG+@2x PNG 驱动的“基准坐标系+外层等比自适应+内层弹性/滚动”模型（后续落 `GUI_DESIGN_MAPPING.md`） |
 | 2026-12-09 | 0.11 | 对齐 8 屏即时设计稿与最新决策：修订 D9 弃用主动销毁；修订 D7 为背包红/绿全量检测一键扣料；新增统计弹窗与实例统计字段、玩家收藏列表、按实例便捷开关（含加力倍速与 Mcoo-Flight-Simulator 软兼容）；确立 HiOre 跨 Mod 全局 GUI 切换器（MASA 风格）并落档 `GUI_DESIGN_MAPPING.md` 与 `HIORE_GUI_EXTENSION_REQUIREMENTS.md` |
+| 2026-12-10 | 0.12 | Phase 4B 实施收口：HiOre `26.52.60+26.2`、8 屏 GUI 1:1、二层弹窗、跨 Mod 切换抽屉、客户端本地设置（HUD/告警/第一人称模型/MouseFlight/第三人称距离/LOD/预览旋转/反馈）、`DefView` 展示/性能字段、原地状态刷新、列表分页与手动模型同步 |

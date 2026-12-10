@@ -236,11 +236,26 @@ public final class VehicleProtocol {
 
     public record DefView(String id, String name, String type, int researchLevels, boolean unlocked,
                           boolean submitted, List<MatView> craftMaterials,
-                          List<MatView> repairMaterials, List<FuelView> fuels, boolean craftable) {
+                          List<MatView> repairMaterials, List<FuelView> fuels, boolean craftable,
+                          String description, float maxSpeed, int maxAltitude, float maxHealth,
+                          int maxOwned, boolean hasAfterburner) {
         public DefView {
             craftMaterials = craftMaterials == null ? List.of() : List.copyOf(craftMaterials);
             repairMaterials = repairMaterials == null ? List.of() : List.copyOf(repairMaterials);
             fuels = fuels == null ? List.of() : List.copyOf(fuels);
+            description = description == null ? "" : description;
+            maxSpeed = Float.isFinite(maxSpeed) ? Math.max(0f, maxSpeed) : 0f;
+            maxAltitude = Math.max(-64, Math.min(2048, maxAltitude));
+            maxHealth = Float.isFinite(maxHealth) && maxHealth > 0f ? maxHealth : 100f;
+            maxOwned = maxOwned <= 0 ? 1 : maxOwned;
+        }
+
+        /** Compatibility constructor for callers that do not carry display/performance fields. */
+        public DefView(String id, String name, String type, int researchLevels, boolean unlocked,
+                       boolean submitted, List<MatView> craftMaterials,
+                       List<MatView> repairMaterials, List<FuelView> fuels, boolean craftable) {
+            this(id, name, type, researchLevels, unlocked, submitted, craftMaterials,
+                    repairMaterials, fuels, craftable, "", 0f, 0, 100f, 1, false);
         }
 
         /** Legacy accessor: craft materials. */
@@ -299,6 +314,12 @@ public final class VehicleProtocol {
                         buffer.writeBoolean(def.unlocked());
                         buffer.writeBoolean(def.submitted());
                         buffer.writeBoolean(def.craftable());
+                        buffer.writeUtf(def.description());
+                        buffer.writeFloat(def.maxSpeed());
+                        buffer.writeVarInt(def.maxAltitude());
+                        buffer.writeFloat(def.maxHealth());
+                        buffer.writeVarInt(def.maxOwned());
+                        buffer.writeBoolean(def.hasAfterburner());
                         writeMaterials(buffer, def.craftMaterials(), true);
                         writeMaterials(buffer, def.repairMaterials(), false);
                         buffer.writeVarInt(def.fuels().size());
@@ -345,6 +366,12 @@ public final class VehicleProtocol {
                         boolean unlocked = buffer.readBoolean();
                         boolean submitted = buffer.readBoolean();
                         boolean craftable = buffer.readBoolean();
+                        String description = buffer.readUtf();
+                        float maxSpeed = buffer.readFloat();
+                        int maxAltitude = buffer.readVarInt();
+                        float maxHealth = buffer.readFloat();
+                        int maxOwned = buffer.readVarInt();
+                        boolean hasAfterburner = buffer.readBoolean();
                         List<MatView> craftMaterials = readMaterials(buffer, true);
                         List<MatView> repairMaterials = readMaterials(buffer, false);
                         int fuelCount = Math.min(MAX_PREVIEW_ENTRIES,
@@ -355,7 +382,8 @@ public final class VehicleProtocol {
                                     buffer.readVarInt(), buffer.readFloat()));
                         }
                         defs.add(new DefView(id, name, type, researchLevels, unlocked, submitted,
-                                craftMaterials, repairMaterials, fuels, craftable));
+                                craftMaterials, repairMaterials, fuels, craftable, description,
+                                maxSpeed, maxAltitude, maxHealth, maxOwned, hasAfterburner));
                     }
                     int instCount = Math.min(MAX_MANIFEST_DEFINITIONS, Math.max(0, buffer.readVarInt()));
                     List<InstView> instances = new ArrayList<>(instCount);

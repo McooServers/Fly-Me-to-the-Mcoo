@@ -10,6 +10,7 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefinitionAssetSummary;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestFileRef;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ServerHelloAckPayload;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.SyncRequestPayload;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.ProxyModelRegistry;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
@@ -463,6 +464,23 @@ public final class ClientModelCache {
         currentServerKey = "";
         currentServerAddressKey = "";
         LOGGER.info("[modelcache] session state cleared (verified disk cache preserved)");
+    }
+
+    /**
+     * Asks the server to re-validate the manifest and stream any missing assets. The Settings tab's
+     * “同步服务端模型” button calls this; the server rate-limits sync requests and the client keeps
+     * the existing verified cache until the new manifest arrives.
+     */
+    public static boolean requestManualSync() {
+        if (!ClientHandshake.isOperational() || !ClientPlayNetworking.canSend(SyncRequestPayload.TYPE)) {
+            LOGGER.warn("[modelcache] manual sync ignored: handshake state={}", ClientHandshake.state());
+            return false;
+        }
+        int requestId = (int) (System.nanoTime() & 0x7FFFFFFF);
+        ClientPlayNetworking.send(new SyncRequestPayload(requestId));
+        LOGGER.info("[modelcache] manual sync requested id={} knownHashes={}", requestId,
+                VERIFIED_DISK_BLOBS.size());
+        return true;
     }
 
     private static void releaseInMemoryAssets(Minecraft client) {

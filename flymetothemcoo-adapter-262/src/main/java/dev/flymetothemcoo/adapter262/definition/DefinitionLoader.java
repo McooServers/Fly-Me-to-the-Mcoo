@@ -215,6 +215,12 @@ public final class DefinitionLoader {
             if (description.length() > 512) {
                 throw new IllegalArgumentException("DISPLAY_INVALID: description exceeds 512 characters");
             }
+            // The client resolves lang keys through ClientPackLangOverlay. Keep the raw
+            // description untouched for the pack schema/test contract and carry the key in the
+            // performance summary map so VehicleService can prefer it in DefView.
+            if (!descriptionKey.isEmpty()) {
+                performanceSummary.put(VehicleDefinition.DESCRIPTION_KEY_SUMMARY, descriptionKey);
+            }
             if (display.has("performance_summary") && display.get("performance_summary").isJsonObject()) {
                 JsonObject summary = display.getAsJsonObject("performance_summary");
                 for (Map.Entry<String, JsonElement> entry : summary.entrySet()) {

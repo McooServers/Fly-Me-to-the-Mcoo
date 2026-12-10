@@ -109,7 +109,11 @@ public final class ClientGuiState {
         LOGGER.info("[gui] req={} result={} key={} msg={}", payload.requestId(),
                 payload.resultCode(), payload.messageKey(), payload.message());
         boolean garageOpen = HiOreSupport.isGarageScreen(client.gui.screen());
-        if (pendingOpen || garageOpen) {
+        if (garageOpen) {
+            pendingOpen = false;
+            // Refresh in place so open modals, selection, search text and the overlay stack live on.
+            HiOreSupport.updateGarage(client, payload);
+        } else if (pendingOpen) {
             pendingOpen = false;
             HiOreSupport.openGarage(client, latest, tab);
         }

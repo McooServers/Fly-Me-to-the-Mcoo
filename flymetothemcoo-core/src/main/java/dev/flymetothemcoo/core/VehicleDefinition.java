@@ -65,6 +65,9 @@ public record VehicleDefinition(
             FLIGHT_PROFILE_AIRPLANE, FLIGHT_PROFILE_ROTORCRAFT,
             FLIGHT_PROFILE_AIRSHIP, FLIGHT_PROFILE_QUADCOPTER);
 
+    /** Reserved performance-summary key carrying {@code display.description_key} to the GUI layer. */
+    public static final String DESCRIPTION_KEY_SUMMARY = "__description_key";
+
     public VehicleDefinition(
             String id,
             VehicleType type,

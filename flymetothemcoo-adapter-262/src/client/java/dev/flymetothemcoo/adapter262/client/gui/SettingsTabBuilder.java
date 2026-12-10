@@ -1,0 +1,211 @@
+package dev.flymetothemcoo.adapter262.client.gui;
+
+import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
+import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
+import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
+import dev.hiore.components.ComponentContext;
+import dev.hiore.components.ControlSize;
+import dev.hiore.components.LabelOverflow;
+import dev.hiore.components.LiteralText;
+import dev.hiore.components.Orientation;
+import dev.hiore.components.OreBox;
+import dev.hiore.components.OreButton;
+import dev.hiore.components.OreDivider;
+import dev.hiore.components.OreLabel;
+import dev.hiore.components.OreSlider;
+import dev.hiore.components.OreToggle;
+import dev.hiore.components.OreWidget;
+import dev.hiore.components.SliderMode;
+import dev.hiore.components.TextAlign;
+import dev.hiore.layout.LayoutStyle;
+import dev.hiore.theme.ButtonVariant;
+import dev.hiore.theme.TypeRole;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+/** Settings tab: three equal 178-wide columns with A–E groups and the manual sync button. */
+final class SettingsTabBuilder {
+    private static final float LEFT_X = 44f;
+    private static final float MID_X = 313f;
+    private static final float RIGHT_X = 581f;
+    private static final float COL_W = 178f;
+    private static final VehicleHudState.Corner[] CORNERS = {
+            VehicleHudState.Corner.TOP_LEFT, VehicleHudState.Corner.TOP_RIGHT,
+            VehicleHudState.Corner.BOTTOM_LEFT, VehicleHudState.Corner.BOTTOM_RIGHT};
+    private static final String[] CORNER_KEYS = {
+            "flymetothemcoo.gui.settings.corner_tl", "flymetothemcoo.gui.settings.corner_tr",
+            "flymetothemcoo.gui.settings.corner_bl", "flymetothemcoo.gui.settings.corner_br"};
+    private static final String[] CORNER_FALLBACKS = {"左上", "右上", "左下", "右下"};
+
+    private final VehicleGarageScreen screen;
+    private final ComponentContext context;
+    private final OreBox page;
+
+    SettingsTabBuilder(VehicleGarageScreen screen, ComponentContext context) {
+        this.screen = screen;
+        this.context = context;
+        this.page = new OreBox(context);
+        page.style().position(LayoutStyle.Position.ABSOLUTE)
+                .left(0f).top(41f).width(800f).height(409f);
+        build();
+    }
+
+    OreBox page() {
+        return page;
+    }
+
+    /** Kept for the screen tick contract; the 2×2 buttons update immediately. */
+    void poll() {
+    }
+
+    private void build() {
+        addVerticalDivider(266f);
+        addVerticalDivider(533f);
+
+        // Column A --------------------------------------------------------------------------
+        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_a", "分组 A · 显示"), LEFT_X, 40f);
+        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.hud", "HUD 显示"), LEFT_X, 64f,
+                ClientSettings.get().hudEnabled(), ClientSettings.get()::setHudEnabled);
+        label(GarageTexts.tr("flymetothemcoo.gui.settings.hud_corner", "HUD 四角位置"),
+                LEFT_X, 92f, COL_W);
+        buildCornerButtons();
+        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_b", "分组 B · 体验"), LEFT_X, 176f);
+        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.alert_sound",
+                "低燃料/低耐久告警音效"), LEFT_X, 200f, ClientSettings.get().alertSoundEnabled(),
+                ClientSettings.get()::setAlertSoundEnabled);
+        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.first_person_model",
+                "第一人称显示载具模型"), LEFT_X, 228f,
+                ClientSettings.get().firstPersonModelVisible(),
+                ClientSettings.get()::setFirstPersonModelVisible);
+
+        // Column C --------------------------------------------------------------------------
+        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_c", "分组 C · 操作手感"),
+                MID_X, 40f);
+        sliderRow(GarageTexts.tr("flymetothemcoo.gui.settings.sensitivity", "鼠标飞行灵敏度"),
+                MID_X, 66f, 82f,
+                (ClientSettings.get().mouseFlightSensitivity() - ClientSettings.SENSITIVITY_MIN)
+                        / (ClientSettings.SENSITIVITY_MAX - ClientSettings.SENSITIVITY_MIN),
+                value -> ClientSettings.get().setMouseFlightSensitivity(
+                        ClientSettings.SENSITIVITY_MIN
+                                + value * (ClientSettings.SENSITIVITY_MAX
+                                - ClientSettings.SENSITIVITY_MIN)),
+                () -> format(ClientSettings.get().mouseFlightSensitivity()));
+        sliderRow(GarageTexts.tr("flymetothemcoo.gui.settings.third_person", "第三人称距离倍率"),
+                MID_X, 120f, 136f,
+                (ClientSettings.get().thirdPersonDistanceScale() - ClientSettings.SCALE_MIN)
+                        / (ClientSettings.SCALE_MAX - ClientSettings.SCALE_MIN),
+                value -> ClientSettings.get().setThirdPersonDistanceScale(
+                        ClientSettings.SCALE_MIN + value * (ClientSettings.SCALE_MAX
+                                - ClientSettings.SCALE_MIN)),
+                () -> format(ClientSettings.get().thirdPersonDistanceScale()));
+        sliderRow(GarageTexts.tr("flymetothemcoo.gui.settings.lod_rate", "LOD 距离倍率"),
+                MID_X, 174f, 190f,
+                (ClientSettings.get().lodDistanceScale() - ClientSettings.SCALE_MIN)
+                        / (ClientSettings.SCALE_MAX - ClientSettings.SCALE_MIN),
+                value -> ClientSettings.get().setLodDistanceScale(
+                        ClientSettings.SCALE_MIN + value * (ClientSettings.SCALE_MAX
+                                - ClientSettings.SCALE_MIN)),
+                () -> format(ClientSettings.get().lodDistanceScale()));
+        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_d", "分组 D · 反馈"), MID_X, 240f);
+        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.feedback", "显示操作结果提示"),
+                MID_X, 264f, ClientSettings.get().actionFeedbackVisible(),
+                ClientSettings.get()::setActionFeedbackVisible);
+
+        // Column E --------------------------------------------------------------------------
+        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_e", "分组 E · 模型"),
+                RIGHT_X, 40f);
+        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.preview_rotate", "预览自动旋转"),
+                RIGHT_X, 64f, ClientSettings.get().previewAutoRotate(),
+                ClientSettings.get()::setPreviewAutoRotate);
+        OreButton sync = new OreButton(context, ButtonVariant.SECONDARY, ControlSize.MD,
+                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.settings.sync",
+                        "同步服务端模型")), ClientModelCache::requestManualSync);
+        GaragePlacement.button(sync, RIGHT_X, 90f, COL_W, 20f);
+        page.addChild(sync);
+        diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.version", "定义版本：%s",
+                ClientModelCache.version()), RIGHT_X, 122f);
+        diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.definitions", "定义条目：%s",
+                ClientModelCache.size()), RIGHT_X, 140f);
+        diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.models", "已缓存模型：%s",
+                ClientModelCache.modelCount()), RIGHT_X, 158f);
+        diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.textures", "已缓存纹理：%s",
+                ClientModelCache.textureCount()), RIGHT_X, 176f);
+    }
+
+    private void buildCornerButtons() {
+        VehicleHudState.Corner current = ClientSettings.get().hudCorner();
+        for (int i = 0; i < CORNERS.length; i++) {
+            VehicleHudState.Corner corner = CORNERS[i];
+            ButtonVariant variant = corner == current ? ButtonVariant.PRIMARY
+                    : ButtonVariant.SECONDARY;
+            OreButton button = new OreButton(context, variant, ControlSize.MD,
+                    new LiteralText(GarageTexts.tr(CORNER_KEYS[i], CORNER_FALLBACKS[i])),
+                    () -> {
+                        ClientSettings.get().setHudCorner(corner);
+                        screen.refreshCurrentPage();
+                    });
+            float x = LEFT_X + (i % 2) * 92f;
+            float y = 108f + (i / 2) * 26f;
+            GaragePlacement.button(button, x, y, 86f, 20f);
+            page.addChild(button);
+        }
+    }
+
+    private void addVerticalDivider(float x) {
+        OreDivider divider = new OreDivider(context, Orientation.VERTICAL);
+        GaragePlacement.place(divider, x, 36f, 2f, 342f);
+        page.addChild(divider);
+    }
+
+    private void heading(String text, float x, float y) {
+        GarageHeading heading = new GarageHeading(context, text, 0xFFFFFFFF);
+        GaragePlacement.place(heading, x, y, COL_W, 20f);
+        page.addChild(heading);
+    }
+
+    private OreLabel label(String text, float x, float y, float width) {
+        OreLabel label = new OreLabel(context, new LiteralText(text), TypeRole.BODY,
+                LabelOverflow.ELLIPSIS, Math.max(1, Math.round(width)));
+        GaragePlacement.place(label, x, y, width, TypeRole.BODY.lineHeight());
+        page.addChild(label);
+        return label;
+    }
+
+    private void diagnostic(String text, float x, float y) {
+        OreLabel label = new OreLabel(context, new LiteralText(text), TypeRole.CAPTION,
+                LabelOverflow.ELLIPSIS, Math.max(1, Math.round(COL_W)));
+        GaragePlacement.place(label, x, y, COL_W, TypeRole.CAPTION.lineHeight());
+        page.addChild(label);
+    }
+
+    private void toggleRow(String text, float x, float y, boolean on, Consumer<Boolean> onChanged) {
+        label(text, x, y + 1f, COL_W - 36f);
+        OreToggle toggle = new OreToggle(context);
+        toggle.setOn(on);
+        toggle.setOnChanged(onChanged);
+        GaragePlacement.place(toggle, x + COL_W - 28f, y, 28f, 15f);
+        page.addChild(toggle);
+    }
+
+    private void sliderRow(String text, float x, float labelY, float sliderY, float initial,
+                           Consumer<Float> onChange, Supplier<String> valueText) {
+        label(text, x, labelY, COL_W - 80f);
+        OreLabel value = new OreLabel(context, new LiteralText(valueText.get()),
+                TypeRole.CAPTION, LabelOverflow.ELLIPSIS, 80, 1, TextAlign.END);
+        GaragePlacement.place(value, x + COL_W - 80f, labelY, 80f,
+                TypeRole.CAPTION.lineHeight());
+        page.addChild(value);
+        OreSlider slider = new OreSlider(context, SliderMode.CONTINUOUS);
+        slider.setValue(Math.max(0f, Math.min(1f, initial)));
+        slider.setOnChanged(next -> {
+            onChange.accept(next);
+            value.setText(new LiteralText(valueText.get()));
+        });
+        GaragePlacement.place(slider, x, sliderY, COL_W, 12f);
+        page.addChild(slider);
+    }
+
+    private static String format(float value) {
+        return String.format(java.util.Locale.ROOT, "%.2f", value) + "×";
+    }
+}

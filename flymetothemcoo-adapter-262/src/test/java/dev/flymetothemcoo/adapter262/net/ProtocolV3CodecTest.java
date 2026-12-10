@@ -210,7 +210,8 @@ class ProtocolV3CodecTest {
                         new MatView("#minecraft:planks", 8, 8, 0)),
                 List.of(new MatView("minecraft:iron_ingot", 4, 4, 0)),
                 List.of(new FuelView("minecraft:coal", 1, 2, 80f),
-                        new FuelView("#minecraft:coals", 1, 3, 80f)), true));
+                        new FuelView("#minecraft:coals", 1, 3, 80f)), true,
+                "A compact test airframe.", 12.5f, 256, 140f, 2, true));
         List<InstView> instances = List.of(new InstView("instance-uuid", "p:alpha", "Alpha",
                 90f, 100f, 10f, 20f, "ACTIVE",
                 new ToggleView(true, false, true, false),
@@ -233,6 +234,12 @@ class ProtocolV3CodecTest {
         assertEquals("#minecraft:planks", decodedDef.craftMaterials().get(1).itemOrTag());
         assertEquals(4, decodedDef.repairMaterials().get(0).available());
         assertEquals(80f, decodedDef.fuels().get(0).fuelValue(), 0.001f);
+        assertEquals("A compact test airframe.", decodedDef.description());
+        assertEquals(12.5f, decodedDef.maxSpeed(), 0.001f);
+        assertEquals(256, decodedDef.maxAltitude());
+        assertEquals(140f, decodedDef.maxHealth(), 0.001f);
+        assertEquals(2, decodedDef.maxOwned());
+        assertTrue(decodedDef.hasAfterburner());
         InstView inst = decoded.instances().get(0);
         assertEquals("instance-uuid", inst.instanceId());
         assertTrue(inst.toggles().afterburner());
