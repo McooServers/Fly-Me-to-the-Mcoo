@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.server;
 
+import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -118,6 +119,16 @@ public static void register() {
                                                                 IntegerArgumentType.getInteger(context, "dz")))))))
                         .then(Commands.literal("state").executes(context ->
                                 reportState(context.getSource())))
+                        .then(Commands.literal("toggle")
+                                .then(Commands.argument("toggle", StringArgumentType.word())
+                                        .then(Commands.argument("value", BoolArgumentType.bool())
+                                                .executes(context -> debugToggle(context.getSource(),
+                                                        StringArgumentType.getString(context, "toggle"),
+                                                        BoolArgumentType.getBool(context, "value"))))))
+                        .then(Commands.literal("summon")
+                                .then(Commands.argument("instanceId", StringArgumentType.string())
+                                        .executes(context -> debugSummon(context.getSource(),
+                                                StringArgumentType.getString(context, "instanceId")))))
                         .then(Commands.literal("damage")
                                 .then(Commands.argument("amount", FloatArgumentType.floatArg(0.1f, 10000f))
                                         .executes(context -> damage(context.getSource(),
@@ -404,6 +415,41 @@ public static void register() {
         }
         runtime.debugInput(new VehicleInput(0, throttle, steer, pitch, false), ticks);
         source.sendSuccess(() -> Component.literal("Drive input applied for " + ticks + " ticks."), true);
+        return 1;
+    }
+
+    private static int debugSummon(CommandSourceStack source, String instanceId)
+            throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        VehicleProtocol.GuiRequestPayload request = new VehicleProtocol.GuiRequestPayload(
+                0, VehicleProtocol.ACTION_SUMMON, "", instanceId, "");
+        VehicleProtocol.GuiStatePayload state = VehicleService.process(player, request);
+        if (state != null && ServerPlayNetworking.canSend(player, VehicleProtocol.GuiStatePayload.TYPE)) {
+            ServerPlayNetworking.send(player, state);
+        }
+        String message = state == null ? "no state" : state.message();
+        source.sendSuccess(() -> Component.literal("Summon request: " + message), true);
+        return 1;
+    }
+
+    private static int debugToggle(CommandSourceStack source, String toggle, boolean value)
+            throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        VehicleRuntime runtime = VehicleRuntimeRegistry.current(player);
+        if (runtime == null) {
+            source.sendFailure(Component.literal("You are not riding a vehicle."));
+            return 0;
+        }
+        VehicleProtocol.GuiRequestPayload request = new VehicleProtocol.GuiRequestPayload(
+                0, VehicleProtocol.ACTION_SET_TOGGLE, "",
+                runtime.instance().instanceId().toString(), "",
+                toggle.toUpperCase(Locale.ROOT), value);
+        VehicleProtocol.GuiStatePayload state = VehicleService.process(player, request);
+        if (state != null && ServerPlayNetworking.canSend(player, VehicleProtocol.GuiStatePayload.TYPE)) {
+            ServerPlayNetworking.send(player, state);
+        }
+        source.sendSuccess(() -> Component.literal(
+                "Toggle " + toggle.toUpperCase(Locale.ROOT) + "=" + value), true);
         return 1;
     }
 

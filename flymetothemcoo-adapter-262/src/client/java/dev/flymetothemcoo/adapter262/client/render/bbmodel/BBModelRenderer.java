@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262.client.render.bbmodel;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import dev.flymetothemcoo.adapter262.client.render.DeferredRenderBuffer;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -10,18 +11,28 @@ import org.joml.Vector3f;
 
 /**
  * Static and animated renderer for the ported ImmersiveAircraft 26.2 BlockBench graph.
- * Animators are sampled through mXparser; LOD bones switch on camera distance.
+ * Animators are sampled through mXparser; {@code lod0}/{@code lod1} bones switch on the
+ * data-driven {@link LodSelection} threshold, and movable bones receive
+ * {@link ModelPartRenderHandler} callbacks. The {@code DeferredRenderBuffer} /
+ * {@code SubmitNodeCollector} path is unchanged, so Sodium/Iris remain compatible.
  */
 public final class BBModelRenderer {
-    private static final float LOD_DISTANCE_SQUARED = 48f * 48f;
     private static final float DEGREES_TO_RADIANS = (float) (Math.PI / 180.0);
     private static final float PREVIEW_ENGINE_ROTATION = 0.1f;
+    private static final ModelPartRenderHandler PLATFORM_PARTS = ModelPartRenderHandler.platformDefault();
 
     private BBModelRenderer() {
     }
 
     public static void renderModel(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
                                    int light, float time, boolean near) {
+        renderModel(model, matrixStack, buffer, light, time, near,
+                ModelPartContext.preview(time), PLATFORM_PARTS);
+    }
+
+    public static void renderModel(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
+                                   int light, float time, boolean near, ModelPartContext context,
+                                   ModelPartRenderHandler parts) {
         if (model.root.isEmpty()) {
             return;
         }
@@ -31,37 +42,46 @@ public final class BBModelRenderer {
         BBAnimationVariables.set("pressing_interpolated_x", 0f);
         BBAnimationVariables.set("pressing_interpolated_y", 0f);
         BBAnimationVariables.set("pressing_interpolated_z", 0f);
+        BBAnimationVariables.resetReserved();
 
+        LodSelection selection = LodSelection.of(near, model.hasLod1Bone);
         matrixStack.pushPose();
         matrixStack.scale(model.scale, model.scale, model.scale);
         matrixStack.translate(-(model.minX + model.maxX) * 0.5f, -(model.minY + model.maxY) * 0.5f,
                 -(model.minZ + model.maxZ) * 0.5f);
-        model.root.forEach(object ->
-                renderObject(model, object, matrixStack, buffer, light, time, near));
+        renderRoot(model, matrixStack, buffer, light, time, selection, context, parts);
         matrixStack.popPose();
     }
 
     /**
-     * World-space render at 1:1 BlockBench scale using externally populated {@link BBAnimationVariables}.
+     * World-space render at 1:1 BlockBench scale using externally populated
+     * {@link BBAnimationVariables}. LOD selection and movable-part context come from the synced
+     * pack configuration and proxy telemetry.
      */
     public static void renderWorldModel(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
-                                        int light, float time, boolean near) {
+                                        int light, float time, LodSelection selection,
+                                        ModelPartContext context, ModelPartRenderHandler parts) {
         if (model.root.isEmpty()) {
             return;
         }
-        model.root.forEach(object ->
-                renderObject(model, object, matrixStack, buffer, light, time, near));
+        renderRoot(model, matrixStack, buffer, light, time, selection, context, parts);
     }
 
-    public static boolean isNear(float distanceToCameraSquared) {
-        return distanceToCameraSquared < LOD_DISTANCE_SQUARED;
+    private static void renderRoot(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
+                                   int light, float time, LodSelection selection,
+                                   ModelPartContext context, ModelPartRenderHandler parts) {
+        ModelPartRenderHandler handler = parts == null ? PLATFORM_PARTS : parts;
+        PartTransform transform = new PoseStackPartTransform(matrixStack);
+        model.root.forEach(object -> renderObject(model, object, matrixStack, buffer, light, time,
+                selection, context, handler, transform));
     }
 
     private static void renderObject(BBModel model, BBObject object, PoseStack matrixStack,
-                                     DeferredRenderBuffer buffer, int light, float time, boolean near) {
-        // Banner meshes need the banner-pattern pipeline; rendering them with the model atlas
-        // paints the whole crafting-table texture over the wings. Skip until banner support exists.
-        if (object.name.startsWith("banner_")) {
+                                     DeferredRenderBuffer buffer, int light, float time,
+                                     LodSelection selection, ModelPartContext context,
+                                     ModelPartRenderHandler parts, PartTransform transform) {
+        // Banner/weapon meshes need dedicated pipelines and are out of v1 scope (§8.5).
+        if (ModelPartRenderHandler.isSuppressed(object.name)) {
             return;
         }
 
@@ -87,16 +107,20 @@ public final class BBModelRenderer {
         matrixStack.mulPose(BbUtil.fromXYZ(object.rotation));
 
         if (object instanceof BBBone bone) {
+            parts.animate(bone.name, context, transform);
             matrixStack.translate(-object.origin.x(), -object.origin.y(), -object.origin.z());
             boolean shouldRender = bone.visibility;
             if ("lod0".equals(bone.name)) {
-                shouldRender = near;
+                shouldRender = selection.renderLod0();
             } else if ("lod1".equals(bone.name)) {
-                shouldRender = !near;
+                shouldRender = selection.renderLod1();
+            }
+            if (parts.hasVisibility(bone.name)) {
+                shouldRender = parts.isVisible(bone.name, context, shouldRender);
             }
             if (shouldRender) {
-                bone.children.forEach(child ->
-                        renderObject(model, child, matrixStack, buffer, light, time, near));
+                bone.children.forEach(child -> renderObject(model, child, matrixStack, buffer, light,
+                        time, selection, context, parts, transform));
             }
         } else if (object instanceof BBFaceContainer container) {
             renderFaces(container, matrixStack, buffer, light);
@@ -125,6 +149,32 @@ public final class BBModelRenderer {
                         .setLight(light)
                         .setNormal(pose, vertex.nx, vertex.ny, vertex.nz);
             }
+        }
+    }
+
+    /** Adapter from {@link PartTransform} to the world-render {@code PoseStack}. */
+    private static final class PoseStackPartTransform implements PartTransform {
+        private final PoseStack matrixStack;
+
+        private PoseStackPartTransform(PoseStack matrixStack) {
+            this.matrixStack = matrixStack;
+        }
+
+        @Override
+        public void translate(float x, float y, float z) {
+            matrixStack.translate(x, y, z);
+        }
+
+        @Override
+        public void rotateDegrees(float x, float y, float z) {
+            matrixStack.mulPose(Axis.XP.rotationDegrees(x));
+            matrixStack.mulPose(Axis.YP.rotationDegrees(y));
+            matrixStack.mulPose(Axis.ZP.rotationDegrees(z));
+        }
+
+        @Override
+        public void scale(float x, float y, float z) {
+            matrixStack.scale(x, y, z);
         }
     }
 }

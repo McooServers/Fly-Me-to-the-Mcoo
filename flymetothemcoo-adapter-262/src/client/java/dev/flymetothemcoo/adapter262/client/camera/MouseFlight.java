@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.client.camera;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
@@ -45,6 +46,8 @@ public final class MouseFlight {
     private static Entity activeProxy;
     private static boolean enabled;
     private static boolean freeLooking;
+    private static boolean disabledByUser;
+    private static boolean defaultApplied;
     private static float targetYaw;
     private static float targetPitch;
 
@@ -68,6 +71,8 @@ public final class MouseFlight {
             enabled = false;
             freeLooking = false;
             activeProxy = current;
+            disabledByUser = false;
+            defaultApplied = false;
         }
 
         boolean acceptsInput = client.gui.screen() == null && client.isWindowActive();
@@ -76,9 +81,22 @@ public final class MouseFlight {
                 continue;
             }
             setEnabled(client, player, !enabled);
+            disabledByUser = !enabled;
+            defaultApplied = true;
             player.sendOverlayMessage(Component.literal(enabled
                     ? "Mouse Flight: ON (hold " + FREE_LOOK_KEY.getTranslatedKeyMessage().getString() + " for Free Look)"
                     : "Mouse Flight: OFF"));
+        }
+
+        // Apply the pack's mouse_flight.enabled_by_default once the synced config is available.
+        if (player != null && activeProxy != null && !defaultApplied) {
+            ClientProxyState state = ClientProxyStateRegistry.get(activeProxy);
+            if (state != null && state.config != null) {
+                defaultApplied = true;
+                if (state.config.mouseFlightEnabled() && !disabledByUser) {
+                    setEnabled(client, player, true);
+                }
+            }
         }
 
         if (!enabled || player == null || activeProxy == null || !acceptsInput) {
@@ -134,6 +152,8 @@ public final class MouseFlight {
             return;
         }
         activeProxy = isOwnedOrActiveProxy(player.getRootVehicle()) ? player.getRootVehicle() : null;
+        disabledByUser = value ? false : disabledByUser;
+        defaultApplied = true;
         if (activeProxy != null) {
             setEnabled(client, player, value);
         } else {
@@ -183,10 +203,17 @@ public final class MouseFlight {
             return manualInput;
         }
         ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
-        float speed = state != null && state.config != null ? state.config.yawSpeed() : 3.5f;
+        ProxyConfigPayload config = state != null ? state.config : null;
+        float speed = config != null ? config.yawSpeed() : 3.5f;
+        float sensitivity = config != null ? config.mouseFlightSensitivity() : 1.0f;
+        float deadzone = config != null ? config.mouseFlightDeadzone() : 0.0f;
         float vehicleYaw = state != null && state.hasTelemetry ? state.yaw : vehicle.getYRot();
         float pressingX = state != null ? state.pressingInterpolatedX.getSmooth() : 0.0f;
-        return steeringInput(-Mth.wrapDegrees(targetYaw - vehicleYaw), speed, pressingX);
+        float error = -Mth.wrapDegrees(targetYaw - vehicleYaw);
+        if (Math.abs(error) <= deadzone * 180.0f) {
+            return 0.0f;
+        }
+        return steeringInput(error, speed * sensitivity, pressingX);
     }
 
     public static float pitchInput(Entity vehicle, float manualInput) {
@@ -199,9 +226,17 @@ public final class MouseFlight {
             return manualInput;
         }
         float speed = state != null && state.config != null ? state.config.pitchSpeed() : 3.5f;
+        float sensitivity = state != null && state.config != null
+                ? state.config.mouseFlightSensitivity() : 1.0f;
+        float deadzone = state != null && state.config != null
+                ? state.config.mouseFlightDeadzone() : 0.0f;
         float vehiclePitch = state != null && state.hasTelemetry ? state.pitch : vehicle.getXRot();
         float pressingZ = state != null ? state.pressingInterpolatedZ.getSmooth() : 0.0f;
-        return steeringInput(targetPitch - vehiclePitch, speed, pressingZ);
+        float error = targetPitch - vehiclePitch;
+        if (Math.abs(error) <= deadzone * 90.0f) {
+            return 0.0f;
+        }
+        return steeringInput(error, speed * sensitivity, pressingZ);
     }
 
     private static float steeringInput(float error, float speed, float input) {

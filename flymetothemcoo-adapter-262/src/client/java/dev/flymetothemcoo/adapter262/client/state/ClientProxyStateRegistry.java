@@ -7,6 +7,7 @@ import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
 import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
 import dev.flymetothemcoo.adapter262.proxy.EntityProxyAccess;
+import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.ProxyModelRegistry;
 import dev.flymetothemcoo.core.ia.InterpolatedFloat;
 import java.util.Iterator;
@@ -20,12 +21,15 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Client-side mirror of active proxy configuration, entity-to-definition model bindings, and
  * smoothed flight telemetry. Populated strictly from server payloads; never exists on vanilla clients.
  */
 public final class ClientProxyStateRegistry {
+    private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/proxy_state");
     private static final Map<Integer, ClientProxyState> STATES = new ConcurrentHashMap<>();
     private static final ProxyModelRegistry MODEL_REGISTRY = new ProxyModelRegistry();
 
@@ -77,6 +81,35 @@ public final class ClientProxyStateRegistry {
 
     public static Map<Integer, ProxyModelRegistry.Binding> modelBindingsSnapshot() {
         return MODEL_REGISTRY.snapshot();
+    }
+
+    /** Immutable view for the opt-in Phase 3 probe; never used on the render hot path. */
+    public static Map<Integer, ClientProxyState> stateSnapshot() {
+        return Map.copyOf(STATES);
+    }
+
+    /**
+     * Logs near→far / far→near LOD transitions once per change (never per frame). Called by the
+     * world renderer with the pack's synced {@code lod_distance}.
+     */
+    public static void noteLodState(Entity entity, boolean far, double distanceToCameraSq,
+                                    float lodDistance) {
+        if (entity == null) {
+            return;
+        }
+        ClientProxyState state = STATES.get(entity.getId());
+        if (state == null) {
+            return;
+        }
+        Boolean previous = state.lastLodFar;
+        if (previous != null && previous == far) {
+            return;
+        }
+        state.lastLodFar = far;
+        LOGGER.info("[lod] entityId={} def={} far={} distance={} threshold={}",
+                entity.getId(), MODEL_REGISTRY.definitionOf(entity.getId()).orElse("?"), far,
+                String.format(java.util.Locale.ROOT, "%.2f", Math.sqrt(distanceToCameraSq)),
+                String.format(java.util.Locale.ROOT, "%.2f", lodDistance));
     }
 
     private static void remove(int entityId) {
@@ -180,8 +213,8 @@ public final class ClientProxyStateRegistry {
 
     private static void applyConfigToEntity(Entity entity, ProxyConfigPayload config) {
         EntityProxyAccess access = (EntityProxyAccess) entity;
-        access.flyme$setCustomDimensions(
-                config.hitboxWidth(), config.hitboxHeight(), config.hitboxHeight() * 0.85f);
+        float eyeHeight = config.eyeHeight() > 0f ? config.eyeHeight() : config.hitboxHeight() * 0.85f;
+        access.flyme$setCustomDimensions(config.hitboxWidth(), config.hitboxHeight(), eyeHeight);
         access.flyme$setSeatOffset(config.seatX(), config.seatY(), config.seatZ());
         entity.refreshDimensions();
         entity.blocksBuilding = true;
@@ -197,6 +230,8 @@ public final class ClientProxyStateRegistry {
         public boolean hasTelemetry;
         public boolean attitudeInitialized;
         public int missingTicks;
+        /** Last logged LOD side; null until the first render. */
+        public Boolean lastLodFar;
 
         public float yaw;
         public float prevYaw;

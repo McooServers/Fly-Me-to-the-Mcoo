@@ -6,6 +6,9 @@ import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBAnimationVariables;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModel;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelRenderer;
+import dev.flymetothemcoo.adapter262.client.render.bbmodel.LodSelection;
+import dev.flymetothemcoo.adapter262.client.render.bbmodel.ModelPartContext;
+import dev.flymetothemcoo.adapter262.client.render.bbmodel.ModelPartRenderHandler;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -19,11 +22,14 @@ import net.minecraft.world.entity.Entity;
 /**
  * Dynamic client renderer for proxy entities. Resolves each entity's BlockBench model by
  * server-synced {@code entityId ↔ definitionId} mapping; safely falls back to the vanilla entity
- * renderer when unmapped, out of LOD range, or when the model is not yet available.
+ * renderer when unmapped or when the model is not yet available.
+ *
+ * <p>Model scale and {@code lod0}/{@code lod1} threshold come from the synced pack configuration
+ * ({@code model.scale} / {@code model.lod_distance}); there is no hardcoded 48-block constant.</p>
  */
 public final class ProxyModelRenderer<T extends Entity>
         extends EntityRenderer<T, ProxyModelRenderer.ProxyRenderState<T>> {
-    private static final double LOD_FALLBACK_DISTANCE_SQUARED = 48.0 * 48.0;
+    private static final ModelPartRenderHandler PARTS = ModelPartRenderHandler.platformDefault();
 
     private final EntityRenderer<?, ?> fallback;
 
@@ -47,7 +53,7 @@ public final class ProxyModelRenderer<T extends Entity>
         state.modelId = resolvedModel;
         state.proxy = resolvedModel != null;
 
-        // Keep the vanilla state populated even for proxies so unmapped/LOD entities fall back cleanly.
+        // Keep the vanilla state populated even for proxies so unmapped entities fall back cleanly.
         extractFallback(entity, state.fallbackState, tickDelta);
 
         if (state.proxy) {
@@ -56,6 +62,12 @@ public final class ProxyModelRenderer<T extends Entity>
             state.time = (entity.level().getGameTime() % 24000 + tickDelta) / 20.0f;
 
             ClientProxyState proxyState = ClientProxyStateRegistry.get(entity);
+            state.modelScale = 1.0f;
+            state.lodDistance = 0.0f;
+            if (proxyState != null && proxyState.config != null) {
+                state.modelScale = proxyState.config.modelScale();
+                state.lodDistance = proxyState.config.lodDistance();
+            }
             if (proxyState != null && proxyState.hasTelemetry) {
                 state.yaw = proxyState.yaw(tickDelta);
                 state.pitch = proxyState.pitch(tickDelta);
@@ -67,6 +79,8 @@ public final class ProxyModelRenderer<T extends Entity>
                 state.vx = proxyState.vx;
                 state.vy = proxyState.vy;
                 state.vz = proxyState.vz;
+                state.enginePower = proxyState.enginePower;
+                state.onGround = proxyState.onGround;
             } else {
                 state.yaw = entity.getViewYRot(tickDelta);
                 state.pitch = entity.getViewXRot(tickDelta);
@@ -78,14 +92,21 @@ public final class ProxyModelRenderer<T extends Entity>
                 state.vx = 0.0f;
                 state.vy = 0.0f;
                 state.vz = 0.0f;
+                state.enginePower = 0.0f;
+                state.onGround = entity.onGround();
             }
+            state.tickCount = entity.tickCount;
+            state.context = new ModelPartContext(state.time, state.engineRotation,
+                    state.enginePower, state.tickCount, state.yaw, state.pitch, state.roll,
+                    state.pressingX, state.pressingY, state.pressingZ,
+                    state.vx, state.vy, state.vz, state.onGround);
         }
     }
 
     @Override
     public void submit(ProxyRenderState<T> state, PoseStack matrixStack,
                        SubmitNodeCollector collector, CameraRenderState cameraState) {
-        if (!state.proxy || state.modelId == null || state.distanceToCameraSq > LOD_FALLBACK_DISTANCE_SQUARED) {
+        if (!state.proxy || state.modelId == null) {
             submitFallback(state.fallbackState, matrixStack, collector, cameraState);
             return;
         }
@@ -107,14 +128,22 @@ public final class ProxyModelRenderer<T extends Entity>
         BBAnimationVariables.set("velocity_x", state.vx);
         BBAnimationVariables.set("velocity_y", state.vy);
         BBAnimationVariables.set("velocity_z", state.vz);
+        BBAnimationVariables.resetReserved();
 
+        LodSelection lod = LodSelection.select((float) state.distanceToCameraSq,
+                state.lodDistance, model.hasLod1Bone);
+        ClientProxyStateRegistry.noteLodState(state.entity, lod.renderLod1(),
+                state.distanceToCameraSq, state.lodDistance);
         DeferredRenderBuffer buffer = new DeferredRenderBuffer();
         matrixStack.pushPose();
         matrixStack.mulPose(Axis.YP.rotationDegrees(-state.yaw));
         matrixStack.mulPose(Axis.XP.rotationDegrees(state.pitch));
         matrixStack.mulPose(Axis.ZP.rotationDegrees(state.roll));
-        BBModelRenderer.renderWorldModel(model, matrixStack, buffer, state.light, state.time,
-                BBModelRenderer.isNear((float) state.distanceToCameraSq));
+        float scale = Float.isFinite(state.modelScale) && state.modelScale > 0f
+                ? state.modelScale : 1.0f;
+        matrixStack.scale(scale, scale, scale);
+        BBModelRenderer.renderWorldModel(model, matrixStack, buffer, state.light, state.time, lod,
+                state.context, PARTS);
         matrixStack.popPose();
         buffer.submit(collector);
     }
@@ -139,12 +168,18 @@ public final class ProxyModelRenderer<T extends Entity>
         public float roll;
         public float time;
         public float engineRotation;
+        public float enginePower;
         public float pressingX;
         public float pressingY;
         public float pressingZ;
         public float vx;
         public float vy;
         public float vz;
+        public boolean onGround;
+        public int tickCount;
+        public float modelScale = 1.0f;
+        public float lodDistance;
+        public ModelPartContext context = ModelPartContext.preview(0f);
         public Identifier modelId;
         public EntityRenderState fallbackState;
     }

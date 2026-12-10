@@ -34,6 +34,8 @@ public final class BBModel {
     public final float maxY;
     public final float maxZ;
     public final float scale;
+    /** True when the outliner contains a real {@code lod1} bone; drives graceful LOD fallback. */
+    public final boolean hasLod1Bone;
 
     public BBModel(JsonObject model, Identifier identifier) {
         this.meta = new BBMeta(model.get("meta"));
@@ -124,6 +126,18 @@ public final class BBModel {
             float depth = Math.max(0.001f, z1 - z0);
             this.scale = 2.5f / Math.max(width, depth);
         }
+        this.hasLod1Bone = hasBoneNamed(root, "lod1");
+    }
+
+    private static boolean hasBoneNamed(List<BBObject> objects, String name) {
+        for (BBObject object : objects) {
+            if (object instanceof BBBone bone) {
+                if (name.equals(bone.name) || hasBoneNamed(bone.children, name)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public float getTextureWidth(BBTexture texture) {

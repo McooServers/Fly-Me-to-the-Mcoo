@@ -78,6 +78,8 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
                 dev.flymetothemcoo.adapter262.client.render.T1VerificationProbe::tick);
         ClientTickEvents.END_CLIENT_TICK.register(
                 dev.flymetothemcoo.adapter262.client.render.T2VerificationProbe::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(
+                dev.flymetothemcoo.adapter262.client.render.Phase3VerificationProbe::tick);
         ClientTickEvents.END_CLIENT_TICK.register(VehicleInputSender::tick);
         ClientTickEvents.END_CLIENT_TICK.register(T5TrafficProbe::tick);
         ClientGuiState.register();

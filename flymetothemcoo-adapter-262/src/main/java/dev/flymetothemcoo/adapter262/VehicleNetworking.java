@@ -98,6 +98,14 @@ public final class VehicleNetworking {
             float thirdPersonDistance,
             float yawSpeed,
             float pitchSpeed,
+            float modelScale,
+            float lodDistance,
+            float eyeHeight,
+            float thirdPersonYOffset,
+            float thirdPersonPitchOffset,
+            boolean mouseFlightEnabled,
+            float mouseFlightSensitivity,
+            float mouseFlightDeadzone,
             boolean airplane,
             String instanceId,
             boolean flightSimulatorSupported,
@@ -121,6 +129,14 @@ public final class VehicleNetworking {
                             buffer.writeFloat(p.thirdPersonDistance);
                             buffer.writeFloat(p.yawSpeed);
                             buffer.writeFloat(p.pitchSpeed);
+                            buffer.writeFloat(p.modelScale);
+                            buffer.writeFloat(p.lodDistance);
+                            buffer.writeFloat(p.eyeHeight);
+                            buffer.writeFloat(p.thirdPersonYOffset);
+                            buffer.writeFloat(p.thirdPersonPitchOffset);
+                            buffer.writeBoolean(p.mouseFlightEnabled);
+                            buffer.writeFloat(p.mouseFlightSensitivity);
+                            buffer.writeFloat(p.mouseFlightDeadzone);
                             buffer.writeBoolean(p.airplane);
                             buffer.writeUtf(p.instanceId == null ? "" : p.instanceId, 36);
                             buffer.writeBoolean(p.flightSimulatorSupported);
@@ -139,6 +155,14 @@ public final class VehicleNetworking {
                                 buffer.readFloat(),
                                 buffer.readFloat(),
                                 buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readFloat(),
+                                buffer.readBoolean(),
                                 buffer.readFloat(),
                                 buffer.readFloat(),
                                 buffer.readBoolean(),

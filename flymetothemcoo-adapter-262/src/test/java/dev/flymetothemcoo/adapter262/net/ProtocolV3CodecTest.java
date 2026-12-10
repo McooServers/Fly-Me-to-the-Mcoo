@@ -249,13 +249,22 @@ class ProtocolV3CodecTest {
 
         ProxyConfigPayload config = roundTrip(ProxyConfigPayload.CODEC,
                 new ProxyConfigPayload(42, "p:flyer", "flyer.bbmodel", 2f, 1f, 0f, 0.5f, 0f,
-                        0f, 0.2f, 0.1f, 5f, 3.5f, 3.5f, true,
+                        0f, 0.2f, 0.1f, 5f, 3.5f, 3.5f,
+                        1.25f, 20f, 0.7f, 0.4f, 7f, true, 1.5f, 0.1f, true,
                         "01234567-89ab-cdef-0123-456789abcdef", true, true));
         assertEquals("p:flyer", config.definitionId());
         assertEquals("01234567-89ab-cdef-0123-456789abcdef", config.instanceId());
         assertTrue(config.airplane());
         assertTrue(config.flightSimulatorSupported());
         assertTrue(config.flightSimulatorToggle());
+        assertEquals(1.25f, config.modelScale());
+        assertEquals(20f, config.lodDistance());
+        assertEquals(0.7f, config.eyeHeight());
+        assertEquals(0.4f, config.thirdPersonYOffset());
+        assertEquals(7f, config.thirdPersonPitchOffset());
+        assertTrue(config.mouseFlightEnabled());
+        assertEquals(1.5f, config.mouseFlightSensitivity());
+        assertEquals(0.1f, config.mouseFlightDeadzone());
     }
 
     private static <T extends CustomPacketPayload> T roundTrip(

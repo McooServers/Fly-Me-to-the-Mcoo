@@ -72,12 +72,23 @@ public abstract class CameraMixin implements CameraFovAccess {
 
     @Inject(method = "alignWithEntity",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Camera;getMaxZoom(F)F"))
-    private void flyme$mouseFlightDetachedView(float tickDelta, CallbackInfo ci) {
-        if (isDetached() && entity instanceof Player player && player.isLocalPlayer()) {
-            Entity vehicle = entity.getRootVehicle();
-            if (ClientProxyStateRegistry.isManagedProxy(vehicle) && MouseFlight.isEnabledFor(vehicle)) {
-                setRotation(yRot(), xRot() + MouseFlight.getCameraPitchOffset((Camera) (Object) this, tickDelta));
-            }
+    private void flyme$beforeThirdPersonDistance(float tickDelta, CallbackInfo ci) {
+        if (!isDetached() || entity == null) {
+            return;
+        }
+        Entity vehicle = entity.getVehicle();
+        ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
+        if (state == null || state.config == null) {
+            return;
+        }
+        if (Math.abs(state.config.thirdPersonPitchOffset()) > 1.0E-4f) {
+            setRotation(yRot(), xRot() + state.config.thirdPersonPitchOffset());
+        }
+        if (entity instanceof Player player && player.isLocalPlayer()
+                && ClientProxyStateRegistry.isManagedProxy(vehicle)
+                && MouseFlight.isEnabledFor(vehicle)) {
+            setRotation(yRot(), xRot()
+                    + MouseFlight.getCameraPitchOffset((Camera) (Object) this, tickDelta));
         }
     }
 
@@ -90,7 +101,8 @@ public abstract class CameraMixin implements CameraFovAccess {
         if (isDetached() && vehicle != null) {
             ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
             if (state != null && state.config != null && state.config.thirdPersonDistance() > 0.0f) {
-                move(-getMaxZoom(state.config.thirdPersonDistance()), 0.0f, 0.0f);
+                move(-getMaxZoom(state.config.thirdPersonDistance()),
+                        state.config.thirdPersonYOffset(), 0.0f);
             }
         } else if (!isDetached() && entity instanceof Player player && player.isLocalPlayer()) {
             Entity rootVehicle = entity.getRootVehicle();
