@@ -4,15 +4,22 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.MaterialRequirement;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleDefinitionRegistry;
 import dev.flymetothemcoo.core.VehicleType;
+import dev.flymetothemcoo.core.ia.AfterburnerConfig;
 import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
+import dev.flymetothemcoo.core.ia.FlightSimulatorConfig;
+import dev.flymetothemcoo.core.ia.FuelEntry;
+import dev.flymetothemcoo.core.ia.ModelConfig;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
+import dev.flymetothemcoo.core.ia.VehicleStat;
 import dev.flymetothemcoo.core.pack.JsoncStripper;
+import dev.flymetothemcoo.core.pack.PackSecurity;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
@@ -20,11 +27,32 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.slf4j.Logger;
 
+/**
+ * Parses {@code vehicle.json(c)} for schema v1/v2/v3, including in-memory v1/v2 to v3 migration.
+ * Pure JSONC/validation rules come from {@code VEHICLE_PACK_SPEC.md} §4 and §4.9.
+ */
 public final class DefinitionLoader {
+    private static final Set<String> KNOWN_ROOT_KEYS = Set.of(
+            "schema_version", "id", "type", "flight_profile", "display", "model", "animation",
+            "proxy", "hitbox", "bounding_boxes", "boundingBoxes", "passengerPositions", "seats",
+            "camera", "properties", "physics", "altitude", "afterburner", "flight_simulator",
+            "trails", "inventorySlots", "weaponMounts", "upgrades", "research", "craft", "repair",
+            "fuel_system", "limits", "author", "license", "destroy_confirm_seconds",
+            "time_seconds", "queue_size");
+    private static final Set<String> KNOWN_ANIMATION_VARIABLES = Set.of(
+            "time", "engine_rotation", "pressing_interpolated_x", "pressing_interpolated_y",
+            "pressing_interpolated_z", "yaw", "pitch", "roll", "velocity_x", "velocity_y",
+            "velocity_z", "turret_yaw", "turret_pitch", "turret_cooldown", "balloon_pitch",
+            "balloon_roll", "chest");
+    private static final Set<String> KNOWN_DISPLAY_KEYS = Set.of(
+            "name", "name_key", "description", "description_key", "performance_summary");
+
     private DefinitionLoader() {
     }
 
@@ -74,270 +102,855 @@ public final class DefinitionLoader {
 
     static VehicleDefinition parseJsonObject(JsonObject root, String sourceLabel, boolean strictPackMode,
                                              Logger logger) {
-        int schema = root.has("schema_version") ? root.get("schema_version").getAsInt() : 1;
-        if (schema > FlyMeToTheMcoo.DEFINITION_SCHEMA_VERSION) {
-            logger.warn("Vehicle definition {} uses schema {} newer than supported {}; skipped",
-                    sourceLabel, schema, FlyMeToTheMcoo.DEFINITION_SCHEMA_VERSION);
-            return null;
+        ParseOptions options = new ParseOptions(strictPackMode, strictPackMode, null, null,
+                true, Map.of(), "", "");
+        return parseDefinition(root, sourceLabel, options, logger);
+    }
+
+    /**
+     * Parses a definition that came from a {@code .zip} pack. For {@code pack_format=1} the manifest
+     * supplies the expected namespace/type and the authoritative author/license; legacy
+     * {@code pack_format=0} archives keep the PoC rules and may use the internal namespace.
+     */
+    static VehicleDefinition parsePackDefinition(JsonObject root, String sourceLabel,
+                                                 PackManifestInfo manifestInfo,
+                                                 Map<String, Map<String, String>> lang,
+                                                 Logger logger) {
+        ParseOptions options = new ParseOptions(true, manifestInfo.legacy(),
+                manifestInfo.packId(), manifestInfo.vehicleType(), manifestInfo.legacy(),
+                lang, manifestInfo.author(), manifestInfo.license());
+        return parseDefinition(root, sourceLabel, options, logger);
+    }
+
+    record PackManifestInfo(boolean legacy, String packId, VehicleType vehicleType,
+                            String author, String license) {
+    }
+
+    private record ParseOptions(boolean strictPack, boolean requireAuthorLicense,
+                                String expectedPackId, VehicleType expectedType,
+                                boolean allowPlatformNamespace,
+                                Map<String, Map<String, String>> lang,
+                                String fallbackAuthor, String fallbackLicense) {
+    }
+
+    private static VehicleDefinition parseDefinition(JsonObject root, String sourceLabel,
+                                                     ParseOptions options, Logger logger) {
+        UnknownKeys unknownKeys = new UnknownKeys();
+        int schema = optInt(root, "schema_version", 1);
+        boolean v3 = schema >= FlyMeToTheMcoo.SCHEMA_VERSION;
+        if (schema > FlyMeToTheMcoo.SCHEMA_VERSION) {
+            throw new IllegalArgumentException("SCHEMA_UNSUPPORTED: " + schema
+                    + " supported=" + FlyMeToTheMcoo.SCHEMA_VERSION);
         }
-        if (schema < 2) {
-            logger.info("Migrating vehicle definition {} from schema {} to {} (legacy wait/queue fields ignored)",
-                    sourceLabel, schema, FlyMeToTheMcoo.DEFINITION_SCHEMA_VERSION);
+        if (schema < FlyMeToTheMcoo.SCHEMA_VERSION) {
+            logger.warn("event=pack.migrate source={} from={} to={}", sourceLabel, schema,
+                    FlyMeToTheMcoo.SCHEMA_VERSION);
+        }
+        if (root.has("time_seconds") || root.has("queue_size")) {
+            if (v3) {
+                throw new IllegalArgumentException("DEPRECATED_SCHEDULING_FIELD");
+            }
+            for (String field : new String[] {"time_seconds", "queue_size"}) {
+                if (root.has(field)) {
+                    logger.warn("event=vehicle.deprecated_field source={} field={}", sourceLabel, field);
+                }
+            }
         }
 
         String id = requireString(root, "id");
-        String author = optString(root, "author", "");
-        String license = optString(root, "license", "");
-        if (strictPackMode) {
+        if (options.strictPack()) {
+            PackSecurity.validateDefinitionId(id, options.expectedPackId(), options.allowPlatformNamespace());
+        }
+        String author = optString(root, "author", options.fallbackAuthor());
+        String license = optString(root, "license", options.fallbackLicense());
+        if (options.requireAuthorLicense()) {
             if (author.isBlank()) {
-                throw new IllegalArgumentException("missing required pack field: author");
+                throw new IllegalArgumentException("MANIFEST_INVALID: missing required pack field: author");
             }
             if (license.isBlank()) {
-                throw new IllegalArgumentException("missing required pack field: license");
-            }
-            if (!root.has("type") || root.get("type").isJsonNull()) {
-                throw new IllegalArgumentException("missing required pack field: type");
+                throw new IllegalArgumentException("MANIFEST_INVALID: missing required pack field: license");
             }
         }
-        String rawType = optString(root, "type", "AIR");
-        if (strictPackMode && !"AIR".equalsIgnoreCase(rawType) && !"GROUND".equalsIgnoreCase(rawType)) {
-            throw new IllegalArgumentException("unsupported vehicle type: " + rawType);
+
+        String rawType = optString(root, "type", options.expectedType() == null
+                ? "AIR" : options.expectedType().name());
+        if (options.strictPack() && !"AIR".equalsIgnoreCase(rawType)
+                && !"GROUND".equalsIgnoreCase(rawType)) {
+            throw new IllegalArgumentException("VEHICLE_TYPE_INVALID: " + rawType);
         }
         VehicleType type = VehicleType.fromString(rawType);
+        if (options.expectedType() != null && type != options.expectedType()) {
+            throw new IllegalArgumentException("VEHICLE_TYPE_MISMATCH: manifest="
+                    + options.expectedType() + " definition=" + type);
+        }
+        if (options.strictPack() && !root.has("type")) {
+            throw new IllegalArgumentException("MANIFEST_INVALID: missing required pack field: type");
+        }
 
+        Map<String, String> performanceSummary = new LinkedHashMap<>();
         String displayName = id;
-        if (root.has("display") && root.get("display").isJsonObject()) {
-            JsonObject display = root.getAsJsonObject("display");
-            displayName = optString(display, "name", optString(display, "name_key", id));
-        }
-
-        String modelFile = "";
-        String textureFile = "";
-        if (root.has("model") && root.get("model").isJsonObject()) {
-            JsonObject model = root.getAsJsonObject("model");
-            modelFile = optString(model, "file", "");
-            textureFile = optString(model, "texture", "");
-        }
-        if (strictPackMode && modelFile.isBlank()) {
-            throw new IllegalArgumentException("missing required pack field: model.file");
-        }
-
-        VehicleProperties baseProps = id.contains("biplane")
-                ? VehicleProperties.biplaneDefaults()
-                : VehicleProperties.bambooHopperDefaults();
-        VehicleProperties iaProperties = readProperties(root, baseProps);
-
-        float fuelCapacity = 100f;
-        float fuelConsumption = 1.5f;
-        boolean fuelEnabled = true;
-        List<String> acceptedFuels = new ArrayList<>();
-        if (root.has("fuel_system") && root.get("fuel_system").isJsonObject()) {
-            JsonObject fuel = root.getAsJsonObject("fuel_system");
-            fuelEnabled = !fuel.has("enabled") || fuel.get("enabled").getAsBoolean();
-            if (fuel.has("capacity")) {
-                fuelCapacity = Math.max(1f, fuel.get("capacity").getAsFloat());
+        String description = "";
+        if (root.has("display")) {
+            JsonObject display = requireObject(root, "display", "display");
+            for (String key : display.keySet()) {
+                if (!KNOWN_DISPLAY_KEYS.contains(key)) {
+                    unknownKeys.add("display." + key);
+                }
             }
-            if (fuel.has("consumption")) {
-                fuelConsumption = Math.max(0f, fuel.get("consumption").getAsFloat());
+            String name = optString(display, "name", "");
+            String nameKey = optString(display, "name_key", "");
+            if (!nameKey.isEmpty() && !nameKey.matches("^[a-z0-9_.-]+$")) {
+                throw new IllegalArgumentException("DISPLAY_INVALID: name_key must match ^[a-z0-9_.-]+$");
             }
-            if (fuel.has("accepted") && !fuel.get("accepted").isJsonNull()) {
-                JsonElement acceptedEl = fuel.get("accepted");
-                if (acceptedEl.isJsonPrimitive()) {
-                    String val = acceptedEl.getAsString().trim();
-                    if (!val.isEmpty()) {
-                        acceptedFuels.add(val);
-                    }
-                } else if (acceptedEl.isJsonArray()) {
-                    for (JsonElement elem : acceptedEl.getAsJsonArray()) {
-                        if (elem.isJsonPrimitive() && !elem.getAsString().isBlank()) {
-                            acceptedFuels.add(elem.getAsString().trim());
-                        }
+            if (!name.isEmpty()) {
+                displayName = name;
+            } else if (!nameKey.isEmpty()) {
+                displayName = nameKey;
+            }
+            description = optString(display, "description", "");
+            String descriptionKey = optString(display, "description_key", "");
+            if (!descriptionKey.isEmpty() && !descriptionKey.matches("^[a-z0-9_.-]+$")) {
+                throw new IllegalArgumentException("DISPLAY_INVALID: description_key must match ^[a-z0-9_.-]+$");
+            }
+            if (description.length() > 512) {
+                throw new IllegalArgumentException("DISPLAY_INVALID: description exceeds 512 characters");
+            }
+            if (display.has("performance_summary") && display.get("performance_summary").isJsonObject()) {
+                JsonObject summary = display.getAsJsonObject("performance_summary");
+                for (Map.Entry<String, JsonElement> entry : summary.entrySet()) {
+                    if (entry.getValue().isJsonPrimitive()
+                            && entry.getValue().getAsJsonPrimitive().isString()) {
+                        performanceSummary.put(entry.getKey(), entry.getValue().getAsString());
+                    } else {
+                        logger.warn("event=vehicle.compat_field_invalid source={} field=performance_summary.{}",
+                                sourceLabel, entry.getKey());
                     }
                 }
             }
-        } else if (strictPackMode) {
-            throw new IllegalArgumentException("missing required pack section: fuel_system");
-        }
-        if (strictPackMode && fuelEnabled && acceptedFuels.isEmpty()) {
-            throw new IllegalArgumentException("pack fuel_system requires non-empty accepted fuel(s) when enabled");
-        }
-        if (acceptedFuels.isEmpty()) {
-            acceptedFuels.add("vanilla_furnace_fuel");
         }
 
+        String flightProfile = readFlightProfile(root, type, v3, options.strictPack(), sourceLabel, logger);
+
+        ModelReadResult modelResult = readModel(root, v3, options.strictPack(), sourceLabel, logger);
+        VehicleProperties properties = readProperties(root, schema, sourceLabel, unknownKeys, logger);
+        double maxAltitudeY = readAltitude(root, sourceLabel, logger);
+        AfterburnerConfig afterburner = readAfterburner(root);
+        FlightSimulatorConfig flightSimulator = readFlightSimulator(root, type);
+
+        JsonObject proxy = root.has("proxy") ? requireObject(root, "proxy", "proxy") : new JsonObject();
+        ProxyReadResult proxyResult = readProxy(proxy, type, v3, options.strictPack(), sourceLabel, logger);
+
+        BoundingBoxReadResult bounding = readBoundingBoxes(root, type, sourceLabel);
+        SeatCameraConfig seatCamera = readSeatCamera(root, type, bounding.hitbox(), v3, sourceLabel, logger);
+
+        int researchLevels = readResearch(root, options.strictPack());
+        List<MaterialRequirement> craftMaterials = readMaterials(root, "craft", v3,
+                options.strictPack(), sourceLabel, logger);
+        RepairReadResult repair = readRepair(root, schema, options.strictPack(), sourceLabel, logger);
+
+        FuelReadResult fuel = readFuel(root, v3, options.strictPack(), sourceLabel, logger);
+
+        int maxOwned = 1;
         float maxHealth = 100f;
         float minDurability = 1f;
-        double maxAltitudeY = 256.0;
-        int maxOwned = 1;
         int destroyConfirmSeconds = 10;
-        if (root.has("limits") && root.get("limits").isJsonObject()) {
-            JsonObject limits = root.getAsJsonObject("limits");
-            if (limits.has("max_health")) {
-                maxHealth = Math.max(1f, limits.get("max_health").getAsFloat());
-            }
-            if (limits.has("min_durability")) {
-                minDurability = Math.max(0f, limits.get("min_durability").getAsFloat());
-            }
-            if (limits.has("max_altitude_y")) {
-                maxAltitudeY = limits.get("max_altitude_y").getAsDouble();
-            }
-            if (limits.has("max_owned")) {
-                maxOwned = Math.max(1, limits.get("max_owned").getAsInt());
-            }
+        if (root.has("limits")) {
+            JsonObject limits = requireObject(root, "limits", "limits");
+            maxHealth = clampFloat(optFloat(limits, "max_health", maxHealth), 1f, 100000f, maxHealth);
+            minDurability = clampFloat(optFloat(limits, "min_durability", minDurability), 0f,
+                    maxHealth, minDurability);
+            maxOwned = Math.max(1, Math.min(100, optInt(limits, "max_owned", maxOwned)));
             if (limits.has("destroy_confirm_seconds")) {
-                destroyConfirmSeconds = Math.max(1, limits.get("destroy_confirm_seconds").getAsInt());
+                destroyConfirmSeconds = Math.max(1, optInt(limits, "destroy_confirm_seconds", 10));
+                logDeprecated(sourceLabel, "destroy_confirm_seconds", logger);
             }
         }
+        if (root.has("destroy_confirm_seconds")) {
+            destroyConfirmSeconds = Math.max(1, optInt(root, "destroy_confirm_seconds", 10));
+            logDeprecated(sourceLabel, "destroy_confirm_seconds", logger);
+        }
+        if (v3 && repair.healthPerBatch() <= 0f) {
+            throw new IllegalArgumentException("REPAIR_INVALID: health_per_batch must be > 0");
+        }
 
-        int researchLevels = 0;
-        if (root.has("research") && root.get("research").isJsonObject()) {
-            JsonObject research = root.getAsJsonObject("research");
-            if (strictPackMode && (!research.has("levels") || research.get("levels").isJsonNull())) {
-                throw new IllegalArgumentException("missing required pack field: research.levels");
+        validateAnimationVariables(root, v3);
+
+        validateCompatibilityArrays(root, sourceLabel, logger);
+
+        for (String key : root.keySet()) {
+            if (!KNOWN_ROOT_KEYS.contains(key)) {
+                unknownKeys.add(key);
             }
-            researchLevels = Math.max(0, optInt(research, "levels", 0));
-        } else if (strictPackMode) {
-            throw new IllegalArgumentException("missing required pack section: research");
         }
+        unknownKeys.flush(sourceLabel, logger);
 
-        List<MaterialRequirement> craftMaterials = readMaterials(root, "craft");
-        List<MaterialRequirement> repairMaterials = readMaterials(root, "repair");
-        if (strictPackMode && craftMaterials.isEmpty()) {
-            throw new IllegalArgumentException("pack requires non-empty craft.materials");
+        String packId = options.expectedPackId();
+        if (packId == null || packId.isBlank()) {
+            int colon = id.indexOf(':');
+            packId = colon > 0 ? id.substring(0, colon) : "";
         }
-        if (strictPackMode && repairMaterials.isEmpty()) {
-            throw new IllegalArgumentException("pack requires non-empty repair.materials");
-        }
-
-        String proxyEntity = type == VehicleType.AIR ? "minecraft:happy_ghast" : "minecraft:minecart";
-        boolean proxyBaby = type == VehicleType.AIR;
-        String glowColor = type == VehicleType.AIR ? "red" : "yellow";
-        if (root.has("proxy") && root.get("proxy").isJsonObject()) {
-            JsonObject proxy = root.getAsJsonObject("proxy");
-            proxyEntity = optString(proxy, "entity", proxyEntity);
-            proxyBaby = !proxy.has("baby") || proxy.get("baby").getAsBoolean();
-            glowColor = optString(proxy, "glow_color", glowColor);
-        }
-
-        List<BoundingBoxDescriptor> boundingBoxes = readBoundingBoxes(root);
-        float explicitHitboxW = 0f;
-        float explicitHitboxH = 0f;
-        if (root.has("hitbox") && root.get("hitbox").isJsonObject()) {
-            JsonObject hitboxObj = root.getAsJsonObject("hitbox");
-            explicitHitboxW = optFloat(hitboxObj, "width", 0f);
-            explicitHitboxH = optFloat(hitboxObj, "height", 0f);
-        }
-        float fallbackW = type == VehicleType.AIR ? (id.contains("bamboo_hopper") ? 3.0f : 1.75f) : 1.2f;
-        float fallbackH = type == VehicleType.AIR ? (id.contains("bamboo_hopper") ? 1.5f : 0.85f) : 0.9f;
-        BoundingBoxDescriptor.UnifiedHitbox hitbox = BoundingBoxDescriptor.computeUnified(
-                boundingBoxes, explicitHitboxW, explicitHitboxH, fallbackW, fallbackH);
-
-        SeatCameraConfig defaultCam = type == VehicleType.GROUND
-                ? SeatCameraConfig.groundDefault()
-                : (id.contains("biplane") ? SeatCameraConfig.biplaneDefault() : SeatCameraConfig.bambooHopperDefault());
-        SeatCameraConfig seatCamera = readSeatCamera(root, defaultCam);
-
-        return new VehicleDefinition(id, type, displayName, modelFile, textureFile, iaProperties,
-                fuelEnabled, fuelCapacity, fuelConsumption, researchLevels, craftMaterials, repairMaterials,
-                maxHealth, minDurability, maxAltitudeY, maxOwned, destroyConfirmSeconds, proxyEntity,
-                proxyBaby, glowColor, hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels);
+        return new VehicleDefinition(id, type, displayName, modelResult.modelFile(), modelResult.textureFile(),
+                properties, fuel.enabled(), fuel.capacity(), fuel.consumption(), researchLevels,
+                craftMaterials, repair.materials(), maxHealth, minDurability, maxAltitudeY, maxOwned,
+                destroyConfirmSeconds, proxyResult.entity(), proxyResult.baby(), proxyResult.glowColor(),
+                bounding.hitbox(), bounding.boxes(), seatCamera, author, license, fuel.acceptedFuels(),
+                packId, description, performanceSummary, flightProfile, afterburner, flightSimulator,
+                modelResult.modelConfig(), fuel.entries(), options.lang(), repair.healthPerBatch());
     }
 
-    private static VehicleProperties readProperties(JsonObject root, VehicleProperties base) {
-        JsonObject propsObj = null;
-        if (root.has("properties") && root.get("properties").isJsonObject()) {
-            propsObj = root.getAsJsonObject("properties");
-        } else if (root.has("physics") && root.get("physics").isJsonObject()) {
-            propsObj = root.getAsJsonObject("physics");
+    private static String readFlightProfile(JsonObject root, VehicleType type, boolean v3,
+                                            boolean strictPack, String sourceLabel, Logger logger) {
+        String raw = optString(root, "flight_profile", "");
+        if (raw.isEmpty()) {
+            return type == VehicleType.AIR
+                    ? VehicleDefinition.FLIGHT_PROFILE_AIRPLANE
+                    : VehicleDefinition.FLIGHT_PROFILE_GROUND_BASIC;
         }
-        if (propsObj == null) {
-            return base;
+        String normalized = raw.toUpperCase(java.util.Locale.ROOT);
+        if ("GYRODYNE".equals(normalized)) {
+            normalized = VehicleDefinition.FLIGHT_PROFILE_ROTORCRAFT;
+        } else if ("QUADROCOPTER".equals(normalized)) {
+            normalized = VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER;
+        }
+        boolean valid;
+        if (type == VehicleType.AIR) {
+            valid = VehicleDefinition.AIR_FLIGHT_PROFILES.contains(normalized);
+        } else {
+            valid = VehicleDefinition.FLIGHT_PROFILE_GROUND_BASIC.equals(normalized);
+        }
+        if (!valid) {
+            if (v3 || strictPack) {
+                throw new IllegalArgumentException("FLIGHT_PROFILE_INVALID: " + raw);
+            }
+            logger.warn("event=vehicle.compat_field_invalid source={} field=flight_profile value={}",
+                    sourceLabel, raw);
+            return type == VehicleType.AIR
+                    ? VehicleDefinition.FLIGHT_PROFILE_AIRPLANE
+                    : VehicleDefinition.FLIGHT_PROFILE_GROUND_BASIC;
+        }
+        return normalized;
+    }
+
+    private static ModelReadResult readModel(JsonObject root, boolean v3, boolean strictPack,
+                                             String sourceLabel, Logger logger) {
+        String modelFile = "";
+        String textureFile = "";
+        List<ModelConfig.ModelTexture> textures = new ArrayList<>();
+        float scale = 1.0f;
+        float lodDistance = 48.0f;
+        float previewScale = 1.0f;
+        ModelConfig.PreviewOffset previewOffset = ModelConfig.PreviewOffset.ZERO;
+
+        if (root.has("model")) {
+            JsonObject model = requireObject(root, "model", "model");
+            modelFile = optString(model, "file", "");
+            String legacyTexture = optString(model, "texture", "");
+            if (!legacyTexture.isEmpty()) {
+                logDeprecated(sourceLabel, "model.texture", logger);
+                textures.add(new ModelConfig.ModelTexture(legacyTexture, legacyTexture));
+            }
+            if (model.has("textures") && model.get("textures").isJsonArray()) {
+                JsonArray array = model.getAsJsonArray("textures");
+                for (JsonElement element : array) {
+                    JsonObject texture = requireObject(element, "model.textures[]");
+                    String name = optString(texture, "name", "");
+                    String file = optString(texture, "file", "");
+                    if (file.isBlank()) {
+                        throw new IllegalArgumentException("MODEL_INVALID: model.textures[] requires file");
+                    }
+                    textures.add(new ModelConfig.ModelTexture(name, file));
+                }
+            } else if (model.has("textures") && model.get("textures").isJsonObject()) {
+                JsonObject object = model.getAsJsonObject("textures");
+                for (Map.Entry<String, JsonElement> entry : object.entrySet()) {
+                    if (!entry.getValue().isJsonPrimitive()
+                            || !entry.getValue().getAsJsonPrimitive().isString()) {
+                        throw new IllegalArgumentException("MODEL_INVALID: model.textures values must be strings");
+                    }
+                    textures.add(new ModelConfig.ModelTexture(entry.getKey(), entry.getValue().getAsString()));
+                }
+            }
+            scale = optFloat(model, "scale", scale);
+            lodDistance = optFloat(model, "lod_distance", lodDistance);
+            previewScale = optFloat(model, "preview_scale", previewScale);
+            if (model.has("lod")) {
+                logDeprecated(sourceLabel, "model.lod", logger);
+            }
+            if (model.has("preview_offset") && model.get("preview_offset").isJsonArray()) {
+                JsonArray offset = model.getAsJsonArray("preview_offset");
+                if (offset.size() == 3) {
+                    previewOffset = new ModelConfig.PreviewOffset(
+                            numberAt(offset, 0, 0f), numberAt(offset, 1, 0f), numberAt(offset, 2, 0f));
+                }
+            }
+        }
+        if (strictPack && modelFile.isBlank()) {
+            throw new IllegalArgumentException("MANIFEST_INVALID: missing required pack field: model.file");
+        }
+        if (!modelFile.isBlank()) {
+            String safe = PackSecurity.sanitizeFlatFileName(modelFile);
+            if (!safe.endsWith(".bbmodel")) {
+                throw new IllegalArgumentException("MODEL_INVALID: model.file must end with .bbmodel");
+            }
+            modelFile = safe;
+        }
+        Set<String> seenTextures = new LinkedHashSet<>();
+        List<ModelConfig.ModelTexture> normalizedTextures = new ArrayList<>();
+        for (ModelConfig.ModelTexture texture : textures) {
+            String safe = PackSecurity.sanitizeFlatFileName(texture.file());
+            if (!safe.endsWith(".png")) {
+                throw new IllegalArgumentException("MODEL_INVALID: texture file must end with .png");
+            }
+            if (seenTextures.add(safe)) {
+                normalizedTextures.add(new ModelConfig.ModelTexture(texture.name(), safe));
+            }
+        }
+        textures = normalizedTextures;
+        if (!textures.isEmpty()) {
+            textureFile = textures.get(0).file();
+        }
+        ModelConfig config = new ModelConfig(modelFile, textures, scale, lodDistance, previewScale, previewOffset);
+        return new ModelReadResult(modelFile, textureFile, config);
+    }
+
+    private record ModelReadResult(String modelFile, String textureFile, ModelConfig modelConfig) {
+    }
+
+    private static VehicleProperties readProperties(JsonObject root, int schema, String sourceLabel,
+                                                    UnknownKeys unknownKeys, Logger logger) {
+        JsonObject props = null;
+        if (root.has("properties") && root.get("properties").isJsonObject()) {
+            props = root.getAsJsonObject("properties");
+            if (root.has("physics")) {
+                logDeprecated(sourceLabel, "physics", logger);
+            }
+        } else if (root.has("physics") && root.get("physics").isJsonObject()) {
+            props = root.getAsJsonObject("physics");
+            logDeprecated(sourceLabel, "physics", logger);
+        }
+        if (props == null) {
+            return new VehicleProperties(Map.of());
         }
         Map<String, Float> overrides = new LinkedHashMap<>();
-        for (Map.Entry<String, JsonElement> entry : propsObj.entrySet()) {
-            if (entry.getValue().isJsonPrimitive() && entry.getValue().getAsJsonPrimitive().isNumber()) {
-                overrides.put(entry.getKey(), entry.getValue().getAsFloat());
-            }
-        }
-        return base.withOverrides(overrides);
-    }
-
-    private static List<BoundingBoxDescriptor> readBoundingBoxes(JsonObject root) {
-        List<BoundingBoxDescriptor> result = new ArrayList<>();
-        String key = root.has("bounding_boxes") ? "bounding_boxes" : "boundingBoxes";
-        if (!root.has(key) || !root.get(key).isJsonArray()) {
-            return result;
-        }
-        for (JsonElement element : root.getAsJsonArray(key)) {
-            if (!element.isJsonObject()) {
+        for (Map.Entry<String, JsonElement> entry : props.entrySet()) {
+            JsonElement value = entry.getValue();
+            if (!value.isJsonPrimitive() || !((JsonPrimitive) value).isNumber()) {
+                unknownKeys.add("properties." + entry.getKey());
                 continue;
             }
-            JsonObject obj = element.getAsJsonObject();
-            result.add(new BoundingBoxDescriptor(
-                    optFloat(obj, "width", 1.0f),
-                    optFloat(obj, "height", 1.0f),
-                    optFloat(obj, "x", 0.0f),
-                    optFloat(obj, "y", 0.0f),
-                    optFloat(obj, "z", 0.0f)));
+            VehicleStat stat = VehicleStat.byName(entry.getKey());
+            if (stat == null) {
+                unknownKeys.add("properties." + entry.getKey());
+                continue;
+            }
+            float number = value.getAsFloat();
+            if (Float.isFinite(number)) {
+                overrides.put(entry.getKey(), number);
+            } else {
+                unknownKeys.add("properties." + entry.getKey());
+            }
         }
-        return result;
+        if (schema < 3 && root.has("properties") && root.has("physics")) {
+            logger.warn("event=vehicle.deprecated_field source={} field=physics (properties wins)", sourceLabel);
+        }
+        return new VehicleProperties(Map.of()).withOverrides(overrides);
     }
 
-    private static SeatCameraConfig readSeatCamera(JsonObject root, SeatCameraConfig fallback) {
+    private static double readAltitude(JsonObject root, String sourceLabel, Logger logger) {
+        double altitude = 256.0;
+        boolean hasAltitude = false;
+        if (root.has("altitude")) {
+            JsonObject object = requireObject(root, "altitude", "altitude");
+            if (object.has("max_y")) {
+                altitude = number(object.get("max_y"), "altitude.max_y").doubleValue();
+                hasAltitude = true;
+            }
+        }
+        if (root.has("limits") && root.get("limits").isJsonObject()) {
+            JsonObject limits = root.getAsJsonObject("limits");
+            if (limits.has("max_altitude_y")) {
+                double legacy = number(limits.get("max_altitude_y"), "limits.max_altitude_y").doubleValue();
+                logger.warn("event=vehicle.deprecated_field source={} field=limits.max_altitude_y", sourceLabel);
+                if (!hasAltitude) {
+                    altitude = legacy;
+                }
+            }
+        }
+        if (!Double.isFinite(altitude) || altitude < -64.0 || altitude > 2048.0) {
+            throw new IllegalArgumentException("ALTITUDE_OUT_OF_RANGE: " + altitude);
+        }
+        return altitude;
+    }
+
+    private static AfterburnerConfig readAfterburner(JsonObject root) {
+        if (!root.has("afterburner") || !root.get("afterburner").isJsonObject()) {
+            return AfterburnerConfig.DISABLED;
+        }
+        JsonObject object = root.getAsJsonObject("afterburner");
+        return new AfterburnerConfig(
+                optBool(object, "enabled", false),
+                optFloat(object, "speed_multiplier", 1.5f),
+                optFloat(object, "fuel_multiplier", 2.0f),
+                optFloat(object, "max_heat", 0.0f));
+    }
+
+    private static FlightSimulatorConfig readFlightSimulator(JsonObject root, VehicleType type) {
+        if (type == VehicleType.GROUND) {
+            return FlightSimulatorConfig.DISABLED;
+        }
+        if (!root.has("flight_simulator") || !root.get("flight_simulator").isJsonObject()) {
+            return FlightSimulatorConfig.AIR_DEFAULT;
+        }
+        JsonObject object = root.getAsJsonObject("flight_simulator");
+        return new FlightSimulatorConfig(optBool(object, "supported", true));
+    }
+
+    private static ProxyReadResult readProxy(JsonObject proxy, VehicleType type, boolean v3,
+                                             boolean strictPack, String sourceLabel, Logger logger) {
+        String expectedEntity = type == VehicleType.AIR
+                ? "minecraft:happy_ghast" : "minecraft:minecart";
+        String entity = optString(proxy, "entity", expectedEntity);
+        if (!entity.equals(expectedEntity)) {
+            if (v3 || strictPack) {
+                throw new IllegalArgumentException("PROXY_ENTITY_INVALID: " + entity);
+            }
+            logger.warn("event=vehicle.compat_field_invalid source={} field=proxy.entity value={}",
+                    sourceLabel, entity);
+            entity = expectedEntity;
+        }
+        boolean baby = optBool(proxy, "baby", type == VehicleType.AIR);
+        if (type == VehicleType.AIR && v3 && !baby) {
+            throw new IllegalArgumentException("PROXY_BABY_REQUIRED");
+        }
+        String glowColor = optString(proxy, "glow_color", type == VehicleType.AIR ? "red" : "yellow");
+        if (!"red".equals(glowColor) && !"yellow".equals(glowColor)) {
+            throw new IllegalArgumentException("PROXY_GLOW_INVALID: " + glowColor);
+        }
+        int maxPassengers = optInt(proxy, "max_passengers", 1);
+        if (maxPassengers > 1) {
+            logger.warn("event=vehicle.proxy_clamped source={} field=proxy.max_passengers value={}",
+                    sourceLabel, maxPassengers);
+        }
+        boolean ownerOnly = optBool(proxy, "owner_only", true);
+        if (v3 && !ownerOnly) {
+            throw new IllegalArgumentException("PROXY_OWNER_ONLY_REQUIRED");
+        }
+        return new ProxyReadResult(entity, baby, glowColor);
+    }
+
+    private record ProxyReadResult(String entity, boolean baby, String glowColor) {
+    }
+
+    private static BoundingBoxReadResult readBoundingBoxes(JsonObject root, VehicleType type,
+                                                           String sourceLabel) {
+        String key = root.has("boundingBoxes") ? "boundingBoxes"
+                : (root.has("bounding_boxes") ? "bounding_boxes" : null);
+        List<BoundingBoxDescriptor> boxes = new ArrayList<>();
+        if (key != null && root.get(key).isJsonArray()) {
+            JsonArray array = root.getAsJsonArray(key);
+            if (array.size() > 64) {
+                throw new IllegalArgumentException("BOUNDING_BOXES_TOO_MANY: " + array.size());
+            }
+            for (JsonElement element : array) {
+                JsonObject box = requireObject(element, "boundingBoxes[]");
+                float width = optFloat(box, "width", 1.0f);
+                float height = optFloat(box, "height", 1.0f);
+                float x = optFloat(box, "x", 0.0f);
+                float y = optFloat(box, "y", 0.0f);
+                float z = optFloat(box, "z", 0.0f);
+                if (!Float.isFinite(width) || !Float.isFinite(height) || width <= 0f || height <= 0f
+                        || Math.abs(x) > PackSecurity.MAX_BBMODEL_COORDINATE
+                        || Math.abs(y) > PackSecurity.MAX_BBMODEL_COORDINATE
+                        || Math.abs(z) > PackSecurity.MAX_BBMODEL_COORDINATE) {
+                    throw new IllegalArgumentException("BOUNDING_BOX_INVALID: " + sourceLabel);
+                }
+                boxes.add(new BoundingBoxDescriptor(width, height, x, y, z));
+            }
+        }
+        float explicitWidth = 0f;
+        float explicitHeight = 0f;
+        if (root.has("hitbox") && root.get("hitbox").isJsonObject()) {
+            JsonObject hitbox = root.getAsJsonObject("hitbox");
+            explicitWidth = optFloat(hitbox, "width", 0f);
+            explicitHeight = optFloat(hitbox, "height", 0f);
+            if (explicitWidth < 0f || explicitHeight < 0f
+                    || !Float.isFinite(explicitWidth) || !Float.isFinite(explicitHeight)) {
+                throw new IllegalArgumentException("HITBOX_INVALID: " + sourceLabel);
+            }
+        }
+        float fallbackWidth = type == VehicleType.AIR ? 1.75f : 1.2f;
+        float fallbackHeight = type == VehicleType.AIR ? 0.85f : 0.9f;
+        BoundingBoxDescriptor.UnifiedHitbox hitbox = BoundingBoxDescriptor.computeUnified(
+                boxes, explicitWidth, explicitHeight, fallbackWidth, fallbackHeight);
+        return new BoundingBoxReadResult(boxes, hitbox);
+    }
+
+    private record BoundingBoxReadResult(List<BoundingBoxDescriptor> boxes,
+                                         BoundingBoxDescriptor.UnifiedHitbox hitbox) {
+    }
+
+    private static SeatCameraConfig readSeatCamera(JsonObject root, VehicleType type,
+                                                   BoundingBoxDescriptor.UnifiedHitbox hitbox,
+                                                   boolean v3, String sourceLabel, Logger logger) {
+        SeatCameraConfig fallback = type == VehicleType.GROUND
+                ? SeatCameraConfig.groundDefault() : SeatCameraConfig.airDefault();
         float seatX = fallback.seatX();
         float seatY = fallback.seatY();
         float seatZ = fallback.seatZ();
         float camX = fallback.cameraOffsetX();
         float camY = fallback.cameraOffsetY();
         float camZ = fallback.cameraOffsetZ();
-        float thirdDist = fallback.thirdPersonDistance();
+        float distance = fallback.thirdPersonDistance();
+        float eyeHeight = hitbox.height() * 0.85f;
+        float yOffset = 0f;
+        float pitchOffset = 0f;
+        boolean mouseEnabled = fallback.mouseFlightEnabled();
+        float sensitivity = 1.0f;
+        float deadzone = 0.05f;
 
-        if (root.has("seats") && root.get("seats").isJsonArray()) {
+        if (root.has("passengerPositions") && root.get("passengerPositions").isJsonArray()) {
+            JsonArray layouts = root.getAsJsonArray("passengerPositions");
+            if (root.has("seats")) {
+                logger.warn("event=vehicle.deprecated_field source={} field=seats", sourceLabel);
+            }
+            if (layouts.size() > 1) {
+                logger.warn("event=vehicle.single_driver_clamped source={} field=passengerPositions", sourceLabel);
+            }
+            if (!layouts.isEmpty() && layouts.get(0).isJsonArray()) {
+                JsonArray seats = layouts.get(0).getAsJsonArray();
+                if (seats.size() > 1) {
+                    logger.warn("event=vehicle.single_driver_clamped source={} field=passengerPositions",
+                            sourceLabel);
+                }
+                if (!seats.isEmpty()) {
+                    JsonObject seat = requireObject(seats.get(0), "passengerPositions[0][0]");
+                    seatX = optFloat(seat, "x", seatX);
+                    seatY = optFloat(seat, "y", seatY);
+                    seatZ = optFloat(seat, "z", seatZ);
+                    camX = optFloat(seat, "cameraOffsetX", camX);
+                    camY = optFloat(seat, "cameraOffsetY", camY);
+                    camZ = optFloat(seat, "cameraOffsetZ", camZ);
+                }
+            }
+        } else if (root.has("seats") && root.get("seats").isJsonArray()) {
             JsonArray seats = root.getAsJsonArray("seats");
+            logger.warn("event=vehicle.deprecated_field source={} field=seats", sourceLabel);
             if (!seats.isEmpty() && seats.get(0).isJsonObject()) {
-                JsonObject first = seats.get(0).getAsJsonObject();
-                seatX = optFloat(first, "x", seatX);
-                seatY = optFloat(first, "y", seatY);
-                seatZ = optFloat(first, "z", seatZ);
-                camX = optFloat(first, "cameraOffsetX", camX);
-                camY = optFloat(first, "cameraOffsetY", camY);
-                camZ = optFloat(first, "cameraOffsetZ", camZ);
+                JsonObject seat = seats.get(0).getAsJsonObject();
+                seatX = optFloat(seat, "x", seatX);
+                seatY = optFloat(seat, "y", seatY);
+                seatZ = optFloat(seat, "z", seatZ);
+                camX = optFloat(seat, "cameraOffsetX", camX);
+                camY = optFloat(seat, "cameraOffsetY", camY);
+                camZ = optFloat(seat, "cameraOffsetZ", camZ);
             }
         }
-        if (root.has("camera") && root.get("camera").isJsonObject()) {
-            JsonObject cam = root.getAsJsonObject("camera");
-            thirdDist = optFloat(cam, "third_person_distance",
-                    optFloat(cam, "thirdPersonDistance", thirdDist));
-            camX = optFloat(cam, "first_person_offset_x", camX);
-            camY = optFloat(cam, "first_person_offset_y", camY);
-            camZ = optFloat(cam, "first_person_offset_z", camZ);
+
+        if (root.has("camera")) {
+            JsonObject camera = requireObject(root, "camera", "camera");
+            distance = optFloat(camera, "third_person_distance",
+                    optFloat(camera, "thirdPersonDistance", distance));
+            camX = optFloat(camera, "first_person_offset_x", camX);
+            camY = optFloat(camera, "first_person_offset_y", camY);
+            camZ = optFloat(camera, "first_person_offset_z", camZ);
+            if (camera.has("first_person") && camera.get("first_person").isJsonObject()) {
+                JsonObject first = camera.getAsJsonObject("first_person");
+                camX = optFloat(first, "x", camX);
+                camY = optFloat(first, "y", camY);
+                camZ = optFloat(first, "z", camZ);
+                eyeHeight = optFloat(first, "eye_height", eyeHeight);
+            }
+            if (camera.has("third_person") && camera.get("third_person").isJsonObject()) {
+                JsonObject third = camera.getAsJsonObject("third_person");
+                distance = optFloat(third, "distance", distance);
+                yOffset = optFloat(third, "y_offset", yOffset);
+                pitchOffset = optFloat(third, "pitch_offset", pitchOffset);
+            }
+            if (camera.has("mouse_flight") && camera.get("mouse_flight").isJsonObject()) {
+                JsonObject mouse = camera.getAsJsonObject("mouse_flight");
+                mouseEnabled = optBool(mouse, "enabled_by_default", mouseEnabled);
+                sensitivity = optFloat(mouse, "sensitivity", sensitivity);
+                deadzone = optFloat(mouse, "deadzone", deadzone);
+            }
         }
-        return new SeatCameraConfig(seatX, seatY, seatZ, camX, camY, camZ, thirdDist);
+        if (eyeHeight > hitbox.height()) {
+            eyeHeight = hitbox.height();
+        }
+        return new SeatCameraConfig(seatX, seatY, seatZ, camX, camY, camZ, distance,
+                eyeHeight, yOffset, pitchOffset, mouseEnabled, sensitivity, deadzone);
     }
 
-    private static List<MaterialRequirement> readMaterials(JsonObject root, String section) {
-        List<MaterialRequirement> result = new ArrayList<>();
+    private static int readResearch(JsonObject root, boolean strictPack) {
+        if (!root.has("research") || !root.get("research").isJsonObject()) {
+            if (strictPack) {
+                throw new IllegalArgumentException("MANIFEST_INVALID: missing required pack section: research");
+            }
+            return 0;
+        }
+        JsonObject research = root.getAsJsonObject("research");
+        if (strictPack && (!research.has("levels") || research.get("levels").isJsonNull())) {
+            throw new IllegalArgumentException("MANIFEST_INVALID: missing required pack field: research.levels");
+        }
+        return Math.max(0, optInt(research, "levels", 0));
+    }
+
+    private static List<MaterialRequirement> readMaterials(JsonObject root, String section, boolean v3,
+                                                           boolean strictPack, String sourceLabel,
+                                                           Logger logger) {
         if (!root.has(section) || !root.get(section).isJsonObject()) {
-            return result;
+            if (strictPack) {
+                throw new IllegalArgumentException("MANIFEST_INVALID: missing required pack section: " + section);
+            }
+            return List.of();
         }
         JsonObject obj = root.getAsJsonObject(section);
+        if (v3) {
+            rejectSchedulingFields(obj, section, sourceLabel);
+        } else {
+            warnSchedulingFields(obj, section, sourceLabel, logger);
+        }
+        if (obj.has("instant") && v3) {
+            logger.warn("event=vehicle.deprecated_field source={} field={}.instant", sourceLabel, section);
+        }
         if (!obj.has("materials") || !obj.get("materials").isJsonArray()) {
-            return result;
+            if (strictPack) {
+                throw new IllegalArgumentException("MANIFEST_INVALID: " + section + ".materials must be an array");
+            }
+            return List.of();
         }
         JsonArray materials = obj.getAsJsonArray("materials");
+        List<MaterialRequirement> result = new ArrayList<>();
         for (JsonElement element : materials) {
-            if (!element.isJsonObject()) {
-                continue;
-            }
-            JsonObject material = element.getAsJsonObject();
+            JsonObject material = requireObject(element, section + ".materials[]");
             String item = optString(material, "item", "");
-            if (item.isBlank()) {
-                continue;
+            String tag = optString(material, "tag", "");
+            if (!item.isEmpty() && !tag.isEmpty()) {
+                throw new IllegalArgumentException("MATERIAL_INVALID: exactly one of item/tag is allowed");
             }
-            int count = Math.max(1, optInt(material, "count", 1));
-            result.add(new MaterialRequirement(item, count));
+            if (item.isEmpty() && tag.isEmpty()) {
+                throw new IllegalArgumentException("MATERIAL_INVALID: one of item/tag is required");
+            }
+            int count = optInt(material, "count", 1);
+            if (count < 1) {
+                throw new IllegalArgumentException("MATERIAL_INVALID: count must be >= 1");
+            }
+            if (!item.isEmpty()) {
+                PackSecurity.validateItemOrTagId(item, false);
+                result.add(new MaterialRequirement(item, count));
+            } else {
+                String normalizedTag = tag.startsWith("#") ? tag : "#" + tag;
+                PackSecurity.validateItemOrTagId(normalizedTag, true);
+                result.add(new MaterialRequirement(normalizedTag, count));
+            }
+        }
+        if (strictPack && result.isEmpty()) {
+            throw new IllegalArgumentException("MANIFEST_INVALID: " + section + ".materials must not be empty");
         }
         return result;
+    }
+
+    private static RepairReadResult readRepair(JsonObject root, int schema, boolean strictPack,
+                                               String sourceLabel, Logger logger) {
+        List<MaterialRequirement> materials = readMaterials(root, "repair", schema >= 3,
+                strictPack, sourceLabel, logger);
+        float healthPerBatch = 0f;
+        if (root.has("repair") && root.get("repair").isJsonObject()) {
+            JsonObject repair = root.getAsJsonObject("repair");
+            healthPerBatch = optFloat(repair, "health_per_batch", 0f);
+            if (schema >= 3 && strictPack && healthPerBatch <= 0f) {
+                throw new IllegalArgumentException("REPAIR_INVALID: health_per_batch is required");
+            }
+            if (healthPerBatch <= 0f) {
+                logger.warn("event=vehicle.deprecated_field source={} field=repair.health_per_batch", sourceLabel);
+            }
+        } else if (strictPack) {
+            throw new IllegalArgumentException("MANIFEST_INVALID: missing required pack section: repair");
+        }
+        return new RepairReadResult(materials, healthPerBatch);
+    }
+
+    private record RepairReadResult(List<MaterialRequirement> materials, float healthPerBatch) {
+    }
+
+    private static FuelReadResult readFuel(JsonObject root, boolean v3, boolean strictPack,
+                                           String sourceLabel, Logger logger) {
+        boolean enabled = true;
+        float capacity = 100f;
+        float consumption = 1.5f;
+        List<FuelEntry> entries = new ArrayList<>();
+        List<String> accepted = new ArrayList<>();
+        boolean hasSection = root.has("fuel_system") && root.get("fuel_system").isJsonObject();
+        if (hasSection) {
+            JsonObject fuel = root.getAsJsonObject("fuel_system");
+            enabled = optBool(fuel, "enabled", true);
+            capacity = optFloat(fuel, "capacity", 100f);
+            consumption = optFloat(fuel, "consumption", 1.5f);
+            if (enabled && v3) {
+                if (!fuel.has("capacity") || !fuel.has("consumption") || !fuel.has("accepted")) {
+                    throw new IllegalArgumentException("FUEL_SYSTEM_INCOMPLETE");
+                }
+            }
+            if (fuel.has("accepted") && !fuel.get("accepted").isJsonNull()) {
+                JsonElement acceptedElement = fuel.get("accepted");
+                if (acceptedElement.isJsonPrimitive()) {
+                    String value = acceptedElement.getAsString().trim();
+                    if (!value.isEmpty()) {
+                        if (FuelEntry.VANILLA_FURNACE_FUEL_PRESET.equalsIgnoreCase(value)) {
+                            accepted.add(FuelEntry.VANILLA_FURNACE_FUEL_PRESET);
+                        } else {
+                            PackSecurity.validateItemOrTagId(value, value.startsWith("#"));
+                            entries.add(new FuelEntry(value, 1, 0f));
+                            accepted.add(value);
+                        }
+                    }
+                } else if (acceptedElement.isJsonArray()) {
+                    for (JsonElement element : acceptedElement.getAsJsonArray()) {
+                        readFuelEntry(element, v3, entries, accepted);
+                    }
+                }
+            }
+            if (enabled && strictPack && accepted.isEmpty()) {
+                throw new IllegalArgumentException("FUEL_SYSTEM_INCOMPLETE: accepted must not be empty");
+            }
+        } else if (strictPack) {
+            throw new IllegalArgumentException("MANIFEST_INVALID: missing required pack section: fuel_system");
+        }
+        if (!Float.isFinite(capacity) || capacity <= 0f) {
+            capacity = 100f;
+        }
+        if (!Float.isFinite(consumption) || consumption < 0f) {
+            consumption = 1.5f;
+        }
+        if (accepted.isEmpty()) {
+            if (v3) {
+                accepted.add(FuelEntry.VANILLA_FURNACE_FUEL_PRESET);
+            } else {
+                logger.warn("event=vehicle.deprecated_field source={} field=fuel_system.accepted "
+                        + "(legacy default coal/charcoal)", sourceLabel);
+                entries.add(new FuelEntry("minecraft:coal", 1, 80.0f));
+                entries.add(new FuelEntry("minecraft:charcoal", 1, 80.0f));
+                accepted.add("minecraft:coal");
+                accepted.add("minecraft:charcoal");
+            }
+        }
+        return new FuelReadResult(enabled, capacity, consumption, entries, accepted);
+    }
+
+    private static void readFuelEntry(JsonElement element, boolean v3, List<FuelEntry> entries,
+                                      List<String> accepted) {
+        if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+            String value = element.getAsString().trim();
+            if (value.isEmpty()) {
+                return;
+            }
+            if (FuelEntry.VANILLA_FURNACE_FUEL_PRESET.equalsIgnoreCase(value)) {
+                accepted.add(FuelEntry.VANILLA_FURNACE_FUEL_PRESET);
+                return;
+            }
+            PackSecurity.validateItemOrTagId(value, value.startsWith("#"));
+            entries.add(new FuelEntry(value, 1, 0f));
+            accepted.add(value);
+            return;
+        }
+        JsonObject object = requireObject(element, "fuel_system.accepted[]");
+        String item = optString(object, "item", "");
+        String tag = optString(object, "tag", "");
+        if (!item.isEmpty() && !tag.isEmpty()) {
+            throw new IllegalArgumentException("FUEL_INVALID: exactly one of item/tag is allowed");
+        }
+        if (item.isEmpty() && tag.isEmpty()) {
+            throw new IllegalArgumentException("FUEL_INVALID: one of item/tag is required");
+        }
+        int count = optInt(object, "count", 1);
+        if (count < 1) {
+            throw new IllegalArgumentException("FUEL_INVALID: count must be >= 1");
+        }
+        float fuelValue = optFloat(object, "fuel_value", 0f);
+        if (!Float.isFinite(fuelValue) || fuelValue < 0f) {
+            throw new IllegalArgumentException("FUEL_INVALID: fuel_value must be >= 0");
+        }
+        String value = !item.isEmpty() ? item : (tag.startsWith("#") ? tag : "#" + tag);
+        PackSecurity.validateItemOrTagId(value, value.startsWith("#"));
+        entries.add(new FuelEntry(value, count, fuelValue));
+        accepted.add(value);
+    }
+
+    private record FuelReadResult(boolean enabled, float capacity, float consumption,
+                                  List<FuelEntry> entries, List<String> acceptedFuels) {
+    }
+
+    private static void validateCompatibilityArrays(JsonObject root, String sourceLabel, Logger logger) {
+        validateCompatibilityArray(root, "trails", 16, sourceLabel, logger);
+        validateCompatibilityArray(root, "inventorySlots", 64, sourceLabel, logger);
+        validateCompatibilityArray(root, "weaponMounts", 64, sourceLabel, logger);
+        validateCompatibilityArray(root, "upgrades", 32, sourceLabel, logger);
+    }
+
+    private static void validateCompatibilityArray(JsonObject root, String field, int maxEntries,
+                                                   String sourceLabel, Logger logger) {
+        if (!root.has(field)) {
+            return;
+        }
+        JsonElement value = root.get(field);
+        if (!value.isJsonArray()) {
+            logger.warn("event=vehicle.compat_field_invalid source={} field={}", sourceLabel, field);
+            return;
+        }
+        int size = value.getAsJsonArray().size();
+        if (size > maxEntries) {
+            logger.warn("event=vehicle.compat_field_limit source={} field={} size={} max={}",
+                    sourceLabel, field, size, maxEntries);
+        }
+    }
+
+    private static void validateAnimationVariables(JsonObject root, boolean v3) {
+        if (!root.has("animation") || !root.get("animation").isJsonObject()) {
+            return;
+        }
+        JsonObject animation = root.getAsJsonObject("animation");
+        if (!animation.has("variables") || !animation.get("variables").isJsonObject()) {
+            return;
+        }
+        JsonObject variables = animation.getAsJsonObject("variables");
+        for (Map.Entry<String, JsonElement> entry : variables.entrySet()) {
+            if (!KNOWN_ANIMATION_VARIABLES.contains(entry.getKey())) {
+                if (v3) {
+                    throw new IllegalArgumentException("UNKNOWN_ANIMATION_VARIABLE: " + entry.getKey());
+                }
+                continue;
+            }
+            if (!entry.getValue().isJsonPrimitive()
+                    || !((JsonPrimitive) entry.getValue()).isNumber()
+                    || !Float.isFinite(entry.getValue().getAsFloat())) {
+                throw new IllegalArgumentException("ANIMATION_VARIABLE_INVALID: " + entry.getKey());
+            }
+        }
+    }
+
+    private static void rejectSchedulingFields(JsonObject section, String name, String sourceLabel) {
+        if (section.has("time_seconds") || section.has("queue_size")) {
+            throw new IllegalArgumentException("DEPRECATED_SCHEDULING_FIELD: " + name);
+        }
+    }
+
+    private static void warnSchedulingFields(JsonObject section, String name, String sourceLabel,
+                                             Logger logger) {
+        for (String field : new String[] {"time_seconds", "queue_size", "instant"}) {
+            if (section.has(field)) {
+                logger.warn("event=vehicle.deprecated_field source={} field={}.{}", sourceLabel, name, field);
+            }
+        }
+    }
+
+    private static void logDeprecated(String sourceLabel, String field, Logger logger) {
+        logger.warn("event=vehicle.deprecated_field source={} field={}", sourceLabel, field);
+    }
+
+    private static float clampFloat(float value, float minimum, float maximum, float fallback) {
+        if (!Float.isFinite(value)) {
+            return fallback;
+        }
+        return Math.max(minimum, Math.min(maximum, value));
     }
 
     private static String requireString(JsonObject obj, String key) {
@@ -345,6 +958,35 @@ public final class DefinitionLoader {
             throw new IllegalArgumentException("missing required field: " + key);
         }
         return obj.get(key).getAsString();
+    }
+
+    private static JsonObject requireObject(JsonElement element, String what) {
+        if (element == null || !element.isJsonObject()) {
+            throw new IllegalArgumentException("JSON_TYPE_INVALID: " + what + " must be an object");
+        }
+        return element.getAsJsonObject();
+    }
+
+    private static JsonObject requireObject(JsonObject obj, String key, String what) {
+        JsonElement element = obj.get(key);
+        return requireObject(element, what);
+    }
+
+    private static Number number(JsonElement element, String what) {
+        if (element == null || !element.isJsonPrimitive()
+                || !((JsonPrimitive) element).isNumber()) {
+            throw new IllegalArgumentException("JSON_TYPE_INVALID: " + what + " must be a number");
+        }
+        return element.getAsNumber();
+    }
+
+    private static float numberAt(JsonArray array, int index, float fallback) {
+        if (index >= array.size()) {
+            return fallback;
+        }
+        JsonElement element = array.get(index);
+        return element.isJsonPrimitive() && ((JsonPrimitive) element).isNumber()
+                ? element.getAsFloat() : fallback;
     }
 
     private static String optString(JsonObject obj, String key, String fallback) {
@@ -357,5 +999,30 @@ public final class DefinitionLoader {
 
     private static float optFloat(JsonObject obj, String key, float fallback) {
         return obj.has(key) && !obj.get(key).isJsonNull() ? obj.get(key).getAsFloat() : fallback;
+    }
+
+    private static boolean optBool(JsonObject obj, String key, boolean fallback) {
+        return obj.has(key) && !obj.get(key).isJsonNull() ? obj.get(key).getAsBoolean() : fallback;
+    }
+
+    private static final class UnknownKeys {
+        private final Set<String> keys = new LinkedHashSet<>();
+
+        private void add(String key) {
+            keys.add(key);
+        }
+
+        private void flush(String sourceLabel, Logger logger) {
+            int reported = 0;
+            for (String key : keys) {
+                if (reported >= 16) {
+                    logger.warn("event=vehicle.unknown_field source={} suppressed={}",
+                            sourceLabel, keys.size() - 16);
+                    return;
+                }
+                logger.warn("event=vehicle.unknown_field source={} field={}", sourceLabel, key);
+                reported++;
+            }
+        }
     }
 }

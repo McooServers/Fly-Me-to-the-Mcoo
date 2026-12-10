@@ -29,6 +29,8 @@ public final class VehicleStore extends SavedData {
 
     private static final String KEY_INSTANCES = "instances";
     private static final String KEY_PROFILES = "profiles";
+    private static final String KEY_SCHEMA_VERSION = "schema_version";
+    private static final int SCHEMA_VERSION = 3;
 
     private final Map<UUID, VehicleInstance> instances = new LinkedHashMap<>();
     private final Map<UUID, PlayerProfile> profiles = new LinkedHashMap<>();
@@ -108,6 +110,7 @@ public final class VehicleStore extends SavedData {
 
     private CompoundTag toTag() {
         CompoundTag root = new CompoundTag();
+        root.putInt(KEY_SCHEMA_VERSION, SCHEMA_VERSION);
         ListTag instanceList = new ListTag();
         for (VehicleInstance instance : instances.values()) {
             instanceList.add(instanceList.size(), instanceToTag(instance));
@@ -186,6 +189,11 @@ public final class VehicleStore extends SavedData {
             unlocked.add(unlocked.size(), StringTag.valueOf(id));
         }
         tag.put("unlocked", unlocked);
+        ListTag favorites = new ListTag();
+        for (String id : profile.favorites()) {
+            favorites.add(favorites.size(), StringTag.valueOf(id));
+        }
+        tag.put("favorites", favorites);
         ListTag crafts = new ListTag();
         profile.craftSlots().forEach((definitionId, slot) -> {
             CompoundTag craftTag = new CompoundTag();
@@ -215,6 +223,10 @@ public final class VehicleStore extends SavedData {
         ListTag unlocked = tag.getListOrEmpty("unlocked");
         for (int i = 0; i < unlocked.size(); i++) {
             profile.unlock(unlocked.getStringOr(i, ""));
+        }
+        ListTag favorites = tag.getListOrEmpty("favorites");
+        for (int i = 0; i < favorites.size(); i++) {
+            profile.setFavorite(favorites.getStringOr(i, ""), true);
         }
         ListTag crafts = tag.getListOrEmpty("craft");
         for (int i = 0; i < crafts.size(); i++) {

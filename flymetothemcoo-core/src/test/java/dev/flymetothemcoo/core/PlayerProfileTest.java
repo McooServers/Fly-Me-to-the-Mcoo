@@ -26,4 +26,20 @@ class PlayerProfileTest {
         profile.clearCraftSlot("flymetothemcoo:bamboo_hopper");
         assertTrue(profile.submitted("flymetothemcoo:bamboo_hopper").isEmpty());
     }
+
+    @Test
+    void favoritesToggleAndAreClearedWithDefinition() {
+        PlayerProfile profile = new PlayerProfile(UUID.randomUUID());
+        assertFalse(profile.isFavorite("example:sky_hopper"));
+        assertTrue(profile.toggleFavorite("example:sky_hopper"));
+        assertTrue(profile.isFavorite("example:sky_hopper"));
+        assertFalse(profile.toggleFavorite("example:sky_hopper"));
+        assertFalse(profile.isFavorite("example:sky_hopper"));
+
+        profile.setFavorite("example:sky_hopper", true);
+        profile.unlock("example:sky_hopper");
+        assertTrue(profile.removeDefinition("example:sky_hopper"));
+        assertFalse(profile.isFavorite("example:sky_hopper"));
+        assertFalse(profile.isUnlocked("example:sky_hopper"));
+    }
 }

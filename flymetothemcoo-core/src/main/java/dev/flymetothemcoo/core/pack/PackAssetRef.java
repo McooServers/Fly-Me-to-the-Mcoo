@@ -12,12 +12,13 @@ public record PackAssetRef(
 
     public static final String KIND_MODEL = "model";
     public static final String KIND_TEXTURE = "texture";
+    public static final String KIND_LANG = "lang";
 
     public PackAssetRef {
         if (definitionId == null || definitionId.isBlank()) {
             throw new IllegalArgumentException("definitionId must not be blank");
         }
-        if (!KIND_MODEL.equals(kind) && !KIND_TEXTURE.equals(kind)) {
+        if (!KIND_MODEL.equals(kind) && !KIND_TEXTURE.equals(kind) && !KIND_LANG.equals(kind)) {
             throw new IllegalArgumentException("Unsupported asset kind: " + kind);
         }
         fileName = PackSecurity.sanitizeFileName(fileName);

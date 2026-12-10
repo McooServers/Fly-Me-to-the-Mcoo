@@ -1,12 +1,22 @@
 package dev.flymetothemcoo.core;
 
+import dev.flymetothemcoo.core.ia.AfterburnerConfig;
 import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
+import dev.flymetothemcoo.core.ia.FlightSimulatorConfig;
+import dev.flymetothemcoo.core.ia.FuelEntry;
+import dev.flymetothemcoo.core.ia.ModelConfig;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Pure-Java vehicle definition synced from configuration/packs.
+ *
+ * <p>The first 26 components are the PoC-compatible surface. Schema v3 additions are appended at
+ * the end so existing callers keep compiling and existing behavior stays unchanged.
  */
 public record VehicleDefinition(
         String id,
@@ -34,7 +44,26 @@ public record VehicleDefinition(
         SeatCameraConfig seatCamera,
         String author,
         String license,
-        List<String> acceptedFuels) {
+        List<String> acceptedFuels,
+        String packId,
+        String description,
+        Map<String, String> performanceSummary,
+        String flightProfile,
+        AfterburnerConfig afterburner,
+        FlightSimulatorConfig flightSimulator,
+        ModelConfig model,
+        List<FuelEntry> fuelItems,
+        Map<String, Map<String, String>> lang,
+        float repairHealthPerBatch) {
+
+    public static final String FLIGHT_PROFILE_AIRPLANE = "AIRPLANE";
+    public static final String FLIGHT_PROFILE_ROTORCRAFT = "ROTORCRAFT";
+    public static final String FLIGHT_PROFILE_AIRSHIP = "AIRSHIP";
+    public static final String FLIGHT_PROFILE_QUADCOPTER = "QUADCOPTER";
+    public static final String FLIGHT_PROFILE_GROUND_BASIC = "GROUND_BASIC";
+    public static final List<String> AIR_FLIGHT_PROFILES = List.of(
+            FLIGHT_PROFILE_AIRPLANE, FLIGHT_PROFILE_ROTORCRAFT,
+            FLIGHT_PROFILE_AIRSHIP, FLIGHT_PROFILE_QUADCOPTER);
 
     public VehicleDefinition(
             String id,
@@ -63,14 +92,49 @@ public record VehicleDefinition(
         this(id, type, displayName, modelFile, textureFile, iaProperties, fuelEnabled, fuelCapacity,
                 fuelConsumption, researchLevels, craftMaterials, repairMaterials, maxHealth, minDurability,
                 maxAltitudeY, maxOwned, destroyConfirmSeconds, proxyEntity, proxyBaby, glowColor,
-                hitbox, boundingBoxes, seatCamera, "", "", List.of("vanilla_furnace_fuel"));
+                hitbox, boundingBoxes, seatCamera, "", "", List.of("vanilla_furnace_fuel"),
+                "", "", Map.of(), "", AfterburnerConfig.DISABLED, null, null, List.of(), Map.of(), 0f);
+    }
+
+    public VehicleDefinition(
+            String id,
+            VehicleType type,
+            String displayName,
+            String modelFile,
+            String textureFile,
+            VehicleProperties iaProperties,
+            boolean fuelEnabled,
+            float fuelCapacity,
+            float fuelConsumption,
+            int researchLevels,
+            List<MaterialRequirement> craftMaterials,
+            List<MaterialRequirement> repairMaterials,
+            float maxHealth,
+            float minDurability,
+            double maxAltitudeY,
+            int maxOwned,
+            int destroyConfirmSeconds,
+            String proxyEntity,
+            boolean proxyBaby,
+            String glowColor,
+            BoundingBoxDescriptor.UnifiedHitbox hitbox,
+            List<BoundingBoxDescriptor> boundingBoxes,
+            SeatCameraConfig seatCamera,
+            String author,
+            String license,
+            List<String> acceptedFuels) {
+        this(id, type, displayName, modelFile, textureFile, iaProperties, fuelEnabled, fuelCapacity,
+                fuelConsumption, researchLevels, craftMaterials, repairMaterials, maxHealth, minDurability,
+                maxAltitudeY, maxOwned, destroyConfirmSeconds, proxyEntity, proxyBaby, glowColor,
+                hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels,
+                "", "", Map.of(), "", AfterburnerConfig.DISABLED, null, null, List.of(), Map.of(), 0f);
     }
 
     public VehicleDefinition {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("vehicle definition id must not be blank");
         }
-        iaProperties = iaProperties == null ? VehicleProperties.bambooHopperDefaults() : iaProperties;
+        iaProperties = iaProperties == null ? new VehicleProperties(Map.of()) : iaProperties;
         craftMaterials = craftMaterials == null ? List.of() : List.copyOf(craftMaterials);
         repairMaterials = repairMaterials == null ? List.of() : List.copyOf(repairMaterials);
         boundingBoxes = boundingBoxes == null ? List.of() : List.copyOf(boundingBoxes);
@@ -80,24 +144,88 @@ public record VehicleDefinition(
         fuelConsumption = Math.max(0f, fuelConsumption);
         maxHealth = maxHealth <= 0f ? 100f : maxHealth;
         minDurability = Math.max(0f, minDurability);
-        maxAltitudeY = Double.isFinite(maxAltitudeY) ? maxAltitudeY : 256.0;
+        if (Double.isFinite(maxAltitudeY)) {
+            maxAltitudeY = Math.max(-64.0, Math.min(2048.0, maxAltitudeY));
+        } else {
+            maxAltitudeY = 256.0;
+        }
         destroyConfirmSeconds = destroyConfirmSeconds <= 0 ? 10 : destroyConfirmSeconds;
         maxOwned = maxOwned <= 0 ? 1 : maxOwned;
+        proxyEntity = proxyEntity == null || proxyEntity.isBlank()
+                ? (type == VehicleType.AIR ? "minecraft:happy_ghast" : "minecraft:minecart")
+                : proxyEntity;
+        glowColor = glowColor == null || glowColor.isBlank()
+                ? (type == VehicleType.AIR ? "red" : "yellow")
+                : glowColor;
         hitbox = hitbox == null
                 ? BoundingBoxDescriptor.computeUnified(boundingBoxes, 0f, 0f,
                         type == VehicleType.AIR ? 1.75f : 1.2f, type == VehicleType.AIR ? 0.85f : 0.9f)
                 : hitbox;
         seatCamera = seatCamera == null
-                ? (type == VehicleType.AIR ? SeatCameraConfig.bambooHopperDefault() : SeatCameraConfig.groundDefault())
+                ? (type == VehicleType.AIR ? SeatCameraConfig.airDefault() : SeatCameraConfig.groundDefault())
                 : seatCamera;
         author = author == null ? "" : author;
         license = license == null ? "" : license;
-        acceptedFuels = (acceptedFuels == null || acceptedFuels.isEmpty())
-                ? List.of("vanilla_furnace_fuel")
-                : List.copyOf(acceptedFuels);
+        packId = packId == null || packId.isBlank() ? derivePackId(id) : packId;
+        description = description == null ? "" : description;
+        performanceSummary = performanceSummary == null
+                ? Map.of() : Map.copyOf(new LinkedHashMap<>(performanceSummary));
+        flightProfile = flightProfile == null || flightProfile.isBlank()
+                ? (type == VehicleType.AIR ? FLIGHT_PROFILE_AIRPLANE : FLIGHT_PROFILE_GROUND_BASIC)
+                : flightProfile;
+        afterburner = afterburner == null ? AfterburnerConfig.DISABLED : afterburner;
+        flightSimulator = flightSimulator == null
+                ? (type == VehicleType.AIR ? FlightSimulatorConfig.AIR_DEFAULT : FlightSimulatorConfig.DISABLED)
+                : flightSimulator;
+        model = model == null ? ModelConfig.legacy(modelFile, textureFile) : model;
+        if ((modelFile == null || modelFile.isBlank()) && !model.file().isBlank()) {
+            modelFile = model.file();
+        }
+        if ((textureFile == null || textureFile.isBlank()) && !model.textures().isEmpty()) {
+            textureFile = model.textures().get(0).file();
+        }
+        List<FuelEntry> normalizedFuels = new ArrayList<>();
+        if (fuelItems != null) {
+            normalizedFuels.addAll(fuelItems);
+        }
+        fuelItems = List.copyOf(normalizedFuels);
+        List<String> normalizedAccepted = new ArrayList<>();
+        if (acceptedFuels != null) {
+            normalizedAccepted.addAll(acceptedFuels);
+        }
+        if (normalizedAccepted.isEmpty()) {
+            if (fuelItems.isEmpty()) {
+                normalizedAccepted.add(FuelEntry.VANILLA_FURNACE_FUEL_PRESET);
+            } else {
+                for (FuelEntry entry : fuelItems) {
+                    normalizedAccepted.add(entry.item());
+                }
+            }
+        }
+        acceptedFuels = List.copyOf(normalizedAccepted);
+        lang = lang == null ? Map.of() : deepCopyLang(lang);
+        repairHealthPerBatch = Float.isFinite(repairHealthPerBatch) && repairHealthPerBatch > 0f
+                ? repairHealthPerBatch
+                : maxHealth;
     }
 
     public float researchCost() {
         return researchLevels;
+    }
+
+    public boolean isGround() {
+        return type == VehicleType.GROUND;
+    }
+
+    private static String derivePackId(String definitionId) {
+        int colon = definitionId.indexOf(':');
+        return colon > 0 ? definitionId.substring(0, colon) : "";
+    }
+
+    private static Map<String, Map<String, String>> deepCopyLang(Map<String, Map<String, String>> source) {
+        Map<String, Map<String, String>> copy = new LinkedHashMap<>();
+        source.forEach((locale, entries) ->
+                copy.put(locale, entries == null ? Map.of() : Map.copyOf(new LinkedHashMap<>(entries))));
+        return Map.copyOf(copy);
     }
 }

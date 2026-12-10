@@ -51,4 +51,22 @@ class VehicleStoreTest {
         assertTrue(restoredProfile.isUnlocked("flymetothemcoo:bamboo_hopper"));
         assertEquals(10, restoredProfile.submittedCount("flymetothemcoo:bamboo_hopper", "minecraft:bamboo"));
     }
+
+    @Test
+    void favoriteDefinitionsSurviveRoundTrip() {
+        UUID owner = UUID.randomUUID();
+        VehicleStore store = new VehicleStore();
+        PlayerProfile profile = store.profile(owner);
+        profile.setFavorite("example:sky_hopper", true);
+        profile.setFavorite("example:ground_buggy", true);
+
+        Tag savedTag = VehicleStore.CODEC.encodeStart(NbtOps.INSTANCE, store).getOrThrow();
+        VehicleStore loaded = VehicleStore.CODEC.parse(NbtOps.INSTANCE, savedTag).getOrThrow();
+
+        PlayerProfile restored = loaded.profileIfPresent(owner);
+        assertNotNull(restored);
+        assertTrue(restored.isFavorite("example:sky_hopper"));
+        assertTrue(restored.isFavorite("example:ground_buggy"));
+        assertEquals(2, restored.favorites().size());
+    }
 }

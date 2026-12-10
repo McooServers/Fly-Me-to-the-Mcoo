@@ -4,12 +4,19 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.flymetothemcoo.adapter262.definition.DefinitionLoader.PackManifestInfo;
 import dev.flymetothemcoo.adapter262.definition.LoadedPack.PackAssetData;
+import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.VehicleDefinition;
+import dev.flymetothemcoo.core.VehicleType;
+import dev.flymetothemcoo.core.ia.ModelConfig;
 import dev.flymetothemcoo.core.pack.JsoncStripper;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
+import dev.flymetothemcoo.core.pack.PackManifest;
+import dev.flymetothemcoo.core.pack.PackModelValidator;
 import dev.flymetothemcoo.core.pack.PackReloadPlanner.EntryResult;
 import dev.flymetothemcoo.core.pack.PackSecurity;
+import dev.flymetothemcoo.core.pack.StrictJson;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -28,59 +35,107 @@ import java.util.zip.ZipInputStream;
 import org.slf4j.Logger;
 
 /**
- * Loads a 1-pack-1-vehicle {@code .zip} archive with path-traversal/size/PNG safety checks, JSONC
- * stripping, strict manifest validation, and SHA-256 hashing of {@code .bbmodel} and external
- * {@code .png} textures.
+ * Loads a 1-pack-1-vehicle {@code .zip} archive with manifest/schema v3 validation, zip-bomb,
+ * symlink, executable and path safety checks, JSONC stripping, model/PNG validation, and SHA-256
+ * hashing of {@code .bbmodel}, external {@code .png}, and {@code lang/*.json} assets.
  */
 public final class PackZipLoader {
+    private static final Set<String> KNOWN_MANIFEST_FIELDS = Set.of(
+            "pack_format", "pack_id", "version", "name", "author", "license", "vehicle_type",
+            "entry", "minecraft_version", "min_platform_version", "description", "homepage",
+            "credits");
+
     private PackZipLoader() {
     }
 
     public static EntryResult<LoadedPack> loadZip(Path zipPath, Logger logger) {
-        String sourceKey = "zip:" + zipPath.getFileName().toString();
+        String archiveName = zipPath.getFileName().toString();
+        String sourceKey = "zip:" + archiveName;
         try {
+            PackSecurity.validateArchiveFileName(archiveName);
             if (Files.isSymbolicLink(zipPath)) {
-                return EntryResult.failure(sourceKey, "Symbolic link pack archive rejected");
+                return EntryResult.failure(sourceKey,
+                        "event=pack.reject reason=unsafe_archive detail=symbolic_link_archive archive=" + archiveName);
             }
             if (!Files.isRegularFile(zipPath)) {
-                return EntryResult.failure(sourceKey, "Not a regular file");
-            }
-            long zipSize = Files.size(zipPath);
-            if (zipSize <= 0 || zipSize > PackSecurity.MAX_ZIP_BYTES) {
                 return EntryResult.failure(sourceKey,
-                        "Pack archive size out of bounds (" + zipSize + " bytes)");
+                        "event=pack.reject reason=unsafe_archive detail=not_regular_file archive=" + archiveName);
             }
-
+            PackSecurity.inspectZipArchive(zipPath);
             Map<String, byte[]> entries = readZipEntriesSafely(zipPath);
-            byte[] manifestBytes = entries.get("vehicle.jsonc");
-            String manifestName = "vehicle.jsonc";
-            if (manifestBytes == null) {
-                manifestBytes = entries.get("vehicle.json");
-                manifestName = "vehicle.json";
+
+            ManifestReadResult manifestResult = readManifest(entries, archiveName, logger);
+            String entryName = resolveEntryName(manifestResult, entries, archiveName, logger);
+            byte[] vehicleBytes = entries.get(entryName);
+            if (vehicleBytes == null || vehicleBytes.length == 0) {
+                return EntryResult.failure(sourceKey,
+                        "event=pack.reject reason=missing_entry archive=" + archiveName
+                                + " entry=" + entryName);
             }
-            if (manifestBytes == null) {
-                return EntryResult.failure(sourceKey, "Missing vehicle.jsonc / vehicle.json in zip root");
+            if (vehicleBytes.length > PackSecurity.MAX_VEHICLE_BYTES) {
+                return EntryResult.failure(sourceKey,
+                        "event=pack.reject reason=pack_file_too_large archive=" + archiveName
+                                + " entry=" + entryName);
             }
 
-            String stripped = JsoncStripper.strip(new String(manifestBytes, StandardCharsets.UTF_8));
+            String stripped = JsoncStripper.strip(new String(vehicleBytes, StandardCharsets.UTF_8));
+            StrictJson.parse(stripped, PackSecurity.MAX_VEHICLE_JSON_DEPTH);
             JsonObject root = JsonParser.parseString(stripped).getAsJsonObject();
-            VehicleDefinition definition = DefinitionLoader.parseJsonObject(
-                    root, sourceKey + "!" + manifestName, true, logger);
-            if (definition == null) {
-                return EntryResult.failure(sourceKey, "Schema version newer than supported");
+
+            LangReadResult lang;
+            try {
+                lang = readLang(entries);
+            } catch (RuntimeException exception) {
+                return EntryResult.failure(sourceKey,
+                        "event=pack.reject reason=invalid_lang archive=" + archiveName
+                                + " detail=" + safeMessage(exception));
             }
 
-            String modelFile = PackSecurity.sanitizeFileName(definition.modelFile());
-            byte[] modelBytes = findEntryBytes(entries, modelFile,
-                    "objects/" + modelFile,
-                    "assets/flymetothemcoo/objects/" + modelFile);
-            if (modelBytes == null || modelBytes.length == 0) {
-                return EntryResult.failure(sourceKey, "Missing model file in zip: " + modelFile);
+            PackManifestInfo manifestInfo = manifestResult.info();
+            VehicleDefinition definition = DefinitionLoader.parsePackDefinition(
+                    root, sourceKey + "!" + entryName, manifestInfo, lang.lang(), logger);
+
+            VehicleType manifestType = manifestResult.manifest() == null
+                    ? null : manifestResult.manifest().vehicleType();
+            if (manifestType != null && manifestType != definition.type()) {
+                return EntryResult.failure(sourceKey,
+                        "event=pack.reject reason=vehicle_type_mismatch archive=" + archiveName
+                                + " manifest=" + manifestType + " definition=" + definition.type());
             }
 
-            JsonObject bbJson = JsonParser.parseString(new String(modelBytes, StandardCharsets.UTF_8))
-                    .getAsJsonObject();
             List<PackAssetData> assets = new ArrayList<>();
+            String modelFile = definition.modelFile();
+            if (modelFile == null || modelFile.isBlank()) {
+                return EntryResult.failure(sourceKey,
+                        "event=pack.reject reason=model_missing archive=" + archiveName);
+            }
+            byte[] modelBytes = findEntryBytes(entries,
+                    "models/" + modelFile,
+                    "objects/" + modelFile,
+                    "assets/flymetothemcoo/objects/" + modelFile,
+                    modelFile);
+            if (modelBytes == null || modelBytes.length == 0) {
+                return EntryResult.failure(sourceKey,
+                        "event=pack.reject reason=model_missing archive=" + archiveName
+                                + " file=" + modelFile);
+            }
+            if (modelBytes.length > PackSecurity.MAX_BBMODEL_BYTES) {
+                return EntryResult.failure(sourceKey,
+                        "event=pack.reject reason=model_too_large archive=" + archiveName
+                                + " file=" + modelFile);
+            }
+            String modelJson = new String(modelBytes, StandardCharsets.UTF_8);
+            PackModelValidator.Result modelResult;
+            try {
+                modelResult = PackModelValidator.validate(modelJson);
+            } catch (RuntimeException exception) {
+                return EntryResult.failure(sourceKey, "event=model.reject archive=" + archiveName
+                        + " file=" + modelFile + " reason=" + safeMessage(exception));
+            }
+            for (String warning : modelResult.warnings()) {
+                logger.warn("event=model.compat archive={} file={} detail={}", archiveName, modelFile, warning);
+            }
+            JsonObject bbJson = JsonParser.parseString(modelJson).getAsJsonObject();
             assets.add(new PackAssetData(
                     new PackAssetRef(definition.id(), PackAssetRef.KIND_MODEL, modelFile,
                             PackSecurity.sha256Hex(modelBytes), modelBytes.length),
@@ -88,28 +143,192 @@ public final class PackZipLoader {
 
             Set<String> requiredTextures = collectExternalTextures(definition, bbJson);
             for (String texRef : requiredTextures) {
-                String texLeaf = PackSecurity.sanitizeFileName(texRef);
+                String texLeaf;
+                try {
+                    texLeaf = PackSecurity.sanitizeFlatFileName(texRef);
+                } catch (IllegalArgumentException exception) {
+                    return EntryResult.failure(sourceKey,
+                            "event=pack.reject reason=texture_invalid archive=" + archiveName
+                                    + " file=" + texRef);
+                }
                 byte[] texBytes = findEntryBytes(entries,
                         "textures/" + texLeaf,
                         "textures/entity/" + texLeaf,
                         texLeaf,
                         "assets/flymetothemcoo/textures/entity/" + texLeaf);
                 if (texBytes == null || texBytes.length == 0) {
-                    return EntryResult.failure(sourceKey, "Missing external texture PNG in zip: " + texRef);
+                    return EntryResult.failure(sourceKey,
+                            "event=pack.reject reason=texture_missing archive=" + archiveName
+                                    + " file=" + texRef);
                 }
-                PackSecurity.validatePngHeader(texBytes, PackSecurity.MAX_TEXTURE_DIMENSION);
+                try {
+                    PackSecurity.validatePngHeader(texBytes, PackSecurity.MAX_TEXTURE_DIMENSION);
+                } catch (RuntimeException exception) {
+                    return EntryResult.failure(sourceKey,
+                            "event=pack.reject reason=texture_invalid archive=" + archiveName
+                                    + " file=" + texRef + " detail=" + safeMessage(exception));
+                }
                 assets.add(new PackAssetData(
                         new PackAssetRef(definition.id(), PackAssetRef.KIND_TEXTURE, texLeaf,
                                 PackSecurity.sha256Hex(texBytes), texBytes.length),
                         texBytes));
             }
+            assets.addAll(buildLangAssets(definition.id(), lang));
 
+            logger.info("event=pack.load archive={} id={} type={} pack_format={} entries={} assets={}",
+                    archiveName, definition.id(), definition.type(),
+                    manifestResult.manifest() == null ? 0 : manifestResult.manifest().packFormat(),
+                    entries.size(), assets.size());
             return EntryResult.success(sourceKey, definition.id(),
-                    new LoadedPack(sourceKey, definition, assets));
+                    new LoadedPack(sourceKey, manifestResult.manifest(), definition, assets));
+        } catch (IllegalArgumentException exception) {
+            return EntryResult.failure(sourceKey, "event=pack.reject archive=" + archiveName
+                    + " reason=" + safeMessage(exception));
         } catch (Exception exception) {
-            return EntryResult.failure(sourceKey, exception.getMessage() == null
-                    ? exception.toString() : exception.getMessage());
+            return EntryResult.failure(sourceKey, "event=pack.reject archive=" + archiveName
+                    + " reason=" + safeMessage(exception));
         }
+    }
+
+    private record ManifestReadResult(PackManifest manifest, PackManifestInfo info) {
+    }
+
+    private record LangReadResult(Map<String, Map<String, String>> lang, List<LangAssetBytes> files) {
+    }
+
+    private record LangAssetBytes(String locale, String fileName, byte[] bytes) {
+    }
+
+    private static ManifestReadResult readManifest(Map<String, byte[]> entries, String archiveName,
+                                                   Logger logger) {
+        byte[] jsonBytes = entries.get("manifest.json");
+        byte[] jsoncBytes = entries.get("manifest.jsonc");
+        if (jsonBytes != null && jsoncBytes != null) {
+            throw new IllegalArgumentException("AMBIGUOUS_MANIFEST: both manifest.json and manifest.jsonc exist");
+        }
+        if (jsonBytes == null && jsoncBytes == null) {
+            logger.warn("event=pack.legacy archive={} pack_format=0", archiveName);
+            return new ManifestReadResult(null, new PackManifestInfo(true, null, null, "", ""));
+        }
+        byte[] bytes = jsonBytes != null ? jsonBytes : jsoncBytes;
+        String stripped = JsoncStripper.strip(new String(bytes, StandardCharsets.UTF_8));
+        StrictJson.parse(stripped, PackSecurity.MAX_MANIFEST_JSON_DEPTH);
+        JsonObject root = JsonParser.parseString(stripped).getAsJsonObject();
+        for (String key : root.keySet()) {
+            if (!KNOWN_MANIFEST_FIELDS.contains(key)) {
+                logger.warn("event=manifest.unknown_field archive={} field={}", archiveName, key);
+            }
+        }
+        int packFormat = root.has("pack_format") ? root.get("pack_format").getAsInt() : 0;
+        if (packFormat > FlyMeToTheMcoo.PACK_FORMAT_VERSION) {
+            throw new IllegalArgumentException("PACK_FORMAT_UNSUPPORTED: " + packFormat
+                    + " supported=" + FlyMeToTheMcoo.PACK_FORMAT_VERSION);
+        }
+        String rawType = root.has("vehicle_type") && !root.get("vehicle_type").isJsonNull()
+                ? root.get("vehicle_type").getAsString() : "";
+        VehicleType type = null;
+        if (!rawType.isEmpty()) {
+            if (!"AIR".equalsIgnoreCase(rawType) && !"GROUND".equalsIgnoreCase(rawType)) {
+                throw new IllegalArgumentException("VEHICLE_TYPE_INVALID: " + rawType);
+            }
+            type = VehicleType.fromString(rawType);
+        }
+        PackManifest manifest = new PackManifest(packFormat,
+                optString(root, "pack_id", ""),
+                optString(root, "version", ""),
+                optString(root, "name", ""),
+                optString(root, "author", ""),
+                optString(root, "license", ""),
+                type,
+                optString(root, "entry", ""),
+                optString(root, "minecraft_version", ""),
+                optString(root, "min_platform_version", ""),
+                optString(root, "description", ""),
+                optString(root, "homepage", ""),
+                optString(root, "credits", ""));
+        if (manifest.legacy()) {
+            logger.warn("event=pack.legacy archive={} pack_format=0", archiveName);
+            return new ManifestReadResult(manifest,
+                    new PackManifestInfo(true, manifest.packId(), manifest.vehicleType(),
+                            manifest.author(), manifest.license()));
+        }
+        return new ManifestReadResult(manifest,
+                new PackManifestInfo(false, manifest.packId(), manifest.vehicleType(),
+                        manifest.author(), manifest.license()));
+    }
+
+    private static String resolveEntryName(ManifestReadResult manifestResult,
+                                           Map<String, byte[]> entries,
+                                           String archiveName, Logger logger) {
+        boolean hasJsonc = entries.containsKey("vehicle.jsonc");
+        boolean hasJson = entries.containsKey("vehicle.json");
+        PackManifest manifest = manifestResult.manifest();
+        if (manifest != null && manifest.packFormat() >= FlyMeToTheMcoo.PACK_FORMAT_VERSION) {
+            String entry = manifest.entry();
+            if (!entries.containsKey(entry)) {
+                throw new IllegalArgumentException("ENTRY_MISSING: " + entry);
+            }
+            String other = PackManifest.ENTRY_JSONC.equals(entry)
+                    ? PackManifest.ENTRY_JSON : PackManifest.ENTRY_JSONC;
+            if (entries.containsKey(other)) {
+                logger.warn("event=pack.entry_ignored archive={} entry={} ignored={}",
+                        archiveName, entry, other);
+            }
+            return entry;
+        }
+        if (manifest != null && !manifest.entry().isEmpty()) {
+            logger.warn("event=pack.legacy_entry_ignored archive={} entry={}", archiveName, manifest.entry());
+        }
+        if (hasJsonc && hasJson) {
+            throw new IllegalArgumentException("AMBIGUOUS_ENTRY: both vehicle.jsonc and vehicle.json exist");
+        }
+        if (!hasJsonc && !hasJson) {
+            throw new IllegalArgumentException("MISSING_ENTRY: vehicle.jsonc / vehicle.json missing");
+        }
+        return hasJsonc ? PackManifest.ENTRY_JSONC : PackManifest.ENTRY_JSON;
+    }
+
+    private static LangReadResult readLang(Map<String, byte[]> entries) {
+        Map<String, Map<String, String>> lang = new LinkedHashMap<>();
+        List<LangAssetBytes> files = new ArrayList<>();
+        for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
+            String name = entry.getKey();
+            if (!name.startsWith("lang/") || !name.endsWith(".json")) {
+                continue;
+            }
+            String fileName = name.substring("lang/".length());
+            if (fileName.isEmpty() || fileName.contains("/")) {
+                throw new IllegalArgumentException("LANG_INVALID: " + name);
+            }
+            String locale = fileName.substring(0, fileName.length() - ".json".length());
+            if (!locale.matches("^[a-z0-9_]+$")) {
+                throw new IllegalArgumentException("LANG_INVALID: " + name);
+            }
+            Object parsed = StrictJson.parse(stripBom(new String(entry.getValue(), StandardCharsets.UTF_8)),
+                    PackSecurity.MAX_VEHICLE_JSON_DEPTH);
+            Map<String, Object> object = StrictJson.requireObject(parsed, name);
+            Map<String, String> translations = new LinkedHashMap<>();
+            for (Map.Entry<String, Object> translation : object.entrySet()) {
+                if (!(translation.getValue() instanceof String text)) {
+                    throw new IllegalArgumentException("LANG_INVALID: " + name + " key=" + translation.getKey());
+                }
+                translations.put(translation.getKey(), text);
+            }
+            lang.put(locale, Map.copyOf(translations));
+            files.add(new LangAssetBytes(locale, fileName, entry.getValue()));
+        }
+        return new LangReadResult(Map.copyOf(lang), List.copyOf(files));
+    }
+
+    private static List<PackAssetData> buildLangAssets(String definitionId, LangReadResult lang) {
+        List<PackAssetData> assets = new ArrayList<>(lang.files().size());
+        for (LangAssetBytes file : lang.files()) {
+            assets.add(new PackAssetData(
+                    new PackAssetRef(definitionId, PackAssetRef.KIND_LANG, file.fileName(),
+                            PackSecurity.sha256Hex(file.bytes()), file.bytes().length),
+                    file.bytes()));
+        }
+        return assets;
     }
 
     private static Map<String, byte[]> readZipEntriesSafely(Path zipPath) throws IOException {
@@ -123,9 +342,12 @@ public final class PackZipLoader {
             ZipEntry entry;
             while ((entry = zis.getNextEntry()) != null) {
                 if (++entryCount > PackSecurity.MAX_ENTRIES) {
-                    throw new IllegalArgumentException("Zip exceeds max entry count " + PackSecurity.MAX_ENTRIES);
+                    throw new IllegalArgumentException("ARCHIVE_TOO_MANY_ENTRIES");
                 }
                 String normalized = PackSecurity.normalizeZipEntryPath(entry.getName());
+                if (PackSecurity.isForbiddenExecutableEntry(normalized)) {
+                    throw new IllegalArgumentException("EXECUTABLE_CONTENT_FORBIDDEN: " + normalized);
+                }
                 if (entry.isDirectory()) {
                     zis.closeEntry();
                     continue;
@@ -137,18 +359,41 @@ public final class PackZipLoader {
                     entryBytes += read;
                     totalUncompressed += read;
                     if (entryBytes > PackSecurity.MAX_ENTRY_BYTES) {
-                        throw new IllegalArgumentException("Zip entry exceeds size limit: " + normalized);
+                        throw new IllegalArgumentException("ZIP_ENTRY_TOO_LARGE: " + normalized);
                     }
                     if (totalUncompressed > PackSecurity.MAX_UNCOMPRESSED_TOTAL_BYTES) {
-                        throw new IllegalArgumentException("Zip uncompressed size exceeds limit");
+                        throw new IllegalArgumentException("ARCHIVE_UNCOMPRESSED_TOO_LARGE");
                     }
                     baos.write(buffer, 0, read);
                 }
-                entries.put(normalized.toLowerCase(Locale.ROOT), baos.toByteArray());
+                if (isCappedEntryTooLarge(normalized, entryBytes)) {
+                    throw new IllegalArgumentException("PACK_FILE_TOO_LARGE: " + normalized);
+                }
+                String entryKey = normalized.toLowerCase(Locale.ROOT);
+                if (entries.containsKey(entryKey)) {
+                    throw new IllegalArgumentException("DUPLICATE_ENTRY: " + normalized);
+                }
+                entries.put(entryKey, baos.toByteArray());
                 zis.closeEntry();
             }
         }
         return entries;
+    }
+
+    private static boolean isCappedEntryTooLarge(String normalized, int bytes) {
+        String lower = normalized.toLowerCase(Locale.ROOT);
+        String leaf = lower.contains("/") ? lower.substring(lower.lastIndexOf('/') + 1) : lower;
+        long cap = PackSecurity.MAX_ENTRY_BYTES;
+        if ("manifest.json".equals(lower) || "manifest.jsonc".equals(lower)) {
+            cap = PackSecurity.MAX_MANIFEST_BYTES;
+        } else if ("vehicle.json".equals(lower) || "vehicle.jsonc".equals(lower)) {
+            cap = PackSecurity.MAX_VEHICLE_BYTES;
+        } else if (lower.startsWith("lang/") && leaf.endsWith(".json")) {
+            cap = PackSecurity.MAX_LANG_BYTES;
+        } else if (leaf.endsWith(".bbmodel")) {
+            cap = PackSecurity.MAX_BBMODEL_BYTES;
+        }
+        return bytes > cap;
     }
 
     private static byte[] findEntryBytes(Map<String, byte[]> entries, String... candidates) {
@@ -166,19 +411,26 @@ public final class PackZipLoader {
 
     private static Set<String> collectExternalTextures(VehicleDefinition definition, JsonObject bbJson) {
         Set<String> result = new LinkedHashSet<>();
+        if (definition.model() != null) {
+            for (ModelConfig.ModelTexture texture : definition.model().textures()) {
+                if (!texture.file().isBlank() && !texture.file().contains(":")) {
+                    result.add(texture.file());
+                }
+            }
+        }
         if (definition.textureFile() != null && !definition.textureFile().isBlank()
                 && !definition.textureFile().contains(":")) {
             result.add(definition.textureFile());
         }
         if (bbJson.has("textures") && bbJson.get("textures").isJsonArray()) {
-            JsonArray arr = bbJson.getAsJsonArray("textures");
-            for (JsonElement elem : arr) {
-                if (!elem.isJsonObject()) {
+            JsonArray array = bbJson.getAsJsonArray("textures");
+            for (JsonElement element : array) {
+                if (!element.isJsonObject()) {
                     continue;
                 }
-                JsonObject texObj = elem.getAsJsonObject();
-                if (texObj.has("name") && !texObj.get("name").isJsonNull()) {
-                    String name = texObj.get("name").getAsString();
+                JsonObject texture = element.getAsJsonObject();
+                if (texture.has("name") && !texture.get("name").isJsonNull()) {
+                    String name = texture.get("name").getAsString();
                     if (!name.isBlank() && !name.contains(":")) {
                         result.add(name);
                     }
@@ -186,5 +438,19 @@ public final class PackZipLoader {
             }
         }
         return result;
+    }
+
+    private static String optString(JsonObject object, String key, String fallback) {
+        return object.has(key) && !object.get(key).isJsonNull()
+                ? object.get(key).getAsString() : fallback;
+    }
+
+    private static String safeMessage(Throwable throwable) {
+        String message = throwable.getMessage();
+        return message == null || message.isBlank() ? throwable.getClass().getSimpleName() : message;
+    }
+
+    private static String stripBom(String value) {
+        return value.startsWith("\uFEFF") ? value.substring(1) : value;
     }
 }

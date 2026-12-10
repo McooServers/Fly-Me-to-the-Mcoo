@@ -58,8 +58,8 @@ public final class PackReloadPlanner {
             String defId = idExtractor.apply(entry.value());
             String existingOwner = defOwnerBySource.get(defId);
             if (existingOwner != null && !existingOwner.equals(sourceKey)) {
-                errors.add(sourceKey + ": duplicate definition id " + defId
-                        + " already provided by " + existingOwner);
+                errors.add("event=pack.reject reason=duplicate_definition_id id=" + defId
+                        + " owner=" + existingOwner + " conflict=" + sourceKey);
                 preservePrevious(sourceKey, previous, idExtractor, nextBySource, defOwnerBySource);
                 continue;
             }

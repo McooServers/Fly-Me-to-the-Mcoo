@@ -32,12 +32,13 @@ public final class VehicleCleanup {
             int proxiesRemoved,
             int instancesRemoved,
             int craftSlotsCleared,
-            int unlocksRevoked) {
+            int unlocksRevoked,
+            int favoritesCleared) {
     }
 
     public static CleanupStats cleanupRemovedDefinitions(MinecraftServer server, Set<String> removedDefIds) {
         if (server == null || removedDefIds == null || removedDefIds.isEmpty()) {
-            return new CleanupStats(0, 0, 0, 0, 0);
+            return new CleanupStats(0, 0, 0, 0, 0, 0);
         }
         VehicleStore store = VehicleStoreManager.get(server);
         int dismounted = 0;
@@ -69,6 +70,7 @@ public final class VehicleCleanup {
         int instancesRemoved = 0;
         int craftSlotsCleared = 0;
         int unlocksRevoked = 0;
+        int favoritesCleared = 0;
         if (store != null) {
             PackCleanupPlan.Result result = PackCleanupPlan.purgeRemovedDefinitions(
                     removedDefIds, store.instances(), store.profiles());
@@ -78,13 +80,16 @@ public final class VehicleCleanup {
             }
             craftSlotsCleared = result.craftSlotsCleared();
             unlocksRevoked = result.unlocksRevoked();
+            favoritesCleared = result.favoritesCleared();
             store.setDirty();
         }
 
         CleanupStats stats = new CleanupStats(dismounted, proxiesRemoved, instancesRemoved,
-                craftSlotsCleared, unlocksRevoked);
-        LOGGER.info("[d13] Purged removed definition(s) {}: dismounted={}, proxiesRemoved={}, instancesRemoved={}, craftSlotsCleared={}, unlocksRevoked={}",
-                removedDefIds, dismounted, proxiesRemoved, instancesRemoved, craftSlotsCleared, unlocksRevoked);
+                craftSlotsCleared, unlocksRevoked, favoritesCleared);
+        LOGGER.info("[d13] Purged removed definition(s) {}: dismounted={}, proxiesRemoved={}, instancesRemoved={}, "
+                        + "craftSlotsCleared={}, unlocksRevoked={}, favoritesCleared={}",
+                removedDefIds, dismounted, proxiesRemoved, instancesRemoved, craftSlotsCleared,
+                unlocksRevoked, favoritesCleared);
         return stats;
     }
 

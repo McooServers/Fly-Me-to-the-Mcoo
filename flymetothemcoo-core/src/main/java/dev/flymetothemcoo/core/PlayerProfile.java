@@ -11,6 +11,7 @@ public final class PlayerProfile {
     private final UUID playerId;
     private final Set<String> unlocked = new LinkedHashSet<>();
     private final Map<String, Map<String, Integer>> craftSlots = new LinkedHashMap<>();
+    private final Set<String> favorites = new LinkedHashSet<>();
 
     public PlayerProfile(UUID playerId) {
         this.playerId = playerId;
@@ -30,6 +31,36 @@ public final class PlayerProfile {
 
     public Set<String> unlocked() {
         return Collections.unmodifiableSet(unlocked);
+    }
+
+    public boolean isFavorite(String definitionId) {
+        return favorites.contains(definitionId);
+    }
+
+    public void setFavorite(String definitionId, boolean favorite) {
+        if (definitionId == null || definitionId.isBlank()) {
+            return;
+        }
+        if (favorite) {
+            favorites.add(definitionId);
+        } else {
+            favorites.remove(definitionId);
+        }
+    }
+
+    public boolean toggleFavorite(String definitionId) {
+        if (definitionId == null || definitionId.isBlank()) {
+            return false;
+        }
+        if (!favorites.remove(definitionId)) {
+            favorites.add(definitionId);
+            return true;
+        }
+        return false;
+    }
+
+    public Set<String> favorites() {
+        return Collections.unmodifiableSet(favorites);
     }
 
     public Map<String, Integer> submitted(String definitionId) {
@@ -67,7 +98,8 @@ public final class PlayerProfile {
         }
         boolean removedUnlock = unlocked.remove(definitionId);
         boolean removedCraft = craftSlots.remove(definitionId) != null;
-        return removedUnlock || removedCraft;
+        boolean removedFavorite = favorites.remove(definitionId);
+        return removedUnlock || removedCraft || removedFavorite;
     }
 
     public Map<String, Map<String, Integer>> craftSlots() {

@@ -13,7 +13,8 @@ public final class JsoncStripper {
         if (input == null) {
             throw new IllegalArgumentException("JSONC input must not be null");
         }
-        StringBuilder withoutComments = stripComments(input);
+        String withoutBom = input.startsWith("\uFEFF") ? input.substring(1) : input;
+        StringBuilder withoutComments = stripComments(withoutBom);
         return stripTrailingCommas(withoutComments);
     }
 
@@ -73,6 +74,9 @@ public final class JsoncStripper {
                 }
             }
             out.append(c);
+        }
+        if (inString) {
+            throw new IllegalArgumentException("Unterminated string literal in JSONC");
         }
         return out;
     }

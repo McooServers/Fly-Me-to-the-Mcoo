@@ -72,11 +72,11 @@ public final class DefinitionManager {
         for (Path zipFile : zipFiles) {
             EntryResult<LoadedPack> result = PackZipLoader.loadZip(zipFile, logger);
             if (result.succeeded()) {
-                logger.info("Loaded pack {} -> {} ({}, {} asset(s))",
+                logger.info("event=pack.loaded pack={} id={} type={} assets={}",
                         zipFile.getFileName(), result.definitionId(),
                         result.value().definition().type(), result.value().assets().size());
             } else {
-                logger.error("Pack {} failed to load (isolated): {}", zipFile.getFileName(), result.error());
+                logger.error("event=pack.isolated pack={} detail={}", zipFile.getFileName(), result.error());
             }
             scanned.add(result);
         }
@@ -116,6 +116,9 @@ public final class DefinitionManager {
 
         PlanResult<LoadedPack> plan = PackReloadPlanner.merge(
                 currentPacksBySource, pack -> pack.definition().id(), scanned);
+        for (String error : plan.errors()) {
+            logger.warn("event=pack.isolated detail={}", error);
+        }
 
         Map<String, VehicleDefinition> defs = new LinkedHashMap<>();
         Map<String, PackAssetData> bySha = new LinkedHashMap<>();
@@ -148,7 +151,27 @@ public final class DefinitionManager {
     public static List<PackAssetData> allPackAssets() {
         List<PackAssetData> result = new ArrayList<>();
         for (LoadedPack pack : currentPacksByDefId.values()) {
-            result.addAll(pack.assets());
+            for (PackAssetData asset : pack.assets()) {
+                if (!PackAssetRef.KIND_LANG.equals(asset.ref().kind())) {
+                    result.add(asset);
+                }
+            }
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    /**
+     * Language overrides are extracted and hashed in Wave 2A but stay out of the v2 manifest until
+     * Wave 2B upgrades the protocol to {@code flymetothemcoo:v3/*}.
+     */
+    public static List<PackAssetData> allLangAssets() {
+        List<PackAssetData> result = new ArrayList<>();
+        for (LoadedPack pack : currentPacksByDefId.values()) {
+            for (PackAssetData asset : pack.assets()) {
+                if (PackAssetRef.KIND_LANG.equals(asset.ref().kind())) {
+                    result.add(asset);
+                }
+            }
         }
         return Collections.unmodifiableList(result);
     }

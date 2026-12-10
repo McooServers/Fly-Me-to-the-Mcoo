@@ -71,4 +71,23 @@ class AssetDiffAndCleanupTest {
         assertTrue(profile.isUnlocked("p:kept"));
         assertEquals(4, profile.submittedCount("p:kept", "minecraft:iron_ingot"));
     }
+
+    @Test
+    void d13PurgeAlsoClearsFavoritesWithZeroRefund() {
+        UUID owner = UUID.randomUUID();
+        PlayerProfile profile = new PlayerProfile(owner);
+        profile.unlock("p:deleted");
+        profile.addSubmitted("p:deleted", "minecraft:bamboo", 32);
+        profile.setFavorite("p:deleted", true);
+        profile.setFavorite("p:kept", true);
+
+        PackCleanupPlan.Result result = PackCleanupPlan.purgeRemovedDefinitions(
+                Set.of("p:deleted"), List.of(), List.of(profile));
+
+        assertEquals(1, result.craftSlotsCleared());
+        assertEquals(1, result.unlocksRevoked());
+        assertEquals(1, result.favoritesCleared());
+        assertFalse(profile.isFavorite("p:deleted"));
+        assertTrue(profile.isFavorite("p:kept"));
+    }
 }

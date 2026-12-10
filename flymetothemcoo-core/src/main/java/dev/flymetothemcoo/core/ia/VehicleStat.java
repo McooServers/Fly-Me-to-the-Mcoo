@@ -34,6 +34,11 @@ public record VehicleStat(String name, boolean positive, float defaultValue) {
     public static final VehicleStat WIND = register("wind", false);
     public static final VehicleStat MASS = register("mass", false, 1.0f);
 
+    /** IA cockpit HUD toggle, parsed for compatibility only (platform does not enable it). */
+    public static final VehicleStat HUD = register("hud", false, -1.0f);
+    /** IA dials toggle, parsed for compatibility only (platform does not enable it). */
+    public static final VehicleStat DIALS = register("dials", false, -1.0f);
+
     public static final VehicleStat GROUND_FRICTION = register("groundFriction", false, 0.95f);
     public static final VehicleStat WATER_FRICTION = register("waterFriction", false, 0.9f);
     public static final VehicleStat LAVA_FRICTION = register("lavaFriction", false, 0.7f);
