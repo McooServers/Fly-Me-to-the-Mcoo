@@ -1,6 +1,9 @@
 package dev.flymetothemcoo.adapter262.net;
 
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.core.pack.AssetIndexEntry;
+import dev.flymetothemcoo.core.pack.PackAssetRef;
+import dev.flymetothemcoo.core.pack.PackSecurity;
 import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -9,54 +12,149 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 
+/**
+ * Versioned v3 payload identifiers and codecs ({@code flymetothemcoo:v3/*}).
+ *
+ * <p>All identifiers are version-prefixed so a v2 client can never mis-decode a v3 body. Legacy v2
+ * S2C identifiers are only registered (as discard receivers) on the client.</p>
+ */
 public final class VehicleProtocol {
+    public static final String V3_PREFIX = "v3/";
+
     public static final int ACTION_OPEN = 0;
     public static final int ACTION_RESEARCH = 1;
     public static final int ACTION_SUBMIT = 2;
     public static final int ACTION_CRAFT = 3;
     public static final int ACTION_REPAIR = 4;
-    public static final int ACTION_SUMMON = 5;
-    public static final int ACTION_STORE = 6;
-    public static final int ACTION_DESTROY = 7;
-    public static final int ACTION_REFUEL = 8;
+    public static final int ACTION_REFUEL = 5;
+    public static final int ACTION_SUMMON = 6;
+    public static final int ACTION_STORE = 7;
+    public static final int ACTION_SET_TOGGLE = 8;
+    public static final int ACTION_SET_FAVORITE = 9;
 
-    private static final int MAX_HELLO_HASHES = 512;
+    /**
+     * D9 retired active destroy. Kept as an out-of-range value only so the current PoC garage
+     * screen still compiles; the server rejects it with {@code INVALID_REQUEST} and must never
+     * execute it.
+     *
+     * @deprecated removed by {@code VEHICLE_PACK_SPEC.md} §6.6 / D9
+     */
+    @Deprecated
+    public static final int ACTION_DESTROY = -1;
+
+    public static final int CAPABILITY_HAS_HIORE = 1;
+    public static final int CAPABILITY_HAS_FLIGHT_SIM = 1 << 1;
+    public static final int CAPABILITY_HAS_GUI = 1 << 2;
+    public static final int CAPABILITY_HAS_HUD = 1 << 3;
+
+    public static final int FEATURE_ASSET_SYNC = 1;
+    public static final int FEATURE_GUI_OPS = 1 << 1;
+    public static final int FEATURE_AFTERBURNER = 1 << 2;
+    public static final int FEATURE_FLIGHT_SIM_HOOK = 1 << 3;
+    public static final int FEATURE_GROUND_PHYSICS = 1 << 4;
+
+    public static final int MAX_HELLO_HASHES = 512;
+    public static final int MAX_MANIFEST_DEFINITIONS = 256;
+    public static final int MAX_DEFINITION_TEXTURES = 64;
+    public static final int MAX_DEFINITION_LANGS = 16;
+    public static final int MAX_MANIFEST_ASSETS = 4096;
+    public static final int MAX_MANIFEST_RAW_BYTES = 512 * 1024;
+    public static final int MAX_ASSET_DATA_BYTES = 8 * 1024 * 1024;
 
     private VehicleProtocol() {
     }
 
-    public static void register() {
-        PayloadTypeRegistry.serverboundPlay().register(GuiRequestPayload.TYPE, GuiRequestPayload.CODEC);
-        PayloadTypeRegistry.serverboundPlay().register(ClientHelloPayload.TYPE, ClientHelloPayload.CODEC);
-        PayloadTypeRegistry.clientboundPlay().register(GuiStatePayload.TYPE, GuiStatePayload.CODEC);
-        PayloadTypeRegistry.clientboundPlay().register(ManifestPayload.TYPE, ManifestPayload.CODEC);
-        PayloadTypeRegistry.clientboundPlay().registerLarge(ModelDataPayload.TYPE, ModelDataPayload.CODEC,
-                8 * 1024 * 1024);
+    public static Identifier v3(String shortName) {
+        return Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, V3_PREFIX + shortName);
     }
 
-    public record ClientHelloPayload(String protocolVersion, List<String> knownHashes)
+    public static void register() {
+        PayloadTypeRegistry.serverboundPlay().register(ClientHelloPayload.TYPE, ClientHelloPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(SyncRequestPayload.TYPE, SyncRequestPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(GuiRequestPayload.TYPE, GuiRequestPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ServerHelloAckPayload.TYPE, ServerHelloAckPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(GuiStatePayload.TYPE, GuiStatePayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ManifestPayload.TYPE, ManifestPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().registerLarge(AssetDataPayload.TYPE, AssetDataPayload.CODEC,
+                MAX_ASSET_DATA_BYTES);
+    }
+
+    public enum HelloReason {
+        OK,
+        PROTOCOL_MISMATCH,
+        SERVER_DISABLED,
+        SERVER_FULL
+    }
+
+    public record ClientHelloPayload(String protocolVersion, List<String> knownHashes, int capabilities)
             implements CustomPacketPayload {
-        public static final Type<ClientHelloPayload> TYPE = new Type<>(
-                Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "client_hello"));
+        public static final Type<ClientHelloPayload> TYPE = new Type<>(v3("client_hello"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ClientHelloPayload> CODEC = StreamCodec.of(
                 (buffer, payload) -> {
-                    buffer.writeUtf(nullToEmpty(payload.protocolVersion), 32);
+                    buffer.writeUtf(nullToEmpty(payload.protocolVersion), 16);
                     List<String> hashes = payload.knownHashes == null ? List.of() : payload.knownHashes;
                     int count = Math.min(MAX_HELLO_HASHES, hashes.size());
                     buffer.writeVarInt(count);
                     for (int i = 0; i < count; i++) {
                         buffer.writeUtf(nullToEmpty(hashes.get(i)), 64);
                     }
+                    buffer.writeVarInt(payload.capabilities);
                 },
                 buffer -> {
-                    String protocolVersion = buffer.readUtf(32);
+                    String protocolVersion = buffer.readUtf(16);
                     int count = Math.min(MAX_HELLO_HASHES, Math.max(0, buffer.readVarInt()));
                     List<String> hashes = new ArrayList<>(count);
                     for (int i = 0; i < count; i++) {
                         hashes.add(buffer.readUtf(64));
                     }
-                    return new ClientHelloPayload(protocolVersion, hashes);
+                    int capabilities = buffer.readVarInt();
+                    return new ClientHelloPayload(protocolVersion, hashes, capabilities);
                 });
+
+        public ClientHelloPayload(String protocolVersion, List<String> knownHashes) {
+            this(protocolVersion, knownHashes, 0);
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record ServerHelloAckPayload(
+            String serverProtocolVersion,
+            boolean accepted,
+            HelloReason reason,
+            String serverCacheKey,
+            int features) implements CustomPacketPayload {
+        public static final Type<ServerHelloAckPayload> TYPE = new Type<>(v3("server_hello_ack"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ServerHelloAckPayload> CODEC = StreamCodec.of(
+                (buffer, payload) -> {
+                    buffer.writeUtf(nullToEmpty(payload.serverProtocolVersion), 16);
+                    buffer.writeBoolean(payload.accepted);
+                    buffer.writeUtf(payload.reason == null ? HelloReason.SERVER_DISABLED.name()
+                            : payload.reason.name(), 32);
+                    buffer.writeUtf(nullToEmpty(payload.serverCacheKey), 32);
+                    buffer.writeVarInt(payload.features);
+                },
+                buffer -> new ServerHelloAckPayload(
+                        buffer.readUtf(16),
+                        buffer.readBoolean(),
+                        parseReason(buffer.readUtf(32)),
+                        buffer.readUtf(32),
+                        buffer.readVarInt()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record SyncRequestPayload(int requestId) implements CustomPacketPayload {
+        public static final Type<SyncRequestPayload> TYPE = new Type<>(v3("sync_request"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SyncRequestPayload> CODEC = StreamCodec.of(
+                (buffer, payload) -> buffer.writeVarInt(payload.requestId),
+                buffer -> new SyncRequestPayload(buffer.readVarInt()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
@@ -66,8 +164,7 @@ public final class VehicleProtocol {
 
     public record GuiRequestPayload(int requestId, int action, String defId, String instanceId, String itemId)
             implements CustomPacketPayload {
-        public static final Type<GuiRequestPayload> TYPE = new Type<>(
-                Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "gui_request"));
+        public static final Type<GuiRequestPayload> TYPE = new Type<>(v3("gui_request"));
         public static final StreamCodec<RegistryFriendlyByteBuf, GuiRequestPayload> CODEC = StreamCodec.of(
                 (buffer, payload) -> {
                     buffer.writeVarInt(payload.requestId);
@@ -99,8 +196,7 @@ public final class VehicleProtocol {
     public record GuiStatePayload(int requestId, int experienceLevel, String message,
                                   List<DefView> defs, List<InstView> instances)
             implements CustomPacketPayload {
-        public static final Type<GuiStatePayload> TYPE = new Type<>(
-                Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "gui_state"));
+        public static final Type<GuiStatePayload> TYPE = new Type<>(v3("gui_state"));
         public static final StreamCodec<RegistryFriendlyByteBuf, GuiStatePayload> CODEC = StreamCodec.of(
                 (buffer, payload) -> {
                     buffer.writeVarInt(payload.requestId);
@@ -137,7 +233,7 @@ public final class VehicleProtocol {
                     int requestId = buffer.readVarInt();
                     int experienceLevel = buffer.readVarInt();
                     String message = buffer.readUtf();
-                    int defCount = buffer.readVarInt();
+                    int defCount = Math.min(MAX_MANIFEST_DEFINITIONS, Math.max(0, buffer.readVarInt()));
                     List<DefView> defs = new ArrayList<>(defCount);
                     for (int i = 0; i < defCount; i++) {
                         String id = buffer.readUtf();
@@ -146,7 +242,7 @@ public final class VehicleProtocol {
                         int researchLevels = buffer.readVarInt();
                         boolean unlocked = buffer.readBoolean();
                         boolean craftable = buffer.readBoolean();
-                        int matCount = buffer.readVarInt();
+                        int matCount = Math.min(64, Math.max(0, buffer.readVarInt()));
                         List<MatView> materials = new ArrayList<>(matCount);
                         for (int j = 0; j < matCount; j++) {
                             materials.add(new MatView(buffer.readUtf(), buffer.readVarInt(),
@@ -154,7 +250,7 @@ public final class VehicleProtocol {
                         }
                         defs.add(new DefView(id, name, type, researchLevels, unlocked, materials, craftable));
                     }
-                    int instCount = buffer.readVarInt();
+                    int instCount = Math.min(MAX_MANIFEST_DEFINITIONS, Math.max(0, buffer.readVarInt()));
                     List<InstView> instances = new ArrayList<>(instCount);
                     for (int i = 0; i < instCount; i++) {
                         instances.add(new InstView(buffer.readUtf(), buffer.readUtf(), buffer.readUtf(),
@@ -170,45 +266,151 @@ public final class VehicleProtocol {
         }
     }
 
-    public record ManifestAssetEntry(String definitionId, String kind, String fileName, String sha256, int sizeBytes) {
+    /**
+     * Per-definition asset wiring. The global {@code assets[]} index is content-addressed, so the
+     * definition summaries are what let the client bind {@code definitionId -> modelSha256} and
+     * texture aliases without duplicating bytes in the manifest.
+     */
+    public record DefinitionAssetSummary(
+            String id,
+            String modelFile,
+            String modelSha256,
+            List<ManifestFileRef> textures,
+            List<ManifestFileRef> langFiles) {
+        public DefinitionAssetSummary {
+            textures = textures == null ? List.of() : List.copyOf(textures);
+            langFiles = langFiles == null ? List.of() : List.copyOf(langFiles);
+        }
     }
 
-    public record ManifestPayload(long definitionVersion, List<String> activeDefinitionIds,
-                                  List<ManifestAssetEntry> assets)
+    public record ManifestFileRef(String fileName, String sha256) {
+        public ManifestFileRef {
+            fileName = PackSecurity.sanitizeFileName(fileName);
+            if (!PackSecurity.isValidSha256(sha256)) {
+                throw new IllegalArgumentException("Invalid SHA-256 hash: " + sha256);
+            }
+        }
+    }
+
+    public record ManifestPayload(long manifestVersion, String serverCacheKey,
+                                  List<DefinitionAssetSummary> definitions,
+                                  List<AssetIndexEntry> assets)
             implements CustomPacketPayload {
-        public static final Type<ManifestPayload> TYPE = new Type<>(
-                Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "manifest"));
+        public static final Type<ManifestPayload> TYPE = new Type<>(v3("manifest"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ManifestPayload> CODEC = StreamCodec.of(
                 (buffer, payload) -> {
-                    buffer.writeLong(payload.definitionVersion);
-                    buffer.writeVarInt(payload.activeDefinitionIds.size());
-                    for (String defId : payload.activeDefinitionIds) {
-                        buffer.writeUtf(nullToEmpty(defId));
+                    int start = buffer.writerIndex();
+                    buffer.writeLong(payload.manifestVersion);
+                    buffer.writeUtf(nullToEmpty(payload.serverCacheKey), 32);
+                    buffer.writeVarInt(payload.definitions.size());
+                    for (DefinitionAssetSummary def : payload.definitions) {
+                        buffer.writeUtf(nullToEmpty(def.id()));
+                        buffer.writeUtf(nullToEmpty(def.modelFile()), 128);
+                        buffer.writeUtf(nullToEmpty(def.modelSha256()), 64);
+                        buffer.writeVarInt(def.textures().size());
+                        for (ManifestFileRef texture : def.textures()) {
+                            buffer.writeUtf(texture.fileName(), 128);
+                            buffer.writeUtf(texture.sha256(), 64);
+                        }
+                        buffer.writeVarInt(def.langFiles().size());
+                        for (ManifestFileRef lang : def.langFiles()) {
+                            buffer.writeUtf(lang.fileName(), 128);
+                            buffer.writeUtf(lang.sha256(), 64);
+                        }
                     }
                     buffer.writeVarInt(payload.assets.size());
-                    for (ManifestAssetEntry entry : payload.assets) {
-                        buffer.writeUtf(nullToEmpty(entry.definitionId()));
-                        buffer.writeUtf(nullToEmpty(entry.kind()), 16);
-                        buffer.writeUtf(nullToEmpty(entry.fileName()), 128);
-                        buffer.writeUtf(nullToEmpty(entry.sha256()), 64);
+                    for (AssetIndexEntry entry : payload.assets) {
+                        buffer.writeUtf(entry.sha256(), 64);
+                        buffer.writeUtf(entry.kind(), 16);
+                        buffer.writeUtf(entry.fileName(), 128);
                         buffer.writeVarInt(entry.sizeBytes());
+                    }
+                    if (buffer.writerIndex() - start > MAX_MANIFEST_RAW_BYTES) {
+                        throw new IllegalArgumentException("MANIFEST_TOO_LARGE");
                     }
                 },
                 buffer -> {
                     long version = buffer.readLong();
-                    int defCount = Math.max(0, buffer.readVarInt());
-                    List<String> activeDefs = new ArrayList<>(defCount);
+                    String serverCacheKey = buffer.readUtf(32);
+                    int defCount = Math.min(MAX_MANIFEST_DEFINITIONS, Math.max(0, buffer.readVarInt()));
+                    List<DefinitionAssetSummary> defs = new ArrayList<>(defCount);
                     for (int i = 0; i < defCount; i++) {
-                        activeDefs.add(buffer.readUtf());
+                        String id = buffer.readUtf();
+                        String modelFile = buffer.readUtf(128);
+                        String modelSha = buffer.readUtf(64);
+                        int texCount = Math.min(MAX_DEFINITION_TEXTURES,
+                                Math.max(0, buffer.readVarInt()));
+                        List<ManifestFileRef> textures = new ArrayList<>(texCount);
+                        for (int j = 0; j < texCount; j++) {
+                            textures.add(new ManifestFileRef(buffer.readUtf(128), buffer.readUtf(64)));
+                        }
+                        int langCount = Math.min(MAX_DEFINITION_LANGS,
+                                Math.max(0, buffer.readVarInt()));
+                        List<ManifestFileRef> langFiles = new ArrayList<>(langCount);
+                        for (int j = 0; j < langCount; j++) {
+                            langFiles.add(new ManifestFileRef(buffer.readUtf(128), buffer.readUtf(64)));
+                        }
+                        defs.add(new DefinitionAssetSummary(id, modelFile, modelSha, textures, langFiles));
                     }
-                    int assetCount = Math.max(0, buffer.readVarInt());
-                    List<ManifestAssetEntry> assets = new ArrayList<>(assetCount);
+                    int assetCount = Math.min(MAX_MANIFEST_ASSETS, Math.max(0, buffer.readVarInt()));
+                    List<AssetIndexEntry> assets = new ArrayList<>(assetCount);
                     for (int i = 0; i < assetCount; i++) {
-                        assets.add(new ManifestAssetEntry(
-                                buffer.readUtf(), buffer.readUtf(16), buffer.readUtf(128),
-                                buffer.readUtf(64), buffer.readVarInt()));
+                        assets.add(new AssetIndexEntry(
+                                buffer.readUtf(64), buffer.readUtf(16), buffer.readUtf(128),
+                                buffer.readVarInt()));
                     }
-                    return new ManifestPayload(version, activeDefs, assets);
+                    return new ManifestPayload(version, serverCacheKey, defs, assets);
+                });
+
+        /** Legacy accessor retained for the current PoC garage screen and tests. */
+        public List<String> activeDefinitionIds() {
+            List<String> ids = new ArrayList<>(definitions.size());
+            for (DefinitionAssetSummary def : definitions) {
+                ids.add(def.id());
+            }
+            return List.copyOf(ids);
+        }
+
+        /** Legacy accessor: manifest version. */
+        public long definitionVersion() {
+            return manifestVersion;
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * Content-addressed asset bytes. Deliberately has no {@code definitionId}: a shared texture is
+     * transferred exactly once ({@code VEHICLE_PACK_SPEC.md} §6.5).
+     */
+    public record AssetDataPayload(String sha256, String kind, String fileName, byte[] data)
+            implements CustomPacketPayload {
+        public static final Type<AssetDataPayload> TYPE = new Type<>(v3("asset_data"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, AssetDataPayload> CODEC = StreamCodec.of(
+                (buffer, payload) -> {
+                    buffer.writeUtf(nullToEmpty(payload.sha256()), 64);
+                    buffer.writeUtf(nullToEmpty(payload.kind()), 16);
+                    buffer.writeUtf(nullToEmpty(payload.fileName()), 128);
+                    byte[] data = payload.data == null ? new byte[0] : payload.data;
+                    if (data.length > MAX_ASSET_DATA_BYTES) {
+                        throw new IllegalArgumentException("ASSET_DATA_TOO_LARGE");
+                    }
+                    buffer.writeByteArray(data);
+                },
+                buffer -> {
+                    String sha = buffer.readUtf(64);
+                    String kind = buffer.readUtf(16);
+                    String fileName = buffer.readUtf(128);
+                    int size = buffer.readVarInt();
+                    if (size < 0 || size > MAX_ASSET_DATA_BYTES) {
+                        throw new IllegalArgumentException("ASSET_DATA_TOO_LARGE");
+                    }
+                    byte[] data = new byte[size];
+                    buffer.readBytes(data);
+                    return new AssetDataPayload(sha, kind, fileName, data);
                 });
 
         @Override
@@ -217,28 +419,22 @@ public final class VehicleProtocol {
         }
     }
 
-    public record ModelDataPayload(String definitionId, String kind, String fileName, String sha256, byte[] data)
-            implements CustomPacketPayload {
-        public static final Type<ModelDataPayload> TYPE = new Type<>(
-                Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "model_data"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, ModelDataPayload> CODEC = StreamCodec.of(
-                (buffer, payload) -> {
-                    buffer.writeUtf(nullToEmpty(payload.definitionId));
-                    buffer.writeUtf(nullToEmpty(payload.kind), 16);
-                    buffer.writeUtf(nullToEmpty(payload.fileName), 128);
-                    buffer.writeUtf(nullToEmpty(payload.sha256), 64);
-                    buffer.writeByteArray(payload.data);
-                },
-                buffer -> new ModelDataPayload(buffer.readUtf(), buffer.readUtf(16),
-                        buffer.readUtf(128), buffer.readUtf(64), buffer.readByteArray()));
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
+    private static HelloReason parseReason(String value) {
+        try {
+            return HelloReason.valueOf(value);
+        } catch (IllegalArgumentException exception) {
+            return HelloReason.SERVER_DISABLED;
         }
     }
 
     private static String nullToEmpty(String value) {
         return value == null ? "" : value;
+    }
+
+    /** True when the kind is a known content-addressed asset kind. */
+    public static boolean isValidKind(String kind) {
+        return PackAssetRef.KIND_MODEL.equals(kind)
+                || PackAssetRef.KIND_TEXTURE.equals(kind)
+                || PackAssetRef.KIND_LANG.equals(kind);
     }
 }

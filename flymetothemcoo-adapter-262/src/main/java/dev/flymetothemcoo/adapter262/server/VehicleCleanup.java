@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.server;
 
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
 import dev.flymetothemcoo.adapter262.store.VehicleStore;
 import dev.flymetothemcoo.adapter262.store.VehicleStoreManager;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
@@ -62,7 +63,7 @@ public final class VehicleCleanup {
                     passenger.resetFallDistance();
                     dismounted++;
                 }
-                VehicleRuntimeRegistry.despawn(proxy);
+                VehicleRuntimeRegistry.despawn(proxy, ProxyRemovePayload.REASON_D13);
                 proxiesRemoved++;
             }
         }

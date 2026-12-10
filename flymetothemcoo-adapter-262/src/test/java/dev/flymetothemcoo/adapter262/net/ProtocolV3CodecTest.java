@@ -1,0 +1,187 @@
+package dev.flymetothemcoo.adapter262.net;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.AssetDataPayload;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ClientHelloPayload;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefinitionAssetSummary;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.HelloReason;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestFileRef;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ServerHelloAckPayload;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.SyncRequestPayload;
+import dev.flymetothemcoo.core.pack.AssetIndexEntry;
+import dev.flymetothemcoo.core.pack.CooldownGate;
+import dev.flymetothemcoo.core.pack.PackAssetRef;
+import dev.flymetothemcoo.core.pack.PackSecurity;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Protocol v3 wire-contract tests: versioned identifiers, hello/ack negotiation, content-addressed
+ * manifest/asset payloads, sync request, and safety caps.
+ */
+class ProtocolV3CodecTest {
+    private static final String CACHE_KEY = "0123456789abcdef";
+
+    @Test
+    void allPayloadIdentifiersAreVersionedUnderV3() {
+        assertEquals("flymetothemcoo:v3/client_hello", ClientHelloPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v3/server_hello_ack", ServerHelloAckPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v3/sync_request", SyncRequestPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v3/manifest", ManifestPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v3/asset_data", AssetDataPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v3/gui_request", VehicleProtocol.GuiRequestPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v3/gui_state", VehicleProtocol.GuiStatePayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v3/control",
+                dev.flymetothemcoo.adapter262.VehicleNetworking.ControlPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v3/hud",
+                dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v3/proxy_config",
+                dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v3/proxy_remove",
+                dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v3/proxy_telemetry",
+                dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload.TYPE.id().toString());
+    }
+
+    @Test
+    void clientHelloCarriesCapabilitiesAndClampsHashList() {
+        List<String> hashes = new ArrayList<>();
+        for (int i = 0; i < 600; i++) {
+            hashes.add(String.format("%064d", i));
+        }
+        int capabilities = VehicleProtocol.CAPABILITY_HAS_HIORE
+                | VehicleProtocol.CAPABILITY_HAS_GUI
+                | VehicleProtocol.CAPABILITY_HAS_HUD;
+        ClientHelloPayload decoded = roundTrip(ClientHelloPayload.CODEC,
+                new ClientHelloPayload("3", hashes, capabilities));
+        assertEquals("3", decoded.protocolVersion());
+        assertEquals(capabilities, decoded.capabilities());
+        assertEquals(VehicleProtocol.MAX_HELLO_HASHES, decoded.knownHashes().size());
+        assertEquals(hashes.get(0), decoded.knownHashes().get(0));
+    }
+
+    @Test
+    void serverHelloAckRoundTripsEveryReasonIncludingProtocolMismatch() {
+        for (HelloReason reason : HelloReason.values()) {
+            boolean accepted = reason == HelloReason.OK;
+            ServerHelloAckPayload decoded = roundTrip(ServerHelloAckPayload.CODEC,
+                    new ServerHelloAckPayload("3", accepted, reason, CACHE_KEY,
+                            VehicleProtocol.FEATURE_ASSET_SYNC));
+            assertEquals("3", decoded.serverProtocolVersion());
+            assertEquals(accepted, decoded.accepted());
+            assertEquals(reason, decoded.reason());
+            assertEquals(CACHE_KEY, decoded.serverCacheKey());
+            assertEquals(VehicleProtocol.FEATURE_ASSET_SYNC, decoded.features());
+        }
+        ServerHelloAckPayload mismatch = roundTrip(ServerHelloAckPayload.CODEC,
+                new ServerHelloAckPayload("3", false, HelloReason.PROTOCOL_MISMATCH, CACHE_KEY, 0));
+        assertFalse(mismatch.accepted());
+        assertEquals(HelloReason.PROTOCOL_MISMATCH, mismatch.reason());
+    }
+
+    @Test
+    void manifestRoundTripsDefinitionWiringAndSharedAssetsOnce() {
+        String sharedTexture = PackSecurity.sha256Hex("shared-texture");
+        String modelA = PackSecurity.sha256Hex("model-a");
+        String modelB = PackSecurity.sha256Hex("model-b");
+        List<AssetIndexEntry> assets = List.of(
+                new AssetIndexEntry(modelA, PackAssetRef.KIND_MODEL, "a.bbmodel", 100),
+                new AssetIndexEntry(modelB, PackAssetRef.KIND_MODEL, "b.bbmodel", 200),
+                new AssetIndexEntry(sharedTexture, PackAssetRef.KIND_TEXTURE, "shared.png", 300),
+                new AssetIndexEntry(PackSecurity.sha256Hex("lang"), PackAssetRef.KIND_LANG,
+                        "zh_cn.json", 40));
+        List<DefinitionAssetSummary> defs = List.of(
+                new DefinitionAssetSummary("p:alpha", "a.bbmodel", modelA,
+                        List.of(new ManifestFileRef("alpha.png", sharedTexture)), List.of()),
+                new DefinitionAssetSummary("p:beta", "b.bbmodel", modelB,
+                        List.of(new ManifestFileRef("beta.png", sharedTexture)),
+                        List.of(new ManifestFileRef("zh_cn.json", PackSecurity.sha256Hex("lang")))));
+        ManifestPayload manifest = new ManifestPayload(42L, CACHE_KEY, defs, assets);
+        ManifestPayload decoded = roundTrip(ManifestPayload.CODEC, manifest);
+
+        assertEquals(42L, decoded.manifestVersion());
+        assertEquals(CACHE_KEY, decoded.serverCacheKey());
+        assertEquals(List.of("p:alpha", "p:beta"), decoded.activeDefinitionIds());
+        assertEquals(assets, decoded.assets());
+        assertEquals(sharedTexture, decoded.definitions().get(0).textures().get(0).sha256());
+        assertEquals(sharedTexture, decoded.definitions().get(1).textures().get(0).sha256());
+    }
+
+    @Test
+    void manifestOverSafetyCapIsRejectedWithoutTruncation() {
+        List<AssetIndexEntry> assets = new ArrayList<>();
+        for (int i = 0; i < VehicleProtocol.MAX_MANIFEST_ASSETS; i++) {
+            String file = String.format("tex_%04d_", i) + "x".repeat(110) + ".png";
+            assets.add(new AssetIndexEntry(PackSecurity.sha256Hex("bulk-" + i),
+                    PackAssetRef.KIND_TEXTURE, file, 10));
+        }
+        ManifestPayload huge = new ManifestPayload(1L, CACHE_KEY, List.of(), assets);
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> roundTrip(ManifestPayload.CODEC, huge));
+        assertEquals("MANIFEST_TOO_LARGE", exception.getMessage());
+    }
+
+    @Test
+    void assetDataRoundTripsAndRejectsOversizedBody() {
+        byte[] data = new byte[4096];
+        for (int i = 0; i < data.length; i++) {
+            data[i] = (byte) (i * 13 + 5);
+        }
+        String sha = PackSecurity.sha256Hex(data);
+        AssetDataPayload decoded = roundTrip(AssetDataPayload.CODEC,
+                new AssetDataPayload(sha, PackAssetRef.KIND_MODEL, "a.bbmodel", data));
+        assertEquals(sha, decoded.sha256());
+        assertEquals(PackAssetRef.KIND_MODEL, decoded.kind());
+        assertEquals("a.bbmodel", decoded.fileName());
+        assertEquals(data.length, decoded.data().length);
+
+        ByteBuf raw = Unpooled.buffer();
+        RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(raw, RegistryAccess.EMPTY);
+        try {
+            buffer.writeUtf(PackSecurity.sha256Hex("x"), 64);
+            buffer.writeUtf(PackAssetRef.KIND_MODEL, 16);
+            buffer.writeUtf("a.bbmodel", 128);
+            buffer.writeVarInt(VehicleProtocol.MAX_ASSET_DATA_BYTES + 1);
+            assertThrows(IllegalArgumentException.class, () -> AssetDataPayload.CODEC.decode(buffer));
+        } finally {
+            raw.release();
+        }
+    }
+
+    @Test
+    void syncRequestRoundTripsAndUsesFiveSecondCooldown() {
+        SyncRequestPayload decoded = roundTrip(SyncRequestPayload.CODEC, new SyncRequestPayload(77));
+        assertEquals(77, decoded.requestId());
+
+        CooldownGate gate = CooldownGate.ofSeconds(5);
+        long now = 10_000L;
+        assertTrue(gate.tryAcquire(now));
+        assertFalse(gate.tryAcquire(now + 1));
+        assertFalse(gate.tryAcquire(now + 4_999_999_999L));
+        assertTrue(gate.tryAcquire(now + 5_000_000_000L));
+    }
+
+    private static <T extends CustomPacketPayload> T roundTrip(
+            StreamCodec<RegistryFriendlyByteBuf, T> codec, T payload) {
+        ByteBuf raw = Unpooled.buffer();
+        try {
+            RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(raw, RegistryAccess.EMPTY);
+            codec.encode(buffer, payload);
+            return codec.decode(buffer);
+        } finally {
+            raw.release();
+        }
+    }
+}

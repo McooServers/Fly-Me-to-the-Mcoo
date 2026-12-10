@@ -59,7 +59,8 @@ public final class VehicleRuntimeRegistry {
         EntityTrackingEvents.STOP_TRACKING.register((trackedEntity, player) -> {
             if (ProxyTags.isProxy(trackedEntity.entityTags())
                     && ServerPlayNetworking.canSend(player, ProxyRemovePayload.TYPE)) {
-                ServerPlayNetworking.send(player, new ProxyRemovePayload(trackedEntity.getId()));
+                ServerPlayNetworking.send(player,
+                        new ProxyRemovePayload(trackedEntity.getId(), ProxyRemovePayload.REASON_TRACKING));
             }
         });
 
@@ -107,10 +108,14 @@ public final class VehicleRuntimeRegistry {
     }
 
     public static void despawn(Entity proxy) {
+        despawn(proxy, ProxyRemovePayload.REASON_DESPAWN);
+    }
+
+    public static void despawn(Entity proxy, int reason) {
         if (proxy == null) {
             return;
         }
-        notifyRemoved(proxy);
+        notifyRemoved(proxy, reason);
         RUNTIMES.remove(proxy.getUUID());
         proxy.discard();
     }
@@ -128,7 +133,7 @@ public final class VehicleRuntimeRegistry {
     public static void storeVehicle(ServerLevel level, VehicleInstance instance) {
         Entity proxy = findProxyByInstance(level, instance.instanceId());
         if (proxy != null) {
-            notifyRemoved(proxy);
+            notifyRemoved(proxy, ProxyRemovePayload.REASON_STORE);
             RUNTIMES.remove(proxy.getUUID());
             proxy.discard();
         }
@@ -142,11 +147,11 @@ public final class VehicleRuntimeRegistry {
         }
     }
 
-    private static void notifyRemoved(Entity proxy) {
+    private static void notifyRemoved(Entity proxy, int reason) {
         if (!(proxy.level() instanceof ServerLevel)) {
             return;
         }
-        ProxyRemovePayload payload = new ProxyRemovePayload(proxy.getId());
+        ProxyRemovePayload payload = new ProxyRemovePayload(proxy.getId(), reason);
         Set<ServerPlayer> recipients = new HashSet<>(PlayerLookup.tracking(proxy));
         if (proxy.getFirstPassenger() instanceof ServerPlayer pilot) {
             recipients.add(pilot);

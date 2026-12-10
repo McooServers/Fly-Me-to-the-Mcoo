@@ -8,10 +8,13 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.AssetDataPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ClientHelloPayload;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestAssetEntry;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefinitionAssetSummary;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestFileRef;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ModelDataPayload;
+import dev.flymetothemcoo.core.pack.AssetIndexEntry;
+import dev.flymetothemcoo.core.pack.GlobalAssetIndex;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import io.netty.buffer.ByteBuf;
@@ -49,7 +52,7 @@ class ProtocolBandwidthTest {
                         "bamboo_hopper.bbmodel", 3.0f, 1.5f, 0f, 0.625f, 0.9375f, 0f, 0.25f, 0.35f,
                         6.0f, 3.5f, 3.5f, true));
         PayloadWireMetrics.Sizes remove = PayloadWireMetrics.measure(
-                ProxyRemovePayload.CODEC, new ProxyRemovePayload(123));
+                ProxyRemovePayload.CODEC, new ProxyRemovePayload(123, ProxyRemovePayload.REASON_D13));
 
         print(control, "ControlPayload");
         print(hud, "HudPayload");
@@ -65,45 +68,61 @@ class ProtocolBandwidthTest {
     }
 
     @Test
-    void manifestAndModelPayloadSizesUseRealAssets() throws Exception {
+    void manifestAndAssetPayloadSizesUseRealAssetsWithSharedTextureDedup() throws Exception {
         byte[] bambooModel = readResource("/assets/flymetothemcoo/objects/bamboo_hopper.bbmodel");
         byte[] bambooTexture = readResource("/assets/flymetothemcoo/textures/entity/bamboo_hopper.png");
         byte[] biplaneModel = readResource("/assets/flymetothemcoo/objects/biplane.bbmodel");
-        byte[] biplaneTexture = readResource("/assets/flymetothemcoo/textures/entity/biplane.png");
 
-        List<ManifestAssetEntry> entries = new ArrayList<>();
-        List<ModelDataPayload> modelPayloads = new ArrayList<>();
-        addAsset(entries, modelPayloads, "t5pack:sky_hopper", PackAssetRef.KIND_MODEL,
-                "sky_hopper.bbmodel", bambooModel);
-        addAsset(entries, modelPayloads, "t5pack:sky_hopper", PackAssetRef.KIND_TEXTURE,
-                "sky_hopper_tex.png", bambooTexture);
-        addAsset(entries, modelPayloads, "t5pack:crimson_biplane", PackAssetRef.KIND_MODEL,
-                "crimson_biplane.bbmodel", biplaneModel);
-        addAsset(entries, modelPayloads, "t5pack:crimson_biplane", PackAssetRef.KIND_TEXTURE,
-                "crimson_biplane_tex.png", biplaneTexture);
+        List<PackAssetRef> refs = new ArrayList<>();
+        refs.add(assetRef("t5pack:sky_hopper", PackAssetRef.KIND_MODEL, "sky_hopper.bbmodel", bambooModel));
+        refs.add(assetRef("t5pack:sky_hopper", PackAssetRef.KIND_TEXTURE, "sky_hopper_tex.png", bambooTexture));
+        refs.add(assetRef("t5pack:crimson_biplane", PackAssetRef.KIND_MODEL,
+                "crimson_biplane.bbmodel", biplaneModel));
+        // Deliberately share the exact same PNG bytes with the other definition.
+        refs.add(assetRef("t5pack:crimson_biplane", PackAssetRef.KIND_TEXTURE,
+                "crimson_biplane_tex.png", bambooTexture));
 
-        ManifestPayload manifest = new ManifestPayload(123456789L,
-                List.of("t5pack:sky_hopper", "t5pack:crimson_biplane"), entries);
+        List<AssetIndexEntry> index = GlobalAssetIndex.build(refs);
+        assertEquals(3, index.size(), "shared texture must be listed once");
+        assertEquals(1, index.stream()
+                .filter(entry -> entry.sha256().equals(PackSecurity.sha256Hex(bambooTexture))).count());
+
+        List<DefinitionAssetSummary> defs = List.of(
+                new DefinitionAssetSummary("t5pack:sky_hopper", "sky_hopper.bbmodel",
+                        PackSecurity.sha256Hex(bambooModel),
+                        List.of(new ManifestFileRef("sky_hopper_tex.png", PackSecurity.sha256Hex(bambooTexture))),
+                        List.of()),
+                new DefinitionAssetSummary("t5pack:crimson_biplane", "crimson_biplane.bbmodel",
+                        PackSecurity.sha256Hex(biplaneModel),
+                        List.of(new ManifestFileRef("crimson_biplane_tex.png",
+                                PackSecurity.sha256Hex(bambooTexture))),
+                        List.of()));
+        ManifestPayload manifest = new ManifestPayload(123456789L, "0123456789abcdef", defs, index);
         PayloadWireMetrics.Sizes manifestSizes = PayloadWireMetrics.measure(ManifestPayload.CODEC, manifest);
-        print(manifestSizes, "ManifestPayload(2 defs/4 assets)");
-        assertTrue(manifestSizes.rawWireBytes() < 1024, "manifest should remain a small control packet");
+        print(manifestSizes, "ManifestPayload(2 defs/3 unique assets)");
+        assertTrue(manifestSizes.rawWireBytes() < 2048, "manifest should remain a small control packet");
         assertTrue(manifestSizes.zlibWireBytes() < manifestSizes.rawWireBytes());
 
-        for (ModelDataPayload payload : modelPayloads) {
-            PayloadWireMetrics.Sizes sizes = PayloadWireMetrics.measure(ModelDataPayload.CODEC, payload);
-            print(sizes, "ModelDataPayload(" + payload.kind() + ":" + payload.fileName()
-                    + " assetBytes=" + payload.data().length + ")");
-            assertTrue(sizes.rawWireBytes() >= payload.data().length);
-            assertEquals(payload.data().length, payload.data().length);
+        for (AssetIndexEntry entry : index) {
+            byte[] data = entry.kind().equals(PackAssetRef.KIND_MODEL)
+                    ? (entry.fileName().startsWith("sky") ? bambooModel : biplaneModel)
+                    : bambooTexture;
+            AssetDataPayload payload = new AssetDataPayload(entry.sha256(), entry.kind(),
+                    entry.fileName(), data);
+            PayloadWireMetrics.Sizes sizes = PayloadWireMetrics.measure(AssetDataPayload.CODEC, payload);
+            print(sizes, "AssetDataPayload(" + payload.kind() + ":" + payload.fileName()
+                    + " assetBytes=" + data.length + ")");
+            assertTrue(sizes.rawWireBytes() >= data.length);
         }
+        assertEquals(3, index.size());
     }
 
     @Test
     void clientHelloColdAndWarmControlOverhead() {
         PayloadWireMetrics.Sizes cold = PayloadWireMetrics.measure(ClientHelloPayload.CODEC,
-                new ClientHelloPayload("2", List.of()));
+                new ClientHelloPayload("3", List.of(), VehicleProtocol.CAPABILITY_HAS_GUI));
         PayloadWireMetrics.Sizes warm = PayloadWireMetrics.measure(ClientHelloPayload.CODEC,
-                new ClientHelloPayload("2", List.of(
+                new ClientHelloPayload("3", List.of(
                         "1111111111111111111111111111111111111111111111111111111111111111",
                         "2222222222222222222222222222222222222222222222222222222222222222",
                         "3333333333333333333333333333333333333333333333333333333333333333",
@@ -111,7 +130,8 @@ class ProtocolBandwidthTest {
                         "5555555555555555555555555555555555555555555555555555555555555555",
                         "6666666666666666666666666666666666666666666666666666666666666666",
                         "7777777777777777777777777777777777777777777777777777777777777777",
-                        "8888888888888888888888888888888888888888888888888888888888888888")));
+                        "8888888888888888888888888888888888888888888888888888888888888888"),
+                        VehicleProtocol.CAPABILITY_HAS_GUI | VehicleProtocol.CAPABILITY_HAS_HUD));
         print(cold, "ClientHelloPayload(knownHashes=0)");
         print(warm, "ClientHelloPayload(knownHashes=8)");
         assertTrue(cold.rawWireBytes() <= 40);
@@ -173,11 +193,9 @@ class ProtocolBandwidthTest {
         }
     }
 
-    private static void addAsset(List<ManifestAssetEntry> entries, List<ModelDataPayload> payloads,
-                                 String definitionId, String kind, String fileName, byte[] bytes) {
+    private static PackAssetRef assetRef(String definitionId, String kind, String fileName, byte[] bytes) {
         String sha256 = PackSecurity.sha256Hex(bytes);
-        entries.add(new ManifestAssetEntry(definitionId, kind, fileName, sha256, bytes.length));
-        payloads.add(new ModelDataPayload(definitionId, kind, fileName, sha256, bytes));
+        return new PackAssetRef(definitionId, kind, fileName, sha256, bytes.length);
     }
 
     private static void print(PayloadWireMetrics.Sizes sizes, String label) {

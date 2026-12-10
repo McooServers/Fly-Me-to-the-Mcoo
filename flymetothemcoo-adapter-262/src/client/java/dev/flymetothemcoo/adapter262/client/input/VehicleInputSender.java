@@ -3,6 +3,7 @@ package dev.flymetothemcoo.adapter262.client.input;
 import dev.flymetothemcoo.adapter262.DevHooks;
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
+import dev.flymetothemcoo.adapter262.client.net.ClientHandshake;
 import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.core.ProxyTags;
@@ -44,7 +45,8 @@ public final class VehicleInputSender {
         float steer = autoDrive ? 0f : MouseFlight.yawInput(vehicle, manualSteer);
         float pitch = autoDrive ? 0f : MouseFlight.pitchInput(vehicle, manualPitch);
 
-        if (!ClientPlayNetworking.canSend(VehicleNetworking.ControlPayload.TYPE)) {
+        if (!ClientHandshake.isOperational()
+                || !ClientPlayNetworking.canSend(VehicleNetworking.ControlPayload.TYPE)) {
             return;
         }
         ClientPlayNetworking.send(new VehicleNetworking.ControlPayload(sequence++, throttle, steer,

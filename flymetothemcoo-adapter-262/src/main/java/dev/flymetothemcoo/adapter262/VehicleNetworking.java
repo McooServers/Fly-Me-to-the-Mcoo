@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262;
 
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -27,7 +28,7 @@ public final class VehicleNetworking {
     public record ControlPayload(int seq, float throttle, float steer, float pitch, boolean brake)
             implements CustomPacketPayload {
         public static final Type<ControlPayload> TYPE = new Type<>(
-                Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "control"));
+                VehicleProtocol.v3("control"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ControlPayload> CODEC =
                 StreamCodec.of(
                         (buffer, payload) -> {
@@ -49,7 +50,7 @@ public final class VehicleNetworking {
     public record HudPayload(float speed, float fuel, float maxFuel, float health, float maxHealth,
                              boolean powered) implements CustomPacketPayload {
         public static final Type<HudPayload> TYPE = new Type<>(
-                Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "hud"));
+                VehicleProtocol.v3("hud"));
         public static final StreamCodec<RegistryFriendlyByteBuf, HudPayload> CODEC =
                 StreamCodec.of(
                         (buffer, payload) -> {
@@ -87,7 +88,7 @@ public final class VehicleNetworking {
             float pitchSpeed,
             boolean airplane) implements CustomPacketPayload {
         public static final Type<ProxyConfigPayload> TYPE = new Type<>(
-                Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "proxy_config"));
+                VehicleProtocol.v3("proxy_config"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ProxyConfigPayload> CODEC =
                 StreamCodec.of(
                         (buffer, p) -> {
@@ -130,13 +131,25 @@ public final class VehicleNetworking {
         }
     }
 
-    public record ProxyRemovePayload(int entityId) implements CustomPacketPayload {
+    public record ProxyRemovePayload(int entityId, int reason) implements CustomPacketPayload {
+        public static final int REASON_DESPAWN = 0;
+        public static final int REASON_STORE = 1;
+        public static final int REASON_D13 = 2;
+        public static final int REASON_TRACKING = 3;
+
         public static final Type<ProxyRemovePayload> TYPE = new Type<>(
-                Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "proxy_remove"));
+                VehicleProtocol.v3("proxy_remove"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ProxyRemovePayload> CODEC =
                 StreamCodec.of(
-                        (buffer, p) -> buffer.writeVarInt(p.entityId),
-                        buffer -> new ProxyRemovePayload(buffer.readVarInt()));
+                        (buffer, p) -> {
+                            buffer.writeVarInt(p.entityId);
+                            buffer.writeVarInt(p.reason);
+                        },
+                        buffer -> new ProxyRemovePayload(buffer.readVarInt(), buffer.readVarInt()));
+
+        public ProxyRemovePayload(int entityId) {
+            this(entityId, REASON_DESPAWN);
+        }
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
@@ -159,7 +172,7 @@ public final class VehicleNetworking {
             float vz,
             boolean onGround) implements CustomPacketPayload {
         public static final Type<ProxyTelemetryPayload> TYPE = new Type<>(
-                Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "proxy_telemetry"));
+                VehicleProtocol.v3("proxy_telemetry"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ProxyTelemetryPayload> CODEC =
                 StreamCodec.of(
                         (buffer, p) -> {

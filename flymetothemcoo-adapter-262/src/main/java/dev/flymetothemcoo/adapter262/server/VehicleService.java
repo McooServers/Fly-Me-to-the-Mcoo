@@ -2,12 +2,14 @@ package dev.flymetothemcoo.adapter262.server;
 
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.definition.LoadedPack.PackAssetData;
+import dev.flymetothemcoo.adapter262.net.PayloadWireMetrics;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefinitionAssetSummary;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiRequestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestAssetEntry;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestFileRef;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.MatView;
 import dev.flymetothemcoo.adapter262.store.VehicleStore;
@@ -18,12 +20,18 @@ import dev.flymetothemcoo.core.MaterialRequirement;
 import dev.flymetothemcoo.core.PlayerProfile;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleInstance;
+import dev.flymetothemcoo.core.pack.AssetIndexEntry;
+import dev.flymetothemcoo.core.pack.GlobalAssetIndex;
+import dev.flymetothemcoo.core.pack.PackAssetRef;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -52,9 +60,13 @@ public final class VehicleService {
         if (ServerPlayNetworking.canSend(player, GuiStatePayload.TYPE)) {
             ServerPlayNetworking.send(player, state);
         }
+        MinecraftServer server = player.level().getServer();
         if (request.action() == VehicleProtocol.ACTION_OPEN
                 && ServerPlayNetworking.canSend(player, ManifestPayload.TYPE)) {
-            ServerPlayNetworking.send(player, buildManifest());
+            ManifestPayload manifest = buildManifest(PackSyncManager.serverCacheKey(server));
+            if (PackSyncManager.sendManifest(player, manifest)) {
+                PackSyncManager.enqueueMissingAssets(player, manifest.assets());
+            }
         }
     }
 
@@ -77,10 +89,11 @@ public final class VehicleService {
             case VehicleProtocol.ACTION_CRAFT -> craft(player, request.defId());
             case VehicleProtocol.ACTION_REPAIR -> repair(player, request.instanceId());
             case VehicleProtocol.ACTION_SUMMON -> summon(player, request.instanceId());
+            case VehicleProtocol.ACTION_SET_TOGGLE -> "Not available yet";
+            case VehicleProtocol.ACTION_SET_FAVORITE -> "Not available yet";
             case VehicleProtocol.ACTION_STORE -> store(player, request.instanceId());
-            case VehicleProtocol.ACTION_DESTROY -> destroy(player, request.instanceId());
             case VehicleProtocol.ACTION_REFUEL -> refuel(player, request.instanceId(), request.itemId());
-            default -> "Unknown action";
+            default -> "INVALID_REQUEST";
         };
     }
 
@@ -185,7 +198,6 @@ public final class VehicleService {
             removeItem(player, item(requirement.item()), requirement.count());
         }
         instance.setHealth(definition.maxHealth());
-        float repairedFrom = instance.health();
         Entity proxy = VehicleRuntimeRegistry.findProxyByInstance(player.level(), instance.instanceId());
         if (proxy != null) {
             VehicleRuntime runtime = VehicleRuntimeRegistry.find(proxy);
@@ -231,20 +243,6 @@ public final class VehicleService {
         VehicleRuntimeRegistry.storeVehicle(player.level(), instance);
         store.setDirty();
         return "Stored " + instance.definitionId();
-    }
-
-    private static String destroy(ServerPlayer player, String instanceId) {
-        VehicleStore store = store(player);
-        VehicleInstance instance = instance(store, instanceId);
-        if (instance == null || !instance.owner().equals(player.getUUID())) {
-            return "No such vehicle";
-        }
-        if (instance.state() == InstanceState.ACTIVE) {
-            VehicleRuntimeRegistry.storeVehicle(player.level(), instance);
-        }
-        store.remove(instance.instanceId());
-        store.setDirty();
-        return "Destroyed";
     }
 
     private static String refuel(ServerPlayer player, String instanceId, String itemId) {
@@ -322,18 +320,53 @@ public final class VehicleService {
         return buildState(player, 0, message == null ? "" : message);
     }
 
-    public static ManifestPayload buildManifest() {
-        List<String> activeDefs = new ArrayList<>(DefinitionManager.current().all().keySet());
-        List<ManifestAssetEntry> entries = new ArrayList<>();
-        for (PackAssetData asset : DefinitionManager.allPackAssets()) {
-            entries.add(new ManifestAssetEntry(
-                    asset.ref().definitionId(),
-                    asset.ref().kind(),
-                    asset.ref().fileName(),
-                    asset.ref().sha256(),
-                    asset.ref().sizeBytes()));
+    /**
+     * Builds the v3 manifest: globally SHA-256-deduplicated assets plus per-definition asset wiring
+     * so clients can resolve {@code definitionId -> modelSha256} without any definition id attached
+     * to the transferred bytes. Language overlays are included.
+     */
+    public static ManifestPayload buildManifest(String serverCacheKey) {
+        List<PackAssetRef> refs = new ArrayList<>();
+        Map<String, List<PackAssetData>> byDefinition = new HashMap<>();
+        for (PackAssetData asset : DefinitionManager.allAssets()) {
+            PackAssetRef ref = asset.ref();
+            refs.add(ref);
+            byDefinition.computeIfAbsent(ref.definitionId(), key -> new ArrayList<>()).add(asset);
         }
-        return new ManifestPayload(DefinitionManager.current().version(), activeDefs, entries);
+        List<DefinitionAssetSummary> summaries = new ArrayList<>();
+        for (VehicleDefinition definition : DefinitionManager.current().all().values()) {
+            List<PackAssetData> assets = byDefinition.getOrDefault(definition.id(), List.of());
+            String modelFile = definition.modelFile() == null ? "" : definition.modelFile();
+            String modelSha = "";
+            List<ManifestFileRef> textures = new ArrayList<>();
+            List<ManifestFileRef> langFiles = new ArrayList<>();
+            for (PackAssetData asset : assets) {
+                PackAssetRef ref = asset.ref();
+                if (PackAssetRef.KIND_MODEL.equals(ref.kind()) && modelSha.isEmpty()) {
+                    modelFile = ref.fileName();
+                    modelSha = ref.sha256();
+                } else if (PackAssetRef.KIND_TEXTURE.equals(ref.kind())) {
+                    textures.add(new ManifestFileRef(ref.fileName(), ref.sha256()));
+                } else if (PackAssetRef.KIND_LANG.equals(ref.kind())) {
+                    langFiles.add(new ManifestFileRef(ref.fileName(), ref.sha256()));
+                }
+            }
+            summaries.add(new DefinitionAssetSummary(definition.id(), modelFile, modelSha,
+                    textures, langFiles));
+        }
+        List<AssetIndexEntry> index = GlobalAssetIndex.build(refs);
+        return new ManifestPayload(DefinitionManager.current().version(),
+                serverCacheKey == null ? "" : serverCacheKey, summaries, index);
+    }
+
+    /** True when the encoded manifest stays within the 512 KiB safety cap. */
+    public static boolean manifestWithinCap(ManifestPayload manifest) {
+        try {
+            return PayloadWireMetrics.measure(ManifestPayload.CODEC, manifest).rawWireBytes()
+                    <= VehicleProtocol.MAX_MANIFEST_RAW_BYTES;
+        } catch (RuntimeException exception) {
+            return false;
+        }
     }
 
     private static boolean isAcceptedFuel(ServerLevel level, VehicleDefinition definition,

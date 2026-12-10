@@ -2,16 +2,16 @@ package dev.flymetothemcoo.adapter262.client.net;
 
 import dev.flymetothemcoo.adapter262.client.hiore.HiOreSupport;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.AssetDataPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiRequestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ModelDataPayload;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ServerHelloAckPayload;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -28,20 +28,31 @@ public final class ClientGuiState {
 
     public static void register() {
         ClientModelCache.init();
+        LegacyV2Discard.register();
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) ->
                 client.execute(() -> ClientModelCache.onJoin(client)));
         ClientTickEvents.END_CLIENT_TICK.register(ClientModelCache::tick);
+        ClientPlayNetworking.registerGlobalReceiver(ServerHelloAckPayload.TYPE,
+                (payload, context) -> context.client().execute(() ->
+                        ClientModelCache.acceptAck(context.client(), payload)));
         ClientPlayNetworking.registerGlobalReceiver(GuiStatePayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onState(context.client(), payload)));
         ClientPlayNetworking.registerGlobalReceiver(ManifestPayload.TYPE,
-                (payload, context) -> context.client().execute(() -> ClientModelCache.accept(context.client(), payload)));
-        ClientPlayNetworking.registerGlobalReceiver(ModelDataPayload.TYPE,
-                (payload, context) -> context.client().execute(() -> ClientModelCache.acceptModel(context.client(), payload)));
+                (payload, context) -> context.client().execute(() ->
+                        ClientModelCache.accept(context.client(), payload)));
+        ClientPlayNetworking.registerGlobalReceiver(AssetDataPayload.TYPE,
+                (payload, context) -> context.client().execute(() ->
+                        ClientModelCache.acceptAsset(context.client(), payload)));
     }
 
     public static boolean requestOpen(Minecraft client) {
         if (!HiOreSupport.isAvailable()) {
             HiOreSupport.notifyMissing(client, false);
+            return false;
+        }
+        if (!ClientHandshake.isOperational()) {
+            LOGGER.warn("[gui] open ignored: handshake state={} (server has no compatible v3 "
+                    + "vehicle channel)", ClientHandshake.state());
             return false;
         }
         pendingOpen = true;
@@ -50,7 +61,7 @@ public final class ClientGuiState {
     }
 
     public static void send(int action, String defId, String instanceId, String itemId) {
-        if (!ClientPlayNetworking.canSend(GuiRequestPayload.TYPE)) {
+        if (!ClientHandshake.isOperational() || !ClientPlayNetworking.canSend(GuiRequestPayload.TYPE)) {
             return;
         }
         ClientPlayNetworking.send(new GuiRequestPayload(counter++, action,

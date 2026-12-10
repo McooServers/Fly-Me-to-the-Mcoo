@@ -148,6 +148,19 @@ public final class DefinitionManager {
         currentAssetsBySha256 = Map.of();
     }
 
+    /**
+     * Returns every distributable asset ({@code MODEL}, {@code TEXTURE}, and {@code LANG}) across all
+     * active packs. v3 asset distribution is content-addressed and includes language overlays.
+     */
+    public static List<PackAssetData> allAssets() {
+        List<PackAssetData> result = new ArrayList<>();
+        for (LoadedPack pack : currentPacksByDefId.values()) {
+            result.addAll(pack.assets());
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    /** Model and texture assets only; legacy accessor kept for PoC tooling and tests. */
     public static List<PackAssetData> allPackAssets() {
         List<PackAssetData> result = new ArrayList<>();
         for (LoadedPack pack : currentPacksByDefId.values()) {
@@ -160,10 +173,7 @@ public final class DefinitionManager {
         return Collections.unmodifiableList(result);
     }
 
-    /**
-     * Language overrides are extracted and hashed in Wave 2A but stay out of the v2 manifest until
-     * Wave 2B upgrades the protocol to {@code flymetothemcoo:v3/*}.
-     */
+    /** Language overlay assets. */
     public static List<PackAssetData> allLangAssets() {
         List<PackAssetData> result = new ArrayList<>();
         for (LoadedPack pack : currentPacksByDefId.values()) {

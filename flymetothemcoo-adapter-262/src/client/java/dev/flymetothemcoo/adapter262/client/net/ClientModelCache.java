@@ -3,12 +3,16 @@ package dev.flymetothemcoo.adapter262.client.net;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBTexture;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.AssetDataPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ClientHelloPayload;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestAssetEntry;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefinitionAssetSummary;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestFileRef;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ModelDataPayload;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ServerHelloAckPayload;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.ProxyModelRegistry;
+import dev.flymetothemcoo.core.pack.AssetIndexEntry;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import java.io.IOException;
@@ -16,8 +20,12 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -31,20 +39,32 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Per-server SHA-256 client asset cache for distributed {@code .bbmodel} and external {@code .png}
- * textures ({@link DynamicTexture}), with D13 manifest pruning and local hash-hit hydration.
+ * Per-server, content-addressed client asset cache for distributed {@code .bbmodel},
+ * {@code .png}, and {@code lang/*.json} assets ({@code VEHICLE_PACK_SPEC.md} §6.4/§6.5).
+ *
+ * <p>Disk layout: {@code config/flymetothemcoo/cache/<serverCacheKey>/<sha256>.bin}. The
+ * {@code serverCacheKey} is persisted per server address so warm reconnects can advertise hashes
+ * before the hello handshake and achieve a zero-byte delta. Model and texture aliases map multiple
+ * definition file names onto one cached SHA-256 blob, so shared textures are registered once.</p>
  */
 public final class ClientModelCache {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/modelcache");
-    private static final Map<String, ManifestAssetEntry> ACTIVE_ASSETS = new ConcurrentHashMap<>();
+
+    private static final Map<String, AssetIndexEntry> ACTIVE_ASSETS = new ConcurrentHashMap<>();
+    private static final Map<String, DefinitionAssetSummary> DEFINITIONS = new ConcurrentHashMap<>();
     private static final Map<String, String> DEFINITION_MODEL_FILES = new ConcurrentHashMap<>();
-    private static final Map<String, Set<String>> DEFINITION_TEXTURES = new ConcurrentHashMap<>();
-    private static final Map<String, Identifier> DYNAMIC_TEXTURES = new ConcurrentHashMap<>();
+    private static final Map<String, String> DEFINITION_MODEL_SHAS = new ConcurrentHashMap<>();
+    private static final Map<String, Set<String>> DEFINITION_TEXTURE_FILES = new ConcurrentHashMap<>();
+    private static final Map<String, Set<String>> DEFINITION_LANG_FILES = new ConcurrentHashMap<>();
+    private static final Map<String, String> MODEL_FILE_TO_SHA = new ConcurrentHashMap<>();
     private static final Set<String> DISTRIBUTED_MODELS = ConcurrentHashMap.newKeySet();
+    private static final Map<String, Identifier> TEXTURE_SHA_TO_ID = new ConcurrentHashMap<>();
+    private static final Map<String, String> TEXTURE_FILE_TO_SHA = new ConcurrentHashMap<>();
     private static final Map<String, byte[]> VERIFIED_DISK_BLOBS = new ConcurrentHashMap<>();
+
     private static volatile long version;
-    private static volatile String currentServerKey = "local";
-    private static volatile boolean helloPending;
+    private static volatile String currentServerKey = "";
+    private static volatile String currentServerAddressKey = "";
 
     private ClientModelCache() {
     }
@@ -54,187 +74,374 @@ public final class ClientModelCache {
     }
 
     public static void onJoin(Minecraft client) {
-        currentServerKey = resolveServerKey(client);
-        scanServerDiskCache(currentServerKey);
-        helloPending = !trySendHello();
+        ClientHandshake.begin();
+        releaseInMemoryAssets(client);
+        VERIFIED_DISK_BLOBS.clear();
+        currentServerAddressKey = addressKey(client);
+        String saved = readSavedServerKey(currentServerAddressKey);
+        currentServerKey = "";
+        if (isValidCacheKey(saved)) {
+            currentServerKey = saved;
+            scanServerDiskCache(saved);
+        }
+        LOGGER.info("[modelcache] join addressKey={} serverKey={} diskHashes={}",
+                currentServerAddressKey, currentServerKey, VERIFIED_DISK_BLOBS.size());
     }
 
     public static void tick(Minecraft client) {
-        if (helloPending && client.level != null && trySendHello()) {
-            helloPending = false;
+        if (!ClientHandshake.dueForHello() || client.level == null) {
+            return;
         }
+        if (!ClientPlayNetworking.canSend(ClientHelloPayload.TYPE)) {
+            ClientHandshake.markUnavailableAttempt();
+            LOGGER.info("[modelcache] hello attempt {} unavailable (no v3 channel)",
+                    ClientHandshake.attempts());
+            return;
+        }
+        ClientPlayNetworking.send(new ClientHelloPayload(FlyMeToTheMcoo.PROTOCOL_VERSION,
+                new ArrayList<>(VERIFIED_DISK_BLOBS.keySet()), ClientHandshake.capabilities()));
+        ClientHandshake.markAttemptSent();
+        LOGGER.info("[modelcache] sent ClientHello attempt={} serverKey={} knownHashes={} capabilities={}",
+                ClientHandshake.attempts(), currentServerKey, VERIFIED_DISK_BLOBS.size(),
+                ClientHandshake.capabilities());
     }
 
-    private static boolean trySendHello() {
-        if (!ClientPlayNetworking.canSend(ClientHelloPayload.TYPE)) {
-            return false;
+    public static void acceptAck(Minecraft client, ServerHelloAckPayload payload) {
+        ClientHandshake.accept(payload);
+        if (!payload.accepted()) {
+            LOGGER.warn("[modelcache] handshake rejected reason={} serverProtocol={}",
+                    payload.reason(), payload.serverProtocolVersion());
+            return;
         }
-        List<String> knownHashes = new ArrayList<>(VERIFIED_DISK_BLOBS.keySet());
-        ClientPlayNetworking.send(new ClientHelloPayload(FlyMeToTheMcoo.PROTOCOL_VERSION, knownHashes));
-        LOGGER.info("[modelcache] sent ClientHello serverKey={} knownHashes={}",
-                currentServerKey, knownHashes.size());
-        return true;
+        boolean switched = setServerKey(client, payload.serverCacheKey());
+        if (switched && ClientPlayNetworking.canSend(ClientHelloPayload.TYPE)) {
+            ClientPlayNetworking.send(new ClientHelloPayload(FlyMeToTheMcoo.PROTOCOL_VERSION,
+                    new ArrayList<>(VERIFIED_DISK_BLOBS.keySet()), ClientHandshake.capabilities()));
+            LOGGER.info("[modelcache] re-sent ClientHello after cache key switch knownHashes={}",
+                    VERIFIED_DISK_BLOBS.size());
+        }
+        LOGGER.info("[modelcache] handshake accepted cacheKey={} switched={} features={}",
+                currentServerKey, switched, payload.features());
     }
 
     public static void accept(Minecraft client, ManifestPayload payload) {
-        version = payload.definitionVersion();
+        if (payload.serverCacheKey() != null && !payload.serverCacheKey().isBlank()) {
+            setServerKey(client, payload.serverCacheKey());
+        }
+        version = payload.manifestVersion();
 
-        Set<String> nextDefIds = new HashSet<>(payload.activeDefinitionIds());
-        Set<String> nextModelFiles = new HashSet<>();
-        Set<String> nextTextureFiles = new HashSet<>();
-        Map<String, ManifestAssetEntry> nextAssets = new ConcurrentHashMap<>();
-        for (ManifestAssetEntry entry : payload.assets()) {
-            nextAssets.put(entryKey(entry.kind(), entry.fileName(), entry.sha256()), entry);
+        Set<String> nextAllShas = new HashSet<>();
+        Set<String> nextModelFiles = new LinkedHashSet<>();
+        Set<String> nextTextureShas = new HashSet<>();
+        Set<String> nextLangFiles = new LinkedHashSet<>();
+        for (AssetIndexEntry entry : payload.assets()) {
+            nextAllShas.add(entry.sha256());
             if (PackAssetRef.KIND_MODEL.equals(entry.kind())) {
                 nextModelFiles.add(entry.fileName());
             } else if (PackAssetRef.KIND_TEXTURE.equals(entry.kind())) {
-                nextTextureFiles.add(entry.fileName());
+                nextTextureShas.add(entry.sha256());
+            } else if (PackAssetRef.KIND_LANG.equals(entry.kind())) {
+                nextLangFiles.add(entry.fileName());
+            }
+        }
+        Map<String, DefinitionAssetSummary> nextDefinitions = new LinkedHashMap<>();
+        for (DefinitionAssetSummary summary : payload.definitions()) {
+            nextDefinitions.put(summary.id(), summary);
+            if (summary.modelFile() != null && !summary.modelFile().isBlank()) {
+                nextModelFiles.add(summary.modelFile());
+            }
+            for (ManifestFileRef texture : summary.textures()) {
+                nextTextureShas.add(texture.sha256());
+            }
+            for (ManifestFileRef lang : summary.langFiles()) {
+                nextLangFiles.add(lang.fileName());
             }
         }
 
-        // D13 prune models and textures no longer referenced by any active server definition
-        int prunedModels = 0;
-        for (String oldModel : new ArrayList<>(DISTRIBUTED_MODELS)) {
-            if (!nextModelFiles.contains(oldModel)) {
-                BBModelLoader.remove(resolveIdentifier(oldModel));
-                DISTRIBUTED_MODELS.remove(oldModel);
-                prunedModels++;
-            }
-        }
-        int prunedDefs = 0;
-        for (String oldDef : new ArrayList<>(DEFINITION_MODEL_FILES.keySet())) {
-            if (!nextDefIds.contains(oldDef)) {
-                DEFINITION_MODEL_FILES.remove(oldDef);
-                DEFINITION_TEXTURES.remove(oldDef);
-                prunedDefs++;
-            }
-        }
-        int prunedTextures = 0;
-        for (String oldTex : new ArrayList<>(DYNAMIC_TEXTURES.keySet())) {
-            if (!nextTextureFiles.contains(oldTex)) {
-                Identifier texId = DYNAMIC_TEXTURES.remove(oldTex);
-                if (texId != null) {
-                    client.getTextureManager().release(texId);
-                }
-                prunedTextures++;
-            }
-        }
-        if (prunedModels > 0 || prunedTextures > 0 || prunedDefs > 0) {
-            LOGGER.info("[modelcache] pruned models={} textures={} defs={}",
-                    prunedModels, prunedTextures, prunedDefs);
-        }
+        int prunedModels = pruneModels(nextModelFiles);
+        int prunedTextures = pruneTextures(client, nextTextureShas);
+        ClientPackLangOverlay.retain(nextLangFiles);
 
         ACTIVE_ASSETS.clear();
-        ACTIVE_ASSETS.putAll(nextAssets);
+        for (AssetIndexEntry entry : payload.assets()) {
+            ACTIVE_ASSETS.put(entry.sha256(), entry);
+        }
+        DEFINITIONS.clear();
+        DEFINITIONS.putAll(nextDefinitions);
+        rebuildDefinitionMaps(nextDefinitions);
+
+        VERIFIED_DISK_BLOBS.keySet().retainAll(nextAllShas);
+        pruneDiskCache(currentServerKey, nextAllShas);
 
         int cacheHits = 0;
         int pendingDownload = 0;
-        for (ManifestAssetEntry entry : payload.assets()) {
+        for (AssetIndexEntry entry : payload.assets()) {
             byte[] cached = VERIFIED_DISK_BLOBS.get(entry.sha256());
-            if (cached != null) {
-                if (applyAsset(client, entry.definitionId(), entry.kind(), entry.fileName(),
-                        entry.sha256(), cached, false)) {
-                    cacheHits++;
-                    continue;
-                }
+            if (cached == null) {
+                pendingDownload++;
+                continue;
             }
-            pendingDownload++;
+            if (applyAsset(client, entry, cached)) {
+                cacheHits++;
+            } else {
+                pendingDownload++;
+                LOGGER.warn("[modelcache] cached asset unusable kind={} file={} sha256={}",
+                        entry.kind(), entry.fileName(), entry.sha256());
+            }
         }
-        LOGGER.info("[modelcache] manifest version={} defs={} assets={} cacheHits={} pendingDownload={}",
-                version, nextDefIds.size(), payload.assets().size(), cacheHits, pendingDownload);
+        LOGGER.info("[modelcache] manifest version={} defs={} assets={} cacheHits={} pendingDownload={} "
+                        + "prunedModels={} prunedTextures={}",
+                version, nextDefinitions.size(), payload.assets().size(), cacheHits, pendingDownload,
+                prunedModels, prunedTextures);
     }
 
-    public static void acceptModel(Minecraft client, ModelDataPayload payload) {
-        if (!PackSecurity.isValidSha256(payload.sha256())) {
-            LOGGER.warn("Rejected asset with invalid SHA-256: {}", payload.sha256());
+    public static void acceptAsset(Minecraft client, AssetDataPayload payload) {
+        if (!VehicleProtocol.isValidKind(payload.kind())
+                || !PackSecurity.isValidSha256(payload.sha256())) {
+            LOGGER.warn("[modelcache] rejected asset kind={} sha256={}", payload.kind(), payload.sha256());
             return;
         }
         String safeFile;
         try {
-            safeFile = PackSecurity.sanitizeFileName(payload.fileName());
+            safeFile = PackSecurity.sanitizeFlatFileName(payload.fileName());
         } catch (IllegalArgumentException exception) {
-            LOGGER.warn("Rejected unsafe asset filename {}: {}", payload.fileName(), exception.getMessage());
+            LOGGER.warn("[modelcache] rejected unsafe asset filename {}: {}",
+                    payload.fileName(), exception.getMessage());
             return;
         }
-        String actualSha = PackSecurity.sha256Hex(payload.data());
+        byte[] data = payload.data() == null ? new byte[0] : payload.data();
+        String actualSha = PackSecurity.sha256Hex(data);
         if (!actualSha.equals(payload.sha256())) {
-            LOGGER.warn("Rejected asset {} due to SHA-256 mismatch (expected={}, actual={})",
+            LOGGER.warn("[modelcache] rejected asset {} due to SHA-256 mismatch (expected={}, actual={})",
                     safeFile, payload.sha256(), actualSha);
             return;
         }
-        persistToDiskCache(currentServerKey, actualSha, payload.data());
-        VERIFIED_DISK_BLOBS.put(actualSha, payload.data());
-
-        if (applyAsset(client, payload.definitionId(), payload.kind(), safeFile, actualSha,
-                payload.data(), true)) {
-            LOGGER.info("[modelcache] applied kind={} def={} file={} sha256={} bytes={}",
-                    payload.kind(), payload.definitionId(), safeFile, actualSha, payload.data().length);
+        AssetIndexEntry active = ACTIVE_ASSETS.get(actualSha);
+        if (active == null) {
+            LOGGER.warn("[modelcache] rejected unindexed asset kind={} file={} sha256={}",
+                    payload.kind(), safeFile, actualSha);
+            return;
+        }
+        if (!active.kind().equals(payload.kind())) {
+            LOGGER.warn("[modelcache] rejected asset kind mismatch expected={} got={} sha256={}",
+                    active.kind(), payload.kind(), actualSha);
+            return;
+        }
+        persistToDiskCache(currentServerKey, actualSha, data);
+        VERIFIED_DISK_BLOBS.put(actualSha, data);
+        if (applyAsset(client, active, data)) {
+            LOGGER.info("[modelcache] applied kind={} file={} sha256={} bytes={}",
+                    payload.kind(), safeFile, actualSha, data.length);
         }
     }
 
-    private static boolean applyAsset(Minecraft client, String definitionId, String kind,
-                                      String fileName, String sha256, byte[] data, boolean reloadHint) {
-        if (PackAssetRef.KIND_MODEL.equals(kind)) {
-            if (!ProxyModelRegistry.isSafeModelFileName(fileName)) {
-                return false;
+    private static boolean setServerKey(Minecraft client, String key) {
+        if (!isValidCacheKey(key) || key.equals(currentServerKey)) {
+            return false;
+        }
+        Map<String, byte[]> carried = new HashMap<>(VERIFIED_DISK_BLOBS);
+        releaseInMemoryAssets(client);
+        currentServerKey = key;
+        saveServerKey(currentServerAddressKey, key);
+        VERIFIED_DISK_BLOBS.clear();
+        scanServerDiskCache(key);
+        int carriedCount = 0;
+        for (Map.Entry<String, byte[]> entry : carried.entrySet()) {
+            if (VERIFIED_DISK_BLOBS.putIfAbsent(entry.getKey(), entry.getValue()) == null) {
+                persistToDiskCache(key, entry.getKey(), entry.getValue());
+                carriedCount++;
             }
-            Identifier id = resolveIdentifier(fileName);
+        }
+        if (carriedCount > 0) {
+            LOGGER.info("[modelcache] carried content-addressed blobs={} into serverKey={}",
+                    carriedCount, key);
+        }
+        return true;
+    }
+
+    private static void rebuildDefinitionMaps(Map<String, DefinitionAssetSummary> definitions) {
+        DEFINITION_MODEL_FILES.clear();
+        DEFINITION_MODEL_SHAS.clear();
+        DEFINITION_TEXTURE_FILES.clear();
+        DEFINITION_LANG_FILES.clear();
+        for (DefinitionAssetSummary summary : definitions.values()) {
+            if (summary.modelFile() != null && !summary.modelFile().isBlank()) {
+                DEFINITION_MODEL_FILES.put(summary.id(), summary.modelFile());
+            }
+            if (summary.modelSha256() != null && !summary.modelSha256().isBlank()) {
+                DEFINITION_MODEL_SHAS.put(summary.id(), summary.modelSha256());
+            }
+            Set<String> textures = ConcurrentHashMap.newKeySet();
+            for (ManifestFileRef texture : summary.textures()) {
+                textures.add(texture.fileName());
+            }
+            if (!textures.isEmpty()) {
+                DEFINITION_TEXTURE_FILES.put(summary.id(), textures);
+            }
+            Set<String> lang = ConcurrentHashMap.newKeySet();
+            for (ManifestFileRef file : summary.langFiles()) {
+                lang.add(file.fileName());
+            }
+            if (!lang.isEmpty()) {
+                DEFINITION_LANG_FILES.put(summary.id(), lang);
+            }
+        }
+    }
+
+    private static int pruneModels(Set<String> nextModelFiles) {
+        int pruned = 0;
+        for (String oldFile : new ArrayList<>(DISTRIBUTED_MODELS)) {
+            if (!nextModelFiles.contains(oldFile)) {
+                BBModelLoader.remove(resolveIdentifier(oldFile));
+                DISTRIBUTED_MODELS.remove(oldFile);
+                MODEL_FILE_TO_SHA.remove(oldFile);
+                pruned++;
+            }
+        }
+        return pruned;
+    }
+
+    private static int pruneTextures(Minecraft client, Set<String> nextTextureShas) {
+        int pruned = 0;
+        for (String sha : new ArrayList<>(TEXTURE_SHA_TO_ID.keySet())) {
+            if (!nextTextureShas.contains(sha)) {
+                Identifier id = TEXTURE_SHA_TO_ID.remove(sha);
+                if (id != null) {
+                    client.getTextureManager().release(id);
+                }
+                pruned++;
+            }
+        }
+        for (String file : new ArrayList<>(TEXTURE_FILE_TO_SHA.keySet())) {
+            String sha = TEXTURE_FILE_TO_SHA.get(file);
+            if (sha == null || !nextTextureShas.contains(sha)) {
+                TEXTURE_FILE_TO_SHA.remove(file);
+            }
+        }
+        return pruned;
+    }
+
+    private static boolean applyAsset(Minecraft client, AssetIndexEntry entry, byte[] data) {
+        if (PackAssetRef.KIND_MODEL.equals(entry.kind())) {
+            boolean applied = applyModel(entry.fileName(), entry.sha256(), data);
+            for (DefinitionAssetSummary summary : DEFINITIONS.values()) {
+                if (entry.sha256().equals(summary.modelSha256())
+                        && summary.modelFile() != null && !summary.modelFile().isBlank()) {
+                    applied |= applyModel(summary.modelFile(), entry.sha256(), data);
+                }
+            }
+            return applied;
+        }
+        if (PackAssetRef.KIND_TEXTURE.equals(entry.kind())) {
+            Identifier id = registerTexture(client, entry.sha256(), entry.fileName(), data);
             if (id == null) {
                 return false;
             }
-            if (BBModelLoader.putBytes(id, data) == null) {
-                return false;
-            }
-            DISTRIBUTED_MODELS.add(fileName);
-            if (definitionId != null && !definitionId.isBlank()) {
-                DEFINITION_MODEL_FILES.put(definitionId, fileName);
+            TEXTURE_FILE_TO_SHA.put(entry.fileName(), entry.sha256());
+            for (DefinitionAssetSummary summary : DEFINITIONS.values()) {
+                for (ManifestFileRef texture : summary.textures()) {
+                    if (entry.sha256().equals(texture.sha256())) {
+                        TEXTURE_FILE_TO_SHA.put(texture.fileName(), entry.sha256());
+                    }
+                }
             }
             return true;
         }
-        if (PackAssetRef.KIND_TEXTURE.equals(kind)) {
-            try {
-                PackSecurity.validatePngHeader(data, PackSecurity.MAX_TEXTURE_DIMENSION);
-                NativeImage image = NativeImage.read(data);
-                if (image.getWidth() > PackSecurity.MAX_TEXTURE_DIMENSION
-                        || image.getHeight() > PackSecurity.MAX_TEXTURE_DIMENSION) {
-                    image.close();
-                    return false;
+        if (PackAssetRef.KIND_LANG.equals(entry.kind())) {
+            boolean applied = applyLang(entry.fileName(), data);
+            for (DefinitionAssetSummary summary : DEFINITIONS.values()) {
+                for (ManifestFileRef file : summary.langFiles()) {
+                    if (entry.sha256().equals(file.sha256())) {
+                        applied |= applyLang(file.fileName(), data);
+                    }
                 }
-                String safeLeaf = PackSecurity.sanitizeFileName(fileName);
-                Identifier newId = Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID,
-                        "pack_tex/" + sha256.substring(0, 16) + "/" + safeLeaf);
-                Identifier previous = DYNAMIC_TEXTURES.put(safeLeaf, newId);
-                DynamicTexture dynamicTexture = new DynamicTexture(() -> "flyme_" + safeLeaf, image);
-                dynamicTexture.upload();
-                client.getTextureManager().register(newId, dynamicTexture);
-                if (previous != null && !previous.equals(newId)) {
-                    client.getTextureManager().release(previous);
-                }
-                if (definitionId != null && !definitionId.isBlank()) {
-                    DEFINITION_TEXTURES.computeIfAbsent(definitionId, k -> ConcurrentHashMap.newKeySet())
-                            .add(safeLeaf);
-                }
-                LOGGER.info("[modelcache] registered DynamicTexture {} -> {} (sha256={}, reload={})",
-                        safeLeaf, newId, sha256.substring(0, 12), reloadHint);
-                return true;
-            } catch (Exception exception) {
-                LOGGER.warn("Failed to register DynamicTexture {} ({}): {}",
-                        fileName, sha256, exception.toString());
-                return false;
             }
+            return applied;
         }
         return false;
+    }
+
+    private static boolean applyModel(String fileName, String sha256, byte[] data) {
+        if (!ProxyModelRegistry.isSafeModelFileName(fileName)) {
+            return false;
+        }
+        Identifier id = resolveIdentifier(fileName);
+        if (id == null) {
+            return false;
+        }
+        if (sha256.equals(MODEL_FILE_TO_SHA.get(fileName)) && BBModelLoader.isAvailable(id)) {
+            return true;
+        }
+        if (BBModelLoader.putBytes(id, data) == null) {
+            return false;
+        }
+        MODEL_FILE_TO_SHA.put(fileName, sha256);
+        DISTRIBUTED_MODELS.add(fileName);
+        return true;
+    }
+
+    private static boolean applyLang(String fileName, byte[] data) {
+        String safeFile;
+        try {
+            safeFile = PackSecurity.sanitizeFlatFileName(fileName);
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+        if (!safeFile.endsWith(".json")) {
+            return false;
+        }
+        return ClientPackLangOverlay.accept(safeFile, data);
+    }
+
+    private static Identifier registerTexture(Minecraft client, String sha256, String fileName, byte[] data) {
+        Identifier existing = TEXTURE_SHA_TO_ID.get(sha256);
+        if (existing != null) {
+            return existing;
+        }
+        NativeImage image = null;
+        try {
+            PackSecurity.validatePngHeader(data, PackSecurity.MAX_TEXTURE_DIMENSION);
+            image = NativeImage.read(data);
+            if (image.getWidth() > PackSecurity.MAX_TEXTURE_DIMENSION
+                    || image.getHeight() > PackSecurity.MAX_TEXTURE_DIMENSION) {
+                image.close();
+                return null;
+            }
+            String safeLeaf = PackSecurity.sanitizeFlatFileName(fileName);
+            Identifier newId = Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID,
+                    "pack_tex/" + sha256.substring(0, 16) + "/" + safeLeaf);
+            DynamicTexture dynamicTexture = new DynamicTexture(() -> "flyme_" + safeLeaf, image);
+            image = null;
+            dynamicTexture.upload();
+            client.getTextureManager().register(newId, dynamicTexture);
+            TEXTURE_SHA_TO_ID.put(sha256, newId);
+            LOGGER.info("[modelcache] registered DynamicTexture {} -> {} (sha256={})",
+                    safeLeaf, newId, sha256.substring(0, 12));
+            return newId;
+        } catch (Exception exception) {
+            LOGGER.warn("[modelcache] failed to register texture {} ({}): {}",
+                    fileName, sha256, exception.toString());
+            if (image != null) {
+                image.close();
+            }
+            return null;
+        }
     }
 
     public static Identifier resolveDynamicTexture(String fileName) {
         if (fileName == null || fileName.isBlank()) {
             return null;
         }
-        return DYNAMIC_TEXTURES.get(fileName);
+        String sha = TEXTURE_FILE_TO_SHA.get(fileName);
+        return sha == null ? null : TEXTURE_SHA_TO_ID.get(sha);
     }
 
     public static String modelFileOf(String definitionId) {
         return definitionId == null ? null : DEFINITION_MODEL_FILES.get(definitionId);
+    }
+
+    public static String hashOf(String definitionId) {
+        return definitionId == null ? null : DEFINITION_MODEL_SHAS.get(definitionId);
     }
 
     public static Identifier resolveIdentifier(String modelFile) {
@@ -244,22 +451,40 @@ public final class ClientModelCache {
         return Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "objects/" + modelFile);
     }
 
+    /** Resolves third-party pack lang keys; plain names pass through unchanged. */
+    public static String langValue(String textOrKey) {
+        return ClientPackLangOverlay.resolve(textOrKey);
+    }
+
     public static void clear(Minecraft client) {
-        helloPending = false;
-        ACTIVE_ASSETS.clear();
-        DEFINITION_MODEL_FILES.clear();
-        DEFINITION_TEXTURES.clear();
+        ClientHandshake.reset();
+        releaseInMemoryAssets(client);
         VERIFIED_DISK_BLOBS.clear();
+        currentServerKey = "";
+        currentServerAddressKey = "";
+        LOGGER.info("[modelcache] session state cleared (verified disk cache preserved)");
+    }
+
+    private static void releaseInMemoryAssets(Minecraft client) {
         for (String modelFile : new ArrayList<>(DISTRIBUTED_MODELS)) {
             BBModelLoader.remove(resolveIdentifier(modelFile));
         }
         DISTRIBUTED_MODELS.clear();
-        List<Identifier> texturesToRelease = new ArrayList<>(DYNAMIC_TEXTURES.values());
-        DYNAMIC_TEXTURES.clear();
-        if (client != null && !texturesToRelease.isEmpty()) {
+        MODEL_FILE_TO_SHA.clear();
+        ACTIVE_ASSETS.clear();
+        DEFINITIONS.clear();
+        DEFINITION_MODEL_FILES.clear();
+        DEFINITION_MODEL_SHAS.clear();
+        DEFINITION_TEXTURE_FILES.clear();
+        DEFINITION_LANG_FILES.clear();
+        List<Identifier> textures = new ArrayList<>(TEXTURE_SHA_TO_ID.values());
+        TEXTURE_SHA_TO_ID.clear();
+        TEXTURE_FILE_TO_SHA.clear();
+        ClientPackLangOverlay.clear();
+        if (client != null && !textures.isEmpty()) {
             client.execute(() -> {
-                for (Identifier texId : texturesToRelease) {
-                    client.getTextureManager().release(texId);
+                for (Identifier texture : textures) {
+                    client.getTextureManager().release(texture);
                 }
             });
         }
@@ -273,38 +498,92 @@ public final class ClientModelCache {
         return ACTIVE_ASSETS.size();
     }
 
-    public static String hashOf(String definitionId) {
-        for (ManifestAssetEntry entry : ACTIVE_ASSETS.values()) {
-            if (entry.definitionId().equals(definitionId) && PackAssetRef.KIND_MODEL.equals(entry.kind())) {
-                return entry.sha256();
-            }
-        }
-        return null;
-    }
-
     public static int modelCount() {
         return DISTRIBUTED_MODELS.size();
     }
 
     public static int textureCount() {
-        return DYNAMIC_TEXTURES.size();
+        return TEXTURE_SHA_TO_ID.size();
     }
 
-    private static String resolveServerKey(Minecraft client) {
+    public static int diskBlobCount() {
+        return VERIFIED_DISK_BLOBS.size();
+    }
+
+    public static String serverCacheKey() {
+        return currentServerKey;
+    }
+
+    public static String handshakeState() {
+        return ClientHandshake.state().name();
+    }
+
+    private static String addressKey(Minecraft client) {
         ServerData serverData = client == null ? null : client.getCurrentServer();
         if (serverData == null || serverData.ip == null || serverData.ip.isBlank()) {
             return "local";
         }
-        return PackSecurity.sha256Hex(serverData.ip.trim().toLowerCase()).substring(0, 16);
+        return PackSecurity.sha256Hex(serverData.ip.trim().toLowerCase(Locale.ROOT)).substring(0, 16);
+    }
+
+    private static Path cacheRoot() {
+        return FabricLoader.getInstance().getConfigDir().resolve(FlyMeToTheMcoo.MOD_ID).resolve("cache");
     }
 
     private static Path cacheDir(String serverKey) {
-        return FabricLoader.getInstance().getConfigDir()
-                .resolve(FlyMeToTheMcoo.MOD_ID).resolve("cache").resolve(serverKey);
+        return cacheRoot().resolve(serverKey);
+    }
+
+    private static Path serverKeyFile(String addressKey) {
+        return cacheRoot().resolve("serverkeys").resolve(addressKey + ".key");
+    }
+
+    private static boolean isValidCacheKey(String key) {
+        if (key == null || key.length() != 16) {
+            return false;
+        }
+        for (int i = 0; i < key.length(); i++) {
+            char c = key.charAt(i);
+            boolean hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+            if (!hex) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String readSavedServerKey(String addressKey) {
+        Path file = serverKeyFile(addressKey);
+        if (!Files.isRegularFile(file)) {
+            return "";
+        }
+        try {
+            return Files.readString(file).trim();
+        } catch (IOException exception) {
+            LOGGER.warn("[modelcache] could not read server key mapping {}: {}",
+                    file, exception.toString());
+            return "";
+        }
+    }
+
+    private static void saveServerKey(String addressKey, String serverKey) {
+        if (addressKey == null || addressKey.isBlank() || !isValidCacheKey(serverKey)) {
+            return;
+        }
+        try {
+            Path file = serverKeyFile(addressKey);
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, serverKey);
+        } catch (IOException exception) {
+            LOGGER.warn("[modelcache] could not persist server key mapping: {}", exception.toString());
+        }
     }
 
     private static void scanServerDiskCache(String serverKey) {
         VERIFIED_DISK_BLOBS.clear();
+        if (!isValidCacheKey(serverKey)) {
+            return;
+        }
         Path dir = cacheDir(serverKey);
         if (!Files.isDirectory(dir)) {
             return;
@@ -312,6 +591,9 @@ public final class ClientModelCache {
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*.bin")) {
             for (Path file : stream) {
                 String name = file.getFileName().toString();
+                if (!name.endsWith(".bin")) {
+                    continue;
+                }
                 String hash = name.substring(0, name.length() - 4);
                 if (!PackSecurity.isValidSha256(hash) || !Files.isRegularFile(file)) {
                     continue;
@@ -320,26 +602,50 @@ public final class ClientModelCache {
                 if (hash.equals(PackSecurity.sha256Hex(bytes))) {
                     VERIFIED_DISK_BLOBS.put(hash, bytes);
                 } else {
-                    LOGGER.warn("[modelcache] Purged corrupt disk cache blob {}", file.getFileName());
+                    LOGGER.warn("[modelcache] purged corrupt disk cache blob {}", file.getFileName());
                     Files.deleteIfExists(file);
                 }
             }
         } catch (IOException exception) {
-            LOGGER.warn("Failed scanning client disk cache {}: {}", dir, exception.toString());
+            LOGGER.warn("[modelcache] failed scanning disk cache {}: {}", dir, exception.toString());
+        }
+    }
+
+    private static void pruneDiskCache(String serverKey, Set<String> keepHashes) {
+        if (!isValidCacheKey(serverKey)) {
+            return;
+        }
+        Path dir = cacheDir(serverKey);
+        if (!Files.isDirectory(dir)) {
+            return;
+        }
+        int deleted = 0;
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*.bin")) {
+            for (Path file : stream) {
+                String name = file.getFileName().toString();
+                String hash = name.substring(0, name.length() - 4);
+                if (!keepHashes.contains(hash)) {
+                    Files.deleteIfExists(file);
+                    deleted++;
+                }
+            }
+        } catch (IOException exception) {
+            LOGGER.warn("[modelcache] failed pruning disk cache {}: {}", dir, exception.toString());
+        }
+        if (deleted > 0) {
+            LOGGER.info("[modelcache] pruned stale disk blobs={}", deleted);
         }
     }
 
     private static void persistToDiskCache(String serverKey, String sha256, byte[] data) {
         try {
-            Path dir = cacheDir(serverKey);
+            String key = isValidCacheKey(serverKey) ? serverKey : "local";
+            Path dir = cacheDir(key);
             Files.createDirectories(dir);
             Files.write(dir.resolve(sha256 + ".bin"), data);
         } catch (Exception exception) {
-            LOGGER.warn("Could not persist model cache {}: {}", sha256, exception.toString());
+            LOGGER.warn("[modelcache] could not persist asset cache {}: {}", sha256,
+                    exception.toString());
         }
-    }
-
-    private static String entryKey(String kind, String fileName, String sha256) {
-        return kind + "|" + fileName + "|" + sha256;
     }
 }

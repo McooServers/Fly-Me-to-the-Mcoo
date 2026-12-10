@@ -146,9 +146,9 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
             if (DevHooks.flag("flymetothemcoo.garage")
                     && !autoGarageOpened
                     && client.player != null
-                    && client.gui.screen() == null) {
+                    && client.gui.screen() == null
+                    && ClientGuiState.requestOpen(client)) {
                 autoGarageOpened = true;
-                ClientGuiState.requestOpen(client);
             }
         });
 

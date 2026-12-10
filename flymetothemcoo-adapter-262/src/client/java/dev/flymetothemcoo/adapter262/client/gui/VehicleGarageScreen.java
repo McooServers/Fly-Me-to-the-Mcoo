@@ -6,6 +6,7 @@ import dev.flymetothemcoo.adapter262.client.gui.preview.FlyMeModelPreviewRendere
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
 import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
+import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
@@ -147,7 +148,7 @@ public final class VehicleGarageScreen extends Screen {
             root.modelPreview(BbModelPreviewHandle.load(modelFor(instances.get(0).defId())), false);
             for (InstView instance : instances) {
                 root.divider(Orientation.HORIZONTAL);
-                root.label(instance.name() + "  耐久 " + Math.round(instance.health()) + "/"
+                root.label(ClientPackLangOverlay.resolve(instance.name()) + "  耐久 " + Math.round(instance.health()) + "/"
                         + Math.round(instance.maxHealth()) + "  燃料 " + Math.round(instance.fuel()) + "/"
                         + Math.round(instance.maxFuel()) + "  [" + instance.state() + "]");
                 SceneBuilder actions = SceneBuilder.column();
@@ -163,9 +164,6 @@ public final class VehicleGarageScreen extends Screen {
                 actions.button("加燃料(煤)", ButtonVariant.SECONDARY, ControlSize.SM, () ->
                         ClientGuiState.send(VehicleProtocol.ACTION_REFUEL, instance.defId(),
                                 instance.instanceId(), "minecraft:coal"));
-                actions.button("销毁", ButtonVariant.SECONDARY, ControlSize.SM, () ->
-                        ClientGuiState.send(VehicleProtocol.ACTION_DESTROY, instance.defId(),
-                                instance.instanceId(), ""));
                 root.row(actions);
             }
         }
@@ -180,10 +178,10 @@ public final class VehicleGarageScreen extends Screen {
         }
         for (DefView def : defs) {
             root.divider(Orientation.HORIZONTAL);
-            root.label(def.name() + "  [" + def.type() + "]");
+            root.label(ClientPackLangOverlay.resolve(def.name()) + "  [" + def.type() + "]");
             if (!def.unlocked()) {
                 root.label("消耗 " + def.researchLevels() + " 等级解锁");
-                root.button("解锁 " + def.name(), ButtonVariant.PRIMARY, ControlSize.SM, () ->
+                root.button("解锁 " + ClientPackLangOverlay.resolve(def.name()), ButtonVariant.PRIMARY, ControlSize.SM, () ->
                         ClientGuiState.send(VehicleProtocol.ACTION_RESEARCH, def.id(), "", ""));
                 continue;
             }
@@ -196,7 +194,8 @@ public final class VehicleGarageScreen extends Screen {
             }
             root.row(materials);
             root.progressBar(ProgressStyle.CONTINUOUS, craftProgress(def));
-            root.button("制造 " + def.name() + (def.craftable() ? "" : "（材料未齐）"),
+            root.button("制造 " + ClientPackLangOverlay.resolve(def.name())
+                            + (def.craftable() ? "" : "（材料未齐）"),
                     def.craftable(), () -> ClientGuiState.send(VehicleProtocol.ACTION_CRAFT, def.id(), "", ""));
         }
     }
@@ -248,7 +247,7 @@ public final class VehicleGarageScreen extends Screen {
         String query = ClientGuiState.search().toLowerCase(Locale.ROOT);
         List<InstView> result = new ArrayList<>();
         for (InstView instance : instances) {
-            if (query.isEmpty() || instance.name().toLowerCase(Locale.ROOT).contains(query)) {
+            if (query.isEmpty() || ClientPackLangOverlay.resolve(instance.name()).toLowerCase(Locale.ROOT).contains(query)) {
                 result.add(instance);
             }
         }
@@ -259,7 +258,7 @@ public final class VehicleGarageScreen extends Screen {
         String query = ClientGuiState.search().toLowerCase(Locale.ROOT);
         List<DefView> result = new ArrayList<>();
         for (DefView def : defs) {
-            if (query.isEmpty() || def.name().toLowerCase(Locale.ROOT).contains(query)) {
+            if (query.isEmpty() || ClientPackLangOverlay.resolve(def.name()).toLowerCase(Locale.ROOT).contains(query)) {
                 result.add(def);
             }
         }

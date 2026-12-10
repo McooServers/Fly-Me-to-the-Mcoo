@@ -7,8 +7,8 @@ public final class FlyMeToTheMcoo {
     public static final String MOD_ID = "flymetothemcoo";
     public static final String SUPPORTED_MINECRAFT_VERSION = "26.2";
 
-    /** Network protocol version. Wave 2B owns the v2 -&gt; v3 cutover. */
-    public static final String PROTOCOL_VERSION = "2";
+    /** Network protocol version. v3 uses versioned identifiers {@code flymetothemcoo:v3/*}. */
+    public static final String PROTOCOL_VERSION = "3";
 
     /** Frozen vehicle pack archive layout version ({@code manifest.pack_format}). */
     public static final int PACK_FORMAT_VERSION = 1;

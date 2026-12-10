@@ -8,7 +8,7 @@ class FlyMeToTheMcooTest {
     @Test
     void exposesStableIdentifiers() {
         assertEquals("flymetothemcoo", FlyMeToTheMcoo.MOD_ID);
-        assertEquals("2", FlyMeToTheMcoo.PROTOCOL_VERSION);
+        assertEquals("3", FlyMeToTheMcoo.PROTOCOL_VERSION);
         assertEquals(2, FlyMeToTheMcoo.DEFINITION_SCHEMA_VERSION);
         assertEquals(3, FlyMeToTheMcoo.SCHEMA_VERSION);
         assertEquals(1, FlyMeToTheMcoo.PACK_FORMAT_VERSION);
