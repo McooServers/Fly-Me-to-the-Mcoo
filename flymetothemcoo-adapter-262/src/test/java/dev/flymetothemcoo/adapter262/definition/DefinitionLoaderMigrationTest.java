@@ -1,24 +1,24 @@
 package dev.flymetothemcoo.adapter262.definition;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import dev.flymetothemcoo.core.VehicleDefinition;
-import dev.flymetothemcoo.core.VehicleDefinitionRegistry;
 import dev.flymetothemcoo.core.ia.VehicleStat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 class DefinitionLoaderMigrationTest {
+    private static final Logger LOGGER = LoggerFactory.getLogger("test");
+
     @Test
     void loadsSchemaV1AndAppliesV2Defaults(@TempDir Path root) throws Exception {
-        Path dir = root.resolve("flymetothemcoo/vehicles/legacy");
-        Files.createDirectories(dir);
-        Files.writeString(dir.resolve("vehicle.json"), """
+        Path json = root.resolve("legacy.json");
+        Files.writeString(json, """
                 {
                   "schema_version": 1,
                   "id": "flymetothemcoo:legacy",
@@ -34,11 +34,9 @@ class DefinitionLoaderMigrationTest {
                 }
                 """);
 
-        VehicleDefinitionRegistry registry = DefinitionLoader.loadAll(root,
-                LoggerFactory.getLogger("test"));
+        VehicleDefinition definition = DefinitionLoader.parse(json, LOGGER);
 
-        assertTrue(registry.contains("flymetothemcoo:legacy"));
-        VehicleDefinition definition = registry.get("flymetothemcoo:legacy").orElseThrow();
+        assertEquals("flymetothemcoo:legacy", definition.id());
         assertEquals(2, definition.researchLevels());
         assertEquals(90f, definition.maxHealth(), 0.001f);
         assertEquals(2, definition.craftMaterials().size());
@@ -48,23 +46,20 @@ class DefinitionLoaderMigrationTest {
 
     @Test
     void rejectsNewerSchema(@TempDir Path root) throws Exception {
-        Path dir = root.resolve("flymetothemcoo/vehicles/future");
-        Files.createDirectories(dir);
-        Files.writeString(dir.resolve("vehicle.json"), """
+        Path json = root.resolve("future.json");
+        Files.writeString(json, """
                 { "schema_version": 9, "id": "flymetothemcoo:future", "type": "AIR" }
                 """);
 
-        VehicleDefinitionRegistry registry = DefinitionLoader.loadAll(root,
-                LoggerFactory.getLogger("test"));
-
-        assertFalse(registry.contains("flymetothemcoo:future"));
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> DefinitionLoader.parse(json, LOGGER));
+        assertEquals("SCHEMA_UNSUPPORTED: 9 supported=3", error.getMessage());
     }
 
     @Test
     void loadsIaPropertiesHitboxSeatCameraAndMaxAltitude(@TempDir Path root) throws Exception {
-        Path dir = root.resolve("flymetothemcoo/vehicles/custom_hopper");
-        Files.createDirectories(dir);
-        Files.writeString(dir.resolve("vehicle.json"), """
+        Path json = root.resolve("custom_hopper.json");
+        Files.writeString(json, """
                 {
                   "schema_version": 2,
                   "id": "flymetothemcoo:custom_hopper",
@@ -83,10 +78,8 @@ class DefinitionLoaderMigrationTest {
                 }
                 """);
 
-        VehicleDefinitionRegistry registry = DefinitionLoader.loadAll(root,
-                LoggerFactory.getLogger("test"));
+        VehicleDefinition def = DefinitionLoader.parse(json, LOGGER);
 
-        VehicleDefinition def = registry.get("flymetothemcoo:custom_hopper").orElseThrow();
         assertEquals(3.0f, def.hitbox().width(), 0.001f);
         assertEquals(1.5f, def.hitbox().height(), 0.001f);
         assertEquals(1, def.boundingBoxes().size());

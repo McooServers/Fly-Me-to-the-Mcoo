@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.12（2026-12-10）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.13（2026-12-10）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -44,7 +44,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 
 ### FR-01 载具包（1 包 1 载具 `.zip`）、目录与热加载
 
-- 服务端资产统一存放在 `config/flymetothemcoo/`（PoC 过渡期为 `vehicles/<id>/`；平台化采用 **1 包 1 载具 `.zip`**，位于 `config/flymetothemcoo/packs/*.zip`，内含 `manifest`、`vehicle.json`、模型、动画与纹理，详规见 `VEHICLE_PACK_SPEC.md`）。
+- 服务端资产统一存放在 `config/flymetothemcoo/packs/`，采用 **1 包 1 载具 `.zip`**（`packs/*.zip`，内含 `manifest`、`vehicle.json`、模型、动画与纹理，详规见 `VEHICLE_PACK_SPEC.md`）。**正式版仅加载 `.zip` 载具包**；PoC 过渡期的 `vehicles/<id>/vehicle.json` 目录不再加载，检测到非空旧目录时仅记录一次性迁移警告，允许零包启动并由 GUI 显示空态引导。
 - **仅允许服主在服务端手动投放载具包，禁止玩家在 GUI 中上传**（D16）；平台本体不内置第三方模型；客户端本地 `cache/` 仅缓存当前服务器下发的资产，不是事实源（D11）。
 - **配置注释与协作友好**：`vehicle.json` 支持 **JSONC**（解析前通过自写状态机剥离 `//` 与 `/* */` 注释，字符串字面量内不动，不引入额外第三方依赖）；平台配套提供逐字段中文注释的 `vehicle.example.jsonc` 模板、`schema/vehicle.schema.json` 与 `VEHICLE_PACK_SPEC.md` 字段字典，便于协助者批量制作载具包。
 - 载具包**必须显式声明**：`license`、`author`、载具类型（`AIR`/`GROUND`，直接决定使用哪套解析器与代理类型）、解锁经验、制造材料、维修材料、燃料（材料与燃料均支持单种或多种物品，但不可缺省）；其余所有差异项（模型、动画、速度、能耗、血量、绝对 Y 最大飞行高度、物理参数、各速度最大俯仰角、第一人称驾驶位/相机坐标、第三人称相机距离、碰撞箱等）沿用 IA `VehicleData` 骨架并在载具包内配置（v1 保留 IA 武器/库存/升级字段兼容但不启用）。
@@ -162,7 +162,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 - **NFR-02 安全**：服务端全权裁决；资产路径严格限定在 `config/flymetothemcoo/`（拒 `..`/绝对路径/符号链接逃逸）；JSON 与模型解析设上限；请求限频、距离/归属校验、requestId 去重与销毁 token 防重放。
 - **NFR-03 可维护性**：MC/Fabric API 严格隔离在 `adapter-262`；**五版本独立演进**（MC 版本、网络协议版本、定义 schema 版本、载具包格式版本、模型格式版本）；纯 Java 核心具备单测覆盖。
 - **NFR-04 可观测性**：关键生命周期、reload、拒绝原因与缓存命中均记结构化日志；单项失败不崩整服/整帧。
-- **NFR-05 许可与合规**：本项目 **GPL-3.0-only**（含 LICENSE/NOTICE/完整源码/ImmersiveAircraft 署名）；HiOre 为 **LGPL-3.0-only**，打包方式与 `NOTICE` 保持一致；平台化后须在 `VEHICLE_PACK_SPEC.md` 明确第三方纯数据/模型载具包的许可边界。
+- **NFR-05 许可与合规**：本项目 **GPL-3.0-only**（含 LICENSE/NOTICE/完整源码/ImmersiveAircraft 署名）；HiOre 为 **LGPL-3.0-only**、独立客户端依赖，打包方式与 `NOTICE` 保持一致；平台化后须在 `VEHICLE_PACK_SPEC.md` 明确第三方纯数据/模型载具包的许可边界；发布产物须通过自动化 `verifyReleaseJar` 审计（零内置第三方模型/纹理、零 `dev.hiore` 类与嵌套 jar、许可与 `recommends.hiore` 强校验）。
 - **NFR-06 文档与本地化**：用户文案支持 `zh_cn` 与 `en_us`；`README.md` 不引用内部开发文档。
 
 ---
@@ -278,3 +278,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-02 | 0.10 | 同步昨晚架构决策细节：配置支持 JSONC 中文注释 + IA `VehicleData` 字段骨架（保留武器/库存/升级兼容）；整体废弃自造物理并引入 `MouseFlight`；明确 PoC 流式 GUI 不可用，正式 GUI 改为即时设计 SVG+@2x PNG 驱动的“基准坐标系+外层等比自适应+内层弹性/滚动”模型（后续落 `GUI_DESIGN_MAPPING.md`） |
 | 2026-12-09 | 0.11 | 对齐 8 屏即时设计稿与最新决策：修订 D9 弃用主动销毁；修订 D7 为背包红/绿全量检测一键扣料；新增统计弹窗与实例统计字段、玩家收藏列表、按实例便捷开关（含加力倍速与 Mcoo-Flight-Simulator 软兼容）；确立 HiOre 跨 Mod 全局 GUI 切换器（MASA 风格）并落档 `GUI_DESIGN_MAPPING.md` 与 `HIORE_GUI_EXTENSION_REQUIREMENTS.md` |
 | 2026-12-10 | 0.12 | Phase 4B 实施收口：HiOre `26.52.60+26.2`、8 屏 GUI 1:1、二层弹窗、跨 Mod 切换抽屉、客户端本地设置（HUD/告警/第一人称模型/MouseFlight/第三人称距离/LOD/预览旋转/反馈）、`DefView` 展示/性能字段、原地状态刷新、列表分页与手动模型同步 |
+| 2026-12-10 | 0.13 | Phase 5 发布收口：平台 jar 零内置第三方载具模型/纹理，仅加载 `packs/*.zip`（legacy `vehicles/` 仅迁移警告）；剥离历史开发探针/自动机/demo 入口；新增 100 客户端冷加入公平性压测与 `verifyReleaseJar` 发布审计；四端实机矩阵与 GPL/LGPL 合规核验 |

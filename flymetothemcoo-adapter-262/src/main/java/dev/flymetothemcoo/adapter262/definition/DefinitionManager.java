@@ -8,9 +8,7 @@ import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackReloadPlanner;
 import dev.flymetothemcoo.core.pack.PackReloadPlanner.EntryResult;
 import dev.flymetothemcoo.core.pack.PackReloadPlanner.PlanResult;
-import dev.flymetothemcoo.core.pack.PackSecurity;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,15 +24,19 @@ import java.util.Set;
 import org.slf4j.Logger;
 
 /**
- * Loads 1-pack-1-vehicle {@code .zip} packs under {@code config/flymetothemcoo/packs/*.zip} plus
- * legacy {@code vehicles/<id>/vehicle.json} folders with single-pack error isolation and atomic
- * per-pack snapshot replacement.
+ * Loads 1-pack-1-vehicle {@code .zip} packs under {@code config/flymetothemcoo/packs/*.zip} with
+ * single-pack error isolation and atomic per-pack snapshot replacement.
+ *
+ * <p>The legacy {@code config/flymetothemcoo/vehicles/<id>/vehicle.json} folder format is no longer
+ * loaded. If a non-empty folder is still present, reload logs one migration warning and ignores it;
+ * the empty-pack state is valid and the Garage renders its empty-state guidance.</p>
  */
 public final class DefinitionManager {
     private static volatile VehicleDefinitionRegistry current = VehicleDefinitionRegistry.empty();
     private static volatile Map<String, LoadedPack> currentPacksBySource = Map.of();
     private static volatile Map<String, LoadedPack> currentPacksByDefId = Map.of();
     private static volatile Map<String, PackAssetData> currentAssetsBySha256 = Map.of();
+    private static volatile boolean legacyWarningLogged;
 
     private DefinitionManager() {
     }
@@ -50,6 +52,11 @@ public final class DefinitionManager {
         return current;
     }
 
+    /** Creates {@code config/flymetothemcoo/packs/} when it is missing. */
+    public static void ensurePacksDirectory(Path configRoot, Logger logger) {
+        ensureDirectory(configRoot.resolve(FlyMeToTheMcoo.MOD_ID).resolve("packs"), logger);
+    }
+
     public static synchronized VehicleDefinitionRegistry reload(Path configRoot, Logger logger) {
         return reloadWithReport(configRoot, logger).registry();
     }
@@ -58,7 +65,7 @@ public final class DefinitionManager {
         List<EntryResult<LoadedPack>> scanned = new ArrayList<>();
 
         Path packsDir = configRoot.resolve(FlyMeToTheMcoo.MOD_ID).resolve("packs");
-        ensureDirectory(packsDir, logger);
+        ensurePacksDirectory(configRoot, logger);
         List<Path> zipFiles = new ArrayList<>();
         if (Files.isDirectory(packsDir)) {
             try (DirectoryStream<Path> stream = Files.newDirectoryStream(packsDir,
@@ -81,38 +88,7 @@ public final class DefinitionManager {
             scanned.add(result);
         }
 
-        // Legacy folder definitions (kept only when not duplicated by a zip pack)
-        Path vehiclesDir = configRoot.resolve(FlyMeToTheMcoo.MOD_ID).resolve("vehicles");
-        if (Files.isDirectory(vehiclesDir)) {
-            List<Path> dirs = new ArrayList<>();
-            try (DirectoryStream<Path> stream = Files.newDirectoryStream(vehiclesDir, Files::isDirectory)) {
-                stream.forEach(dirs::add);
-            } catch (IOException exception) {
-                logger.error("Failed to scan legacy vehicle folder {}", vehiclesDir, exception);
-            }
-            dirs.sort(Comparator.comparing(path -> path.getFileName().toString().toLowerCase(Locale.ROOT)));
-            for (Path dir : dirs) {
-                Path json = dir.resolve("vehicle.json");
-                if (!Files.isRegularFile(json)) {
-                    continue;
-                }
-                String sourceKey = "dir:" + dir.getFileName();
-                try {
-                    VehicleDefinition def = DefinitionLoader.parse(json, logger);
-                    if (def == null) {
-                        continue;
-                    }
-                    List<PackAssetData> assets = loadLegacyAssets(dir, def);
-                    scanned.add(EntryResult.success(sourceKey, def.id(),
-                            new LoadedPack(sourceKey, def, assets)));
-                    logger.info("Loaded vehicle definition {} ({})", def.id(), def.type());
-                } catch (Exception exception) {
-                    logger.error("Failed to load legacy definition {}: {}", json, exception.toString());
-                    scanned.add(EntryResult.failure(sourceKey, exception.getMessage() == null
-                            ? exception.toString() : exception.getMessage()));
-                }
-            }
-        }
+        warnLegacyDirectoryOnce(configRoot, logger);
 
         PlanResult<LoadedPack> plan = PackReloadPlanner.merge(
                 currentPacksBySource, pack -> pack.definition().id(), scanned);
@@ -200,42 +176,37 @@ public final class DefinitionManager {
         }
     }
 
-    private static List<PackAssetData> loadLegacyAssets(Path dir, VehicleDefinition def) {
-        List<PackAssetData> assets = new ArrayList<>();
-        if (def.modelFile() != null && !def.modelFile().isBlank()) {
-            byte[] modelBytes = readFolderOrResource(dir, def.modelFile(),
-                    "/assets/" + FlyMeToTheMcoo.MOD_ID + "/objects/" + def.modelFile());
-            if (modelBytes != null && modelBytes.length > 0) {
-                assets.add(new PackAssetData(
-                        new PackAssetRef(def.id(), PackAssetRef.KIND_MODEL, def.modelFile(),
-                                PackSecurity.sha256Hex(modelBytes), modelBytes.length),
-                        modelBytes));
-            }
+    /**
+     * Logs exactly once per JVM when the retired folder layout still exists, so admins can migrate
+     * their definitions into {@code packs/*.zip} without the old files being silently loaded.
+     */
+    private static void warnLegacyDirectoryOnce(Path configRoot, Logger logger) {
+        if (legacyWarningLogged) {
+            return;
         }
-        if (def.textureFile() != null && !def.textureFile().isBlank() && !def.textureFile().contains(":")) {
-            byte[] texBytes = readFolderOrResource(dir, def.textureFile(),
-                    "/assets/" + FlyMeToTheMcoo.MOD_ID + "/textures/entity/" + def.textureFile());
-            if (texBytes != null && texBytes.length > 0) {
-                assets.add(new PackAssetData(
-                        new PackAssetRef(def.id(), PackAssetRef.KIND_TEXTURE, def.textureFile(),
-                                PackSecurity.sha256Hex(texBytes), texBytes.length),
-                        texBytes));
-            }
+        Path vehiclesDir = configRoot.resolve(FlyMeToTheMcoo.MOD_ID).resolve("vehicles");
+        if (!Files.isDirectory(vehiclesDir)) {
+            return;
         }
-        return assets;
-    }
-
-    private static byte[] readFolderOrResource(Path dir, String fileName, String classpathFallback) {
-        try {
-            Path local = dir.resolve(PackSecurity.sanitizeFileName(fileName));
-            if (Files.isRegularFile(local)) {
-                return Files.readAllBytes(local);
+        legacyWarningLogged = true;
+        int entries = 0;
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(vehiclesDir)) {
+            for (Path ignored : stream) {
+                entries++;
+                if (entries > 0) {
+                    break;
+                }
             }
-            try (InputStream in = DefinitionManager.class.getResourceAsStream(classpathFallback)) {
-                return in == null ? null : in.readAllBytes();
-            }
-        } catch (Exception ignored) {
-            return null;
+        } catch (IOException exception) {
+            entries = 1;
+        }
+        if (entries > 0) {
+            logger.warn("event=pack.legacy_ignored dir={} action=migrate-to-zip "
+                    + "detail=legacy vehicles/ folders are no longer loaded; place pack_format=1 "
+                    + "zip files under config/{}/packs/ and run /flymetothemcoo reload",
+                    vehiclesDir, FlyMeToTheMcoo.MOD_ID);
+        } else {
+            logger.info("event=pack.legacy_empty dir={} action=ignored", vehiclesDir);
         }
     }
 }

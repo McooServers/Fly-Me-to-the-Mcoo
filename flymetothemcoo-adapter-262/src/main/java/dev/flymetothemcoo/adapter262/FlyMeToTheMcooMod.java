@@ -1,6 +1,5 @@
 package dev.flymetothemcoo.adapter262;
 
-import dev.flymetothemcoo.adapter262.definition.DefaultVehicleDefinitions;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.server.PackSyncManager;
@@ -25,7 +24,7 @@ public final class FlyMeToTheMcooMod implements ModInitializer {
     @Override
     public void onInitialize() {
         Path configDir = FabricLoader.getInstance().getConfigDir();
-        DefaultVehicleDefinitions.writeIfMissing(configDir, LOGGER);
+        DefinitionManager.ensurePacksDirectory(configDir, LOGGER);
         DefinitionManager.reload(configDir, LOGGER);
         LOGGER.info("Fly Me to the Mcoo protocol {} initialized ({} vehicle definitions; no registry entries).",
                 FlyMeToTheMcoo.PROTOCOL_VERSION, DefinitionManager.current().size());

@@ -106,14 +106,9 @@ public final class PackSyncManager {
         MinecraftServer server = player.level().getServer();
         String cacheKey = serverCacheKey(server);
         boolean protocolOk = FlyMeToTheMcoo.PROTOCOL_VERSION.equals(payload.protocolVersion());
-        HelloReason reason;
-        if (!protocolOk) {
-            reason = HelloReason.PROTOCOL_MISMATCH;
-        } else if (DefinitionManager.current().size() == 0) {
-            reason = HelloReason.SERVER_DISABLED;
-        } else {
-            reason = HelloReason.OK;
-        }
+        // Zero packs is a valid deployment: the handshake still succeeds so clients can open the
+        // Garage and render its empty-state guidance instead of being locked out.
+        HelloReason reason = protocolOk ? HelloReason.OK : HelloReason.PROTOCOL_MISMATCH;
         boolean accepted = reason == HelloReason.OK;
         ServerPlayNetworking.send(player, new ServerHelloAckPayload(FlyMeToTheMcoo.PROTOCOL_VERSION,
                 accepted, reason, cacheKey, SERVER_FEATURES));

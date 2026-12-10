@@ -72,9 +72,9 @@ class ProtocolBandwidthTest {
 
     @Test
     void manifestAndAssetPayloadSizesUseRealAssetsWithSharedTextureDedup() throws Exception {
-        byte[] bambooModel = readResource("/assets/flymetothemcoo/objects/bamboo_hopper.bbmodel");
-        byte[] bambooTexture = readResource("/assets/flymetothemcoo/textures/entity/bamboo_hopper.png");
-        byte[] biplaneModel = readResource("/assets/flymetothemcoo/objects/biplane.bbmodel");
+        byte[] bambooModel = readResource("/test-fixtures/bamboo_hopper.bbmodel");
+        byte[] bambooTexture = readResource("/test-fixtures/bamboo_hopper.png");
+        byte[] biplaneModel = readResource("/test-fixtures/biplane.bbmodel");
 
         List<PackAssetRef> refs = new ArrayList<>();
         refs.add(assetRef("t5pack:sky_hopper", PackAssetRef.KIND_MODEL, "sky_hopper.bbmodel", bambooModel));
@@ -213,8 +213,7 @@ class ProtocolBandwidthTest {
                 return stream.readAllBytes();
             }
         }
-        Path fallback = Path.of("..", "flymetothemcoo-mod", "src", "main", "resources",
-                path.substring(1)).normalize();
+        Path fallback = Path.of("src", "test", "resources", path.substring(1)).normalize();
         return Files.readAllBytes(fallback);
     }
 }

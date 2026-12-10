@@ -7,7 +7,6 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -99,43 +98,9 @@ public final class HiOreSupport {
         return true;
     }
 
-    /** Registers HiOre-only verification probes; a client without HiOre never loads them. */
-    public static void registerVerificationProbes() {
-        if (!isAvailable()) {
-            return;
-        }
-        HiOreScreens.registerVerificationProbes();
-    }
-
     /** @return true when the current screen is the HiOre-backed Garage screen. */
     public static boolean isGarageScreen(Screen screen) {
         return isAvailable() && HiOreScreens.isGarageScreen(screen);
     }
 
-    /**
-     * Handles the client {@code /flymetothemcoo preview} command.
-     *
-     * @return 1 when the preview was opened, 0 otherwise
-     */
-    public static int openPreview(Minecraft client, Identifier modelId, String title) {
-        if (client.player == null || client.level == null) {
-            return 0;
-        }
-        if (!isAvailable()) {
-            notifyMissing(client, false);
-            return 0;
-        }
-        HiOreScreens.openPreview(client, modelId, title);
-        return 1;
     }
-
-    /** @return true when the local demo Garage was opened. */
-    public static boolean openDemoGarage(Minecraft client) {
-        if (!isAvailable()) {
-            notifyMissing(client, false);
-            return false;
-        }
-        HiOreScreens.openDemoGarage(client);
-        return true;
-    }
-}

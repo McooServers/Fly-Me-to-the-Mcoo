@@ -1,7 +1,6 @@
 package dev.flymetothemcoo.adapter262.client;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
-import dev.flymetothemcoo.adapter262.DevHooks;
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
@@ -23,10 +22,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.PictureInPictureRendererRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
-import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.debug.DebugScreenEntries;
-import net.minecraft.client.gui.components.debug.DebugScreenEntryStatus;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.entity.EntityRenderers;
 import net.minecraft.client.renderer.entity.HappyGhastRenderer;
@@ -38,13 +34,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Client entrypoint: renderer replacement, IA camera/MouseFlight, HUD, and HiOre preview screen.
+ * Client entrypoint: renderer replacement, IA camera/MouseFlight, HUD, and HiOre-backed Garage.
+ * Production launches register no development listeners or demo screens.
  */
 public final class FlyMeToTheMcooClient implements ClientModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/client");
-    private static boolean autoPreviewOpened;
-    private static boolean autoGarageOpened;
-    private static boolean demoGarageOpened;
 
     @Override
     public void onInitializeClient() {
@@ -57,7 +51,6 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         if (HiOreSupport.isAvailable()) {
             PictureInPictureRendererRegistry.register(context -> new ModelPreviewPipRenderer());
             HiOreSupport.registerModSwitcher();
-            HiOreSupport.registerVerificationProbes();
         }
 
         MouseFlight.init();
@@ -76,22 +69,12 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
                 Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "vehicle_hud"),
                 new VehicleHud());
         ClientTickEvents.END_CLIENT_TICK.register(MouseFlight::tick);
-        ClientTickEvents.END_CLIENT_TICK.register(
-                dev.flymetothemcoo.adapter262.client.camera.T3VerificationProbe::tick);
-        ClientTickEvents.END_CLIENT_TICK.register(
-                dev.flymetothemcoo.adapter262.client.render.T1VerificationProbe::tick);
-        ClientTickEvents.END_CLIENT_TICK.register(
-                dev.flymetothemcoo.adapter262.client.render.T2VerificationProbe::tick);
-        ClientTickEvents.END_CLIENT_TICK.register(
-                dev.flymetothemcoo.adapter262.client.render.Phase3VerificationProbe::tick);
         ClientTickEvents.END_CLIENT_TICK.register(VehicleInputSender::tick);
-        ClientTickEvents.END_CLIENT_TICK.register(T5TrafficProbe::tick);
+        if (T5TrafficProbe.enabled()) {
+            ClientTickEvents.END_CLIENT_TICK.register(T5TrafficProbe::tick);
+        }
         ClientGuiState.register();
 
-        Identifier bambooModel = Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID,
-                "objects/bamboo_hopper.bbmodel");
-        Identifier biplaneModel = Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID,
-                "objects/biplane.bbmodel");
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             var root = ClientCommands.literal(FlyMeToTheMcoo.MOD_ID)
                     .then(ClientCommands.literal("garage").executes(context ->
@@ -112,63 +95,8 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
                                     setHudCorner(VehicleHudState.Corner.BOTTOM_RIGHT)))
                             .then(ClientCommands.literal("off").executes(context ->
                                     setHudCorner(VehicleHudState.Corner.OFF))));
-            if (DevHooks.enabled()) {
-                root.then(ClientCommands.literal("preview")
-                                .executes(context -> HiOreSupport.openPreview(Minecraft.getInstance(),
-                                        bambooModel, "Bamboo Hopper"))
-                                .then(ClientCommands.literal("biplane").executes(context ->
-                                        HiOreSupport.openPreview(Minecraft.getInstance(),
-                                                biplaneModel, "Biplane"))))
-                        .then(ClientCommands.literal("camera")
-                                .then(ClientCommands.literal("first").executes(context ->
-                                        setCamera(CameraType.FIRST_PERSON)))
-                                .then(ClientCommands.literal("third").executes(context ->
-                                        setCamera(CameraType.THIRD_PERSON_BACK)))
-                                .then(ClientCommands.literal("front").executes(context ->
-                                        setCamera(CameraType.THIRD_PERSON_FRONT))))
-                        .then(ClientCommands.literal("hitbox")
-                                .then(ClientCommands.literal("on").executes(context ->
-                                        setHitbox(true)))
-                                .then(ClientCommands.literal("off").executes(context ->
-                                        setHitbox(false))));
-            }
             dispatcher.register(root);
         });
-
-        ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (DevHooks.flag("flymetothemcoo.preview")
-                    && !autoPreviewOpened
-                    && client.player != null
-                    && client.gui.screen() == null) {
-                autoPreviewOpened = true;
-                boolean biplane = "biplane".equals(
-                        System.getProperty("flymetothemcoo.preview.model"));
-                HiOreSupport.openPreview(client, biplane ? biplaneModel : bambooModel,
-                        biplane ? "Biplane" : "Bamboo Hopper");
-            }
-        });
-
-        ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (DevHooks.flag("flymetothemcoo.garage")
-                    && !autoGarageOpened
-                    && client.player != null
-                    && client.gui.screen() == null
-                    && ClientGuiState.requestOpen(client)) {
-                autoGarageOpened = true;
-            }
-        });
-
-        ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (DevHooks.flag("flymetothemcoo.garage.demo") && !demoGarageOpened
-                    && client.gui.screen() instanceof net.minecraft.client.gui.screens.TitleScreen) {
-                demoGarageOpened = true;
-                HiOreSupport.openDemoGarage(client);
-            }
-        });
-        ClientTickEvents.END_CLIENT_TICK.register(
-                dev.flymetothemcoo.adapter262.client.net.GuiAutoPilot::tick);
-        ClientTickEvents.END_CLIENT_TICK.register(
-                dev.flymetothemcoo.adapter262.client.net.Phase4AAutopilot::tick);
 
         if (!HiOreSupport.isAvailable()) {
             LOGGER.warn("HiOre not detected: Garage/3D preview GUI disabled; driving, HUD and world "
@@ -194,29 +122,8 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
             client.player.sendOverlayMessage(Component.literal(
                     "MouseFlight -> " + (MouseFlight.isEnabled() ? "ON" : "OFF")));
         }
-        LOGGER.info("[t3] mouseflight={} targetYaw={} targetPitch={}",
+        LOGGER.info("[mouseflight] enabled={} targetYaw={} targetPitch={}",
                 MouseFlight.isEnabled(), MouseFlight.targetYaw(), MouseFlight.targetPitch());
-        return 1;
-    }
-
-    private static int setCamera(CameraType type) {
-        Minecraft client = Minecraft.getInstance();
-        client.options.setCameraType(type);
-        var camera = client.gameRenderer.mainCamera();
-        var pos = camera.position();
-        LOGGER.info("[t3] camera={} pos=({},{},{}) yaw={} pitch={}",
-                type, String.format(java.util.Locale.ROOT, "%.2f", pos.x),
-                String.format(java.util.Locale.ROOT, "%.2f", pos.y),
-                String.format(java.util.Locale.ROOT, "%.2f", pos.z),
-                camera.yRot(), camera.xRot());
-        return 1;
-    }
-
-    private static int setHitbox(boolean on) {
-        Minecraft client = Minecraft.getInstance();
-        client.debugEntries.setStatus(DebugScreenEntries.ENTITY_HITBOXES,
-                on ? DebugScreenEntryStatus.ALWAYS_ON : DebugScreenEntryStatus.NEVER);
-        LOGGER.info("[t3] entity_hitboxes={}", on);
         return 1;
     }
 }

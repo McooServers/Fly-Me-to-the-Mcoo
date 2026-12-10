@@ -20,8 +20,10 @@ Third-party notices:
 - ImmersiveAircraft (https://github.com/Luke100000/ImmersiveAircraft)
   Copyright (C) Luke100000
   Licensed under GPL-3.0.
-  Vehicle models and flight-control code in this project are derived from
-  ImmersiveAircraft; the corresponding source is provided with this project.
+  Flight physics, animation, camera and .bbmodel rendering code in this project
+  are derived from ImmersiveAircraft. The release jar does not bundle any
+  ImmersiveAircraft vehicle models or textures; vehicle models are supplied by
+  server-side vehicle packs. The corresponding source is provided with this project.
 
 - HiOre
   Licensed under LGPL-3.0-only.

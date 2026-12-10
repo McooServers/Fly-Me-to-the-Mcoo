@@ -79,6 +79,113 @@ tasks.register('standaloneJar', Jar) {
 }
 
 assemble.dependsOn standaloneJar
+
+tasks.register('verifyReleaseJar') {
+    group = 'verification'
+    description = 'Audits the standalone release jar for licenses, HiOre isolation and bundled content.'
+    dependsOn tasks.named('standaloneJar')
+    def archive = tasks.named('standaloneJar').flatMap { it.archiveFile }
+    inputs.file(archive)
+    doLast {
+        def jarFile = archive.get().asFile
+        def problems = []
+        def required = [
+                'LICENSE',
+                'NOTICE',
+                'fabric.mod.json',
+                "META-INF/jars/flymetothemcoo-core-" + project.version + ".jar",
+                'META-INF/jars/MathParser.org-mXparser-5.2.1.jar',
+                'assets/flymetothemcoo/lang/en_us.json',
+                'assets/flymetothemcoo/lang/zh_cn.json'
+        ]
+        ['action_all_vehicles', 'action_favorites', 'action_maintenance', 'action_star_off',
+         'action_star_on', 'action_stats', 'badge_locked', 'tab_about', 'tab_settings',
+         'tab_warehouse'].each { icon ->
+            required.add("assets/flymetothemcoo/textures/gui/icons/" + icon + ".png")
+        }
+        def retired = ['T1VerificationProbe', 'T2VerificationProbe', 'T3VerificationProbe',
+                       'Phase3VerificationProbe', 'Phase4AAutopilot', 'Phase4BVerificationProbe',
+                       'Phase5CaptureProbe', 'GuiAutoPilot']
+        if (!jarFile.isFile()) {
+            problems.add("missing release jar: ${jarFile}")
+        } else {
+            new java.util.zip.ZipFile(jarFile).withCloseable { zip ->
+                def names = zip.entries().collect { it.name }
+                required.each { name ->
+                    if (!names.contains(name)) {
+                        problems.add("missing: ${name}")
+                    }
+                }
+                names.each { name ->
+                    def lower = name.toLowerCase(java.util.Locale.ROOT)
+                    if (lower.startsWith('dev/hiore/') || lower.contains('dev.hiore.')) {
+                        problems.add("forbidden HiOre entry: ${name}")
+                    }
+                    if (lower.endsWith('.bbmodel')) {
+                        problems.add("forbidden vehicle model: ${name}")
+                    }
+                    if (lower.contains('textures/entity/')) {
+                        problems.add("forbidden vehicle texture: ${name}")
+                    }
+                    retired.each { probe ->
+                        if (name.contains(probe)) {
+                            problems.add("retired probe class: ${name}")
+                        }
+                    }
+                }
+                def metaEntry = zip.getEntry('fabric.mod.json')
+                if (metaEntry == null) {
+                    problems.add('missing fabric.mod.json')
+                } else {
+                    def meta = new groovy.json.JsonSlurper().parse(zip.getInputStream(metaEntry))
+                    if (meta.license != 'GPL-3.0-only') {
+                        problems.add("license must be GPL-3.0-only: ${meta.license}")
+                    }
+                    def recommends = meta.recommends ?: [:]
+                    if (recommends.hiore != '>=26.52.60+26.2') {
+                        problems.add("recommends.hiore must be >=26.52.60+26.2: ${recommends.hiore}")
+                    }
+                    if ((meta.depends ?: [:]).containsKey('hiore')) {
+                        problems.add('depends must not contain hiore')
+                    }
+                    def jarRefs = meta.jars ?: []
+                    if (jarRefs.any {
+                        it.toString().toLowerCase(java.util.Locale.ROOT).contains('dev.hiore')
+                    }) {
+                        problems.add('jars must not contain hiore')
+                    }
+                }
+                def nestedJars = names.findAll { it.startsWith('META-INF/jars/') && it.endsWith('.jar') }
+                if (nestedJars.size() != 2) {
+                    problems.add("expected exactly 2 nested jars, found ${nestedJars.size()}: ${nestedJars}")
+                }
+                nestedJars.each { nestedName ->
+                    new java.util.zip.ZipInputStream(zip.getInputStream(zip.getEntry(nestedName)))
+                            .withCloseable { nested ->
+                        def nestedEntry
+                        while ((nestedEntry = nested.getNextEntry()) != null) {
+                            def nestedLower = nestedEntry.name.toLowerCase(java.util.Locale.ROOT)
+                            if (nestedLower.startsWith('dev/hiore/') || nestedLower.contains('dev.hiore.')) {
+                                problems.add("nested HiOre entry: ${nestedName}!${nestedEntry.name}")
+                            }
+                            if (nestedLower.endsWith('.bbmodel')
+                                    || nestedLower.contains('textures/entity/')) {
+                                problems.add("nested vehicle asset: ${nestedName}!${nestedEntry.name}")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw new GradleException('verifyReleaseJar FAILED:\n  - ' + problems.join('\n  - '))
+        }
+        logger.lifecycle("verifyReleaseJar OK: ${jarFile.name} (${required.size()} required entries, "
+                + "no HiOre/models/retired probes)")
+    }
+}
+
+check.dependsOn verifyReleaseJar
 // Unit tests cover the client-side configuration parser and the pure GUI rules as well.
 sourceSets {
     test {

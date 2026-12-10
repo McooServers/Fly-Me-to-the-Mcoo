@@ -461,6 +461,34 @@ class PackZipLoaderTest {
         assertFalse(profile.isFavorite("example:sky_hopper"));
     }
 
+    @Test
+    void ignoresRetiredLegacyVehicleFoldersAndAcceptsAnEmptyPackDirectory(@TempDir Path root)
+            throws Exception {
+        DefinitionManager.set(VehicleDefinitionRegistry.empty());
+        Path packsDir = root.resolve("flymetothemcoo/packs");
+        Files.createDirectories(packsDir);
+        Path pack = packsDir.resolve("example_sky_hopper.zip");
+        writeV1Pack(pack, vehicleV3());
+
+        Path legacyDir = root.resolve("flymetothemcoo/vehicles/legacy");
+        Files.createDirectories(legacyDir);
+        Files.writeString(legacyDir.resolve("vehicle.json"), vehicleV3()
+                .replace("\"id\": \"example:sky_hopper\"", "\"id\": \"flymetothemcoo:legacy\""));
+
+        ReloadReport report = DefinitionManager.reloadWithReport(root, LOGGER);
+        assertEquals(0, report.errors().size(), String.join(", ", report.errors()));
+        assertEquals(1, report.loadedCount());
+        assertTrue(report.registry().contains("example:sky_hopper"));
+        assertFalse(report.registry().contains("flymetothemcoo:legacy"));
+        assertEquals(3, DefinitionManager.allPackAssets().size());
+
+        Files.deleteIfExists(pack);
+        ReloadReport empty = DefinitionManager.reloadWithReport(root, LOGGER);
+        assertEquals(0, empty.loadedCount());
+        assertEquals(0, empty.errors().size());
+        assertTrue(empty.registry().all().isEmpty());
+    }
+
     private static void writeV1Pack(Path pack, String vehicleJson) throws Exception {
         Map<String, byte[]> entries = new LinkedHashMap<>();
         entries.put("manifest.jsonc", manifestV1().getBytes(StandardCharsets.UTF_8));

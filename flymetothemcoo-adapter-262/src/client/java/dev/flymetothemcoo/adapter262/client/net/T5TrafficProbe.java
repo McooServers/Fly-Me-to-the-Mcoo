@@ -26,6 +26,11 @@ public final class T5TrafficProbe {
     private T5TrafficProbe() {
     }
 
+    /** @return true only when the dev gate and the probe property are both enabled. */
+    public static boolean enabled() {
+        return ENABLED;
+    }
+
     public static void onInputSent() {
         if (ENABLED) {
             inputSent++;

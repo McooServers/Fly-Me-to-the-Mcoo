@@ -13,9 +13,6 @@ import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleInput;
 import dev.flymetothemcoo.core.VehicleInstance;
 import dev.flymetothemcoo.core.VehicleType;
-import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
-import dev.flymetothemcoo.core.ia.SeatCameraConfig;
-import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.perf.LatencyStats;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -162,10 +159,14 @@ public final class VehicleBenchmark {
         VehicleDefinition airDefinition = firstDefinition(VehicleType.AIR);
         VehicleDefinition groundDefinition = firstDefinition(VehicleType.GROUND);
         if (airDefinition == null) {
-            airDefinition = fallbackAirDefinition();
+            airDefinition = groundDefinition;
         }
         if (groundDefinition == null) {
-            groundDefinition = fallbackGroundDefinition();
+            groundDefinition = airDefinition;
+        }
+        if (airDefinition == null) {
+            return fail(source, "No vehicle definitions loaded. Drop pack_format=1 .zip files into "
+                    + "config/flymetothemcoo/packs/ and run /flymetothemcoo reload before benchmarking.");
         }
 
         List<VehicleRuntime> runtimes = new ArrayList<>(count);
@@ -391,24 +392,6 @@ public final class VehicleBenchmark {
             }
         }
         return null;
-    }
-
-    private static VehicleDefinition fallbackAirDefinition() {
-        return new VehicleDefinition("flymetothemcoo:bench_air", VehicleType.AIR, "Bench Air",
-                "bamboo_hopper.bbmodel", "bamboo_hopper.png", VehicleProperties.bambooHopperDefaults(),
-                true, 100f, 1.5f, 0, List.of(), List.of(), 100f, 1f, 256.0, 1, 10,
-                "minecraft:happy_ghast", true, "red",
-                BoundingBoxDescriptor.UnifiedHitbox.of(3.0f, 1.5f), List.of(),
-                SeatCameraConfig.bambooHopperDefault());
-    }
-
-    private static VehicleDefinition fallbackGroundDefinition() {
-        return new VehicleDefinition("flymetothemcoo:bench_ground", VehicleType.GROUND, "Bench Ground",
-                "biplane.bbmodel", "biplane.png", VehicleProperties.biplaneDefaults(),
-                true, 120f, 2f, 0, List.of(), List.of(), 120f, 1f, 256.0, 1, 10,
-                "minecraft:minecart", false, "yellow",
-                BoundingBoxDescriptor.UnifiedHitbox.of(1.8f, 1.0f), List.of(),
-                SeatCameraConfig.groundDefault());
     }
 
     private static UUID benchmarkOwner(int index) {

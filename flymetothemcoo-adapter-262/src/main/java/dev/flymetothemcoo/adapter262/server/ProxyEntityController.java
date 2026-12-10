@@ -19,9 +19,6 @@ import dev.flymetothemcoo.core.VehicleInput;
 import dev.flymetothemcoo.core.VehicleInstance;
 import dev.flymetothemcoo.core.VehicleState;
 import dev.flymetothemcoo.core.VehicleType;
-import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
-import dev.flymetothemcoo.core.ia.SeatCameraConfig;
-import dev.flymetothemcoo.core.ia.VehicleProperties;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -334,6 +331,7 @@ public static void register() {
         return 1;
     }
 
+    /** Dev-only helper: uses the first loaded definition of the requested type, never a built-in. */
     private static VehicleDefinition debugDefinition(boolean air) {
         VehicleType type = air ? VehicleType.AIR : VehicleType.GROUND;
         for (VehicleDefinition definition : DefinitionManager.current().all().values()) {
@@ -341,20 +339,7 @@ public static void register() {
                 return definition;
             }
         }
-        if (air) {
-            return new VehicleDefinition("flymetothemcoo:debug_air", VehicleType.AIR, "Debug Air",
-                    "bamboo_hopper.bbmodel", "bamboo_hopper.png", VehicleProperties.bambooHopperDefaults(),
-                    true, 100f, 1.5f, 0, List.of(), List.of(),
-                    100f, 1f, 256.0, 1, 10, "minecraft:happy_ghast", true, "red",
-                    BoundingBoxDescriptor.UnifiedHitbox.of(3.0f, 1.5f), List.of(),
-                    SeatCameraConfig.bambooHopperDefault());
-        }
-        return new VehicleDefinition("flymetothemcoo:debug_ground", VehicleType.GROUND, "Debug Ground",
-                "biplane.bbmodel", "biplane.png", VehicleProperties.biplaneDefaults(),
-                false, 100f, 0f, 0, List.of(), List.of(),
-                100f, 1f, 256.0, 1, 10, "minecraft:minecart", false, "yellow",
-                BoundingBoxDescriptor.UnifiedHitbox.of(1.8f, 1.0f), List.of(),
-                SeatCameraConfig.groundDefault());
+        return null;
     }
 
     private static int addFuel(CommandSourceStack source, float amount) throws CommandSyntaxException {

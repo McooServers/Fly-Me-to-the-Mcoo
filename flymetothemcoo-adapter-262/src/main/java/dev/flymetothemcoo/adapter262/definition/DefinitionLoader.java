@@ -8,7 +8,6 @@ import com.google.gson.JsonPrimitive;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.MaterialRequirement;
 import dev.flymetothemcoo.core.VehicleDefinition;
-import dev.flymetothemcoo.core.VehicleDefinitionRegistry;
 import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.ia.AfterburnerConfig;
 import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
@@ -22,7 +21,6 @@ import dev.flymetothemcoo.core.pack.JsoncStripper;
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -54,44 +52,6 @@ public final class DefinitionLoader {
             "name", "name_key", "description", "description_key", "performance_summary");
 
     private DefinitionLoader() {
-    }
-
-    public static VehicleDefinitionRegistry loadAll(Path configRoot, Logger logger) {
-        Path vehiclesDir = configRoot.resolve(FlyMeToTheMcoo.MOD_ID).resolve("vehicles");
-        Map<String, VehicleDefinition> definitions = new LinkedHashMap<>();
-        long version = System.currentTimeMillis();
-        if (!Files.isDirectory(vehiclesDir)) {
-            logger.warn("Vehicle config directory missing: {}", vehiclesDir);
-            return new VehicleDefinitionRegistry(definitions, version);
-        }
-        try (DirectoryStream<Path> dirs = Files.newDirectoryStream(vehiclesDir)) {
-            for (Path dir : dirs) {
-                if (!Files.isDirectory(dir)) {
-                    continue;
-                }
-                Path json = dir.resolve("vehicle.json");
-                if (!Files.isRegularFile(json)) {
-                    continue;
-                }
-                try {
-                    VehicleDefinition definition = parse(json, logger);
-                    if (definition == null) {
-                        continue;
-                    }
-                    if (definitions.containsKey(definition.id())) {
-                        logger.warn("Duplicate vehicle definition id {} in {} (skipped)", definition.id(), json);
-                        continue;
-                    }
-                    definitions.put(definition.id(), definition);
-                    logger.info("Loaded vehicle definition {} ({})", definition.id(), definition.type());
-                } catch (RuntimeException | IOException exception) {
-                    logger.error("Failed to load vehicle definition {}: {}", json, exception.toString());
-                }
-            }
-        } catch (IOException exception) {
-            logger.error("Failed to scan vehicle config directory {}", vehiclesDir, exception);
-        }
-        return new VehicleDefinitionRegistry(definitions, version);
     }
 
     static VehicleDefinition parse(Path json, Logger logger) throws IOException {

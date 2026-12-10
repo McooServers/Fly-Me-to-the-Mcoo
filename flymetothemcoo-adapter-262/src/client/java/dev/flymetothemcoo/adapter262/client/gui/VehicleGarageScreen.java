@@ -1,24 +1,18 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
-import dev.flymetothemcoo.adapter262.DevHooks;
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.gui.preview.FlyMeModelPreviewRenderer;
 import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
 import dev.flymetothemcoo.adapter262.gui.GarageViewLogic;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.FuelView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.MatView;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.StatsView;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ToggleView;
 import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.VehicleToggle;
 import dev.hiore.adapter262.HiOreHost;
 import dev.hiore.api.FitPolicy;
 import dev.hiore.components.ComponentContext;
-import dev.hiore.components.OreButton;
 import dev.hiore.components.OreIconButton;
 import dev.hiore.components.OreIcons;
 import dev.hiore.components.OreSurface;
@@ -31,7 +25,6 @@ import dev.hiore.components.scene.SceneModel;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.Space;
 import dev.hiore.theme.TypeRole;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,8 +42,6 @@ import net.minecraft.network.chat.Component;
  */
 public final class VehicleGarageScreen extends Screen {
     private static final String MOD_SWITCHER_ID = "flymetothemcoo:garage";
-
-    private static volatile VehicleGarageScreen last;
 
     private GuiStatePayload state;
     private int tab;
@@ -79,47 +70,6 @@ public final class VehicleGarageScreen extends Screen {
         ensureSelection();
     }
 
-    public static VehicleGarageScreen demo() {
-        List<DefView> defs = List.of(
-                new DefView("flymetothemcoo:bamboo_hopper", "竹跃机", "AIR", 3, true, true,
-                        List.of(new MatView("minecraft:bamboo", 64, 64, 0),
-                                new MatView("#minecraft:planks", 8, 8, 0)),
-                        List.of(new MatView("minecraft:iron_ingot", 4, 4, 0)),
-                        List.of(new FuelView("minecraft:coal", 1, 4, 80f),
-                                new FuelView("#minecraft:coals", 1, 4, 80f)),
-                        false, "竹林里蹦出来的轻型飞行器，轻巧、灵便，适合短途巡航。",
-                        12.5f, 256, 100f, 2, true),
-                new DefView("flymetothemcoo:biplane", "双翼机", "AIR", 5, true, false,
-                        List.of(new MatView("minecraft:bamboo", 128, 64, 0),
-                                new MatView("#minecraft:planks", 16, 16, 0)),
-                        List.of(new MatView("minecraft:iron_ingot", 4, 2, 0)),
-                        List.of(new FuelView("minecraft:coal", 1, 0, 80f),
-                                new FuelView("#minecraft:coals", 1, 0, 80f)),
-                        false, "经典的双翼机，拥有更高的速度与更敏捷的俯仰响应。",
-                        13.75f, 320, 120f, 1, true),
-                new DefView("flymetothemcoo:glow_glider", "武装滑翔机", "AIR", 8, false, false,
-                        List.of(new MatView("minecraft:glowstone_dust", 8, 8, 0),
-                                new MatView("minecraft:phantom_membrane", 2, 0, 0)),
-                        List.of(new MatView("minecraft:phantom_membrane", 2, 0, 0)),
-                        List.of(new FuelView("minecraft:glowstone_dust", 1, 8, 40f)),
-                        false, "在夜色中散发着柔和荧光的滑翔载具，等待被解锁。",
-                        9.0f, 180, 80f, 1, false));
-        List<InstView> instances = List.of(
-                new InstView("demo-instance-bamboo", "flymetothemcoo:bamboo_hopper", "竹跃机",
-                        62f, 100f, 35f, 100f, "ACTIVE",
-                        new ToggleView(false, true, true, true),
-                        new StatsView(1284.5, 62.0, 3L, 2, 5, 1),
-                        System.currentTimeMillis() - 60_000L));
-        int selectedTab = DevHooks.intValue("flymetothemcoo.garage.demo.tab", 0);
-        return new VehicleGarageScreen(new GuiStatePayload("demo-0", 12, ResultCode.OK,
-                "演示数据（本地）", defs, instances, List.of("flymetothemcoo:bamboo_hopper")),
-                selectedTab);
-    }
-
-    public static VehicleGarageScreen last() {
-        return last;
-    }
-
     @Override
     protected void init() {
         garageContext = garageContext == null ? new GarageContext() : garageContext;
@@ -144,7 +94,6 @@ public final class VehicleGarageScreen extends Screen {
             buildUi();
             uiBuilt = true;
         }
-        last = this;
     }
 
     private void buildUi() {
@@ -450,97 +399,10 @@ public final class VehicleGarageScreen extends Screen {
         }
     }
 
-    public void openModSwitcherForCapture() {
-        openModSwitcher();
-    }
-
-    public void openAllVehiclesForCapture() {
-        openAllVehicles();
-    }
-
-    public void openUnlockForCapture(int defIndex) {
-        List<DefView> defs = GarageViewLogic.filterDefs(state.defs(), "", GarageViewLogic.FILTER_ALL);
-        if (defIndex >= 0 && defIndex < defs.size()) {
-            openUnlock(defs.get(defIndex));
-        }
-    }
-
-    public void openMaintenanceForCapture() {
-        openMaintenance();
-    }
-
-    public void openStatsForCapture() {
-        openStats();
-    }
-
-    public void openFavoritesForCapture() {
-        openFavorites();
-    }
-
-    public void selectTabForCapture(int index) {
-        switchTab(index);
-    }
-
-    public void closeTopModalForCapture() {
-        OverlayManager overlays = overlayManager();
-        overlays.closeTop();
-    }
-
-    public List<OreButton> buttons() {
-        List<OreButton> result = new ArrayList<>();
-        if (host == null) {
-            return result;
-        }
-        List<OreWidget> all = new ArrayList<>();
-        collect(host.scene().root(), all);
-        for (OreWidget overlay : overlayManager().overlays()) {
-            collect(overlay, all);
-        }
-        for (OreWidget widget : all) {
-            if (widget instanceof OreButton button) {
-                result.add(button);
-            }
-        }
-        return result;
-    }
-
-    public String clickButton(int index) {
-        List<OreButton> list = buttons();
-        if (index < 0 || index >= list.size()) {
-            return "no-button(size=" + list.size() + ")";
-        }
-        OreButton button = list.get(index);
-        var rect = button.bounds();
-        int cx = (int) (rect.x() + rect.width() / 2f);
-        int cy = (int) (rect.y() + rect.height() / 2f);
-        boolean down = button.pointerDown(cx, cy);
-        boolean up = down && button.pointerUp(cx, cy);
-        String bounds = "[" + (int) rect.x() + "," + (int) rect.y() + ","
-                + (int) rect.width() + "," + (int) rect.height() + "]";
-        if (down && up) {
-            return "pointer ok @[" + cx + "," + cy + "] bounds=" + bounds
-                    + " enabled=" + button.isEnabled();
-        }
-        boolean key = button.isEnabled()
-                && button.keyPressed(dev.hiore.components.KeyCodes.ENTER, 0);
-        return "pointer down=" + down + " up=" + up + " bounds=" + bounds + " enabled="
-                + button.isEnabled() + " -> keyactivate=" + key;
-    }
-
-    private static void collect(OreWidget widget, List<OreWidget> out) {
-        out.add(widget);
-        for (OreWidget child : widget.children()) {
-            collect(child, out);
-        }
-    }
-
     @Override
     public void removed() {
         if (garageContext != null) {
             garageContext.unbindExtractor();
-        }
-        if (last == this) {
-            last = null;
         }
         super.removed();
     }

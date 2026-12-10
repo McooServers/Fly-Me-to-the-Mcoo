@@ -11,13 +11,13 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-10
-- **当前版本**：`26.19.7+26.2`（唯一事实源：`gradle.properties`；HiOre 依赖已升级至 **`26.52.60+26.2`**，Wave 4B 的 8 屏界面与跨 Mod 切换抽屉已通过 1600×900 / guiScale=2 复验）
-- **当前阶段**：**Phase 4 — 平台级 8 屏机库 GUI、经济与安全收口（已完成：Wave 4A + Wave 4B）**；下一阶段 Phase 5 待启动
-- **定位策略**：Stage 0、Phase 1、Phase 2、Phase 3、Phase 4A 与 **Phase 4B**（HiOre `26.52.60+26.2`、8 屏机库 GUI、二层弹窗、跨 Mod 切换抽屉、客户端设置与原地状态刷新）均已通过实机截图与单测验收，证据见 `docs/evidence/Phase4-gui-economy.md`。
+- **当前版本**：`26.20.7+26.2`（唯一事实源：`gradle.properties`；Phase 5 发布收口版本；HiOre 依赖 **`26.52.60+26.2`**）
+- **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；下一阶段 Phase 6 待启动
+- **定位策略**：Stage 0、Phase 1–4 与 **Phase 5**（平台 jar 零内置第三方模型、仅加载 `packs/*.zip`、剥离历史开发探针、100 实例 tick 与 100 客户端冷加入压测、四端发布矩阵与 GPL/LGPL 合规审计）均已通过单测与实机验收，证据见 `docs/evidence/Phase5-release-verification.md`。
 - **双线并行边界**：
-  - **FlyMe 侧（当前主线）**：Wave 4B 已收口；下一步进入 **Phase 5**（原版+装 mod 混服稳定性、Sodium/Iris 复验、剥离开发钩子与正式发布合规）。
+  - **FlyMe 侧（当前主线）**：Phase 5 已收口，正式发布 jar 为 `flymetothemcoo-26.20.7+26.2-standalone.jar`；下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
   - **HiOre 侧（已完成发版）**：HiOre `26.52.60+26.2` 已落地 E1–E6（`OreBox`/`FitPolicy.CONTAIN`/`OreModal` 多层自定义弹窗/`OreItemSlot` 单数与 ARGB 着色/`OreIconButton`+外部纹理/`HiOreScreenRegistry`+`OreModSwitcherDrawer`）并发布至 `mavenLocal` 及独立 jar。
-- **同步状态**：Wave 4B 改动按任务简报要求**未执行 git commit/push**，本地工作区已更新；恢复推送时按 AGENTS.md §6.1 推送至 `origin/main`（SSH）。
+- **同步状态**：已推送至 `origin/main`（SSH）并同步至 Alioth 项目中枢（`flymetothemcoo`）。
 
 ---
 
@@ -32,12 +32,12 @@
 - [x] **Phase 2 — 载具包引擎与资产分发层**：按 `VEHICLE_PACK_SPEC.md` §2–§6 落地 `pack_format=1` + `vehicle.jsonc` schema v3（含 26 键 IA `VehicleStat`、`lang/*.json` 与 v1/v2 迁移）、`PackSecurity` 全部上限、D13 收藏清理、版本化协议 `flymetothemcoo:v3/*`、全服 SHA-256 去重 `AssetDataPayload`、单人 256 KiB + 全服 1 MiB/tick 轮转双限速与 `serverCacheKey` 隔离缓存；通过 72 单测、6 场景双端/原版/v2 兼容实机与六类负面包隔离验收（`docs/evidence/Phase2-pack-engine.md`，2026-12-10）。
 - [x] **Phase 3 — 完整移植 IA 核心（替换自造物理）与多模型渲染**：落地纯 Java `VehiclePhysicsSolver`（`AIRPLANE`/`AIRSHIP`/`ROTORCRAFT`/`QUADCOPTER` 四类 `flight_profile` + 26 键 `VehicleStat` + 加力 + `altitude.max_y` + `GROUND` 占位）、SavedData v3 实例 `toggles`/`stats` 持久化与自愈、`McooFlightSimCompat`（`elytra_flight_simulator`）软兼容 API、17 变量 `BBAnimationVariables` + `ModelPartRenderHandler`、`model.lod_distance` 驱动 `lod0`/`lod1` 与数据驱动相机/`MouseFlight`；通过 98 单测、Sodium 0.9.2 + Iris 1.11.4、跨重启持久化、统一碰撞箱回归与官方原版 26.2 实机验收（`docs/evidence/Phase3-ia-core.md`，2026-12-10）。
 - [x] **Phase 4 — 平台级 8 屏机库 GUI、经济与安全收口**：**Wave 4A**（背包 `#tag`/多物品红绿校验与原子扣料、`fuel_value` 多燃料、GUI 令牌桶/`requestId` 30 s 去重/`Control` 25/s 限频、20 项 `ResultCode` 与正式 OP level 2 命令，`docs/evidence/Phase4A-economy-security-op.md`）；**Wave 4B**（HiOre `26.52.60+26.2`、仓库/设置/关于 3 页 + 全部载具/收藏/解锁/维护/统计 5 弹窗、8 屏 1:1 布局、二层 `OreModal` 堆叠、红绿物品槽、搜索/类型过滤、跨 Mod 切换抽屉、ClientSettings 与原地刷新，`docs/evidence/Phase4-gui-economy.md`）。
-- [ ] **Phase 5 — 兼容压测与正式发布**：原版+装 mod 混服稳定性、Sodium/Iris 复验、剥离开发测试钩子、100 实例/带宽最终验收、平台不内置第三方模型与 GPL/LGPL 合规发布。
+- [x] **Phase 5 — 兼容压测与正式发布**：平台 jar 零内置模型、仅 `packs/*.zip` 加载、历史探针剥离、100 实例 tick 与 100 客户端冷加入公平性压测、`standaloneJar` 四端实机矩阵与 GPL/LGPL 发布审计（`docs/evidence/Phase5-release-verification.md`，2026-12-10）。
 - [ ] **Phase 6 — 生态扩展**：`GROUND` 地面载具解析器与操控物理、独立示例载具包与 `vehicle.example.jsonc` / `schema/vehicle.schema.json`。
 
 ---
 
-## 3. 已完成的前期技术验证（Stage 0）与 Active 阶段（Phase 4）
+## 3. 已完成的前期技术验证（Stage 0）与最新阶段（Phase 5）
 
 ### 3.1 Stage 0 技术验证收口总览（G1–G5 + T1–T5 全部通过）
 
@@ -54,19 +54,12 @@
 | T4（G6） | 双端打包、HiOre 服务端隔离与 GPL/LGPL 合规 | done | `docs/evidence/T4-G6-packaging.md`；定案 HiOre 独立客户端依赖、`recommends` + `HiOreSupport` 缺失安全降级、`DevHooks` 统一门控、`standaloneJar` 四端实机与合规审计通过 |
 | T5 | 100 实例服务端 tick 与资产分发带宽基线实测 | done | `docs/evidence/T5-perf-bandwidth.md`；100 实例实机 FlyMe tick Avg `0.229` / P95 `0.523` / P99 `0.696 ms/tick`（远低于 `1.0 ms/tick`），纯 core `0.089 ms/tick`；冷入服 8 资产 4 tick / 热重连 `0` 资产字节 / 每驾驶员 C2S `0.74` + S2C `1.14 KB/s` |
 
-### 3.2 Active 阶段：Phase 4 — 平台级 8 屏机库 GUI、经济与安全收口
+### 3.2 最新阶段：Phase 5 — 发布清理、兼容压测与合规收口（已完成，2026-12-10）
 
-按 `VEHICLE_PACK_SPEC.md` §6.6–§6.7、§10.4 与 `GUI_DESIGN_MAPPING.md` 分两波推进：
-
-1. **Wave 4A — 服务端经济、安全限频与 OP 管理命令（`done`，2026-12-10，`docs/evidence/Phase4A-economy-security-op.md`）**：
-   - 落地纯 Java 20 项 `ResultCode`、`TokenBucketRateLimiter`（8 burst / 5 Hz）、`RequestDeduplicator`（256 / 30 s）、`ControlRateLimiter`（25/s + 5 s 日志节流）与不重复计数的 `MaterialReservation`；
-   - 落地 `InventoryEconomy`（物品 ID + `#tag` 全量红绿校验与一次性原子扣料、`fuel_value` / `vanilla_furnace_fuel` 多燃料加注）、`VehicleRequestGate`、结构化 `GuiStatePayload` 槽位预览、中英 20 项 `flymetothemcoo.result.*` 本地化与正式 OP level 2 命令（`reload`/`list`/`give`/`remove`/`summon`/`store` + `event=admin.*` 审计日志）；修复 `max_owned` 跨定义误计数与 `fuel set` 落盘同步；
-   - **128 单测全绿**（core 69 + adapter 59），生产模式专用服（无 devHooks/无 HiOre）与 Fabric 客户端实机完整通过全链路经济/安全/限频/重放验收。
-2. **Wave 4B — 8 屏 HiOre GUI 1:1 复刻（`done`，2026-12-10，`docs/evidence/Phase4-gui-economy.md`）**：
-   - 升级依赖至 HiOre **`26.52.60+26.2`**（`build.gradle`、`fabric.mod.json`、`HiOreSupport.MINIMUM_VERSION`、`README.md`），导出/落地 `assets/flymetothemcoo/textures/gui/icons/*.png` 2× 自定义矢量图标；
-   - 按 `GUI_DESIGN_MAPPING.md` 1:1 复刻仓库/设置/关于 3 页与全部载具/收藏列表/解锁/维护/统计 5 弹窗（含 `FitPolicy.CONTAIN`、`OreModal` 二层叠加、红绿 `OreItemSlot`、底部搜索/类型过滤与 `HiOreScreenRegistry`/`OreModSwitcherDrawer` 跨 Mod 切换抽屉）；
-   - 落地上表全部 8 屏、二层 `OreModal` 堆叠、`FitPolicy.CONTAIN`、外部纹理图标、客户端持久化设置（HUD/告警音/第一人称模型/MouseFlight 默认与灵敏度/第三人称距离/LOD/预览旋转/反馈）与扩展 `DefView`（描述/性能/拥有上限/加力）；服务端状态返回时 `VehicleGarageScreen.updateState` 原地刷新而不重建屏幕，弹窗、选中、搜索与过滤状态保持；Phase4B 探针生成 9 张实机截图（见证据）；
-   - 保持 T4 结论：`HiOreSupport` 零 `dev.hiore.*` 引用，无 HiOre 时驾驶/HUD/世界渲染正常；`HiOreScreens` 承担全部 HiOre 屏幕构造与跨 Mod 注册。
+1. **发布形态收口**：`flymetothemcoo-mod` 删除内置 `bamboo_hopper` / `biplane` 的 `.bbmodel` 与 `.png`，平台 jar 只保留语言文件与 10 张 GUI 图标；`DefinitionManager` 仅扫描 `config/flymetothemcoo/packs/*.zip`，旧 `vehicles/<id>/vehicle.json` 目录不再加载（存在且非空时一次性 warn 引导迁移，空包状态正常启动且客户端可完成握手并打开空态 GUI）；客户端模型完全来自服务端分发缓存，缺失时回退占位。
+2. **历史开发钩子剥离**：删除 T1/T2/T3/Phase3/Phase4A/Phase4B 探针、`GuiAutoPilot`、`Phase4AAutopilot`、`VehiclePreviewScreen`、demo Garage 与自动预览/自动打开钩子；生产默认零 dev tick 监听、零 dev 命令与零 demo 数据，仅保留 `DevHooks` 门控的 `/flymetothemcoo bench` 服务端压测与 T5 带宽探针。
+3. **压测与审计**：新增 `AssetSyncFairnessTest`（100 客户端并发冷加入，单玩家 2 资产/256 KiB、全服 1 MiB/tick，首包最大等待 43 tick、全部 50 tick 完成、平均调度 0.037 ms/tick）与 Gradle `verifyReleaseJar` 自动审计（LICENSE/NOTICE/双嵌套 jar/10 图标/语言文件必含；零 `dev.hiore`、零 `.bbmodel`、零 `textures/entity/`、零历史探针类，`fabric.mod.json` 许可与 `recommends.hiore` 强校验）。
+4. **实机矩阵**：正式 `standaloneJar` 在独立专用服（无 HiOre/无 devHooks、外部 `.zip` 包与 legacy 目录隔离）、原版 26.2 客户端、无 HiOre Fabric 客户端、HiOre `26.52.60+26.2` + Sodium `0.9.2` + Iris `1.11.4` 客户端完成复验；High 优先级连续两轮 100 实例 tick Avg/P95/P99 仍 `< 1.0 ms/tick`。证据见 `docs/evidence/Phase5-release-verification.md`。
 
 ---
 
@@ -92,3 +85,4 @@
 | 2026-12-10 | 完成 **Phase 3 — IA 核心完整移植与多模型渲染**（版本 `26.17.5+26.2`）：落地纯 Java `VehiclePhysicsSolver`（`AIRPLANE`/`AIRSHIP`/`ROTORCRAFT`/`QUADCOPTER` 四类 `flight_profile`、26 键、加力、`altitude.max_y`、`GROUND` 占位）、SavedData v3 实例 `toggles`/`stats` 持久化与重启自愈、`McooFlightSimCompat`（`elytra_flight_simulator`）软兼容 API、17 变量 `BBAnimationVariables` + `ModelPartRenderHandler`、`model.lod_distance` 驱动 `lod0`/`lod1` 与数据驱动相机/`MouseFlight`；通过 98 单测、Sodium 0.9.2 + Iris 1.11.4、跨重启持久化、统一碰撞箱与官方原版 26.2 实机验收（`docs/evidence/Phase3-ia-core.md`），转入 **Phase 4** |
 | 2026-12-10 | 完成 **Phase 4A — 服务端经济闭环、安全限频与 OP 管理命令**（版本 `26.18.5+26.2`）：落地 20 项 `ResultCode`、`TokenBucketRateLimiter`（8/5 Hz）、`RequestDeduplicator`（256/30 s）、`ControlRateLimiter`（25/s）、`InventoryEconomy`（`#tag`+精确物品全量红绿校验与原子扣料、多燃料加注）与正式 OP level 2 命令（`reload`/`list`/`give`/`remove`/`summon`/`store`）；修复 `max_owned` 按定义计数与燃料同步；通过 128 单测与生产模式专用服/原版/Fabric 实机验收（`docs/evidence/Phase4A-economy-security-op.md`）；核实 HiOre `26.52.60+26.2` E1–E6 全部就绪，准备进入 **Wave 4B** |
 | 2026-12-10 | 完成 **Phase 4B — 8 屏机库 GUI 与跨 Mod 切换抽屉**（版本 `26.19.7+26.2`）：升级 HiOre `26.52.60+26.2`，落地 `GarageTabBar`/`GarageChrome`/仓库状态面板/5 个 `OreModal`（含二层解锁叠层）/设置与关于页、`ClientSettings`（HUD/告警/第一人称模型/MouseFlight/第三人称距离/LOD/预览旋转/反馈）、`DefView` 展示与性能字段、原地状态刷新与手动模型同步；修复 HiOre `popClip` 回退导致嵌套裁剪泄漏、TitleScreen 物品组件未绑定与探针截图时序问题；通过 138 单测与 9 张 1600×900 实机截图验收，并完成逐屏视觉复修（标题层级、对齐、禁用对比度、高清采集）与第三轮收尾微调（卡片模型留白/搜索占位/维护分隔线/设置分组间距/去重复模型资产）；`docs/evidence/Phase4-gui-economy.md`，Phase 4 收口 |
+| 2026-12-10 | 完成 **Phase 5 — 发布清理、兼容压测与合规收口**（版本 `26.20.7+26.2`）：平台 jar 移除全部内置第三方载具模型/纹理并仅加载 `packs/*.zip`（legacy `vehicles/` 仅一次性迁移警告）；剥离 T1–T3、Phase3/4A/4B 探针、自动机、demo Garage 与预览屏，生产默认零开发监听器/命令；新增 100 客户端冷加入公平性压测（首包最大 43 tick、全量 50 tick、平均调度 0.037 ms/tick）与 `verifyReleaseJar` 自动审计；正式 `standaloneJar` 通过独立专用服、原版 26.2、无 HiOre Fabric、HiOre `26.52.60+26.2` + Sodium `0.9.2` + Iris `1.11.4` 四端矩阵及 High 优先级连续两轮 100 实例 tick 复验（Avg/P95/P99 `< 1.0 ms/tick`），`docs/evidence/Phase5-release-verification.md` |

@@ -1,6 +1,9 @@
 # Fly Me to the Mcoo
 
-A Fabric vehicle mod for **Minecraft Java Edition 26.2**. The server is authoritative; the client mod provides the GUI, controls, and custom vehicle rendering. Players without the client mod can still join a server that runs the mod and play vanilla.
+A server-authoritative vehicle platform for **Minecraft Java Edition 26.2** (Fabric). The server
+owns physics, research, crafting, repair, fuel, summoning and storage. The client mod adds the
+Garage GUI, flight controls, HUD and custom vehicle rendering. Players without the client mod can
+join and play normally.
 
 ## Requirements
 
@@ -8,21 +11,53 @@ A Fabric vehicle mod for **Minecraft Java Edition 26.2**. The server is authorit
 - Fabric Loader 0.19.3 or newer
 - Fabric API 0.161.0+26.2 or newer
 - Java 25
-- **Client GUI only**: HiOre `26.52.60+26.2` or newer, installed as a separate client-side mod (LGPL-3.0-only). HiOre is optional and is never bundled with this mod.
+- **Optional client GUI**: HiOre `26.52.60+26.2` or newer, installed separately in `mods/`
+  (LGPL-3.0-only). HiOre is never bundled with this mod.
 
 ## Installation
 
-- **Server**: install Fabric Loader and Fabric API for 26.2, then put `flymetothemcoo-<version>-standalone.jar` into `mods/`. HiOre is not required on a dedicated server and must not be installed there. Vehicle packs live under `config/flymetothemcoo/packs/` on the server; run `/flymetothemcoo reload` after adding or editing them.
-- **Client**: install Fabric Loader, Fabric API, and the same `flymetothemcoo-<version>-standalone.jar`. To use the Garage and 3D preview GUI, also install HiOre `26.52.60+26.2` or newer as a separate mod jar in `mods/`. Without HiOre, connecting, driving, HUD, and world vehicle rendering still work; `/flymetothemcoo garage` and the preview screen show a chat notice explaining that HiOre is required. The client does not need local vehicle model files; the server distributes them.
-- **Vanilla client**: players without Fabric or the mod can connect and play normally. They only observe vehicles as vanilla proxy entities.
+- **Server**: install Fabric Loader and Fabric API for 26.2, then place
+  `flymetothemcoo-<version>-standalone.jar` in `mods/`. HiOre is neither required nor supported on a
+  dedicated server. Run `/flymetothemcoo reload` after adding or replacing vehicle packs.
+- **Client**: install Fabric Loader, Fabric API and the same
+  `flymetothemcoo-<version>-standalone.jar` in `mods/`. To use the Garage, install HiOre
+  `26.52.60+26.2` or newer as a separate jar. Without HiOre, connecting, driving, HUD and world
+  vehicle rendering still work, but `/flymetothemcoo garage` explains that HiOre is required.
+- **Vanilla client**: no Fabric or mods needed. Players join normally and observe vehicles as
+  vanilla proxy entities.
 
-## Current status
+## Vehicle packs
 
-Playable in early form: server-authoritative flight, fuel/health, persistence & reconnect, a browser-style GUI (open with `/flymetothemcoo garage` when HiOre is installed), config-driven vehicle definitions with hot reload (`/flymetothemcoo reload`) and server-side model distribution. The project is moving toward a general, pack-driven vehicle platform.
+The platform jar contains **no third-party vehicle models or textures**. Every vehicle is provided
+by a server-side `pack_format=1` `.zip` pack:
+
+1. Put one pack per vehicle in `config/flymetothemcoo/packs/` on the server.
+2. Run `/flymetothemcoo reload`.
+3. Connected clients download only the assets they are missing and refresh automatically.
+
+Packs must declare their license, author, vehicle type, research cost, crafting and repair
+materials, and accepted fuel. The old `config/flymetothemcoo/vehicles/` folder format is no longer
+loaded; if it still exists, the server logs a one-time migration warning and continues with zero or
+more `.zip` packs.
+
+## Usage
+
+- `/flymetothemcoo garage` — open the vehicle Garage (requires HiOre on the client).
+- `/flymetothemcoo mouseflight <on|off|toggle>` — toggle mouse-flight steering.
+- `/flymetothemcoo hud <topleft|topright|bottomleft|bottomright|off>` — move or hide the HUD.
+- Administrators (permission level 2): `reload`, `list`, `give`, `remove`, `summon`, `store`.
+
+## Compatibility
+
+- Vanilla 26.2 clients can join servers without any registry or payload errors.
+- Sodium and Iris are supported; vehicles use the standard 26.2 render pipeline and LOD.
+- The client only caches assets distributed by the currently connected server, keyed by SHA-256.
 
 ## License
 
-GPL-3.0-only. This project reuses code and models from [ImmersiveAircraft](https://github.com/Luke100000/ImmersiveAircraft), also GPL-3.0. See `LICENSE` and `NOTICE`.
+GPL-3.0-only. Flight physics, animation, camera and `.bbmodel` rendering code are derived from
+[ImmersiveAircraft](https://github.com/Luke100000/ImmersiveAircraft), also GPL-3.0. See `LICENSE` and
+`NOTICE`. HiOre is a separate LGPL-3.0-only client dependency.
 
 ## Disclaimer
 
