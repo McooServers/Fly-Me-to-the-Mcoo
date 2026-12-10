@@ -8,7 +8,9 @@ import dev.flymetothemcoo.adapter262.client.gui.preview.ModelPreviewPipRenderer;
 import dev.flymetothemcoo.adapter262.client.hiore.HiOreSupport;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHud;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
+import dev.flymetothemcoo.adapter262.client.input.VehicleDismountController;
 import dev.flymetothemcoo.adapter262.client.input.VehicleInputSender;
+import dev.flymetothemcoo.adapter262.client.input.VehicleKeyBindings;
 import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
 import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
 import dev.flymetothemcoo.adapter262.client.render.ProxyModelRenderer;
@@ -43,6 +45,7 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ClientSettings.load();
+        VehicleKeyBindings.init();
         EntityRenderers.register(EntityTypes.HAPPY_GHAST, context ->
                 new ProxyModelRenderer<>(context, new HappyGhastRenderer(context)));
         EntityRenderers.register(EntityTypes.MINECART, context ->
@@ -54,6 +57,7 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         }
 
         MouseFlight.init();
+        ProxyClientHooks.setManagedProxyPredicate(ClientProxyStateRegistry::isManagedProxy);
         ProxyClientHooks.setSuppressSeatYawRotation((proxy, passenger) ->
                 passenger.level().isClientSide()
                         && passenger == Minecraft.getInstance().player
@@ -69,6 +73,8 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
                 Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "vehicle_hud"),
                 new VehicleHud());
         ClientTickEvents.END_CLIENT_TICK.register(MouseFlight::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(VehicleKeyBindings::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(VehicleDismountController::tick);
         ClientTickEvents.END_CLIENT_TICK.register(VehicleInputSender::tick);
         if (T5TrafficProbe.enabled()) {
             ClientTickEvents.END_CLIENT_TICK.register(T5TrafficProbe::tick);

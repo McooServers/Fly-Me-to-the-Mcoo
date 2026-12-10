@@ -150,7 +150,8 @@ final class VehicleListModal {
         }
 
         GuiStatePayload state = screen.state();
-        List<DefView> defs = GarageViewLogic.filterDefs(state.defs(), lastSearch, lastFilter);
+        List<DefView> defs = GarageViewLogic.filterDefs(state.defs(), lastSearch, lastFilter,
+                def -> ClientPackLangOverlay.resolve(def.nameKey(), def.name()));
         if (favoritesOnly) {
             List<DefView> favorites = new ArrayList<>();
             for (DefView def : defs) {
@@ -172,7 +173,7 @@ final class VehicleListModal {
             float y = ROW_Y[slot / COLUMNS];
             InstView instance = GarageViewLogic.firstInstance(state.instances(), def.id());
             boolean locked = !def.unlocked();
-            String name = ClientPackLangOverlay.resolve(def.name());
+            String name = ClientPackLangOverlay.resolve(def.nameKey(), def.name());
             VehicleCardWidget card = new VehicleCardWidget(context, def.id(), name, locked,
                     GuiItemHelper.modelId(def.id()), () -> onCard(def, instance));
             card.place(x, y);
@@ -180,10 +181,15 @@ final class VehicleListModal {
             cards.add(card);
         }
         if (defs.isEmpty()) {
+            String emptyText = GarageTexts.tr("flymetothemcoo.gui.list.empty", "暂无匹配载具");
+            float textWidth = context.textMeasurer()
+                    .measure(new LiteralText(emptyText), TypeRole.BODY, 0f).width();
+            float labelWidth = Math.max(1f, (float) Math.ceil(textWidth));
             emptyLabel = new OreLabel(context,
-                    new LiteralText(GarageTexts.tr("flymetothemcoo.gui.list.empty", "暂无匹配载具")),
-                    TypeRole.BODY, LabelOverflow.ELLIPSIS, 400);
-            place(emptyLabel, 240f, 150f, 400f, 12f);
+                    new LiteralText(emptyText),
+                    TypeRole.BODY, LabelOverflow.ELLIPSIS, Math.max(1, Math.round(labelWidth)));
+            place(emptyLabel, (MODAL_W - labelWidth) * 0.5f, 150f, labelWidth,
+                    TypeRole.BODY.lineHeight());
             content.addChild(emptyLabel);
         }
     }
@@ -241,7 +247,7 @@ final class VehicleListModal {
         @Override
         public boolean contains(float x, float y) {
             return x >= bounds().x() + 628f && x < bounds().right()
-                    && y >= bounds().y() && y < bounds().bottom() - 28f;
+                    && y >= bounds().y() && y < bounds().bottom();
         }
 
         @Override
@@ -261,7 +267,7 @@ final class VehicleListModal {
             // Leave the modal's 1px right border at x=639 untouched (track occupies 634..638).
             float x = bounds().x() + 634f;
             float y = bounds().y() + 1f;
-            float height = bounds().height() - 30f;
+            float height = bounds().height() - 2f;
             rect(ctx, x, y, 4f, height, 0xFF141415);
             if (pages <= 1) {
                 return;
@@ -270,7 +276,7 @@ final class VehicleListModal {
             float travel = Math.max(1f, height - thumbHeight);
             float thumbY = y + travel * page / (pages - 1f);
             rect(ctx, x, thumbY, 4f, thumbHeight, 0xFFCCCCCC);
-            text(ctx, (page + 1) + "/" + pages, x - 2f, y + height + 2f, TypeRole.CAPTION,
+            text(ctx, (page + 1) + "/" + pages, x - 16f, y + height - 11f, TypeRole.CAPTION,
                     MUTED);
         }
     }

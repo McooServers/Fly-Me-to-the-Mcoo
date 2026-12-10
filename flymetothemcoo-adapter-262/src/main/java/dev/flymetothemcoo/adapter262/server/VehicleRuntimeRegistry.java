@@ -48,6 +48,9 @@ public final class VehicleRuntimeRegistry {
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ControlPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleInput(context.player(), payload)));
+        ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.DismountPayload.TYPE,
+                (payload, context) -> context.server().execute(() ->
+                        handleDismount(context.player())));
 
         EntityTrackingEvents.START_TRACKING.register((trackedEntity, player) -> {
             VehicleRuntime runtime = find(trackedEntity);
@@ -64,7 +67,7 @@ public final class VehicleRuntimeRegistry {
             }
         });
 
-        ServerTickEvents.END_SERVER_TICK.register(VehicleRuntimeRegistry::tickServer);
+        ServerTickEvents.START_SERVER_TICK.register(VehicleRuntimeRegistry::tickServer);
         LOGGER.info("Authoritative IA runtime registered (20 Hz input, 10 Hz HUD/telemetry, SavedData persistence).");
     }
 
@@ -183,6 +186,18 @@ public final class VehicleRuntimeRegistry {
                 ServerPlayNetworking.send(viewer, payload);
             }
         }
+    }
+
+    private static void handleDismount(ServerPlayer player) {
+        Entity vehicle = player.getVehicle();
+        if (vehicle == null || !ProxyTags.isProxy(vehicle.entityTags())) {
+            return;
+        }
+        VehicleRuntime runtime = find(vehicle);
+        if (runtime == null || !runtime.owner().equals(player.getUUID())) {
+            return;
+        }
+        player.stopRiding();
     }
 
     private static void handleInput(ServerPlayer player, VehicleNetworking.ControlPayload payload) {

@@ -30,6 +30,8 @@ import org.slf4j.LoggerFactory;
  */
 public final class ClientProxyStateRegistry {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/proxy_state");
+    /** Server telemetry is 10 Hz (every 2 ticks); interpolate each update over exactly two ticks. */
+    private static final int TELEMETRY_INTERP_STEPS = 2;
     private static final Map<Integer, ClientProxyState> STATES = new ConcurrentHashMap<>();
     private static final ProxyModelRegistry MODEL_REGISTRY = new ProxyModelRegistry();
 
@@ -149,21 +151,50 @@ public final class ClientProxyStateRegistry {
         state.lowHealthAlert = payload.lowHealthAlert();
         state.flightSimulator = payload.flightSimulator();
         state.hasTelemetry = true;
+        beginAttitudeInterpolation(state, payload.yaw(), payload.pitch(), payload.roll());
+    }
+
+    /** Starts a fixed number of equal interpolation slices towards the latest telemetry pose. */
+    static void beginAttitudeInterpolation(ClientProxyState state, float yaw, float pitch,
+                                           float roll) {
+        state.targetYaw = yaw;
+        state.targetPitch = pitch;
+        state.targetRoll = roll;
         if (!state.attitudeInitialized) {
-            state.prevYaw = payload.yaw();
-            state.yaw = payload.yaw();
-            state.prevPitch = payload.pitch();
-            state.pitch = payload.pitch();
-            state.prevRoll = payload.roll();
-            state.roll = payload.roll();
+            state.prevYaw = yaw;
+            state.yaw = yaw;
+            state.prevPitch = pitch;
+            state.pitch = pitch;
+            state.prevRoll = roll;
+            state.roll = roll;
             state.attitudeInitialized = true;
+            state.interpStepsRemaining = 0;
+            return;
         }
-        if (client.level != null) {
-            Entity entity = client.level.getEntity(payload.entityId());
-            if (entity != null) {
-                ((EntityProxyAccess) entity).flyme$setFlightAttitude(
-                        payload.yaw(), payload.pitch(), payload.roll());
+        // Fixed-step linear interpolation: exactly two equal slices per 10 Hz telemetry packet,
+        // so per-tick angular velocity is constant instead of the 2.2:1 exponential sawtooth.
+        state.stepYaw = Mth.wrapDegrees(yaw - state.yaw) / TELEMETRY_INTERP_STEPS;
+        state.stepPitch = (pitch - state.pitch) / TELEMETRY_INTERP_STEPS;
+        state.stepRoll = (roll - state.roll) / TELEMETRY_INTERP_STEPS;
+        state.interpStepsRemaining = TELEMETRY_INTERP_STEPS;
+    }
+
+    /** Advances exactly one fixed slice; callers store the previous pose for partial-tick lerp. */
+    static void advanceAttitudeInterpolation(ClientProxyState state) {
+        if (state.interpStepsRemaining > 0) {
+            state.yaw = Mth.wrapDegrees(state.yaw + state.stepYaw);
+            state.pitch += state.stepPitch;
+            state.roll += state.stepRoll;
+            state.interpStepsRemaining--;
+            if (state.interpStepsRemaining == 0) {
+                state.yaw = state.targetYaw;
+                state.pitch = state.targetPitch;
+                state.roll = state.targetRoll;
             }
+        } else {
+            state.yaw = state.targetYaw;
+            state.pitch = state.targetPitch;
+            state.roll = state.targetRoll;
         }
     }
 
@@ -196,13 +227,12 @@ public final class ClientProxyStateRegistry {
             state.prevRoll = state.roll;
 
             if (state.hasTelemetry) {
-                state.yaw = lerpAngle(state.yaw, state.targetYaw, 0.55f);
-                state.pitch = Mth.lerp(0.55f, state.pitch, state.targetPitch);
-                state.roll = Mth.lerp(0.55f, state.roll, state.targetRoll);
+                advanceAttitudeInterpolation(state);
                 state.engineRotation.update((state.engineRotation.getValue() + state.enginePower) % 1000.0f);
                 state.pressingInterpolatedX.update(state.targetPressingX);
                 state.pressingInterpolatedY.update(state.targetPressingY);
                 state.pressingInterpolatedZ.update(state.targetPressingZ);
+                // The only writer of the entity attitude: never race un-smoothed raw telemetry in.
                 ((EntityProxyAccess) entity).flyme$setFlightAttitude(state.yaw, state.pitch, state.roll);
             } else {
                 state.yaw = entity.getYRot();
@@ -218,11 +248,6 @@ public final class ClientProxyStateRegistry {
         access.flyme$setSeatOffset(config.seatX(), config.seatY(), config.seatZ());
         entity.refreshDimensions();
         entity.blocksBuilding = true;
-    }
-
-    private static float lerpAngle(float from, float to, float alpha) {
-        float diff = Mth.wrapDegrees(to - from);
-        return from + diff * alpha;
     }
 
     public static final class ClientProxyState {
@@ -243,6 +268,11 @@ public final class ClientProxyStateRegistry {
         public float targetYaw;
         public float targetPitch;
         public float targetRoll;
+        /** Remaining fixed 2-tick slices for the current telemetry target. */
+        public int interpStepsRemaining;
+        public float stepYaw;
+        public float stepPitch;
+        public float stepRoll;
 
         public float enginePower;
         public float engineTarget;

@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.13（2026-12-10）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.14（2026-12-10）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -101,8 +101,8 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
    - `载具解锁弹窗`（`640×360`）：名称/简介、所需材料预览格（背包不足红字/充足绿字）、`扣除 X 等级解锁载具`（`SECONDARY`）、`提交材料` + `制造载具`（`PRIMARY`）；
    - `载具维护弹窗`（`640×360`）：耐久/燃料条、维修材料与燃料预览格（背包红/绿校验）、`修复载具` + `加注燃料`（`PRIMARY`）；
    - `统计信息弹窗`（`640×360`）：单载具累计行驶里程、消耗燃料、维修材料及加注/召唤/维修次数（后续结合数据补图表排版）。
-4. **设置页（`1600×900`）与关于页（`1600×900`）**：设置页采用三栏分隔布局（开关分组 A/B/D、滑块分组 C、分组 E 含 `同步服务端模型` 按钮）；关于页展示项目简介、开源协议与作者署名。
-   - 设置页真实接入并持久化客户端偏好至 `config/flymetothemcoo/client.json`：HUD 开关与四角、低燃料/低耐久告警音、第一人称载具模型显隐、MouseFlight 默认开关与灵敏度倍率、第三人称距离倍率、LOD 距离倍率、预览自动旋转与操作反馈；损坏时回退默认值。
+4. **设置页（`1600×900`）与关于页（`1600×900`）**：设置页采用三栏分隔布局（显示/体验/反馈开关分组、操作手感滑块、模型分组含 `同步服务端模型` 按钮）；关于页展示项目简介、开源协议与作者署名。
+   - 设置页真实接入并持久化客户端偏好至 `config/flymetothemcoo/client.json`：HUD 开关与四角、低燃料/低耐久告警音、第一人称载具模型显隐、鼠标控制模式默认关闭且可在设置页开启、灵敏度倍率、第三人称距离倍率、LOD 距离倍率、预览自动旋转与操作反馈；损坏时回退默认值。
    - 服务端 `GuiStatePayload` 返回时当前机库界面**原地刷新**，不得重建整屏或关闭已打开弹窗；列表弹窗采用固定 `5×2` 分页与右侧滚动指示，避免 PIP 模型不随 `OreScrollPane` 变换而错位。
    - `DefView` 展示字段包含本地化简介、最大速度、最大绝对高度、载具耐久、拥有上限与是否支持加力；`description_key` 优先于原文描述，由客户端 `ClientPackLangOverlay` 解析。
 
@@ -114,11 +114,12 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 
 - **能搬尽搬 Immersive Aircraft（D15）**：**整体废弃 PoC 自造的 `VehicleMotion` / `VehicleProfile`**，以侧挂控制器（`VehicleSimulation`）直接移植复用 IA 26.2 成熟实现——物理（`AircraftEntity` / `EngineVehicle` / `VehicleStat`）、动画（`BBAnimationVariables` + mXparser 物理变量表达式，还原不同速度/工况动画而非硬编码切段）、相机与操控（**`MouseFlight` 鼠标转向飞行 + 自由视角**、`VehicleCameraTransform`、`CameraMixin`），避免重复造轮子。
 - 服务端权威模拟；客户端按 ≤ 20 Hz 发送油门、俯仰、偏航、刹车与单调 `seq`；单驾驶员（D3）。
+- **客户端键位与下车**：统一分类 `key.category.flymetothemcoo.controls`，默认 `V` 打开机库、`Space` 加油门、左 `Shift` 收油门/刹车、`R` 脱离载具、`M` 切换鼠标控制、左 `Alt` 自由视角；MouseFlight 默认关闭。`R` 在地面单击下车，空中需二次确认；仅对装 mod 客户端屏蔽原版 `Shift` 下车，纯原版客户端保持原版行为。
 - **燃料系统**：载具包必须显式声明燃料配置（支持单种或多种物品，默认沿用 26.2 原版熔炉燃料 `FuelValues`），容量与消耗率由载具包配置，在 GUI 中加注（D4）。
 - 燃料耗尽或血量归零时失去动力：飞行载具滑行降落且无法起飞，地面载具滑行停稳。
 - **物理与高度限制**：载具包驱动全量 IA 物理参数（含加速度、能耗、各速度最大俯仰角等，按开发逐步梳理裁剪冗余字段）；**最大飞行高度直接采用绝对 Y 轴高度定义**（D17）。
 - **自定义相机（必做，D17）**：移植 IA 相机能力，并支持在载具包中单独声明**第一人称驾驶位/相机坐标**与**第三人称相机距离**。
-- **HUD**：使用 Fabric `HudElementRegistry`，仅显示**速度、燃料、耐久**，四角任选且可关闭（D10）。
+- **HUD**：使用 Fabric `HudElementRegistry`，固定自上而下五行显示**速度、燃料、血量、油门、高度**（标签/数值/单位三列固定宽左对齐，数值位数变化不跳变），四角任选且可关闭（D10）。
 - **粒子**：只使用原版粒子，不注册自定义 `ParticleType`（D14）。
 
 ### FR-09 跨客户端可见性、代理实体与统一碰撞箱
@@ -254,7 +255,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | D7 | 研发/制造/维护节奏 | **已修订** | **即时完成，无 CD / 队列 / 离线等待**；研发扣经验；制造与维护自动检测背包（缺料红字/齐备绿字），**全部材料充足才可一键全量扣除**；不可取消、不返还 |
 | D8 | 召唤限制 | **已确认** | 无召唤冷却；每玩家同时仅 1 个 ACTIVE，新召唤自动收纳旧载具；空中默认拒绝召唤 |
 | D9 | 归属与销毁 | **已修订** | owner-only，不可共享/乘坐/转让；**弃用主动销毁载具功能（取消 10s 倒计时与销毁 token）** |
-| D10 | HUD | **已确认** | Fabric `HudElementRegistry`，屏幕四角任选，仅显示速度 / 燃料 / 耐久，可关闭 |
+| D10 | HUD | **已修订** | Fabric `HudElementRegistry`，屏幕四角任选，固定五行显示速度 / 燃料 / 血量 / 油门 / 高度，三列固定宽左对齐，可关闭 |
 | D11 | 资产位置与分发 | **已确认** | 服务端 `config/flymetothemcoo/` 为唯一事实源，服务端差量分发，客户端只缓存 |
 | D12 | 部署形态 | **已作废** | **单一生存服部署，不做跨服（原 Velocity 跨服与 G7 已取消）** |
 | D13 | 删除定义处理 | **已确认** | reload 后立即从 GUI 与世界删除对应实例、代理实体与制造槽，不返还材料 |
@@ -279,3 +280,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-09 | 0.11 | 对齐 8 屏即时设计稿与最新决策：修订 D9 弃用主动销毁；修订 D7 为背包红/绿全量检测一键扣料；新增统计弹窗与实例统计字段、玩家收藏列表、按实例便捷开关（含加力倍速与 Mcoo-Flight-Simulator 软兼容）；确立 HiOre 跨 Mod 全局 GUI 切换器（MASA 风格）并落档 `GUI_DESIGN_MAPPING.md` 与 `HIORE_GUI_EXTENSION_REQUIREMENTS.md` |
 | 2026-12-10 | 0.12 | Phase 4B 实施收口：HiOre `26.52.60+26.2`、8 屏 GUI 1:1、二层弹窗、跨 Mod 切换抽屉、客户端本地设置（HUD/告警/第一人称模型/MouseFlight/第三人称距离/LOD/预览旋转/反馈）、`DefView` 展示/性能字段、原地状态刷新、列表分页与手动模型同步 |
 | 2026-12-10 | 0.13 | Phase 5 发布收口：平台 jar 零内置第三方载具模型/纹理，仅加载 `packs/*.zip`（legacy `vehicles/` 仅迁移警告）；剥离历史开发探针/自动机/demo 入口；新增 100 客户端冷加入公平性压测与 `verifyReleaseJar` 发布审计；四端实机矩阵与 GPL/LGPL 合规核验 |
+| 2026-12-10 | 0.14 | Playtest Round 1：多包 `lang/*.json` 按 SHA-256 合并并保留 `name_key` 回退；统一 6 个客户端键位与专属 R 键下车（纯原版 Shift 下车不受影响）、MouseFlight 默认关闭；遥测 2-tick 定速插值与乘客姿态同步；HUD 修订为五指标三列固定宽；设置页去掉分组 A–E 前缀并新增鼠标控制开关 |

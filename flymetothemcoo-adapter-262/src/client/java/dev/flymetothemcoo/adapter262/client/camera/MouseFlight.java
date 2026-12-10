@@ -1,25 +1,21 @@
 package dev.flymetothemcoo.adapter262.client.camera;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
+import dev.flymetothemcoo.adapter262.client.input.VehicleKeyBindings;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
-import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.ProxyTags;
-import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.Camera;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * Mouse steering and free-look camera mode ported from ImmersiveAircraft 26.2 {@code MouseFlight}
@@ -30,19 +26,9 @@ public final class MouseFlight {
 
     private static final float STEERING_ANGLE = 20.0f;
     private static final float LOOK_AHEAD_TICKS = 8.0f;
-    private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(
-            Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "controls"));
 
-    public static final KeyMapping MOUSE_CONTROL_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-            "key.flymetothemcoo.mouse_control",
-            InputConstants.Type.KEYSYM,
-            GLFW.GLFW_KEY_M,
-            CATEGORY));
-    public static final KeyMapping FREE_LOOK_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-            "key.flymetothemcoo.free_look",
-            InputConstants.Type.KEYSYM,
-            GLFW.GLFW_KEY_LEFT_ALT,
-            CATEGORY));
+    public static final KeyMapping MOUSE_CONTROL_KEY = VehicleKeyBindings.MOUSE_CONTROL_KEY;
+    public static final KeyMapping FREE_LOOK_KEY = VehicleKeyBindings.FREE_LOOK_KEY;
 
     private static Entity activeProxy;
     private static boolean enabled;
@@ -84,20 +70,18 @@ public final class MouseFlight {
             setEnabled(client, player, !enabled);
             disabledByUser = !enabled;
             defaultApplied = true;
-            player.sendOverlayMessage(Component.literal(enabled
-                    ? "Mouse Flight: ON (hold " + FREE_LOOK_KEY.getTranslatedKeyMessage().getString() + " for Free Look)"
-                    : "Mouse Flight: OFF"));
+            player.sendOverlayMessage(Component.translatable(enabled
+                    ? "flymetothemcoo.mouse_flight.on"
+                    : "flymetothemcoo.mouse_flight.off",
+                    FREE_LOOK_KEY.getTranslatedKeyMessage()));
         }
 
-        // Apply the local default first, then the pack's mouse_flight.enabled_by_default.
+        // Apply only the local client preference; the pack's legacy enabled_by_default flag must
+        // not silently turn mouse control on again.
         if (player != null && activeProxy != null && !defaultApplied) {
-            ClientProxyState state = ClientProxyStateRegistry.get(activeProxy);
-            if (state != null && state.config != null) {
-                defaultApplied = true;
-                if ((ClientSettings.get().mouseFlightDefault() || state.config.mouseFlightEnabled())
-                        && !disabledByUser) {
-                    setEnabled(client, player, true);
-                }
+            defaultApplied = true;
+            if (ClientSettings.get().mouseFlightDefault() && !disabledByUser) {
+                setEnabled(client, player, true);
             }
         }
 
@@ -133,8 +117,10 @@ public final class MouseFlight {
         float tickDelta = camera.getCameraEntityPartialTicks(client.getDeltaTracker());
         ClientProxyState state = ClientProxyStateRegistry.get(activeProxy);
         float proxyYaw = state != null ? state.yaw(tickDelta) : activeProxy.getViewYRot(tickDelta);
+        float currentYaw = state != null && state.hasTelemetry
+                ? state.yaw : activeProxy.getYRot();
         float proxyPitch = state != null ? state.pitch(tickDelta) : activeProxy.getViewXRot(tickDelta);
-        float yawOffset = proxyYaw - activeProxy.getYRot();
+        float yawOffset = proxyYaw - currentYaw;
         float pitchOffset = client.options.getCameraType().isFirstPerson() ? proxyPitch : 0.0f;
         float viewOffset = getCameraPitchOffset(camera, tickDelta);
         if (client.options.getCameraType().isMirrored()) {

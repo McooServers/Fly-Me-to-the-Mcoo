@@ -19,6 +19,7 @@ public final class VehicleNetworking {
 
     public static void register() {
         PayloadTypeRegistry.serverboundPlay().register(ControlPayload.TYPE, ControlPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(DismountPayload.TYPE, DismountPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyConfigPayload.TYPE, ProxyConfigPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyTelemetryPayload.TYPE, ProxyTelemetryPayload.CODEC);
@@ -47,6 +48,21 @@ public final class VehicleNetworking {
         }
     }
 
+    /** Dedicated dismount request; the server validates the ridden proxy and its owner. */
+    public record DismountPayload(int seq) implements CustomPacketPayload {
+        public static final Type<DismountPayload> TYPE = new Type<>(
+                VehicleProtocol.v3("dismount"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, DismountPayload> CODEC =
+                StreamCodec.of(
+                        (buffer, payload) -> buffer.writeVarInt(payload.seq),
+                        buffer -> new DismountPayload(buffer.readVarInt()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     /**
      * Lightweight 10 Hz HUD state. {@code afterburner} is raw solver state; the low-fuel/health
      * alerts already include the owner's per-instance alert toggles. {@code flightSimulator} tells
@@ -54,8 +70,22 @@ public final class VehicleNetworking {
      */
     public record HudPayload(float speed, float fuel, float maxFuel, float health, float maxHealth,
                              boolean powered, boolean afterburner, boolean lowFuelAlert,
-                             boolean lowHealthAlert, boolean flightSimulator)
+                             boolean lowHealthAlert, boolean flightSimulator, float throttle,
+                             float altitude)
             implements CustomPacketPayload {
+        public HudPayload {
+            throttle = Float.isFinite(throttle) ? Math.max(0f, Math.min(1f, throttle)) : 0f;
+            altitude = Float.isFinite(altitude) ? altitude : 0f;
+        }
+
+        /** Compatibility constructor for pre-throttle call sites. */
+        public HudPayload(float speed, float fuel, float maxFuel, float health, float maxHealth,
+                          boolean powered, boolean afterburner, boolean lowFuelAlert,
+                          boolean lowHealthAlert, boolean flightSimulator) {
+            this(speed, fuel, maxFuel, health, maxHealth, powered, afterburner, lowFuelAlert,
+                    lowHealthAlert, flightSimulator, 0f, 0f);
+        }
+
         public static final Type<HudPayload> TYPE = new Type<>(
                 VehicleProtocol.v3("hud"));
         public static final StreamCodec<RegistryFriendlyByteBuf, HudPayload> CODEC =
@@ -71,11 +101,14 @@ public final class VehicleNetworking {
                             buffer.writeBoolean(payload.lowFuelAlert);
                             buffer.writeBoolean(payload.lowHealthAlert);
                             buffer.writeBoolean(payload.flightSimulator);
+                            buffer.writeFloat(payload.throttle);
+                            buffer.writeFloat(payload.altitude);
                         },
                         buffer -> new HudPayload(buffer.readFloat(), buffer.readFloat(),
                                 buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
                                 buffer.readBoolean(), buffer.readBoolean(), buffer.readBoolean(),
-                                buffer.readBoolean(), buffer.readBoolean()));
+                                buffer.readBoolean(), buffer.readBoolean(),
+                                buffer.readFloat(), buffer.readFloat()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {

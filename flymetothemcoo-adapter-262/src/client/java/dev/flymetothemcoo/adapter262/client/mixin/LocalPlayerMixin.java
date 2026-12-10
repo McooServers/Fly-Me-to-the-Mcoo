@@ -31,8 +31,13 @@ public abstract class LocalPlayerMixin extends AbstractClientPlayer {
             float yaw = getYRot();
             if (!MouseFlight.isEnabledFor(rootVehicle)) {
                 ClientProxyState state = ClientProxyStateRegistry.get(rootVehicle);
-                float vehicleViewYaw = state != null ? state.yaw(tickDelta) : rootVehicle.getViewYRot(tickDelta);
-                yaw += vehicleViewYaw - rootVehicle.getYRot();
+                if (state != null && state.hasTelemetry) {
+                    // Use the same smoothed clock as the renderer; never mix in the 6.67 Hz
+                    // byte-quantized vanilla entity yaw, which caused audible/visible jitter.
+                    yaw += state.yaw(tickDelta) - state.yaw;
+                } else {
+                    yaw += rootVehicle.getViewYRot(tickDelta) - rootVehicle.getYRot();
+                }
             }
             cir.setReturnValue(yaw);
         }

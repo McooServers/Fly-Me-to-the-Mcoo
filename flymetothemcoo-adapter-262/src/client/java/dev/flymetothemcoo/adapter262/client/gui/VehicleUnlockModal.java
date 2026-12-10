@@ -16,6 +16,7 @@ import dev.hiore.components.OreLabel;
 import dev.hiore.components.OreModal;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.OverlayManager;
+import dev.hiore.components.TextAlign;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.ButtonVariant;
 import dev.hiore.theme.TypeRole;
@@ -81,15 +82,15 @@ final class VehicleUnlockModal {
             return;
         }
         GarageHeading heading = new GarageHeading(context,
-                ClientPackLangOverlay.resolve(def.name()), 0xFFFFFFFF);
-        place(heading, 8f, 4f, 304f, 20f);
+                ClientPackLangOverlay.resolve(def.nameKey(), def.name()), 0xFFFFFFFF);
+        place(heading, 8f, 6f, 304f, 20f);
         content.addChild(heading);
         built.add(heading);
         String description = ClientPackLangOverlay.resolve(def.description());
         if (description == null || description.isBlank()) {
             description = GarageTexts.tr("flymetothemcoo.gui.no_description", "暂无简介");
         }
-        add(label(description, 8f, 36f, 304f, TypeRole.BODY));
+        wrapLabel(description, 8f, 36f, 304f, TypeRole.BODY, 2);
         add(label(GarageTexts.tr("flymetothemcoo.gui.unlock.required_materials", "所需材料："),
                 8f, 60f, 120f, TypeRole.LABEL));
 
@@ -156,6 +157,15 @@ final class VehicleUnlockModal {
         content.addChild(label);
         built.add(label);
         return label;
+    }
+
+    private void wrapLabel(String text, float x, float y, float width, TypeRole role,
+                           int maxLines) {
+        OreLabel label = new OreLabel(context, new LiteralText(text), role,
+                LabelOverflow.WRAP, Math.max(1, Math.round(width)), maxLines, TextAlign.START);
+        place(label, x, y, width, role.lineHeight() * maxLines);
+        content.addChild(label);
+        built.add(label);
     }
 
     private void add(OreWidget widget) {

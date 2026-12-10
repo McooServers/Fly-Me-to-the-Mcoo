@@ -54,8 +54,9 @@ public final class VehicleInputSender {
         boolean autoDrive = DevHooks.flag("flymetothemcoo.autodrive");
         float manualSteer = autoDrive ? 0f : axis(options.keyLeft, options.keyRight);
         float manualPitch = autoDrive ? 0f : axis(options.keyUp, options.keyDown);
-        float throttle = autoDrive ? 1f : axis(options.keyJump, options.keySprint);
-        boolean brake = !autoDrive && options.keySprint.isDown();
+        float throttle = autoDrive ? 1f : axis(VehicleKeyBindings.THROTTLE_UP_KEY,
+                VehicleKeyBindings.THROTTLE_DOWN_KEY);
+        boolean brake = !autoDrive && VehicleKeyBindings.THROTTLE_DOWN_KEY.isDown();
 
         float steer = autoDrive ? 0f : MouseFlight.yawInput(vehicle, manualSteer);
         float pitch = autoDrive ? 0f : MouseFlight.pitchInput(vehicle, manualPitch);

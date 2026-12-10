@@ -61,10 +61,9 @@ final class WarehouseTabBuilder {
         page.addChild(preview);
 
         addFloating(11f, GarageTexture.ACTION_ALL_VEHICLES, true, screen::openAllVehicles);
-        addFloating(34f, GarageTexture.ACTION_STATS, instance != null, screen::openStats);
+        addFloating(34f, GarageTexture.ACTION_STATS, true, screen::openStats);
         addFloating(57f, GarageTexture.ACTION_FAVORITES, true, screen::openFavorites);
-        addFloating(103f, GarageTexture.ACTION_MAINTENANCE, instance != null,
-                screen::openMaintenance);
+        addFloating(103f, GarageTexture.ACTION_MAINTENANCE, true, screen::openMaintenance);
         if (def != null) {
             addFloating(383f, favorite ? GarageTexture.STAR_ON : GarageTexture.STAR_OFF, true,
                     () -> screen.toggleFavorite(def.id()));
@@ -116,6 +115,9 @@ final class WarehouseTabBuilder {
         OreIconButton button = new OreIconButton(context, texture, 12, action);
         button.setHitPadding(2f);
         button.setEnabled(enabled);
+        if (!enabled) {
+            button.update(1.0f);
+        }
         button.style().position(LayoutStyle.Position.ABSOLUTE)
                 .left(540f).top(y).width(12f).height(12f);
         page.addChild(button);

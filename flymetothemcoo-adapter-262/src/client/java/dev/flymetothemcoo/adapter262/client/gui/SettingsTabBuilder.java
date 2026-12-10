@@ -23,7 +23,7 @@ import dev.hiore.theme.TypeRole;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** Settings tab: three equal 178-wide columns with A–E groups and the manual sync button. */
+/** Settings tab: three equal 178-wide columns with display/experience/feedback groups. */
 final class SettingsTabBuilder {
     private static final float LEFT_X = 44f;
     private static final float MID_X = 313f;
@@ -63,13 +63,13 @@ final class SettingsTabBuilder {
         addVerticalDivider(533f);
 
         // Column A --------------------------------------------------------------------------
-        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_a", "分组 A · 显示"), LEFT_X, 40f);
+        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_a", "显示"), LEFT_X, 40f);
         toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.hud", "HUD 显示"), LEFT_X, 64f,
                 ClientSettings.get().hudEnabled(), ClientSettings.get()::setHudEnabled);
         label(GarageTexts.tr("flymetothemcoo.gui.settings.hud_corner", "HUD 四角位置"),
                 LEFT_X, 92f, COL_W);
         buildCornerButtons();
-        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_b", "分组 B · 体验"), LEFT_X, 176f);
+        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_b", "体验"), LEFT_X, 176f);
         toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.alert_sound",
                 "低燃料/低耐久告警音效"), LEFT_X, 200f, ClientSettings.get().alertSoundEnabled(),
                 ClientSettings.get()::setAlertSoundEnabled);
@@ -79,10 +79,13 @@ final class SettingsTabBuilder {
                 ClientSettings.get()::setFirstPersonModelVisible);
 
         // Column C --------------------------------------------------------------------------
-        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_c", "分组 C · 操作手感"),
+        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_c", "操作手感"),
                 MID_X, 40f);
+        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.mouse_control",
+                "鼠标控制模式"), MID_X, 64f, ClientSettings.get().mouseFlightDefault(),
+                ClientSettings.get()::setMouseFlightDefault);
         sliderRow(GarageTexts.tr("flymetothemcoo.gui.settings.sensitivity", "鼠标飞行灵敏度"),
-                MID_X, 66f, 82f,
+                MID_X, 94f, 110f,
                 (ClientSettings.get().mouseFlightSensitivity() - ClientSettings.SENSITIVITY_MIN)
                         / (ClientSettings.SENSITIVITY_MAX - ClientSettings.SENSITIVITY_MIN),
                 value -> ClientSettings.get().setMouseFlightSensitivity(
@@ -91,7 +94,7 @@ final class SettingsTabBuilder {
                                 - ClientSettings.SENSITIVITY_MIN)),
                 () -> format(ClientSettings.get().mouseFlightSensitivity()));
         sliderRow(GarageTexts.tr("flymetothemcoo.gui.settings.third_person", "第三人称距离倍率"),
-                MID_X, 120f, 136f,
+                MID_X, 140f, 156f,
                 (ClientSettings.get().thirdPersonDistanceScale() - ClientSettings.SCALE_MIN)
                         / (ClientSettings.SCALE_MAX - ClientSettings.SCALE_MIN),
                 value -> ClientSettings.get().setThirdPersonDistanceScale(
@@ -99,20 +102,20 @@ final class SettingsTabBuilder {
                                 - ClientSettings.SCALE_MIN)),
                 () -> format(ClientSettings.get().thirdPersonDistanceScale()));
         sliderRow(GarageTexts.tr("flymetothemcoo.gui.settings.lod_rate", "LOD 距离倍率"),
-                MID_X, 174f, 190f,
+                MID_X, 194f, 210f,
                 (ClientSettings.get().lodDistanceScale() - ClientSettings.SCALE_MIN)
                         / (ClientSettings.SCALE_MAX - ClientSettings.SCALE_MIN),
                 value -> ClientSettings.get().setLodDistanceScale(
                         ClientSettings.SCALE_MIN + value * (ClientSettings.SCALE_MAX
                                 - ClientSettings.SCALE_MIN)),
                 () -> format(ClientSettings.get().lodDistanceScale()));
-        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_d", "分组 D · 反馈"), MID_X, 240f);
+        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_d", "反馈"), MID_X, 246f);
         toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.feedback", "显示操作结果提示"),
-                MID_X, 264f, ClientSettings.get().actionFeedbackVisible(),
+                MID_X, 270f, ClientSettings.get().actionFeedbackVisible(),
                 ClientSettings.get()::setActionFeedbackVisible);
 
         // Column E --------------------------------------------------------------------------
-        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_e", "分组 E · 模型"),
+        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_e", "模型"),
                 RIGHT_X, 40f);
         toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.preview_rotate", "预览自动旋转"),
                 RIGHT_X, 64f, ClientSettings.get().previewAutoRotate(),

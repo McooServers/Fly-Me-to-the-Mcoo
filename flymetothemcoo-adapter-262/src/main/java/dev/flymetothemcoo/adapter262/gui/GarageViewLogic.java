@@ -7,6 +7,7 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.MatView;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 
 /**
  * Pure-Java garage view logic shared by the client GUI and regression tests.
@@ -27,6 +28,15 @@ public final class GarageViewLogic {
 
     /** Case-insensitive name/id search plus AIR/GROUND type filtering. */
     public static List<DefView> filterDefs(List<DefView> defs, String query, int typeFilter) {
+        return filterDefs(defs, query, typeFilter, DefView::name);
+    }
+
+    /**
+     * Case-insensitive match on the raw name, the client-localized display name and the id, plus
+     * AIR/GROUND type filtering. The resolver keeps this class MC/HiOre-free for unit tests.
+     */
+    public static List<DefView> filterDefs(List<DefView> defs, String query, int typeFilter,
+                                           Function<DefView, String> localizedName) {
         String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         List<DefView> result = new ArrayList<>();
         for (DefView def : defs == null ? List.<DefView>of() : defs) {
@@ -34,8 +44,12 @@ public final class GarageViewLogic {
                 continue;
             }
             String name = def.name() == null ? "" : def.name().toLowerCase(Locale.ROOT);
+            String key = def.nameKey() == null ? "" : def.nameKey().toLowerCase(Locale.ROOT);
             String id = def.id() == null ? "" : def.id().toLowerCase(Locale.ROOT);
-            if (needle.isEmpty() || name.contains(needle) || id.contains(needle)) {
+            String localized = localizedName == null ? name
+                    : String.valueOf(localizedName.apply(def)).toLowerCase(Locale.ROOT);
+            if (needle.isEmpty() || name.contains(needle) || key.contains(needle)
+                    || localized.contains(needle) || id.contains(needle)) {
                 result.add(def);
             }
         }

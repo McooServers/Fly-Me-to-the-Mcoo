@@ -3,6 +3,7 @@ package dev.flymetothemcoo.adapter262.mixin;
 import com.mojang.math.Axis;
 import dev.flymetothemcoo.adapter262.proxy.EntityProxyAccess;
 import dev.flymetothemcoo.adapter262.proxy.ProxyClientHooks;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.Pose;
@@ -42,6 +43,9 @@ public abstract class EntityDimensionsMixin implements EntityProxyAccess {
 
     @Unique
     private float flyme$flightYaw;
+
+    @Unique
+    private float flyme$flightPrevYaw;
 
     @Unique
     private float flyme$flightPitch;
@@ -94,6 +98,7 @@ public abstract class EntityDimensionsMixin implements EntityProxyAccess {
 
     @Override
     public void flyme$setFlightAttitude(float yaw, float pitch, float roll) {
+        this.flyme$flightPrevYaw = this.flyme$hasAttitude ? this.flyme$flightYaw : yaw;
         this.flyme$flightYaw = yaw;
         this.flyme$flightPitch = pitch;
         this.flyme$flightRoll = roll;
@@ -153,12 +158,33 @@ public abstract class EntityDimensionsMixin implements EntityProxyAccess {
         passenger.setPos(worldPos.x, worldPos.y, worldPos.z);
 
         if (!ProxyClientHooks.isSeatYawSuppressed(self, passenger)) {
-            float deltaYaw = self.getYRot() - self.yRotO;
+            float deltaYaw = this.flyme$hasAttitude
+                    ? Mth.wrapDegrees(this.flyme$flightYaw - this.flyme$flightPrevYaw)
+                    : Mth.wrapDegrees(self.getYRot() - self.yRotO);
             passenger.setYRot(passenger.getYRot() + deltaYaw);
             passenger.setYHeadRot(passenger.getYHeadRot() + deltaYaw);
         }
+        flyme$copyEntityData(self, passenger, yaw);
 
         positionUpdater.accept(passenger, worldPos.x, worldPos.y, worldPos.z);
         ci.cancel();
+    }
+
+    /**
+     * IA {@code VehicleEntity#copyEntityData}: the rider's body follows the smoothed vehicle yaw,
+     * while the relative head yaw is clamped so the player model stays seated inside the hull.
+     */
+    private static void flyme$copyEntityData(Entity self, Entity passenger, float vehicleYaw) {
+        float relativeYaw = Mth.wrapDegrees(passenger.getYRot() - vehicleYaw);
+        passenger.setYBodyRot(vehicleYaw);
+        if (ProxyClientHooks.isSeatYawSuppressed(self, passenger)) {
+            float headYaw = Mth.clamp(relativeYaw, -85.0f, 85.0f);
+            passenger.setYHeadRot(vehicleYaw + headYaw);
+            return;
+        }
+        float clamped = Mth.clamp(relativeYaw, -105.0f, 105.0f);
+        passenger.yRotO += clamped - relativeYaw;
+        passenger.setYRot(passenger.getYRot() + clamped - relativeYaw);
+        passenger.setYHeadRot(passenger.getYRot());
     }
 }

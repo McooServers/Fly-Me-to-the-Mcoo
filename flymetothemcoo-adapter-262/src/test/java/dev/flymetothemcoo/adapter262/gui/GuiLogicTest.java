@@ -51,6 +51,21 @@ class GuiLogicTest {
     }
 
     @Test
+    void searchMatchesLocalizedDisplayNameAndRawKey() {
+        DefView localized = new DefView("p:local", "Custom Name", "vehicle.local.name", "AIR", 1,
+                true, true, List.of(), List.of(), List.of(), false, "", 0f, 0, 100f, 1, false);
+        List<DefView> defs = List.of(localized);
+        assertEquals(1, GarageViewLogic.filterDefs(defs, "天跃者", GarageViewLogic.FILTER_ALL,
+                def -> "天跃者").size());
+        assertEquals(1, GarageViewLogic.filterDefs(defs, "vehicle.local.name",
+                GarageViewLogic.FILTER_ALL, def -> "天跃者").size());
+        assertEquals(1, GarageViewLogic.filterDefs(defs, "custom name",
+                GarageViewLogic.FILTER_ALL, def -> "天跃者").size());
+        assertTrue(GarageViewLogic.filterDefs(defs, "不存在", GarageViewLogic.FILTER_ALL,
+                def -> "天跃者").isEmpty());
+    }
+
+    @Test
     void unlockSubmitAndCraftRulesMatchServerPrechecks() {
         MatView full = new MatView("minecraft:bamboo", 4, 4, 0);
         MatView shortfall = new MatView("minecraft:bamboo", 4, 2, 0);

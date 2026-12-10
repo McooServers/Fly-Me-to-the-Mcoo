@@ -188,6 +188,12 @@ public static void register() {
 
     public static Entity spawnForInstance(ServerPlayer player, VehicleInstance instance,
                                           VehicleDefinition definition) {
+        return spawnForInstance(player, instance, definition, spawnPosition(player));
+    }
+
+    /** Spawns at an already validated position so summon probing and creation cannot diverge. */
+    public static Entity spawnForInstance(ServerPlayer player, VehicleInstance instance,
+                                          VehicleDefinition definition, Vec3 position) {
         ServerLevel level = player.level();
         MinecraftServer server = level.getServer();
         if (server == null) {
@@ -199,7 +205,6 @@ public static void register() {
         }
         storeVehicle(level, store, player.getUUID());
 
-        Vec3 position = spawnPosition(player);
         instance.setDimension(level.dimension().identifier().toString());
         instance.setPosition(position.x, position.y, position.z);
         instance.setState(InstanceState.ACTIVE);
@@ -220,9 +225,43 @@ public static void register() {
         return proxy;
     }
 
-    /** Shared summon position: two blocks in front of the player, one block above the feet. */
+    /** Shared summon position: two blocks in front of the player, one above the feet. */
     public static Vec3 spawnPosition(ServerPlayer player) {
-        return player.position().add(player.getLookAngle().scale(2.0)).add(0.0, 1.0, 0.0);
+        return spawnPositionFor(player.getX(), player.getY(), player.getZ(), player.getYRot());
+    }
+
+    /**
+     * Horizontal-only spawn anchor. Using {@code directionFromRotation(0, yaw)} deliberately avoids
+     * the old 3D look vector, which drove the target into the floor whenever a player looked down.
+     */
+    static Vec3 spawnPositionFor(double x, double y, double z, float yaw) {
+        Vec3 forward = Vec3.directionFromRotation(0.0f, yaw);
+        return new Vec3(x + forward.x * 2.0, y + 0.05, z + forward.z * 2.0);
+    }
+
+    /**
+     * Candidate positions in preference order: horizontal forward distance, gentle height lifts and
+     * finally the player's own feet. The caller tests each with {@code noBlockCollision} and passes
+     * the accepted coordinate directly to {@link #spawnForInstance}.
+     */
+    public static List<Vec3> summonCandidates(ServerPlayer player, VehicleDefinition definition) {
+        return summonCandidates(player.getX(), player.getY(), player.getZ(), player.getYRot(),
+                definition.hitbox().width());
+    }
+
+    static List<Vec3> summonCandidates(double x, double y, double z, float yaw, double width) {
+        Vec3 forward = Vec3.directionFromRotation(0.0f, yaw);
+        double distance = Math.max(2.5, width * 0.5 + 0.8);
+        double[] distances = {distance, distance + 1.2};
+        double[] heights = {0.05, 0.55, 1.05};
+        List<Vec3> candidates = new java.util.ArrayList<>(distances.length * heights.length + 1);
+        for (double step : distances) {
+            for (double lift : heights) {
+                candidates.add(new Vec3(x + forward.x * step, y + lift, z + forward.z * step));
+            }
+        }
+        candidates.add(new Vec3(x, y + 0.05, z));
+        return List.copyOf(candidates);
     }
 
     private static void storeVehicle(ServerLevel level, VehicleStore store, UUID owner) {

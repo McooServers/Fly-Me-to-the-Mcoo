@@ -28,8 +28,11 @@ public final class ModelPreviewPipRenderer extends PictureInPictureRenderer<Mode
         minecraft.gameRenderer.lighting().setupFor(Lighting.Entry.ENTITY_IN_UI);
 
         poseStack.pushPose();
-        poseStack.mulPose(Axis.YP.rotationDegrees(state.yaw()));
+        // MC 26.2 PIP uses a +Y-down orthographic projection without flipping Y: flip the authored
+        // +Y-up BlockBench model, then apply pitch/yaw as a turntable so back-face culling stays valid.
+        poseStack.mulPose(Axis.XP.rotationDegrees(180f));
         poseStack.mulPose(Axis.XP.rotationDegrees(state.pitch()));
+        poseStack.mulPose(Axis.YP.rotationDegrees(state.yaw()));
         poseStack.scale(state.zoom(), state.zoom(), state.zoom());
 
         float time = minecraft.level != null

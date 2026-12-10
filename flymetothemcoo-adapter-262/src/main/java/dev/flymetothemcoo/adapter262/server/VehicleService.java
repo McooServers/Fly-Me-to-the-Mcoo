@@ -329,15 +329,22 @@ public final class VehicleService {
             return ActionResult.failure(ResultCode.AIRBORNE);
         }
         ServerLevel level = player.level();
-        Vec3 target = ProxyEntityController.spawnPosition(player);
-        if (player.position().distanceTo(target) > MAX_SUMMON_DISTANCE) {
-            return ActionResult.failure(ResultCode.NO_SPACE);
+        Entity proxy = null;
+        Vec3 accepted = null;
+        for (Vec3 candidate : ProxyEntityController.summonCandidates(player, definition)) {
+            if (player.position().distanceTo(candidate) > MAX_SUMMON_DISTANCE) {
+                continue;
+            }
+            if (!hasSpace(level, definition, candidate)) {
+                continue;
+            }
+            proxy = ProxyEntityController.spawnForInstance(player, instance, definition, candidate);
+            if (proxy != null) {
+                accepted = candidate;
+                break;
+            }
         }
-        if (!hasSpace(level, definition, target)) {
-            return ActionResult.failure(ResultCode.NO_SPACE);
-        }
-        Entity proxy = ProxyEntityController.spawnForInstance(player, instance, definition);
-        if (proxy == null) {
+        if (proxy == null || accepted == null) {
             return ActionResult.failure(ResultCode.NO_SPACE);
         }
         instance.stats().incrementSummonCount();
@@ -466,7 +473,9 @@ public final class VehicleService {
                         && definition.afterburner().enabled();
                 String description = definition.performanceSummary().getOrDefault(
                         VehicleDefinition.DESCRIPTION_KEY_SUMMARY, definition.description());
-                defs.add(new DefView(definition.id(), definition.displayName(),
+                String nameKey = definition.performanceSummary().getOrDefault(
+                        VehicleDefinition.NAME_KEY_SUMMARY, "");
+                defs.add(new DefView(definition.id(), definition.displayName(), nameKey,
                         definition.type().name(), definition.researchLevels(), unlocked, submitted,
                         craftPreview, repairPreview, fuels, craftable, description,
                         maxSpeed, maxAltitude, definition.maxHealth(), definition.maxOwned(),
@@ -479,6 +488,8 @@ public final class VehicleService {
                     store.put(instance);
                 }
                 String name = definition == null ? instance.definitionId() : definition.displayName();
+                String nameKey = definition == null ? "" : definition.performanceSummary()
+                        .getOrDefault(VehicleDefinition.NAME_KEY_SUMMARY, "");
                 float maxHealth = definition == null ? 100f : definition.maxHealth();
                 float maxFuel = definition == null ? 100f : definition.fuelCapacity();
                 ToggleView toggles = new ToggleView(instance.toggles().afterburner(),
@@ -489,7 +500,7 @@ public final class VehicleService {
                         instance.stats().refuelCount(), instance.stats().summonCount(),
                         instance.stats().repairCount());
                 instances.add(new InstView(instance.instanceId().toString(), instance.definitionId(),
-                        name, instance.health(), maxHealth, instance.fuel(), maxFuel,
+                        name, nameKey, instance.health(), maxHealth, instance.fuel(), maxFuel,
                         instance.state().name(), toggles, stats, instance.lastUsedAt()));
             }
         }

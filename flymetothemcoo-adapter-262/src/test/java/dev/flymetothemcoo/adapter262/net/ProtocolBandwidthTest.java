@@ -44,7 +44,7 @@ class ProtocolBandwidthTest {
                 ControlPayload.CODEC, new ControlPayload(12345, 1.0f, -0.5f, 0.25f, false));
         PayloadWireMetrics.Sizes hud = PayloadWireMetrics.measure(
                 HudPayload.CODEC, new HudPayload(12.34f, 88.8f, 120f, 94.2f, 120f, true, false,
-                        false, false, true));
+                        false, false, true, 0.75f, 128f));
         PayloadWireMetrics.Sizes telemetry = PayloadWireMetrics.measure(
                 ProxyTelemetryPayload.CODEC, new ProxyTelemetryPayload(123, 45.5f, -12.25f, -18.75f,
                         0.82f, 0.9f, 0.3f, 0.9f, -0.2f, 0.12f, -0.03f, 0.45f, false, true,
@@ -147,7 +147,7 @@ class ProtocolBandwidthTest {
                 ControlPayload.CODEC, new ControlPayload(12345, 1.0f, -0.5f, 0.25f, false));
         PayloadWireMetrics.Sizes hud = PayloadWireMetrics.measure(
                 HudPayload.CODEC, new HudPayload(12.34f, 88.8f, 120f, 94.2f, 120f, true, false,
-                        false, false, true));
+                        false, false, true, 0.75f, 128f));
         PayloadWireMetrics.Sizes telemetry = PayloadWireMetrics.measure(
                 ProxyTelemetryPayload.CODEC, new ProxyTelemetryPayload(123, 45.5f, -12.25f, -18.75f,
                         0.82f, 0.9f, 0.3f, 0.9f, -0.2f, 0.12f, -0.03f, 0.45f, false, true,

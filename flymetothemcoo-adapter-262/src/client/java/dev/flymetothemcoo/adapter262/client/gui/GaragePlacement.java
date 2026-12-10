@@ -23,6 +23,8 @@ final class GaragePlacement {
     static void button(OreButton button, float x, float y, float width, float height) {
         float offset = 0f;
         if (!button.isEnabled()) {
+            // Pre-settle the disabled visual state before HiOre's first rendered frame.
+            button.update(1.0f);
             offset = OreTokens.DARK.state(button.variant(), ControlState.DISABLED).offsetY();
         }
         place(button, x, y - offset, width, height + offset);

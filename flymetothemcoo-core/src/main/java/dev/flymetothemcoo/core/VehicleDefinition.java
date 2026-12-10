@@ -68,6 +68,9 @@ public record VehicleDefinition(
     /** Reserved performance-summary key carrying {@code display.description_key} to the GUI layer. */
     public static final String DESCRIPTION_KEY_SUMMARY = "__description_key";
 
+    /** Reserved performance-summary key carrying {@code display.name_key} to the GUI layer. */
+    public static final String NAME_KEY_SUMMARY = "__name_key";
+
     public VehicleDefinition(
             String id,
             VehicleType type,

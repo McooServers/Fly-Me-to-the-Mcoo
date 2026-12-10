@@ -45,6 +45,37 @@ class DefinitionLoaderMigrationTest {
     }
 
     @Test
+    void nameKeyIsCarriedWithoutLeakingIntoDisplayName(@TempDir Path root) throws Exception {
+        Path withName = root.resolve("with_name.json");
+        Files.writeString(withName, """
+                {
+                  "schema_version": 1,
+                  "id": "flymetothemcoo:with_name",
+                  "type": "AIR",
+                  "display": { "name": "Human Name", "name_key": "vehicle.example.with_name.name" }
+                }
+                """);
+        VehicleDefinition named = DefinitionLoader.parse(withName, LOGGER);
+        assertEquals("Human Name", named.displayName());
+        assertEquals("vehicle.example.with_name.name",
+                named.performanceSummary().get(VehicleDefinition.NAME_KEY_SUMMARY));
+
+        Path keyOnly = root.resolve("key_only.json");
+        Files.writeString(keyOnly, """
+                {
+                  "schema_version": 1,
+                  "id": "flymetothemcoo:key_only",
+                  "type": "AIR",
+                  "display": { "name_key": "vehicle.example.key_only.name" }
+                }
+                """);
+        VehicleDefinition fallback = DefinitionLoader.parse(keyOnly, LOGGER);
+        assertEquals("flymetothemcoo:key_only", fallback.displayName());
+        assertEquals("vehicle.example.key_only.name",
+                fallback.performanceSummary().get(VehicleDefinition.NAME_KEY_SUMMARY));
+    }
+
+    @Test
     void rejectsNewerSchema(@TempDir Path root) throws Exception {
         Path json = root.resolve("future.json");
         Files.writeString(json, """

@@ -57,6 +57,8 @@ class ProtocolV3CodecTest {
         assertEquals("flymetothemcoo:v3/gui_state", VehicleProtocol.GuiStatePayload.TYPE.id().toString());
         assertEquals("flymetothemcoo:v3/control",
                 dev.flymetothemcoo.adapter262.VehicleNetworking.ControlPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v3/dismount",
+                dev.flymetothemcoo.adapter262.VehicleNetworking.DismountPayload.TYPE.id().toString());
         assertEquals("flymetothemcoo:v3/hud",
                 dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload.TYPE.id().toString());
         assertEquals("flymetothemcoo:v3/proxy_config",
@@ -205,7 +207,8 @@ class ProtocolV3CodecTest {
         assertEquals("p:alpha", favoriteRequest.defId());
         assertTrue(favoriteRequest.value());
 
-        List<DefView> defs = List.of(new DefView("p:alpha", "Alpha", "AIR", 3, true, true,
+        List<DefView> defs = List.of(new DefView("p:alpha", "Alpha", "vehicle.alpha.name", "AIR", 3,
+                true, true,
                 List.of(new MatView("minecraft:bamboo", 10, 6, 4),
                         new MatView("#minecraft:planks", 8, 8, 0)),
                 List.of(new MatView("minecraft:iron_ingot", 4, 4, 0)),
@@ -213,7 +216,7 @@ class ProtocolV3CodecTest {
                         new FuelView("#minecraft:coals", 1, 3, 80f)), true,
                 "A compact test airframe.", 12.5f, 256, 140f, 2, true));
         List<InstView> instances = List.of(new InstView("instance-uuid", "p:alpha", "Alpha",
-                90f, 100f, 10f, 20f, "ACTIVE",
+                "vehicle.alpha.name", 90f, 100f, 10f, 20f, "ACTIVE",
                 new ToggleView(true, false, true, false),
                 new StatsView(1.5, 2.5, 3L, 4, 5, 6), 99L));
         GuiStatePayload state = new GuiStatePayload("req-9", 12, ResultCode.MATERIALS_MISSING,
@@ -226,6 +229,7 @@ class ProtocolV3CodecTest {
         assertEquals("缺材料", decoded.message());
         assertEquals(List.of("p:alpha"), decoded.favorites());
         DefView decodedDef = decoded.defs().get(0);
+        assertEquals("vehicle.alpha.name", decodedDef.nameKey());
         assertTrue(decodedDef.unlocked());
         assertTrue(decodedDef.submitted());
         assertTrue(decodedDef.craftable());
@@ -242,6 +246,7 @@ class ProtocolV3CodecTest {
         assertTrue(decodedDef.hasAfterburner());
         InstView inst = decoded.instances().get(0);
         assertEquals("instance-uuid", inst.instanceId());
+        assertEquals("vehicle.alpha.name", inst.nameKey());
         assertTrue(inst.toggles().afterburner());
         assertFalse(inst.toggles().flightSimulator());
         assertTrue(inst.toggles().lowFuelAlert());
@@ -269,12 +274,15 @@ class ProtocolV3CodecTest {
     @Test
     void hudTelemetryAndProxyConfigFlagsRoundTrip() {
         HudPayload hud = roundTrip(HudPayload.CODEC,
-                new HudPayload(12.5f, 40f, 100f, 75f, 100f, true, true, false, true, true));
+                new HudPayload(12.5f, 40f, 100f, 75f, 100f, true, true, false, true, true,
+                        0.75f, 128f));
         assertTrue(hud.powered());
         assertTrue(hud.afterburner());
         assertFalse(hud.lowFuelAlert());
         assertTrue(hud.lowHealthAlert());
         assertTrue(hud.flightSimulator());
+        assertEquals(0.75f, hud.throttle(), 0.001f);
+        assertEquals(128f, hud.altitude(), 0.001f);
 
         ProxyTelemetryPayload telemetry = roundTrip(ProxyTelemetryPayload.CODEC,
                 new ProxyTelemetryPayload(42, 90f, -5f, 12f, 0.8f, 1f, 0.1f, -0.2f, 0.3f,

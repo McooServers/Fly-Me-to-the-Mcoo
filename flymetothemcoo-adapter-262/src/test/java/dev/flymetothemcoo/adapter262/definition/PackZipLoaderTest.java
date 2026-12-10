@@ -249,6 +249,9 @@ class PackZipLoaderTest {
 
         VehicleDefinition definition = report.registry().get("example:sky_hopper").orElseThrow();
         assertEquals("example", definition.packId());
+        assertEquals("Sky Hopper", definition.displayName());
+        assertEquals("vehicle.example.sky_hopper.name",
+                definition.performanceSummary().get(VehicleDefinition.NAME_KEY_SUMMARY));
         assertEquals("AIRPLANE", definition.flightProfile());
         assertEquals(256.0, definition.maxAltitudeY(), 0.001);
         assertEquals(120f, definition.maxHealth(), 0.001f);

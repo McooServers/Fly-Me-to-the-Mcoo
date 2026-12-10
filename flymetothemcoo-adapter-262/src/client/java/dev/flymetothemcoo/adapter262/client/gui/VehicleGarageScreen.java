@@ -3,6 +3,7 @@ package dev.flymetothemcoo.adapter262.client.gui;
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.gui.preview.FlyMeModelPreviewRenderer;
 import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
+import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
 import dev.flymetothemcoo.adapter262.gui.GarageViewLogic;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
@@ -57,6 +58,7 @@ public final class VehicleGarageScreen extends Screen {
     private boolean showNextResult;
     private int feedbackTicks;
     private boolean uiBuilt;
+    private int lastLangGeneration;
 
     private VehicleListModal listModal;
     private VehicleUnlockModal unlockModal;
@@ -67,6 +69,7 @@ public final class VehicleGarageScreen extends Screen {
         super(Component.literal("Fly Me to the Mcoo"));
         this.state = state;
         this.tab = Math.max(0, Math.min(2, tab));
+        this.lastLangGeneration = ClientPackLangOverlay.generation();
         ensureSelection();
     }
 
@@ -81,7 +84,7 @@ public final class VehicleGarageScreen extends Screen {
                 .fitPolicy(FitPolicy.CONTAIN)
                 .minFitScale(0.25f)
                 .maxFitScale(1.0f)
-                .fitMargin(0f)
+                .fitMargin(16f)
                 .build();
         host = HiOreHost.mount(this, scene, garageContext.theme(),
                 new FlyMeModelPreviewRenderer());
@@ -233,6 +236,15 @@ public final class VehicleGarageScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
+        // Pack lang assets stream in after the initial GUI snapshot; refresh once they land so a
+        // localized vehicle name replaces the display.name fallback without reopening the screen.
+        int langGeneration = ClientPackLangOverlay.generation();
+        if (langGeneration != lastLangGeneration) {
+            lastLangGeneration = langGeneration;
+            if (uiBuilt) {
+                updateState(state);
+            }
+        }
         if (feedbackTicks > 0) {
             feedbackTicks--;
             if (feedbackTicks == 0 && feedbackBar != null) {
@@ -373,23 +385,14 @@ public final class VehicleGarageScreen extends Screen {
     }
 
     public void openMaintenance() {
-        InstView instance = selectedInstance();
-        DefView def = selectedDef();
-        if (instance == null || def == null) {
-            return;
-        }
-        maintenanceModal = new VehicleMaintenanceModal(this, garageContext.context(), def,
-                instance);
+        maintenanceModal = new VehicleMaintenanceModal(this, garageContext.context(),
+                selectedDef(), selectedInstance());
         maintenanceModal.open();
     }
 
     public void openStats() {
-        InstView instance = selectedInstance();
-        DefView def = selectedDef();
-        if (instance == null || def == null) {
-            return;
-        }
-        statsModal = new VehicleStatsModal(this, garageContext.context(), def, instance);
+        statsModal = new VehicleStatsModal(this, garageContext.context(), selectedDef(),
+                selectedInstance());
         statsModal.open();
     }
 

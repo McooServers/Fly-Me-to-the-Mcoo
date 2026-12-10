@@ -40,7 +40,7 @@ public record SeatCameraConfig(
 
     public static SeatCameraConfig airDefault() {
         return new SeatCameraConfig(0.0f, 0.625f, 0.9375f, 0.0f, 0.25f, 0.35f, 6.0f,
-                0f, 0f, 0f, true, 1.0f, 0.05f);
+                0f, 0f, 0f, false, 1.0f, 0.05f);
     }
 
     public static SeatCameraConfig bambooHopperDefault() {
@@ -49,7 +49,7 @@ public record SeatCameraConfig(
 
     public static SeatCameraConfig biplaneDefault() {
         return new SeatCameraConfig(0.0f, 0.375f, -0.6f, 0.0f, 0.2f, 0.1f, 3.0f,
-                0f, 0f, 0f, true, 1.0f, 0.05f);
+                0f, 0f, 0f, false, 1.0f, 0.05f);
     }
 
     public static SeatCameraConfig groundDefault() {

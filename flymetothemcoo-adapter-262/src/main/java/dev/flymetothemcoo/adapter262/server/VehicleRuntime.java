@@ -331,7 +331,8 @@ public final class VehicleRuntime {
             ServerPlayNetworking.send(pilot, new HudPayload(
                     (float) state.speed(), state.fuel(), state.maxFuel(), state.health(),
                     state.maxHealth(), state.powered(), solver.afterburnerActive(),
-                    lowFuelAlert(), lowHealthAlert(), flightSimulatorActive()));
+                    lowFuelAlert(), lowHealthAlert(), flightSimulatorActive(),
+                    solver.engineTarget(), (float) state.y()));
         }
 
         Collection<ServerPlayer> tracking = PlayerLookup.tracking(proxy);

@@ -234,12 +234,14 @@ public final class VehicleProtocol {
         }
     }
 
-    public record DefView(String id, String name, String type, int researchLevels, boolean unlocked,
-                          boolean submitted, List<MatView> craftMaterials,
+    public record DefView(String id, String name, String nameKey, String type, int researchLevels,
+                          boolean unlocked, boolean submitted, List<MatView> craftMaterials,
                           List<MatView> repairMaterials, List<FuelView> fuels, boolean craftable,
                           String description, float maxSpeed, int maxAltitude, float maxHealth,
                           int maxOwned, boolean hasAfterburner) {
         public DefView {
+            name = name == null ? "" : name;
+            nameKey = nameKey == null ? "" : nameKey;
             craftMaterials = craftMaterials == null ? List.of() : List.copyOf(craftMaterials);
             repairMaterials = repairMaterials == null ? List.of() : List.copyOf(repairMaterials);
             fuels = fuels == null ? List.of() : List.copyOf(fuels);
@@ -250,11 +252,22 @@ public final class VehicleProtocol {
             maxOwned = maxOwned <= 0 ? 1 : maxOwned;
         }
 
+        /** Compatibility constructor for callers that do not carry a localization key. */
+        public DefView(String id, String name, String type, int researchLevels, boolean unlocked,
+                       boolean submitted, List<MatView> craftMaterials,
+                       List<MatView> repairMaterials, List<FuelView> fuels, boolean craftable,
+                       String description, float maxSpeed, int maxAltitude, float maxHealth,
+                       int maxOwned, boolean hasAfterburner) {
+            this(id, name, "", type, researchLevels, unlocked, submitted, craftMaterials,
+                    repairMaterials, fuels, craftable, description, maxSpeed, maxAltitude,
+                    maxHealth, maxOwned, hasAfterburner);
+        }
+
         /** Compatibility constructor for callers that do not carry display/performance fields. */
         public DefView(String id, String name, String type, int researchLevels, boolean unlocked,
                        boolean submitted, List<MatView> craftMaterials,
                        List<MatView> repairMaterials, List<FuelView> fuels, boolean craftable) {
-            this(id, name, type, researchLevels, unlocked, submitted, craftMaterials,
+            this(id, name, "", type, researchLevels, unlocked, submitted, craftMaterials,
                     repairMaterials, fuels, craftable, "", 0f, 0, 100f, 1, false);
         }
 
@@ -282,9 +295,21 @@ public final class VehicleProtocol {
                             int refuelCount, int summonCount, int repairCount) {
     }
 
-    public record InstView(String instanceId, String defId, String name, float health, float maxHealth,
-                           float fuel, float maxFuel, String state, ToggleView toggles,
-                           StatsView stats, long lastUsedAt) {
+    public record InstView(String instanceId, String defId, String name, String nameKey, float health,
+                           float maxHealth, float fuel, float maxFuel, String state,
+                           ToggleView toggles, StatsView stats, long lastUsedAt) {
+        public InstView {
+            name = name == null ? "" : name;
+            nameKey = nameKey == null ? "" : nameKey;
+        }
+
+        /** Compatibility constructor for callers that do not carry a localization key. */
+        public InstView(String instanceId, String defId, String name, float health, float maxHealth,
+                        float fuel, float maxFuel, String state, ToggleView toggles,
+                        StatsView stats, long lastUsedAt) {
+            this(instanceId, defId, name, "", health, maxHealth, fuel, maxFuel, state, toggles,
+                    stats, lastUsedAt);
+        }
     }
 
     /**
@@ -309,6 +334,7 @@ public final class VehicleProtocol {
                     for (DefView def : payload.defs) {
                         buffer.writeUtf(def.id());
                         buffer.writeUtf(def.name());
+                        buffer.writeUtf(def.nameKey());
                         buffer.writeUtf(def.type());
                         buffer.writeVarInt(def.researchLevels());
                         buffer.writeBoolean(def.unlocked());
@@ -335,6 +361,7 @@ public final class VehicleProtocol {
                         buffer.writeUtf(inst.instanceId());
                         buffer.writeUtf(inst.defId());
                         buffer.writeUtf(inst.name());
+                        buffer.writeUtf(inst.nameKey());
                         buffer.writeFloat(inst.health());
                         buffer.writeFloat(inst.maxHealth());
                         buffer.writeFloat(inst.fuel());
@@ -361,6 +388,7 @@ public final class VehicleProtocol {
                     for (int i = 0; i < defCount; i++) {
                         String id = buffer.readUtf();
                         String name = buffer.readUtf();
+                        String nameKey = buffer.readUtf();
                         String type = buffer.readUtf();
                         int researchLevels = buffer.readVarInt();
                         boolean unlocked = buffer.readBoolean();
@@ -381,7 +409,7 @@ public final class VehicleProtocol {
                             fuels.add(new FuelView(buffer.readUtf(), buffer.readVarInt(),
                                     buffer.readVarInt(), buffer.readFloat()));
                         }
-                        defs.add(new DefView(id, name, type, researchLevels, unlocked, submitted,
+                        defs.add(new DefView(id, name, nameKey, type, researchLevels, unlocked, submitted,
                                 craftMaterials, repairMaterials, fuels, craftable, description,
                                 maxSpeed, maxAltitude, maxHealth, maxOwned, hasAfterburner));
                     }
@@ -389,9 +417,9 @@ public final class VehicleProtocol {
                     List<InstView> instances = new ArrayList<>(instCount);
                     for (int i = 0; i < instCount; i++) {
                         instances.add(new InstView(buffer.readUtf(), buffer.readUtf(), buffer.readUtf(),
-                                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
-                                buffer.readFloat(), buffer.readUtf(), readToggles(buffer),
-                                readStats(buffer), buffer.readLong()));
+                                buffer.readUtf(), buffer.readFloat(), buffer.readFloat(),
+                                buffer.readFloat(), buffer.readFloat(), buffer.readUtf(),
+                                readToggles(buffer), readStats(buffer), buffer.readLong()));
                     }
                     int favoriteCount = Math.min(MAX_MANIFEST_DEFINITIONS,
                             Math.max(0, buffer.readVarInt()));

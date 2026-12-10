@@ -36,6 +36,7 @@ final class VehicleMaintenanceModal {
     private final MaintenanceChrome chrome;
     private final List<OreWidget> built = new ArrayList<>();
     private final String instanceId;
+    private String defId;
     private DefView def;
     private InstView instance;
 
@@ -45,6 +46,7 @@ final class VehicleMaintenanceModal {
         this.context = context;
         this.def = def;
         this.instance = instance;
+        this.defId = def == null ? "" : def.id();
         this.instanceId = instance == null ? "" : instance.instanceId();
         this.content = new OreBox(context);
         this.chrome = new MaintenanceChrome(context);
@@ -71,16 +73,27 @@ final class VehicleMaintenanceModal {
     }
 
     void update(GuiStatePayload state) {
+        if (def == null && !defId.isBlank()) {
+            def = GarageViewLogic.findDef(state.defs(), defId);
+        }
+        if (instanceId.isBlank()) {
+            instance = null;
+            rebuild();
+            return;
+        }
         InstView next = GarageViewLogic.findInstance(state.instances(), instanceId);
         if (next == null) {
-            close();
+            // Keep the modal open; a transient store refresh must not snap maintenance shut.
+            instance = null;
+            rebuild();
             return;
         }
         instance = next;
         def = GarageViewLogic.findDef(state.defs(), next.defId());
         if (def == null) {
-            close();
-            return;
+            defId = next.defId();
+        } else {
+            defId = def.id();
         }
         rebuild();
     }
@@ -90,7 +103,8 @@ final class VehicleMaintenanceModal {
             content.removeChild(widget);
         }
         built.clear();
-        if (def == null || instance == null) {
+        if (def == null) {
+            chrome.setData(null, null);
             return;
         }
         chrome.setData(def, instance);
@@ -108,7 +122,7 @@ final class VehicleMaintenanceModal {
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.maintenance.repair", "修复载具")),
                 () -> screen.sendAction(
                         dev.flymetothemcoo.adapter262.net.VehicleProtocol.ACTION_REPAIR,
-                        def.id(), instance.instanceId(), ""));
+                        def.id(), instance == null ? "" : instance.instanceId(), ""));
         repair.setEnabled(GarageViewLogic.canRepair(instance, def));
         GaragePlacement.button(repair, 165f, 68f, 148f, 20f);
         content.addChild(repair);
@@ -127,7 +141,7 @@ final class VehicleMaintenanceModal {
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.maintenance.refuel", "加注燃料")),
                 () -> screen.sendAction(
                         dev.flymetothemcoo.adapter262.net.VehicleProtocol.ACTION_REFUEL,
-                        def.id(), instance.instanceId(), ""));
+                        def.id(), instance == null ? "" : instance.instanceId(), ""));
         refuel.setEnabled(GarageViewLogic.canRefuel(instance, def));
         GaragePlacement.button(refuel, 165f, 134f, 148f, 20f);
         content.addChild(refuel);
@@ -180,8 +194,10 @@ final class VehicleMaintenanceModal {
         private void setData(DefView def, InstView instance) {
             this.def = def;
             this.instance = instance;
-            healthBar.setRatio(GarageViewLogic.ratio(instance.health(), instance.maxHealth()));
-            fuelBar.setRatio(GarageViewLogic.ratio(instance.fuel(), instance.maxFuel()));
+            healthBar.setRatio(instance == null ? 0f
+                    : GarageViewLogic.ratio(instance.health(), instance.maxHealth()));
+            fuelBar.setRatio(instance == null ? 0f
+                    : GarageViewLogic.ratio(instance.fuel(), instance.maxFuel()));
         }
 
         @Override
@@ -191,26 +207,31 @@ final class VehicleMaintenanceModal {
 
         @Override
         public void renderBackground(IRenderContext ctx) {
-            if (def == null || instance == null) {
+            float x = bounds().x();
+            float y = bounds().y();
+            if (def == null) {
+                title(ctx, GarageTexts.tr("flymetothemcoo.gui.stats.no_vehicle", "暂无载具"),
+                        x + 8f, y + 8f, TEXT_PRIMARY);
                 return;
             }
             super.renderBackground(ctx);
-            float x = bounds().x();
-            float y = bounds().y();
-            title(ctx, ClientPackLangOverlay.resolve(def.name()), x + 8f, y + 3f, TEXT_PRIMARY);
-            rect(ctx, x + 8f, y + 26f, 304f, 1f, 0xFF313233);
-            String health = Math.round(instance.health()) + " / "
-                    + Math.round(instance.maxHealth());
+            title(ctx, ClientPackLangOverlay.resolve(def.nameKey(), def.name()), x + 8f, y + 8f,
+                    TEXT_PRIMARY);
+            float health = instance == null ? 0f : instance.health();
+            float maxHealth = instance == null ? def.maxHealth() : instance.maxHealth();
+            String healthText = Math.round(health) + " / " + Math.round(maxHealth);
             text(ctx, GarageTexts.tr("flymetothemcoo.gui.maintenance.remaining_health",
                     "剩余耐久："), x + 8f, y + 34f, TypeRole.LABEL, TEXT_SECONDARY);
-            text(ctx, health, x + 313f - textWidth(health, TypeRole.CAPTION), y + 34f,
+            text(ctx, healthText, x + 313f - textWidth(healthText, TypeRole.CAPTION), y + 34f,
                     TypeRole.CAPTION, TEXT_SECONDARY);
             text(ctx, GarageTexts.tr("flymetothemcoo.gui.maintenance.required_materials",
                     "所需材料："), x + 8f, y + 49f, TypeRole.LABEL, TEXT_SECONDARY);
-            String fuel = Math.round(instance.fuel()) + " / " + Math.round(instance.maxFuel());
+            float fuel = instance == null ? 0f : instance.fuel();
+            float maxFuel = instance == null ? 100f : instance.maxFuel();
+            String fuelText = Math.round(fuel) + " / " + Math.round(maxFuel);
             text(ctx, GarageTexts.tr("flymetothemcoo.gui.maintenance.remaining_fuel",
                     "剩余燃料："), x + 8f, y + 100f, TypeRole.LABEL, TEXT_SECONDARY);
-            text(ctx, fuel, x + 313f - textWidth(fuel, TypeRole.CAPTION), y + 100f,
+            text(ctx, fuelText, x + 313f - textWidth(fuelText, TypeRole.CAPTION), y + 100f,
                     TypeRole.CAPTION, TEXT_SECONDARY);
             text(ctx, GarageTexts.tr("flymetothemcoo.gui.maintenance.required_fuel",
                     "所需燃料："), x + 8f, y + 115f, TypeRole.LABEL, TEXT_SECONDARY);

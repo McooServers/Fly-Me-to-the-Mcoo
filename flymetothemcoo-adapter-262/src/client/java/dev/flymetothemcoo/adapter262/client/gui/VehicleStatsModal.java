@@ -25,6 +25,7 @@ final class VehicleStatsModal {
     private final OreBox content;
     private final StatsChrome chrome;
     private final String instanceId;
+    private String defId;
     private DefView def;
     private InstView instance;
 
@@ -33,6 +34,7 @@ final class VehicleStatsModal {
         this.screen = screen;
         this.def = def;
         this.instance = instance;
+        this.defId = def == null ? "" : def.id();
         this.instanceId = instance == null ? "" : instance.instanceId();
         this.content = new OreBox(context);
         this.chrome = new StatsChrome(context);
@@ -59,14 +61,34 @@ final class VehicleStatsModal {
     }
 
     void update(GuiStatePayload state) {
+        refreshDef(state);
+        if (def == null) {
+            chrome.setData(null, null);
+            return;
+        }
+        if (instanceId.isBlank()) {
+            chrome.setData(def, null);
+            return;
+        }
         InstView next = GarageViewLogic.findInstance(state.instances(), instanceId);
         if (next == null) {
-            close();
+            // Keep the modal open with zeroed stats instead of snapping it shut on a refresh.
+            instance = null;
+            chrome.setData(def, null);
             return;
         }
         instance = next;
         def = GarageViewLogic.findDef(state.defs(), next.defId());
-        chrome.setData(def, instance);
+        if (def == null) {
+            refreshDef(state);
+        }
+        chrome.setData(def == null ? null : def, instance);
+    }
+
+    private void refreshDef(GuiStatePayload state) {
+        if (def == null && !defId.isBlank()) {
+            def = GarageViewLogic.findDef(state.defs(), defId);
+        }
     }
 
     private static final class StatsChrome extends GarageWidget {
@@ -91,31 +113,33 @@ final class VehicleStatsModal {
 
         @Override
         public void renderBackground(IRenderContext ctx) {
-            if (def == null || instance == null) {
-                return;
-            }
-            title(ctx, ClientPackLangOverlay.resolve(def.name()), bounds().x() + 8f,
-                    bounds().y() + 6f, TEXT_PRIMARY);
-            rect(ctx, bounds().x() + 8f, bounds().y() + 24f, 304f, 1f, 0xFF2A2B2C);
-            StatsView stats = instance.stats();
-            float y = 34f;
+            float x = bounds().x();
+            float y = bounds().y();
+            String name = def == null
+                    ? GarageTexts.tr("flymetothemcoo.gui.stats.no_vehicle", "暂无载具")
+                    : ClientPackLangOverlay.resolve(def.nameKey(), def.name());
+            title(ctx, name, x + 8f, y + 8f, TEXT_PRIMARY);
+            rect(ctx, x + 8f, y + 26f, 304f, 1f, 0xFF2A2B2C);
+            StatsView stats = instance == null
+                    ? new StatsView(0.0, 0.0, 0L, 0, 0, 0) : instance.stats();
+            float rowY = 34f;
             row(ctx, GarageTexts.tr("flymetothemcoo.gui.stats.distance", "累计行驶里程"),
-                    formatDistance(stats.distanceTraveled()), y);
+                    formatDistance(stats.distanceTraveled()), rowY);
             row(ctx, GarageTexts.tr("flymetothemcoo.gui.stats.fuel", "累计消耗燃料"),
                     formatNumber(stats.fuelConsumed()) + " "
-                            + GarageTexts.tr("flymetothemcoo.gui.stats.points", "点"), y + 19f);
+                            + GarageTexts.tr("flymetothemcoo.gui.stats.points", "点"), rowY + 19f);
             row(ctx, GarageTexts.tr("flymetothemcoo.gui.stats.repair_materials", "累计维修材料"),
                     stats.repairMaterialsUsed() + " "
-                            + GarageTexts.tr("flymetothemcoo.gui.stats.items", "件"), y + 38f);
+                            + GarageTexts.tr("flymetothemcoo.gui.stats.items", "件"), rowY + 38f);
             row(ctx, GarageTexts.tr("flymetothemcoo.gui.stats.refuels", "加注次数"),
                     stats.refuelCount() + " "
-                            + GarageTexts.tr("flymetothemcoo.gui.stats.times", "次"), y + 57f);
+                            + GarageTexts.tr("flymetothemcoo.gui.stats.times", "次"), rowY + 57f);
             row(ctx, GarageTexts.tr("flymetothemcoo.gui.stats.summons", "召唤次数"),
                     stats.summonCount() + " "
-                            + GarageTexts.tr("flymetothemcoo.gui.stats.times", "次"), y + 76f);
+                            + GarageTexts.tr("flymetothemcoo.gui.stats.times", "次"), rowY + 76f);
             row(ctx, GarageTexts.tr("flymetothemcoo.gui.stats.repairs", "维修次数"),
                     stats.repairCount() + " "
-                            + GarageTexts.tr("flymetothemcoo.gui.stats.times", "次"), y + 95f);
+                            + GarageTexts.tr("flymetothemcoo.gui.stats.times", "次"), rowY + 95f);
         }
 
         private void row(IRenderContext ctx, String label, String value, float y) {
@@ -124,7 +148,6 @@ final class VehicleStatsModal {
             float width = textWidth(value, TypeRole.LABEL);
             text(ctx, value, bounds().x() + 310f - width, bounds().y() + y, TypeRole.LABEL,
                     TEXT_PRIMARY);
-            rect(ctx, bounds().x() + 10f, bounds().y() + y + 16f, 300f, 1f, 0xFF2C2D2E);
         }
 
         private static String formatDistance(double value) {

@@ -134,7 +134,7 @@ public final class ClientModelCache {
         Set<String> nextAllShas = new HashSet<>();
         Set<String> nextModelFiles = new LinkedHashSet<>();
         Set<String> nextTextureShas = new HashSet<>();
-        Set<String> nextLangFiles = new LinkedHashSet<>();
+        Set<String> nextLangShas = new HashSet<>();
         for (AssetIndexEntry entry : payload.assets()) {
             nextAllShas.add(entry.sha256());
             if (PackAssetRef.KIND_MODEL.equals(entry.kind())) {
@@ -142,7 +142,7 @@ public final class ClientModelCache {
             } else if (PackAssetRef.KIND_TEXTURE.equals(entry.kind())) {
                 nextTextureShas.add(entry.sha256());
             } else if (PackAssetRef.KIND_LANG.equals(entry.kind())) {
-                nextLangFiles.add(entry.fileName());
+                nextLangShas.add(entry.sha256());
             }
         }
         Map<String, DefinitionAssetSummary> nextDefinitions = new LinkedHashMap<>();
@@ -155,13 +155,13 @@ public final class ClientModelCache {
                 nextTextureShas.add(texture.sha256());
             }
             for (ManifestFileRef lang : summary.langFiles()) {
-                nextLangFiles.add(lang.fileName());
+                nextLangShas.add(lang.sha256());
             }
         }
 
         int prunedModels = pruneModels(nextModelFiles);
         int prunedTextures = pruneTextures(client, nextTextureShas);
-        ClientPackLangOverlay.retain(nextLangFiles);
+        ClientPackLangOverlay.retain(nextLangShas);
 
         ACTIVE_ASSETS.clear();
         for (AssetIndexEntry entry : payload.assets()) {
@@ -349,15 +349,10 @@ public final class ClientModelCache {
             return true;
         }
         if (PackAssetRef.KIND_LANG.equals(entry.kind())) {
-            boolean applied = applyLang(entry.fileName(), data);
-            for (DefinitionAssetSummary summary : DEFINITIONS.values()) {
-                for (ManifestFileRef file : summary.langFiles()) {
-                    if (entry.sha256().equals(file.sha256())) {
-                        applied |= applyLang(file.fileName(), data);
-                    }
-                }
-            }
-            return applied;
+            // The manifest index already carries the authoritative flat file name (and therefore
+            // its locale); do not re-key the same SHA under summary aliases, which could overwrite
+            // this locale's entry with a different one.
+            return applyLang(entry.sha256(), entry.fileName(), data);
         }
         return false;
     }
@@ -381,7 +376,7 @@ public final class ClientModelCache {
         return true;
     }
 
-    private static boolean applyLang(String fileName, byte[] data) {
+    private static boolean applyLang(String sha256, String fileName, byte[] data) {
         String safeFile;
         try {
             safeFile = PackSecurity.sanitizeFlatFileName(fileName);
@@ -391,7 +386,7 @@ public final class ClientModelCache {
         if (!safeFile.endsWith(".json")) {
             return false;
         }
-        return ClientPackLangOverlay.accept(safeFile, data);
+        return ClientPackLangOverlay.accept(sha256, safeFile, data);
     }
 
     private static Identifier registerTexture(Minecraft client, String sha256, String fileName, byte[] data) {

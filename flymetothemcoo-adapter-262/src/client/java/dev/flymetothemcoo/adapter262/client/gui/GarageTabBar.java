@@ -33,13 +33,14 @@ final class GarageTabBar extends GarageWidget {
         super(context);
         this.current = Math.max(0, Math.min(LABELS.length - 1, current));
         style().position(LayoutStyle.Position.ABSOLUTE)
-                .left(0f).top(21f).width(800f).height(TAB_HEIGHT);
+                .left(1f).top(21f).width(798f).height(TAB_HEIGHT);
     }
 
     void setCurrent(int index) {
         if (index >= 0 && index < LABELS.length) {
             current = index;
         }
+        hovered = -1;
     }
 
     void setOnSelect(IntConsumer onSelect) {
@@ -72,6 +73,7 @@ final class GarageTabBar extends GarageWidget {
             return false;
         }
         current = index;
+        hovered = -1;
         if (onSelect != null) {
             onSelect.accept(index);
         }

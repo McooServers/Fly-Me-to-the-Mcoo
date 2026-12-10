@@ -84,7 +84,7 @@ final class GarageStatusPanel extends GarageWidget {
                     "暂无可管理的载具"), x, y, TEXT_DISABLED);
             return;
         }
-        title(ctx, ClientPackLangOverlay.resolve(def.name()), x, y, TEXT_PRIMARY);
+        title(ctx, ClientPackLangOverlay.resolve(def.nameKey(), def.name()), x, y + 5f, TEXT_PRIMARY);
 
         String description = ClientPackLangOverlay.resolve(def.description());
         if (description == null || description.isBlank()) {
@@ -96,7 +96,7 @@ final class GarageStatusPanel extends GarageWidget {
                 + Math.round(def.maxSpeed()) + " "
                 + GarageTexts.tr("flymetothemcoo.gui.warehouse.per_second", "格/秒"),
                 x, y + 70f, TypeRole.BODY, TEXT_SECONDARY);
-        text(ctx, GarageTexts.tr("flymetothemcoo.gui.warehouse.max_altitude", "最大高度（绝对Y）")
+        text(ctx, GarageTexts.tr("flymetothemcoo.gui.warehouse.max_altitude", "最大高度")
                 + "  " + def.maxAltitude(), x, y + 83f, TypeRole.BODY, TEXT_SECONDARY);
         text(ctx, GarageTexts.tr("flymetothemcoo.gui.warehouse.health", "载具耐久")
                 + "  " + Math.round(def.maxHealth()), x, y + 96f,

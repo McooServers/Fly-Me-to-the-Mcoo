@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -20,58 +21,94 @@ import org.slf4j.LoggerFactory;
  * Client-side translation overlay for third-party pack {@code lang/*.json} assets. Display keys
  * resolved here never touch the vanilla language registry; unrelated keys fall back to the raw
  * string so ordinary display names are shown unchanged.
+ *
+ * <p>Entries are content-addressed by the asset SHA-256 rather than by flat file name: two packs
+ * may both ship a file named {@code zh_cn.json}, and keying by name would let the later pack
+ * overwrite the earlier one wholesale. Every active entry is merged per locale in {@link #rebuild}.</p>
  */
 public final class ClientPackLangOverlay {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/packlang");
-    private static final Map<String, Map<String, String>> BY_FILE = new ConcurrentHashMap<>();
+    private static final Map<String, Entry> BY_SHA = new ConcurrentHashMap<>();
     private static volatile Map<String, Map<String, String>> byLocale = Map.of();
     private static volatile int generation;
     private static final Set<String> LOGGED_KEYS = ConcurrentHashMap.newKeySet();
 
+    private record Entry(String locale, Map<String, String> entries) {
+    }
+
     private ClientPackLangOverlay() {
     }
 
-    static boolean accept(String fileName, byte[] data) {
-        if (fileName == null || fileName.isBlank() || data == null) {
+    static boolean accept(String sha256, String fileName, byte[] data) {
+        if (sha256 == null || !PackSecurity.isValidSha256(sha256)
+                || fileName == null || fileName.isBlank() || data == null) {
             return false;
         }
         try {
+            String locale = localeOf(fileName);
+            if (locale.isEmpty()) {
+                return false;
+            }
             Map<String, String> parsed = PackLang.parse(data, PackSecurity.MAX_VEHICLE_JSON_DEPTH);
-            BY_FILE.put(fileName, parsed);
+            BY_SHA.put(sha256, new Entry(locale, parsed));
             rebuild();
             return true;
         } catch (RuntimeException exception) {
-            LOGGER.warn("Rejected pack lang overlay {}: {}", fileName, exception.getMessage());
+            LOGGER.warn("Rejected pack lang overlay {} ({}): {}", fileName, sha256,
+                    exception.getMessage());
             return false;
         }
     }
 
-    /** Drops lang files no longer referenced by the active manifest (D13). */
-    static void retain(Set<String> activeFiles) {
-        Set<String> keep = activeFiles == null ? Set.of() : activeFiles;
+    /** Drops lang blobs no longer referenced by the active manifest (D13). */
+    static void retain(Set<String> activeShas) {
+        Set<String> keep = activeShas == null ? Set.of() : activeShas;
         List<String> removed = new ArrayList<>();
-        for (String fileName : BY_FILE.keySet()) {
-            if (!keep.contains(fileName)) {
-                removed.add(fileName);
+        for (String sha : BY_SHA.keySet()) {
+            if (!keep.contains(sha)) {
+                removed.add(sha);
             }
         }
-        for (String fileName : removed) {
-            BY_FILE.remove(fileName);
+        for (String sha : removed) {
+            BY_SHA.remove(sha);
         }
         if (!removed.isEmpty()) {
             rebuild();
-            LOGGER.info("[packlang] pruned files={}", removed.size());
+            LOGGER.info("[packlang] pruned lang blobs={}", removed.size());
         }
     }
 
     static void clear() {
-        BY_FILE.clear();
+        BY_SHA.clear();
         byLocale = Map.of();
         generation++;
     }
 
     public static int generation() {
         return generation;
+    }
+
+    static int entryCount() {
+        return BY_SHA.size();
+    }
+
+    static String localeOf(String fileName) {
+        String name = fileName == null ? "" : fileName.toLowerCase(Locale.ROOT);
+        if (!name.endsWith(".json")) {
+            return "";
+        }
+        String locale = name.substring(0, name.length() - ".json".length());
+        if (locale.isEmpty() || locale.length() > 32) {
+            return "";
+        }
+        for (int i = 0; i < locale.length(); i++) {
+            char c = locale.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+            if (!ok) {
+                return "";
+            }
+        }
+        return locale;
     }
 
     /**
@@ -82,19 +119,68 @@ public final class ClientPackLangOverlay {
         if (textOrKey == null || textOrKey.isBlank() || !looksLikeTranslationKey(textOrKey)) {
             return textOrKey;
         }
-        Minecraft client = Minecraft.getInstance();
-        String locale = client == null || client.getLanguageManager() == null
-                ? "en_us" : client.getLanguageManager().getSelected();
-        String resolved = PackLang.resolve(byLocale, locale, textOrKey);
-        if (resolved != null && !resolved.equals(textOrKey) && DevHooks.enabled()
-                && LOGGED_KEYS.add(textOrKey)) {
-            LOGGER.info("[packlang] resolved key={} locale={} -> {}", textOrKey, locale, resolved);
-        }
-        return resolved == null ? textOrKey : resolved;
+        return resolveKey(textOrKey, selectedLocale(), textOrKey);
     }
 
-    private static boolean looksLikeTranslationKey(String value) {
-        if (!value.contains(".") || value.length() > PackLang.MAX_KEY_LENGTH) {
+    /**
+     * Resolves {@code nameKey} and falls back to the pack's {@code display.name}; a missing locale
+     * entry must never leak the raw key into the GUI.
+     */
+    public static String resolve(String nameKey, String fallback) {
+        String safeFallback = fallback == null || fallback.isBlank() ? nameKey : fallback;
+        if (nameKey == null || nameKey.isBlank() || !looksLikeTranslationKey(nameKey)) {
+            return safeFallback;
+        }
+        return resolveKey(nameKey, selectedLocale(), safeFallback);
+    }
+
+    static String resolve(String nameKey, String locale, String fallback) {
+        String safeFallback = fallback == null || fallback.isBlank() ? nameKey : fallback;
+        if (nameKey == null || nameKey.isBlank() || !looksLikeTranslationKey(nameKey)) {
+            return safeFallback;
+        }
+        return resolveKey(nameKey, locale == null ? "en_us" : locale, safeFallback);
+    }
+
+    private static String selectedLocale() {
+        Minecraft client = Minecraft.getInstance();
+        return client == null || client.getLanguageManager() == null
+                ? "en_us" : client.getLanguageManager().getSelected();
+    }
+
+    private static String resolveKey(String key, String locale, String fallback) {
+        String resolved = lookup(locale, key);
+        if (resolved == null && !"en_us".equals(locale)) {
+            resolved = lookup("en_us", key);
+        }
+        if (resolved == null) {
+            resolved = platformLookup(key);
+        }
+        if (resolved == null) {
+            resolved = fallback;
+        }
+        if (resolved != null && !resolved.equals(key) && DevHooks.enabled() && LOGGED_KEYS.add(key)) {
+            LOGGER.info("[packlang] resolved key={} locale={} -> {}", key, locale, resolved);
+        }
+        return resolved;
+    }
+
+    private static String lookup(String locale, String key) {
+        Map<String, String> table = byLocale.get(locale);
+        return table == null ? null : table.get(key);
+    }
+
+    private static String platformLookup(String key) {
+        try {
+            String value = Component.translatable(key).getString();
+            return value == null || value.isBlank() || value.equals(key) ? null : value;
+        } catch (RuntimeException exception) {
+            return null;
+        }
+    }
+
+    static boolean looksLikeTranslationKey(String value) {
+        if (value == null || !value.contains(".") || value.length() > PackLang.MAX_KEY_LENGTH) {
             return false;
         }
         for (int i = 0; i < value.length(); i++) {
@@ -110,15 +196,13 @@ public final class ClientPackLangOverlay {
 
     private static void rebuild() {
         Map<String, Map<String, String>> merged = new TreeMap<>();
-        for (Map.Entry<String, Map<String, String>> entry : BY_FILE.entrySet()) {
-            String fileName = entry.getKey();
-            if (!fileName.endsWith(".json")) {
+        for (Entry entry : BY_SHA.values()) {
+            if (entry.locale().isEmpty()) {
                 continue;
             }
-            String locale = fileName.substring(0, fileName.length() - ".json".length())
-                    .toLowerCase(Locale.ROOT);
-            Map<String, String> target = merged.computeIfAbsent(locale, key -> new LinkedHashMap<>());
-            target.putAll(entry.getValue());
+            Map<String, String> target = merged.computeIfAbsent(entry.locale(),
+                    key -> new LinkedHashMap<>());
+            target.putAll(entry.entries());
         }
         Map<String, Map<String, String>> immutable = new LinkedHashMap<>();
         for (Map.Entry<String, Map<String, String>> entry : merged.entrySet()) {

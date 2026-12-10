@@ -162,10 +162,12 @@ public final class DefinitionLoader {
             if (!nameKey.isEmpty() && !nameKey.matches("^[a-z0-9_.-]+$")) {
                 throw new IllegalArgumentException("DISPLAY_INVALID: name_key must match ^[a-z0-9_.-]+$");
             }
+            // displayName must always stay a human-readable fallback: never leak a raw i18n key.
             if (!name.isEmpty()) {
                 displayName = name;
-            } else if (!nameKey.isEmpty()) {
-                displayName = nameKey;
+            }
+            if (!nameKey.isEmpty()) {
+                performanceSummary.put(VehicleDefinition.NAME_KEY_SUMMARY, nameKey);
             }
             description = optString(display, "description", "");
             String descriptionKey = optString(display, "description_key", "");
