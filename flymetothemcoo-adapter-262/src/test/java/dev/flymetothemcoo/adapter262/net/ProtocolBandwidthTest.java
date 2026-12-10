@@ -43,14 +43,16 @@ class ProtocolBandwidthTest {
         PayloadWireMetrics.Sizes control = PayloadWireMetrics.measure(
                 ControlPayload.CODEC, new ControlPayload(12345, 1.0f, -0.5f, 0.25f, false));
         PayloadWireMetrics.Sizes hud = PayloadWireMetrics.measure(
-                HudPayload.CODEC, new HudPayload(12.34f, 88.8f, 120f, 94.2f, 120f, true));
+                HudPayload.CODEC, new HudPayload(12.34f, 88.8f, 120f, 94.2f, 120f, true, false,
+                        false, false, true));
         PayloadWireMetrics.Sizes telemetry = PayloadWireMetrics.measure(
                 ProxyTelemetryPayload.CODEC, new ProxyTelemetryPayload(123, 45.5f, -12.25f, -18.75f,
-                        0.82f, 0.9f, 0.3f, 0.9f, -0.2f, 0.12f, -0.03f, 0.45f, false));
+                        0.82f, 0.9f, 0.3f, 0.9f, -0.2f, 0.12f, -0.03f, 0.45f, false, true,
+                        false, false, true));
         PayloadWireMetrics.Sizes config = PayloadWireMetrics.measure(
                 ProxyConfigPayload.CODEC, new ProxyConfigPayload(123, "flymetothemcoo:bamboo_hopper",
                         "bamboo_hopper.bbmodel", 3.0f, 1.5f, 0f, 0.625f, 0.9375f, 0f, 0.25f, 0.35f,
-                        6.0f, 3.5f, 3.5f, true));
+                        6.0f, 3.5f, 3.5f, true, "01234567-89ab-cdef-0123-456789abcdef", true, true));
         PayloadWireMetrics.Sizes remove = PayloadWireMetrics.measure(
                 ProxyRemovePayload.CODEC, new ProxyRemovePayload(123, ProxyRemovePayload.REASON_D13));
 
@@ -61,9 +63,9 @@ class ProtocolBandwidthTest {
         print(remove, "ProxyRemovePayload");
 
         assertTrue(control.rawWireBytes() <= 48, "control payload must stay tiny");
-        assertTrue(hud.rawWireBytes() <= 48, "HUD payload must stay tiny");
-        assertTrue(telemetry.rawWireBytes() <= 80, "telemetry payload must stay small");
-        assertTrue(config.rawWireBytes() <= 160, "proxy config is a one-shot tracking packet");
+        assertTrue(hud.rawWireBytes() <= 64, "HUD payload must stay tiny");
+        assertTrue(telemetry.rawWireBytes() <= 88, "telemetry payload must stay small");
+        assertTrue(config.rawWireBytes() <= 256, "proxy config is a one-shot tracking packet");
         assertTrue(remove.rawWireBytes() <= 40, "remove payload must stay tiny");
     }
 
@@ -143,10 +145,12 @@ class ProtocolBandwidthTest {
         PayloadWireMetrics.Sizes control = PayloadWireMetrics.measure(
                 ControlPayload.CODEC, new ControlPayload(12345, 1.0f, -0.5f, 0.25f, false));
         PayloadWireMetrics.Sizes hud = PayloadWireMetrics.measure(
-                HudPayload.CODEC, new HudPayload(12.34f, 88.8f, 120f, 94.2f, 120f, true));
+                HudPayload.CODEC, new HudPayload(12.34f, 88.8f, 120f, 94.2f, 120f, true, false,
+                        false, false, true));
         PayloadWireMetrics.Sizes telemetry = PayloadWireMetrics.measure(
                 ProxyTelemetryPayload.CODEC, new ProxyTelemetryPayload(123, 45.5f, -12.25f, -18.75f,
-                        0.82f, 0.9f, 0.3f, 0.9f, -0.2f, 0.12f, -0.03f, 0.45f, false));
+                        0.82f, 0.9f, 0.3f, 0.9f, -0.2f, 0.12f, -0.03f, 0.45f, false, true,
+                        false, false, true));
 
         double c2sBytesPerSecond = control.rawWireBytes() * (double) INPUT_HZ;
         double s2cBytesPerSecond = (hud.rawWireBytes() + telemetry.rawWireBytes())

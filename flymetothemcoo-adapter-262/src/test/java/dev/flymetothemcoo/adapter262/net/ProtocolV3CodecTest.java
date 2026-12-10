@@ -5,10 +5,20 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.AssetDataPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ClientHelloPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefinitionAssetSummary;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiRequestPayload;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.HelloReason;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.MatView;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.StatsView;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ToggleView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestFileRef;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ServerHelloAckPayload;
@@ -171,6 +181,81 @@ class ProtocolV3CodecTest {
         assertFalse(gate.tryAcquire(now + 1));
         assertFalse(gate.tryAcquire(now + 4_999_999_999L));
         assertTrue(gate.tryAcquire(now + 5_000_000_000L));
+    }
+
+
+    @Test
+    void guiToggleFavoriteRequestAndInstanceStateRoundTrip() {
+        GuiRequestPayload toggleRequest = roundTrip(GuiRequestPayload.CODEC,
+                new GuiRequestPayload(7, VehicleProtocol.ACTION_SET_TOGGLE, "", "instance-uuid", "",
+                        "AFTERBURNER", true));
+        assertEquals(VehicleProtocol.ACTION_SET_TOGGLE, toggleRequest.action());
+        assertEquals("instance-uuid", toggleRequest.instanceId());
+        assertEquals("AFTERBURNER", toggleRequest.toggle());
+        assertTrue(toggleRequest.value());
+
+        GuiRequestPayload favoriteRequest = roundTrip(GuiRequestPayload.CODEC,
+                new GuiRequestPayload(8, VehicleProtocol.ACTION_SET_FAVORITE, "p:alpha", "", "",
+                        "", true));
+        assertEquals(VehicleProtocol.ACTION_SET_FAVORITE, favoriteRequest.action());
+        assertEquals("p:alpha", favoriteRequest.defId());
+        assertTrue(favoriteRequest.value());
+
+        List<DefView> defs = List.of(new DefView("p:alpha", "Alpha", "AIR", 3, true,
+                List.of(new MatView("minecraft:bamboo", 10, 10)), true));
+        List<InstView> instances = List.of(new InstView("instance-uuid", "p:alpha", "Alpha",
+                90f, 100f, 10f, 20f, "ACTIVE",
+                new ToggleView(true, false, true, false),
+                new StatsView(1.5, 2.5, 3L, 4, 5, 6), 99L));
+        GuiStatePayload state = new GuiStatePayload(9, 12, "ok", defs, instances,
+                List.of("p:alpha"));
+        GuiStatePayload decoded = roundTrip(GuiStatePayload.CODEC, state);
+
+        assertEquals(9, decoded.requestId());
+        assertEquals(List.of("p:alpha"), decoded.favorites());
+        InstView inst = decoded.instances().get(0);
+        assertEquals("instance-uuid", inst.instanceId());
+        assertTrue(inst.toggles().afterburner());
+        assertFalse(inst.toggles().flightSimulator());
+        assertTrue(inst.toggles().lowFuelAlert());
+        assertEquals(1.5, inst.stats().distanceTraveled(), 1.0E-9);
+        assertEquals(2.5, inst.stats().fuelConsumed(), 1.0E-9);
+        assertEquals(3L, inst.stats().repairMaterialsUsed());
+        assertEquals(4, inst.stats().refuelCount());
+        assertEquals(5, inst.stats().summonCount());
+        assertEquals(6, inst.stats().repairCount());
+        assertEquals(99L, inst.lastUsedAt());
+    }
+
+
+    @Test
+    void hudTelemetryAndProxyConfigFlagsRoundTrip() {
+        HudPayload hud = roundTrip(HudPayload.CODEC,
+                new HudPayload(12.5f, 40f, 100f, 75f, 100f, true, true, false, true, true));
+        assertTrue(hud.powered());
+        assertTrue(hud.afterburner());
+        assertFalse(hud.lowFuelAlert());
+        assertTrue(hud.lowHealthAlert());
+        assertTrue(hud.flightSimulator());
+
+        ProxyTelemetryPayload telemetry = roundTrip(ProxyTelemetryPayload.CODEC,
+                new ProxyTelemetryPayload(42, 90f, -5f, 12f, 0.8f, 1f, 0.1f, -0.2f, 0.3f,
+                        0.4f, -0.1f, 0.2f, false, true, true, false, true));
+        assertEquals(42, telemetry.entityId());
+        assertTrue(telemetry.afterburner());
+        assertTrue(telemetry.lowFuelAlert());
+        assertFalse(telemetry.lowHealthAlert());
+        assertTrue(telemetry.flightSimulator());
+
+        ProxyConfigPayload config = roundTrip(ProxyConfigPayload.CODEC,
+                new ProxyConfigPayload(42, "p:flyer", "flyer.bbmodel", 2f, 1f, 0f, 0.5f, 0f,
+                        0f, 0.2f, 0.1f, 5f, 3.5f, 3.5f, true,
+                        "01234567-89ab-cdef-0123-456789abcdef", true, true));
+        assertEquals("p:flyer", config.definitionId());
+        assertEquals("01234567-89ab-cdef-0123-456789abcdef", config.instanceId());
+        assertTrue(config.airplane());
+        assertTrue(config.flightSimulatorSupported());
+        assertTrue(config.flightSimulatorToggle());
     }
 
     private static <T extends CustomPacketPayload> T roundTrip(

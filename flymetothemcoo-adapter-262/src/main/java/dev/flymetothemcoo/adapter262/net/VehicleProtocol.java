@@ -162,7 +162,8 @@ public final class VehicleProtocol {
         }
     }
 
-    public record GuiRequestPayload(int requestId, int action, String defId, String instanceId, String itemId)
+    public record GuiRequestPayload(int requestId, int action, String defId, String instanceId,
+                                    String itemId, String toggle, boolean value)
             implements CustomPacketPayload {
         public static final Type<GuiRequestPayload> TYPE = new Type<>(v3("gui_request"));
         public static final StreamCodec<RegistryFriendlyByteBuf, GuiRequestPayload> CODEC = StreamCodec.of(
@@ -172,9 +173,17 @@ public final class VehicleProtocol {
                     buffer.writeUtf(nullToEmpty(payload.defId));
                     buffer.writeUtf(nullToEmpty(payload.instanceId));
                     buffer.writeUtf(nullToEmpty(payload.itemId));
+                    buffer.writeUtf(nullToEmpty(payload.toggle), 32);
+                    buffer.writeBoolean(payload.value);
                 },
                 buffer -> new GuiRequestPayload(buffer.readVarInt(), buffer.readVarInt(),
-                        buffer.readUtf(), buffer.readUtf(), buffer.readUtf()));
+                        buffer.readUtf(), buffer.readUtf(), buffer.readUtf(), buffer.readUtf(32),
+                        buffer.readBoolean()));
+
+        public GuiRequestPayload(int requestId, int action, String defId, String instanceId,
+                                 String itemId) {
+            this(requestId, action, defId, instanceId, itemId, "", false);
+        }
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
@@ -189,12 +198,22 @@ public final class VehicleProtocol {
                           List<MatView> materials, boolean craftable) {
     }
 
+    public record ToggleView(boolean afterburner, boolean flightSimulator, boolean lowFuelAlert,
+                              boolean lowHealthAlert) {
+    }
+
+    public record StatsView(double distanceTraveled, double fuelConsumed, long repairMaterialsUsed,
+                            int refuelCount, int summonCount, int repairCount) {
+    }
+
     public record InstView(String instanceId, String defId, String name, float health, float maxHealth,
-                           float fuel, float maxFuel, String state) {
+                           float fuel, float maxFuel, String state, ToggleView toggles,
+                           StatsView stats, long lastUsedAt) {
     }
 
     public record GuiStatePayload(int requestId, int experienceLevel, String message,
-                                  List<DefView> defs, List<InstView> instances)
+                                  List<DefView> defs, List<InstView> instances,
+                                  List<String> favorites)
             implements CustomPacketPayload {
         public static final Type<GuiStatePayload> TYPE = new Type<>(v3("gui_state"));
         public static final StreamCodec<RegistryFriendlyByteBuf, GuiStatePayload> CODEC = StreamCodec.of(
@@ -227,6 +246,14 @@ public final class VehicleProtocol {
                         buffer.writeFloat(inst.fuel());
                         buffer.writeFloat(inst.maxFuel());
                         buffer.writeUtf(inst.state());
+                        writeToggles(buffer, inst.toggles());
+                        writeStats(buffer, inst.stats());
+                        buffer.writeLong(inst.lastUsedAt());
+                    }
+                    List<String> favorites = payload.favorites == null ? List.of() : payload.favorites;
+                    buffer.writeVarInt(favorites.size());
+                    for (String favorite : favorites) {
+                        buffer.writeUtf(favorite);
                     }
                 },
                 buffer -> {
@@ -255,15 +282,58 @@ public final class VehicleProtocol {
                     for (int i = 0; i < instCount; i++) {
                         instances.add(new InstView(buffer.readUtf(), buffer.readUtf(), buffer.readUtf(),
                                 buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
-                                buffer.readFloat(), buffer.readUtf()));
+                                buffer.readFloat(), buffer.readUtf(), readToggles(buffer),
+                                readStats(buffer), buffer.readLong()));
                     }
-                    return new GuiStatePayload(requestId, experienceLevel, message, defs, instances);
+                    int favoriteCount = Math.min(MAX_MANIFEST_DEFINITIONS,
+                            Math.max(0, buffer.readVarInt()));
+                    List<String> favorites = new ArrayList<>(favoriteCount);
+                    for (int i = 0; i < favoriteCount; i++) {
+                        favorites.add(buffer.readUtf());
+                    }
+                    return new GuiStatePayload(requestId, experienceLevel, message, defs, instances,
+                            favorites);
                 });
+
+        public GuiStatePayload(int requestId, int experienceLevel, String message,
+                               List<DefView> defs, List<InstView> instances) {
+            this(requestId, experienceLevel, message, defs, instances, List.of());
+        }
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
             return TYPE;
         }
+    }
+
+    private static void writeToggles(RegistryFriendlyByteBuf buffer, ToggleView toggles) {
+        ToggleView value = toggles == null
+                ? new ToggleView(false, false, false, false) : toggles;
+        buffer.writeBoolean(value.afterburner());
+        buffer.writeBoolean(value.flightSimulator());
+        buffer.writeBoolean(value.lowFuelAlert());
+        buffer.writeBoolean(value.lowHealthAlert());
+    }
+
+    private static ToggleView readToggles(RegistryFriendlyByteBuf buffer) {
+        return new ToggleView(buffer.readBoolean(), buffer.readBoolean(), buffer.readBoolean(),
+                buffer.readBoolean());
+    }
+
+    private static void writeStats(RegistryFriendlyByteBuf buffer, StatsView stats) {
+        StatsView value = stats == null
+                ? new StatsView(0.0, 0.0, 0L, 0, 0, 0) : stats;
+        buffer.writeDouble(value.distanceTraveled());
+        buffer.writeDouble(value.fuelConsumed());
+        buffer.writeLong(value.repairMaterialsUsed());
+        buffer.writeVarInt(value.refuelCount());
+        buffer.writeVarInt(value.summonCount());
+        buffer.writeVarInt(value.repairCount());
+    }
+
+    private static StatsView readStats(RegistryFriendlyByteBuf buffer) {
+        return new StatsView(buffer.readDouble(), buffer.readDouble(), buffer.readLong(),
+                buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt());
     }
 
     /**

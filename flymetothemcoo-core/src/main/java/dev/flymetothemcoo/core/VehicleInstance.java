@@ -15,10 +15,21 @@ public final class VehicleInstance {
     private float yaw;
     private float pitch;
     private InstanceState state;
+    private final VehicleInstanceToggles toggles;
+    private final VehicleInstanceStats stats;
+    private long lastUsedAt;
 
     public VehicleInstance(UUID instanceId, String definitionId, UUID owner, float health, float fuel,
                            String dimension, double x, double y, double z, float yaw, float pitch,
                            InstanceState state) {
+        this(instanceId, definitionId, owner, health, fuel, dimension, x, y, z, yaw, pitch, state,
+                new VehicleInstanceToggles(), new VehicleInstanceStats(), 0L);
+    }
+
+    public VehicleInstance(UUID instanceId, String definitionId, UUID owner, float health, float fuel,
+                           String dimension, double x, double y, double z, float yaw, float pitch,
+                           InstanceState state, VehicleInstanceToggles toggles,
+                           VehicleInstanceStats stats, long lastUsedAt) {
         this.instanceId = instanceId;
         this.definitionId = definitionId;
         this.owner = owner;
@@ -31,6 +42,9 @@ public final class VehicleInstance {
         this.yaw = yaw;
         this.pitch = pitch;
         this.state = state == null ? InstanceState.STORED : state;
+        this.toggles = toggles == null ? new VehicleInstanceToggles() : toggles;
+        this.stats = stats == null ? new VehicleInstanceStats() : stats;
+        this.lastUsedAt = Math.max(0L, lastUsedAt);
     }
 
     public static VehicleInstance create(String definitionId, UUID owner, float maxHealth, float fuel,
@@ -112,5 +126,42 @@ public final class VehicleInstance {
 
     public void setState(InstanceState state) {
         this.state = state;
+    }
+
+    public VehicleInstanceToggles toggles() {
+        return toggles;
+    }
+
+    public VehicleInstanceStats stats() {
+        return stats;
+    }
+
+    public long lastUsedAt() {
+        return lastUsedAt;
+    }
+
+    public void setLastUsedAt(long epochMillis) {
+        if (epochMillis > lastUsedAt) {
+            lastUsedAt = epochMillis;
+        }
+    }
+
+    public void touch(long epochMillis) {
+        setLastUsedAt(epochMillis);
+    }
+
+    /**
+     * Forces definition-capability invariants on the persisted toggle set:
+     * {@code GROUND} never keeps {@code flightSimulator}, and a definition without afterburner
+     * support never keeps {@code afterburner}.
+     *
+     * @return true when a toggle changed and the store should be marked dirty.
+     */
+    public boolean applyToggleCapabilities(VehicleDefinition definition) {
+        boolean afterburnerSupported = definition != null && definition.afterburner().enabled();
+        boolean flightSimulatorSupported = definition != null
+                && definition.type() == VehicleType.AIR
+                && definition.flightSimulator().supported();
+        return toggles.applyCapabilities(afterburnerSupported, flightSimulatorSupported);
     }
 }

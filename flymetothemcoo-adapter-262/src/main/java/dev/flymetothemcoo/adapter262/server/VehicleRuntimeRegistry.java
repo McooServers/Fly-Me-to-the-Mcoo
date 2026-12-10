@@ -98,6 +98,28 @@ public final class VehicleRuntimeRegistry {
         }
     }
 
+    /**
+     * Re-sends the per-entity config after a toggle changes so the client flight-sim gate and
+     * camera/config state stay consistent without waiting for a re-track.
+     */
+    public static void broadcastConfig(VehicleRuntime runtime) {
+        if (runtime == null) {
+            return;
+        }
+        Entity proxy = runtime.proxy();
+        java.util.Set<ServerPlayer> recipients = new java.util.LinkedHashSet<>(PlayerLookup.tracking(proxy));
+        if (proxy.level() instanceof ServerLevel level && level.getServer() != null) {
+            ServerPlayer ownerPlayer = level.getServer().getPlayerList()
+                    .getPlayer(runtime.instance().owner());
+            if (ownerPlayer != null && ownerPlayer.level() == level) {
+                recipients.add(ownerPlayer);
+            }
+        }
+        for (ServerPlayer viewer : recipients) {
+            sendConfigAndTelemetry(viewer, runtime);
+        }
+    }
+
     public static VehicleRuntime find(Entity proxy) {
         return proxy == null ? null : RUNTIMES.get(proxy.getUUID());
     }

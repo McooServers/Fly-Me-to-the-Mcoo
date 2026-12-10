@@ -1,13 +1,18 @@
 package dev.flymetothemcoo.adapter262.store;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.flymetothemcoo.core.InstanceState;
 import dev.flymetothemcoo.core.PlayerProfile;
 import dev.flymetothemcoo.core.VehicleInstance;
+import dev.flymetothemcoo.core.VehicleInstanceStats;
+import dev.flymetothemcoo.core.VehicleInstanceToggles;
 import java.util.UUID;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import org.junit.jupiter.api.Test;
@@ -68,5 +73,82 @@ class VehicleStoreTest {
         assertTrue(restored.isFavorite("example:sky_hopper"));
         assertTrue(restored.isFavorite("example:ground_buggy"));
         assertEquals(2, restored.favorites().size());
+    }
+
+    @Test
+    void roundTripsTogglesStatsAndLastUsedAt() {
+        UUID owner = UUID.randomUUID();
+        UUID instanceId = UUID.randomUUID();
+        VehicleStore store = new VehicleStore();
+        VehicleInstanceToggles toggles = new VehicleInstanceToggles(true, true, false, true);
+        VehicleInstanceStats stats = new VehicleInstanceStats(12.5, 3.25, 7L, 2, 3, 4);
+        VehicleInstance instance = new VehicleInstance(instanceId, "example:flyer", owner,
+                88f, 42f, "minecraft:overworld", 1.0, 128.0, -2.0, 90f, 12f,
+                InstanceState.ACTIVE, toggles, stats, 123456789L);
+        store.put(instance);
+        PlayerProfile profile = store.profile(owner);
+        profile.setFavorite("example:flyer", true);
+
+        Tag savedTag = VehicleStore.CODEC.encodeStart(NbtOps.INSTANCE, store).getOrThrow();
+        VehicleStore loaded = VehicleStore.CODEC.parse(NbtOps.INSTANCE, savedTag).getOrThrow();
+        VehicleInstance restored = loaded.instance(instanceId).orElseThrow();
+
+        assertTrue(restored.toggles().afterburner());
+        assertTrue(restored.toggles().flightSimulator());
+        assertFalse(restored.toggles().lowFuelAlert());
+        assertTrue(restored.toggles().lowHealthAlert());
+        assertEquals(12.5, restored.stats().distanceTraveled(), 1.0E-9);
+        assertEquals(3.25, restored.stats().fuelConsumed(), 1.0E-9);
+        assertEquals(7L, restored.stats().repairMaterialsUsed());
+        assertEquals(2, restored.stats().refuelCount());
+        assertEquals(3, restored.stats().summonCount());
+        assertEquals(4, restored.stats().repairCount());
+        assertEquals(123456789L, restored.lastUsedAt());
+        assertTrue(loaded.profileIfPresent(owner).isFavorite("example:flyer"));
+    }
+
+    @Test
+    void v2SaveWithoutNewFieldsDefaultsSafelyAndDropsDestroyed() {
+        UUID owner = UUID.randomUUID();
+        UUID activeId = UUID.randomUUID();
+        UUID destroyedId = UUID.randomUUID();
+        CompoundTag root = new CompoundTag();
+        root.putInt("schema_version", 2);
+        ListTag instances = new ListTag();
+        instances.add(instances.size(), legacyInstance(activeId, owner, "example:legacy", "ACTIVE"));
+        instances.add(instances.size(), legacyInstance(destroyedId, owner, "example:legacy", "DESTROYED"));
+        root.put("instances", instances);
+        root.put("profiles", new ListTag());
+
+        VehicleStore loaded = new VehicleStore(root);
+        assertEquals(1, loaded.instances().size());
+        assertTrue(loaded.instance(activeId).isPresent());
+        assertTrue(loaded.instance(destroyedId).isEmpty());
+        VehicleInstance active = loaded.instance(activeId).orElseThrow();
+        assertFalse(active.toggles().afterburner());
+        assertFalse(active.toggles().flightSimulator());
+        assertFalse(active.toggles().lowFuelAlert());
+        assertFalse(active.toggles().lowHealthAlert());
+        assertEquals(0.0, active.stats().distanceTraveled(), 1.0E-9);
+        assertEquals(0L, active.stats().repairMaterialsUsed());
+        assertEquals(0L, active.lastUsedAt());
+    }
+
+    private static CompoundTag legacyInstance(UUID id, UUID owner, String definitionId,
+                                              String state) {
+        CompoundTag tag = new CompoundTag();
+        tag.putString("id", id.toString());
+        tag.putString("def", definitionId);
+        tag.putString("owner", owner.toString());
+        tag.putFloat("health", 50f);
+        tag.putFloat("fuel", 25f);
+        tag.putString("dim", "minecraft:overworld");
+        tag.putDouble("x", 1.0);
+        tag.putDouble("y", 64.0);
+        tag.putDouble("z", 2.0);
+        tag.putFloat("yaw", 0f);
+        tag.putFloat("pitch", 0f);
+        tag.putString("state", state);
+        return tag;
     }
 }

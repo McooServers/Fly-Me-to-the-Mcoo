@@ -1,0 +1,879 @@
+package dev.flymetothemcoo.core.physics;
+
+import dev.flymetothemcoo.core.VehicleDefinition;
+import dev.flymetothemcoo.core.VehicleInput;
+import dev.flymetothemcoo.core.VehicleInstance;
+import dev.flymetothemcoo.core.VehicleState;
+import dev.flymetothemcoo.core.VehicleType;
+import dev.flymetothemcoo.core.ia.AfterburnerConfig;
+import dev.flymetothemcoo.core.ia.InterpolatedFloat;
+import dev.flymetothemcoo.core.ia.VehicleProperties;
+import dev.flymetothemcoo.core.ia.VehicleStat;
+import java.util.Locale;
+
+/**
+ * Full Immersive Aircraft 26.2 physics port for all four {@code AIR} flight profiles.
+ *
+ * <p>Equations and constants are ported from IA 26.2 {@code VehicleEntity},
+ * {@code InventoryVehicleEntity}, {@code EngineVehicle}, {@code AircraftEntity},
+ * {@code AirplaneEntity}, {@code Rotorcraft}, {@code AirshipEntity}, {@code GyrodyneEntity} and
+ * {@code QuadrocopterEntity} (GPL-3.0). The platform only generalises data-driven differences:
+ * {@code flight_profile} selects the control equations, {@code properties} supplies every numeric
+ * coefficient, and no branch ever inspects {@code definition.id()} (Iron Rule 3).</p>
+ *
+ * <p>The eagerly computed direction fields and scalar arithmetic keep {@link #step} allocation
+ * free; only the immutable input record and explicit {@link #state()} snapshots are objects.</p>
+ */
+public final class AirPhysicsSolver implements VehiclePhysicsSolver {
+    public static final float ENGINE_THRUST_SCALE = 1.25f;
+    public static final float ENGINE_SPEED_TO_MAX_SPEED = 500.0f;
+    public static final float BASE_GRAVITY = -0.04f;
+    public static final float WIND_CLEAR_WEATHER = 0.015f;
+    public static final float MAX_PITCH_DEGREES = 75.0f;
+
+    private static final float DEFAULT_ENGINE_REACTION_SPEED = 20.0f;
+    private static final float AIRSHIP_ENGINE_REACTION_SPEED = 50.0f;
+    private static final float MIN_ACCELERATION = 0.05f;
+    private static final float TICKS_PER_SECOND = 20.0f;
+    private static final float WATER_ENGINE_DERATE = 0.1f;
+    private static final float WATER_GRAVITY_SCALE = 0.25f;
+    private static final float LAVA_GRAVITY_SCALE = 0.125f;
+    private static final float WATER_BUOYANCY_GRAVITY = 0.04f;
+    private static final float GROUND_THRUST_SCALE = 0.75f;
+    private static final float WIND_OFFSET_STRENGTH = 0.005f;
+    private static final float GYRODYNE_ENGINE_SPOOL_STEP = 0.05f;
+    private static final float GYRODYNE_ENGINE_DECAY = 0.035f;
+    private static final float GYRODYNE_LAUNCH_IMPULSE = 0.25f;
+    private static final float QUADCOPTER_MAX_HEAD_YAW_ERROR = 60.0f;
+    private static final float QUADCOPTER_INPUT_STEPS = 5.0f;
+    private static final float DEFAULT_INPUT_STEPS = 10.0f;
+    private static final float DEGREES_TO_RADIANS = (float) (Math.PI / 180.0);
+
+    private final VehicleProperties properties;
+    private final String flightProfile;
+    private final float fuelCapacity;
+    private final float fuelConsumptionPerSecond;
+    private final boolean fuelEnabled;
+    private final float maxHealth;
+    private final float minDurability;
+    private final AfterburnerConfig afterburner;
+
+    private double maxAltitudeY;
+    private double x;
+    private double y;
+    private double z;
+    private double velocityX;
+    private double velocityY;
+    private double velocityZ;
+
+    private float yaw;
+    private float pitch;
+    private float roll;
+    private float prevRoll;
+
+    private double lastY;
+    private boolean lastYInitialized;
+    private boolean onGround = true;
+    private float inWaterLevel;
+
+    private float engineTarget;
+    private final InterpolatedFloat enginePower = new InterpolatedFloat(20.0f);
+    private final InterpolatedFloat engineRotation = new InterpolatedFloat(5.0f);
+    private final InterpolatedFloat pressingX;
+    private final InterpolatedFloat pressingY;
+    private final InterpolatedFloat pressingZ;
+
+    private float fuel;
+    private float health;
+    private int tickCount;
+    private float lastRawPitch;
+    private float lastTickFuelConsumed;
+    private double lastTickDistanceMoved;
+    private boolean afterburnerActive;
+
+    private double forwardX;
+    private double forwardY;
+    private double forwardZ;
+    private double rightX;
+    private double rightZ;
+    private double topX;
+    private double topY;
+    private double topZ;
+
+    public AirPhysicsSolver(VehicleDefinition definition, VehicleInstance instance) {
+        this(definition.iaProperties(), definition.flightProfile(), definition.fuelCapacity(),
+                definition.fuelConsumption(), definition.fuelEnabled(), definition.maxHealth(),
+                definition.minDurability(), definition.maxAltitudeY(), instance.x(), instance.y(),
+                instance.z(), instance.yaw(), instance.pitch(), instance.fuel(), instance.health(),
+                definition.afterburner());
+    }
+
+    public AirPhysicsSolver(VehicleProperties properties, String flightProfile, float fuelCapacity,
+                            float fuelConsumptionPerSecond, boolean fuelEnabled, float maxHealth,
+                            float minDurability, double maxAltitudeY, double x, double y, double z,
+                            float yaw, float pitch, float fuel, float health,
+                            AfterburnerConfig afterburner) {
+        this.properties = properties == null ? new VehicleProperties(null) : properties;
+        this.flightProfile = normalizeFlightProfile(flightProfile);
+        this.fuelCapacity = Math.max(1.0f, fuelCapacity);
+        this.fuelConsumptionPerSecond = Math.max(0.0f, fuelConsumptionPerSecond);
+        this.fuelEnabled = fuelEnabled;
+        this.maxHealth = Math.max(1.0f, maxHealth);
+        this.minDurability = Math.max(0.0f, minDurability);
+        this.afterburner = afterburner == null ? AfterburnerConfig.DISABLED : afterburner;
+        this.maxAltitudeY = maxAltitudeY;
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        this.yaw = wrapDegrees(yaw);
+        this.pitch = clamp(pitch, -MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+        this.fuel = clamp(fuel, 0f, this.fuelCapacity);
+        this.health = clamp(health, 0f, this.maxHealth);
+        this.lastY = y;
+        this.lastYInitialized = true;
+        float inputSteps = isQuadcopter() ? QUADCOPTER_INPUT_STEPS : DEFAULT_INPUT_STEPS;
+        this.pressingX = new InterpolatedFloat(inputSteps);
+        this.pressingY = new InterpolatedFloat(inputSteps);
+        this.pressingZ = new InterpolatedFloat(inputSteps);
+    }
+
+    public static String normalizeFlightProfile(String value) {
+        String normalized = value == null ? "" : value.trim().toUpperCase(Locale.ROOT);
+        return switch (normalized) {
+            case VehicleDefinition.FLIGHT_PROFILE_AIRSHIP -> VehicleDefinition.FLIGHT_PROFILE_AIRSHIP;
+            case VehicleDefinition.FLIGHT_PROFILE_ROTORCRAFT, "GYRODYNE" ->
+                    VehicleDefinition.FLIGHT_PROFILE_ROTORCRAFT;
+            case VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER, "QUADROCOPTER" ->
+                    VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER;
+            default -> VehicleDefinition.FLIGHT_PROFILE_AIRPLANE;
+        };
+    }
+
+    public String flightProfile() {
+        return flightProfile;
+    }
+
+    @Override
+    public VehicleType type() {
+        return VehicleType.AIR;
+    }
+
+    @Override
+    public void step(VehiclePhysicsInput input) {
+        lastTickFuelConsumed = 0f;
+        lastTickDistanceMoved = 0.0;
+
+        VehicleInput control = input.control() == null ? VehicleInput.idle(0) : input.control();
+        float throttle = clamp(control.throttle(), -1f, 1f);
+        float steer = clamp(control.steer(), -1f, 1f);
+        float pitchInput = clamp(control.pitch(), -1f, 1f);
+        boolean hasControl = input.hasControl();
+        boolean inWater = input.inWater();
+        boolean inLava = input.inLava();
+
+        // 1. Roll interpolation and NaN guard (AircraftEntity.tick).
+        prevRoll = roll;
+        if (onGround) {
+            roll *= 0.9f;
+        } else {
+            roll = -pressingX.getSmooth() * properties.get(VehicleStat.ROLL_FACTOR)
+                    * (1.0f - inWaterLevel);
+        }
+        if (!Double.isFinite(velocityX) || !Double.isFinite(velocityY)
+                || !Double.isFinite(velocityZ)) {
+            velocityX = 0.0;
+            velocityY = 0.0;
+            velocityZ = 0.0;
+        }
+        if (inWater) {
+            inWaterLevel = Math.min(1.0f, inWaterLevel + 0.05f);
+        } else {
+            inWaterLevel = Math.max(0.0f, inWaterLevel - 0.05f);
+        }
+
+        // 2. Engine power, rotation and fuel burn (EngineVehicle.tick).
+        boolean powered = isPowered();
+        if (!hasControl || !powered) {
+            engineTarget = 0f;
+        }
+        float acceleration = Math.max(MIN_ACCELERATION, properties.get(VehicleStat.ACCELERATION));
+        enginePower.setSteps(engineReactionSpeed() / acceleration);
+        enginePower.update(engineTarget * (inWater ? WATER_ENGINE_DERATE : 1.0f));
+        float effectivePower = powered ? enginePower.getSmooth() : 0f;
+        engineRotation.update((engineRotation.getValue() + effectivePower) % 1000.0f);
+
+        // 3. Afterburner and fuel burn (FR-02 / §4.5.2).
+        afterburnerActive = afterburner.enabled() && input.afterburnerActive() && powered
+                && effectivePower > 0f;
+        float speedMultiplier = afterburnerActive ? afterburner.speedMultiplier() : 1f;
+        float fuelMultiplier = afterburnerActive ? afterburner.fuelMultiplier() : 1f;
+        if (fuelEnabled && powered && engineTarget > 0f) {
+            float burnPerTick = engineTarget * (fuelConsumptionPerSecond / TICKS_PER_SECOND)
+                    * properties.get(VehicleStat.FUEL) * fuelMultiplier;
+            float before = fuel;
+            fuel = Math.max(0f, fuel - burnPerTick);
+            lastTickFuelConsumed = before - fuel;
+        }
+
+        // 4. Velocity, lift, glide, friction, wind (AircraftEntity + profile overrides).
+        updateVelocity(inWater, inLava, effectivePower);
+
+        // 5. Pilot controller.
+        if (hasControl) {
+            updateController(throttle, control.brake(), powered, effectivePower, speedMultiplier,
+                    input.pilotHeadYaw());
+        }
+
+        // 6. Absolute Y ceiling (D17) and integration.
+        double previousX = x;
+        double previousY = y;
+        double previousZ = z;
+        if (y > maxAltitudeY - 1.0 && velocityY > 0.0) {
+            velocityY *= Math.max(0.0, maxAltitudeY - y);
+        }
+        x += velocityX;
+        y += velocityY;
+        z += velocityZ;
+
+        if (y >= maxAltitudeY) {
+            y = maxAltitudeY;
+            if (velocityY > 0.0) {
+                velocityY = 0.0;
+            }
+            if (pitch < 0.0f) {
+                pitch *= 0.85f;
+            }
+        }
+
+        double groundY = input.groundY();
+        if (Double.isFinite(groundY) && y <= groundY) {
+            y = groundY;
+            if (velocityY < 0.0) {
+                velocityY = 0.0;
+            }
+            onGround = true;
+        } else {
+            onGround = false;
+        }
+        if (y > maxAltitudeY) {
+            y = maxAltitudeY;
+            if (velocityY > 0.0) {
+                velocityY = 0.0;
+            }
+        }
+
+        double deltaX = x - previousX;
+        double deltaY = y - previousY;
+        double deltaZ = z - previousZ;
+        lastTickDistanceMoved = Math.sqrt(deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ);
+
+        // 7. Smoothed input feedback for next tick and BBAnimationVariables.
+        if (hasControl) {
+            pressingX.update(steer);
+            pressingY.update(throttle);
+            pressingZ.update(pitchInput);
+            lastRawPitch = pitchInput;
+        } else {
+            pressingX.update(0f);
+            pressingY.update(0f);
+            pressingZ.update(0f);
+            lastRawPitch = 0f;
+        }
+        tickCount++;
+    }
+
+    private void updateVelocity(boolean inWater, boolean inLava, float effectivePower) {
+        computeForwardDirection();
+
+        // Glide bonus from altitude loss (AircraftEntity + AirplaneEntity clamp).
+        double difference = lastY - y;
+        float glideFactor = properties.get(VehicleStat.GLIDE_FACTOR);
+        if (lastYInitialized && glideFactor > 0f && difference != 0.0) {
+            double gravity = vehicleGravity(effectivePower, inWater);
+            double limit = Math.max(0.0, -gravity) * Math.abs(forwardY);
+            double rawGlide = difference * glideFactor * (1.0 - Math.abs(forwardY));
+            double glide = isAirplane() ? clamp(rawGlide, -limit, limit) : rawGlide;
+            velocityX += forwardX * glide;
+            velocityY += forwardY * glide;
+            velocityZ += forwardZ * glide;
+        }
+        lastY = y;
+        lastYInitialized = true;
+
+        // Convert power to the flight direction (profile-specific).
+        if (!isQuadcopter()) {
+            convertPower();
+        }
+
+        // Friction, gravity and wind (InventoryVehicleEntity.applyFriction + AircraftEntity).
+        applyFriction(inWater, inLava, effectivePower);
+
+        if (onGround) {
+            float groundPitch = properties.get(VehicleStat.GROUND_PITCH);
+            pitch = clamp((pitch + groundPitch) * 0.9f - groundPitch,
+                    -MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+        } else if (!inWater) {
+            float wind = (float) ((WIND_CLEAR_WEATHER + speedBlocksPerTick())
+                    * properties.get(VehicleStat.WIND));
+            float mass = Math.max(0.1f, properties.get(VehicleStat.MASS));
+            float windX = (float) (cosNoise(tickCount / 20.0 / mass) * wind);
+            float windZ = (float) (cosNoise(tickCount / 21.0 / mass) * wind);
+            pitch = clamp(pitch + windX, -MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+            yaw = wrapDegrees(yaw + windZ);
+            velocityX += windX * WIND_OFFSET_STRENGTH;
+            velocityZ += windZ * WIND_OFFSET_STRENGTH;
+        }
+    }
+
+    private void convertPower() {
+        double horizontalSpeed = isAirplane()
+                ? speedBlocksPerTick() : Math.sqrt(velocityX * velocityX + velocityZ * velocityZ);
+        if (horizontalSpeed <= 1.0E-7) {
+            return;
+        }
+        if (isAirplane()) {
+            double normalX = velocityX / horizontalSpeed;
+            double normalY = velocityY / horizontalSpeed;
+            double normalZ = velocityZ / horizontalSpeed;
+            double dragAlign = Math.abs(forwardX * normalX + forwardY * normalY
+                    + forwardZ * normalZ);
+            float liftFactor = (float) (properties.get(VehicleStat.LIFT) * liftEfficiency(1.0));
+            double liftedX = normalX + (forwardX - normalX) * liftFactor;
+            double liftedY = normalY + (forwardY - normalY) * liftFactor;
+            double liftedZ = normalZ + (forwardZ - normalZ) * liftFactor;
+            float friction = properties.get(VehicleStat.FRICTION);
+            double scale = horizontalSpeed * (dragAlign * friction + (1.0 - friction));
+            velocityX = liftedX * scale;
+            velocityY = liftedY * scale;
+            velocityZ = liftedZ * scale;
+        } else {
+            double normalX = velocityX / horizontalSpeed;
+            double normalZ = velocityZ / horizontalSpeed;
+            double dragAlign = Math.abs(forwardX * normalX + forwardZ * normalZ);
+            float liftFactor = properties.get(VehicleStat.LIFT);
+            double liftedX = normalX + (forwardX - normalX) * liftFactor;
+            double liftedZ = normalZ + (forwardZ - normalZ) * liftFactor;
+            float friction = properties.get(VehicleStat.FRICTION);
+            double scale = horizontalSpeed * (dragAlign * friction + (1.0 - friction));
+            velocityX = liftedX * scale;
+            velocityZ = liftedZ * scale;
+        }
+    }
+
+    private void applyFriction(boolean inWater, boolean inLava, float effectivePower) {
+        float decay = 1.0f - properties.get(VehicleStat.FRICTION);
+        float gravity = vehicleGravity(effectivePower, inWater);
+        if (inLava) {
+            gravity *= LAVA_GRAVITY_SCALE;
+            decay = properties.get(VehicleStat.LAVA_FRICTION);
+        } else if (inWater) {
+            gravity *= WATER_GRAVITY_SCALE;
+            decay = properties.get(VehicleStat.WATER_FRICTION);
+        } else if (onGround) {
+            decay = computeGroundDecay(gravity);
+        }
+
+        float horizontalDecay = properties.get(VehicleStat.HORIZONTAL_DECAY);
+        float verticalDecay = properties.get(VehicleStat.VERTICAL_DECAY);
+        velocityX = velocityX * decay * horizontalDecay;
+        velocityY = velocityY * decay * verticalDecay + gravity;
+        velocityZ = velocityZ * decay * horizontalDecay;
+
+        float rotationFactor = decay * properties.get(VehicleStat.ROTATION_DECAY);
+        pressingX.decay(0f, 1f - rotationFactor);
+        pressingZ.decay(0f, 1f - rotationFactor);
+    }
+
+    private void updateController(float throttleInput, boolean brake, boolean powered,
+                                  float effectivePower, float speedMultiplier, float pilotHeadYaw) {
+        if (isQuadcopter()) {
+            updateQuadcopterController(powered, effectivePower, speedMultiplier, pilotHeadYaw);
+            return;
+        }
+
+        // Common AircraftEntity controller (AIRPLANE / AIRSHIP / ROTORCRAFT).
+        yaw = wrapDegrees(yaw - properties.get(VehicleStat.YAW_SPEED) * pressingX.getSmooth());
+        if (!onGround) {
+            pitch = clamp(pitch + properties.get(VehicleStat.PITCH_SPEED) * pressingZ.getSmooth(),
+                    -MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+        }
+        pitch *= 1.0f - properties.getAdditive(VehicleStat.STABILIZER);
+
+        if (isAirplane()) {
+            updateAirplaneController(throttleInput, brake, powered, effectivePower, speedMultiplier);
+        } else if (isAirship()) {
+            updateAirshipController(powered, effectivePower, speedMultiplier);
+        } else if (isRotorcraft()) {
+            updateRotorcraftController(powered, effectivePower, speedMultiplier);
+        }
+    }
+
+    private void updateAirplaneController(float throttleInput, boolean brake, boolean powered,
+                                          float effectivePower, float speedMultiplier) {
+        float brakeStrength = Math.max(0f, -throttleInput);
+        if (brake) {
+            brakeStrength = 1f;
+        }
+        if (powered && throttleInput != 0f) {
+            engineTarget = clamp(engineTarget + 0.1f * throttleInput, 0f, 1f);
+        }
+        if (brakeStrength > 0f) {
+            float keep = 1f + brakeStrength * (properties.get(VehicleStat.BRAKE_FACTOR) - 1f);
+            velocityX *= keep;
+            velocityY *= keep;
+            velocityZ *= keep;
+        }
+
+        computeForwardDirection();
+        float engineSpeed = properties.get(VehicleStat.ENGINE_SPEED) * speedMultiplier;
+        float thrust = (float) (Math.pow(effectivePower, 2.0) * engineSpeed * ENGINE_THRUST_SCALE);
+        float maxSpeed = engineSpeed * ENGINE_SPEED_TO_MAX_SPEED;
+        if (maxSpeed > 0f) {
+            double forwardSpeed = Math.max(0.0, velocityX * forwardX + velocityY * forwardY
+                    + velocityZ * forwardZ) * TICKS_PER_SECOND;
+            thrust *= (float) clamp((1.0 - forwardSpeed / maxSpeed) / 0.25, 0.0, 1.0);
+        }
+        if (onGround) {
+            thrust *= GROUND_THRUST_SCALE;
+        }
+        if (onGround && engineTarget < 1f) {
+            thrust = properties.get(VehicleStat.PUSH_SPEED) / (1f + (float) speedBlocksPerTick() * 5f)
+                    * pressingZ.getSmooth() * (1f - effectivePower);
+        }
+        velocityX += forwardX * thrust;
+        velocityY += forwardY * thrust;
+        velocityZ += forwardZ * thrust;
+    }
+
+    private void updateAirshipController(boolean powered, float effectivePower, float speedMultiplier) {
+        if (powered) {
+            engineTarget = 1f;
+        }
+        velocityY += effectivePower * properties.get(VehicleStat.VERTICAL_SPEED)
+                * pressingY.getSmooth() * speedMultiplier;
+
+        float thrust = (float) (Math.pow(effectivePower, 5.0)
+                * properties.get(VehicleStat.ENGINE_SPEED)) * pressingZ.getSmooth() * speedMultiplier;
+        velocityX += forwardX * thrust;
+        velocityZ += forwardZ * thrust;
+    }
+
+    private void updateRotorcraftController(boolean powered, float effectivePower,
+                                             float speedMultiplier) {
+        if (powered && engineTarget < 1f) {
+            engineTarget = clamp(engineTarget + lastRawPitch * GYRODYNE_ENGINE_SPOOL_STEP
+                    - GYRODYNE_ENGINE_DECAY, 0f, 1f);
+            if (engineTarget == 1f && onGround) {
+                velocityY += GYRODYNE_LAUNCH_IMPULSE;
+            }
+        }
+
+        float liftPower = effectivePower * properties.get(VehicleStat.VERTICAL_SPEED)
+                * pressingY.getSmooth() * speedMultiplier;
+        if (liftPower != 0f) {
+            computeTopDirection();
+            velocityX += topX * liftPower;
+            velocityY += topY * liftPower;
+            velocityZ += topZ * liftPower;
+        }
+
+        float thrust = (float) (Math.pow(effectivePower, 2.0)
+                * properties.get(VehicleStat.ENGINE_SPEED)
+                * Math.sin(pitch * DEGREES_TO_RADIANS)) * speedMultiplier;
+        if (onGround && engineTarget < 1f) {
+            float pushZ = pressingZ.getSmooth();
+            thrust = properties.get(VehicleStat.PUSH_SPEED)
+                    / (1f + (float) speedBlocksPerTick() * 5f)
+                    * pushZ * (pushZ > 0f ? 1f : 0.5f) * effectivePower;
+        }
+        velocityX += forwardX * thrust;
+        velocityZ += forwardZ * thrust;
+    }
+
+    private void updateQuadcopterController(boolean powered, float effectivePower,
+                                            float speedMultiplier, float pilotHeadYaw) {
+        if (powered) {
+            engineTarget = 1f;
+        }
+        if (!onGround) {
+            pitch = clamp(pitch + properties.get(VehicleStat.PITCH_SPEED) * pressingZ.getSmooth(),
+                    -MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+        }
+        pitch *= 1.0f - properties.getAdditive(VehicleStat.STABILIZER);
+
+        float headYawDifference = wrapDegrees(pilotHeadYaw - yaw)
+                * properties.get(VehicleStat.YAW_SPEED);
+        if (Math.abs(headYawDifference) < QUADCOPTER_MAX_HEAD_YAW_ERROR) {
+            yaw = wrapDegrees(yaw + headYawDifference);
+        }
+
+        velocityY += effectivePower * properties.get(VehicleStat.VERTICAL_SPEED)
+                * pressingY.getSmooth() * speedMultiplier;
+
+        float thrust = (float) (Math.pow(effectivePower, 5.0)
+                * properties.get(VehicleStat.ENGINE_SPEED)) * speedMultiplier;
+        computeRightDirection();
+        computeForwardDirection();
+        float lateral = thrust * pressingX.getSmooth();
+        velocityX += rightX * lateral;
+        velocityZ += rightZ * lateral;
+        float forward = thrust * pressingZ.getSmooth();
+        velocityX += forwardX * forward;
+        velocityY += forwardY * forward;
+        velocityZ += forwardZ * forward;
+    }
+
+    private void computeForwardDirection() {
+        if (isAirplane()) {
+            float yawRadians = yaw * DEGREES_TO_RADIANS;
+            float pitchRadians = pitch * DEGREES_TO_RADIANS;
+            float cosPitch = (float) Math.cos(pitchRadians);
+            forwardX = -Math.sin(yawRadians) * cosPitch;
+            forwardY = -Math.sin(pitchRadians);
+            forwardZ = Math.cos(yawRadians) * cosPitch;
+        } else {
+            // Rotorcraft.getForwardDirection(): yaw-only horizontal vector.
+            float yawRadians = yaw * DEGREES_TO_RADIANS;
+            forwardX = -Math.sin(yawRadians);
+            forwardY = 0.0;
+            forwardZ = Math.cos(yawRadians);
+        }
+    }
+
+    private void computeRightDirection() {
+        if (isAirplane()) {
+            float yawRadians = yaw * DEGREES_TO_RADIANS;
+            float rollRadians = roll * DEGREES_TO_RADIANS;
+            float cosYaw = (float) Math.cos(yawRadians);
+            rightX = Math.cos(rollRadians) * cosYaw;
+            rightZ = Math.sin(yawRadians);
+        } else {
+            float yawRadians = yaw * DEGREES_TO_RADIANS;
+            rightX = Math.cos(yawRadians);
+            rightZ = Math.sin(yawRadians);
+        }
+    }
+
+    private void computeTopDirection() {
+        float yawRadians = yaw * DEGREES_TO_RADIANS;
+        float pitchRadians = pitch * DEGREES_TO_RADIANS;
+        float rollRadians = roll * DEGREES_TO_RADIANS;
+        double sinYaw = Math.sin(yawRadians);
+        double cosYaw = Math.cos(yawRadians);
+        double sinPitch = Math.sin(pitchRadians);
+        double cosPitch = Math.cos(pitchRadians);
+        double sinRoll = Math.sin(rollRadians);
+        double cosRoll = Math.cos(rollRadians);
+        topX = -cosRoll * sinYaw * sinPitch - sinRoll * cosPitch;
+        topY = -sinRoll * sinYaw * sinPitch + cosRoll * cosPitch;
+        topZ = cosYaw * sinPitch;
+    }
+
+    private float vehicleGravity(float effectivePower, boolean inWater) {
+        if (isAirplane()) {
+            computeForwardDirection();
+            double lift = liftEfficiency(1.0 - Math.abs(forwardY));
+            return (float) ((1.0 - lift) * BASE_GRAVITY);
+        }
+        if (inWater && (isAirship() || isQuadcopter())) {
+            // IA AirshipEntity/QuadrocopterEntity: positive buoyancy while touching water.
+            return WATER_BUOYANCY_GRAVITY;
+        }
+        return (1f - effectivePower) * BASE_GRAVITY;
+    }
+
+    private double liftEfficiency(double speedFactor) {
+        double speed = speedBlocksPerTick();
+        if (speed <= 1.0E-7) {
+            return 0.0;
+        }
+        double dot = forwardX * velocityX + forwardY * velocityY + forwardZ * velocityZ;
+        double forwardSpeed = Math.max(0.0, dot);
+        double alignment = clamp(dot / speed, 0.0, 1.0);
+        return Math.min(1.0, forwardSpeed * properties.get(VehicleStat.LIFT) * 10.0 * speedFactor)
+                * alignment;
+    }
+
+    private float computeGroundDecay(float gravity) {
+        float normalizedGravity = Math.max(0f, Math.min(1f, gravity / BASE_GRAVITY));
+        float upgrade = Math.min(1f, properties.get(VehicleStat.ACCELERATION) * 0.5f);
+        return (properties.get(VehicleStat.GROUND_FRICTION) * normalizedGravity
+                + (1f - normalizedGravity)) * (1f - upgrade) + upgrade;
+    }
+
+    private float engineReactionSpeed() {
+        return isAirship() ? AIRSHIP_ENGINE_REACTION_SPEED : DEFAULT_ENGINE_REACTION_SPEED;
+    }
+
+    private boolean isAirplane() {
+        return VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(flightProfile);
+    }
+
+    private boolean isAirship() {
+        return VehicleDefinition.FLIGHT_PROFILE_AIRSHIP.equals(flightProfile);
+    }
+
+    private boolean isRotorcraft() {
+        return VehicleDefinition.FLIGHT_PROFILE_ROTORCRAFT.equals(flightProfile);
+    }
+
+    private boolean isQuadcopter() {
+        return VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER.equals(flightProfile);
+    }
+
+@Override
+    public double speedBlocksPerTick() {
+        return Math.sqrt(velocityX * velocityX + velocityY * velocityY + velocityZ * velocityZ);
+    }
+
+    @Override
+    public double speedMetersPerSecond() {
+        return speedBlocksPerTick() * TICKS_PER_SECOND;
+    }
+
+    @Override
+    public VehiclePhysicsState state() {
+        return new VehiclePhysicsState(x, y, z, velocityX, velocityY, velocityZ, yaw, pitch, roll,
+                enginePower.getSmooth(), engineTarget, engineRotation.getValue(), fuel, fuelCapacity,
+                health, maxHealth, onGround, isPowered(), afterburnerActive,
+                pressingX.getSmooth(), pressingY.getSmooth(), pressingZ.getSmooth());
+    }
+
+    @Override
+    public void restore(VehiclePhysicsState saved) {
+        if (saved == null) {
+            return;
+        }
+        x = saved.x();
+        y = saved.y();
+        z = saved.z();
+        velocityX = saved.velocityX();
+        velocityY = saved.velocityY();
+        velocityZ = saved.velocityZ();
+        yaw = wrapDegrees(saved.yaw());
+        pitch = clamp(saved.pitch(), -MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+        roll = saved.roll();
+        prevRoll = roll;
+        onGround = saved.onGround();
+        fuel = clamp(saved.fuel(), 0f, fuelCapacity);
+        health = clamp(saved.health(), 0f, maxHealth);
+        engineTarget = clamp(saved.engineTarget(), 0f, 1f);
+        enginePower.reset(saved.enginePower());
+        engineRotation.reset(saved.engineRotation());
+        pressingX.reset(saved.pressingX());
+        pressingY.reset(saved.pressingY());
+        pressingZ.reset(saved.pressingZ());
+        lastY = y;
+        lastYInitialized = true;
+    }
+
+    @Override
+    public void setMaxAltitudeY(double maxAltitudeY) {
+        this.maxAltitudeY = maxAltitudeY;
+    }
+
+    @Override
+    public void setFuel(float fuel) {
+        this.fuel = clamp(fuel, 0f, fuelCapacity);
+    }
+
+    @Override
+    public void setHealth(float health) {
+        this.health = clamp(health, 0f, maxHealth);
+    }
+
+    @Override
+    public void addFuel(float amount) {
+        if (amount > 0f) {
+            fuel = Math.min(fuelCapacity, fuel + amount);
+        }
+    }
+
+    public void setPosition(double x, double y, double z) {
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        this.lastY = y;
+        this.lastYInitialized = true;
+    }
+
+    public void stop() {
+        velocityX = 0.0;
+        velocityY = 0.0;
+        velocityZ = 0.0;
+    }
+
+    @Override
+    public boolean isPowered() {
+        boolean healthOk = minDurability <= 0f ? health > 0f : health > minDurability;
+        return healthOk && (!fuelEnabled || fuel > 0f);
+    }
+
+    @Override
+    public boolean afterburnerActive() {
+        return afterburnerActive;
+    }
+
+    @Override
+    public float lastTickFuelConsumed() {
+        return lastTickFuelConsumed;
+    }
+
+    @Override
+    public double lastTickDistanceMoved() {
+        return lastTickDistanceMoved;
+    }
+
+    @Override
+    public double x() {
+        return x;
+    }
+
+    @Override
+    public double y() {
+        return y;
+    }
+
+    @Override
+    public double z() {
+        return z;
+    }
+
+    @Override
+    public double vx() {
+        return velocityX;
+    }
+
+    @Override
+    public double vy() {
+        return velocityY;
+    }
+
+    @Override
+    public double vz() {
+        return velocityZ;
+    }
+
+    @Override
+    public float yaw() {
+        return yaw;
+    }
+
+    @Override
+    public float pitch() {
+        return pitch;
+    }
+
+    @Override
+    public float roll() {
+        return roll;
+    }
+
+    @Override
+    public float enginePower() {
+        return enginePower.getSmooth();
+    }
+
+    @Override
+    public float engineTarget() {
+        return engineTarget;
+    }
+
+    @Override
+    public float engineRotation() {
+        return engineRotation.getValue();
+    }
+
+    @Override
+    public float pressingX() {
+        return pressingX.getSmooth();
+    }
+
+    @Override
+    public float pressingY() {
+        return pressingY.getSmooth();
+    }
+
+    @Override
+    public float pressingZ() {
+        return pressingZ.getSmooth();
+    }
+
+    @Override
+    public boolean onGround() {
+        return onGround;
+    }
+
+    @Override
+    public float fuel() {
+        return fuel;
+    }
+
+    @Override
+    public float maxFuel() {
+        return fuelCapacity;
+    }
+
+    @Override
+    public float health() {
+        return health;
+    }
+
+    @Override
+    public float maxHealth() {
+        return maxHealth;
+    }
+
+    @Override
+    public double maxAltitudeY() {
+        return maxAltitudeY;
+    }
+
+    @Override
+    public VehicleState snapshot() {
+        return new VehicleState(x, y, z, yaw, pitch, roll, speedMetersPerSecond(), fuel, health,
+                fuelCapacity, maxHealth, isPowered());
+    }
+
+    public double[] forwardDirection() {
+        computeForwardDirection();
+        return new double[] {forwardX, forwardY, forwardZ};
+    }
+
+    private static double cosNoise(double time) {
+        double value = 0.0;
+        for (int layer = 0; layer < 5; layer++) {
+            value += Math.cos(time);
+            time *= 1.3;
+        }
+        return value;
+    }
+
+    private static float clamp(float value, float min, float max) {
+        if (!Float.isFinite(value)) {
+            return min;
+        }
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static double clamp(double value, double min, double max) {
+        if (!Double.isFinite(value)) {
+            return min;
+        }
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static float wrapDegrees(float value) {
+        if (!Float.isFinite(value)) {
+            return 0f;
+        }
+        float wrapped = value % 360.0f;
+        if (wrapped >= 180.0f) {
+            wrapped -= 360.0f;
+        }
+        if (wrapped < -180.0f) {
+            wrapped += 360.0f;
+        }
+        return wrapped;
+    }
+}

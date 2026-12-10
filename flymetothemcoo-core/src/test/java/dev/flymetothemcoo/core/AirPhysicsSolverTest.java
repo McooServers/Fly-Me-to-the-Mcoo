@@ -1,0 +1,306 @@
+package dev.flymetothemcoo.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.flymetothemcoo.core.ia.AfterburnerConfig;
+import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
+import dev.flymetothemcoo.core.ia.FlightSimulatorConfig;
+import dev.flymetothemcoo.core.ia.ModelConfig;
+import dev.flymetothemcoo.core.ia.SeatCameraConfig;
+import dev.flymetothemcoo.core.ia.VehicleProperties;
+import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
+import dev.flymetothemcoo.core.physics.GroundPlaceholderSolver;
+import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
+import dev.flymetothemcoo.core.physics.VehiclePhysicsSolver;
+import dev.flymetothemcoo.core.physics.VehiclePhysicsSolverRegistry;
+import dev.flymetothemcoo.core.physics.VehiclePhysicsState;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class AirPhysicsSolverTest {
+    private static final float MAX_FUEL = 100f;
+    private static final float MAX_HEALTH = 100f;
+    private static final AfterburnerConfig TEST_AFTERBURNER =
+            new AfterburnerConfig(true, 1.5f, 2.0f, 0.0f);
+
+    private static final VehicleProperties TEST_PROPS = VehicleProperties.bambooHopperDefaults()
+            .withOverrides(Map.of(
+                    "acceleration", 10.0f,
+                    "pitchSpeed", 0.0f,
+                    "stabilizer", 0.0f,
+                    "verticalSpeed", 0.05f,
+                    "yawSpeed", 0.15f));
+
+    @Test
+    void officialIaBambooHopperAndBiplaneTakeOffAndLand() {
+        VehicleProperties[] variants = {
+                VehicleProperties.bambooHopperDefaults(),
+                VehicleProperties.biplaneDefaults()
+        };
+        for (VehicleProperties properties : variants) {
+            AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE,
+                    properties, 1.5f, 64.0, 64.0, 256.0, AfterburnerConfig.DISABLED);
+            for (int tick = 0; tick < 200; tick++) {
+                float pitchInput = solver.onGround() ? 0f : -0.35f;
+                step(solver, tick, 1f, 0f, pitchInput, false, 64.0, false, 0f);
+            }
+            assertFalse(solver.onGround(), "IA fixed-wing must lift off with sustained throttle");
+            assertTrue(solver.y() > 65.0, "aircraft should gain altitude");
+            assertTrue(solver.speedMetersPerSecond() > 5.0, "airspeed should be meaningful");
+            assertTrue(solver.fuel() < MAX_FUEL, "engine should consume fuel");
+
+            solver.setFuel(0f);
+            assertFalse(solver.isPowered());
+            for (int tick = 200; tick < 1600 && !solver.onGround(); tick++) {
+                step(solver, tick, 1f, 0f, 0f, false, 64.0, false, 0f);
+            }
+            assertTrue(solver.onGround(), "unpowered fixed-wing should glide down and land");
+            assertEquals(64.0, solver.y(), 0.05);
+        }
+    }
+
+    @Test
+    void fourFlightProfilesHaveDistinctControlSignatures() {
+        AirPhysicsSolver airplane = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE,
+                TEST_PROPS, 0.05f, 100.0, 64.0, 512.0, AfterburnerConfig.DISABLED);
+        AirPhysicsSolver airship = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRSHIP,
+                TEST_PROPS, 0.05f, 100.0, 64.0, 512.0, AfterburnerConfig.DISABLED);
+        AirPhysicsSolver rotor = airSolver(VehicleDefinition.FLIGHT_PROFILE_ROTORCRAFT,
+                TEST_PROPS, 0.05f, 100.0, 64.0, 512.0, AfterburnerConfig.DISABLED);
+        AirPhysicsSolver quad = airSolver(VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER,
+                TEST_PROPS, 0.05f, 100.0, 64.0, 512.0, AfterburnerConfig.DISABLED);
+
+        for (int tick = 0; tick < 160; tick++) {
+            step(airplane, tick, 0f, 0f, 0f, false, 64.0, false, 0f);
+            step(airship, tick, 1f, 0f, 0f, false, 64.0, false, 0f);
+            step(rotor, tick, 0f, 0f, 0f, false, 64.0, false, 0f);
+            step(quad, tick, 1f, 0f, 0f, false, 64.0, false, 30f);
+        }
+        assertTrue(airplane.y() < 99.0, "fixed-wing without airspeed must sink");
+        assertTrue(airship.y() > 100.5, "airship vertical thrust should climb");
+        assertTrue(rotor.y() < 100.0, "rotorcraft must spool the rotor before climbing");
+        assertTrue(quad.y() > 100.5, "quadcopter should hover/climb");
+        assertTrue(Math.abs(wrap(quad.yaw() - 30f)) < 25f, "quadcopter should follow pilot head yaw");
+
+        double rotorY = rotor.y();
+        double quadX = quad.x();
+        for (int tick = 160; tick < 320; tick++) {
+            step(rotor, tick, 1f, 0f, 1f, false, 64.0, false, 0f);
+            step(quad, tick, 1f, 1f, 0f, false, 64.0, false, 30f);
+        }
+        assertTrue(rotor.y() > rotorY + 0.5, "spooled rotorcraft should climb under collective");
+        assertTrue(quad.x() > quadX + 0.5, "quadcopter lateral input should translate sideways");
+        assertEquals(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, airplane.flightProfile());
+        assertEquals(VehicleDefinition.FLIGHT_PROFILE_AIRSHIP, airship.flightProfile());
+        assertEquals(VehicleDefinition.FLIGHT_PROFILE_ROTORCRAFT, rotor.flightProfile());
+        assertEquals(VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER, quad.flightProfile());
+    }
+
+    @Test
+    void afterburnerIncreasesSpeedAndFuelBurnButRespectsFuelGate() {
+        VehicleProperties properties = VehicleProperties.biplaneDefaults();
+        AirPhysicsSolver withAfterburner = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE,
+                properties, 0.2f, 120.0, 64.0, 1000.0, TEST_AFTERBURNER);
+        AirPhysicsSolver disabled = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE,
+                properties, 0.2f, 120.0, 64.0, 1000.0, AfterburnerConfig.DISABLED);
+        for (int tick = 0; tick < 240; tick++) {
+            step(withAfterburner, tick, 1f, 0f, -0.15f, false, 64.0, true, 0f);
+            step(disabled, tick, 1f, 0f, -0.15f, false, 64.0, true, 0f);
+        }
+        assertTrue(withAfterburner.afterburnerActive());
+        assertFalse(disabled.afterburnerActive());
+        assertTrue(withAfterburner.speedBlocksPerTick() > disabled.speedBlocksPerTick(),
+                "afterburner must raise effective propulsion/top speed");
+        assertTrue(withAfterburner.fuel() < disabled.fuel(), "afterburner must burn more fuel");
+        assertTrue(withAfterburner.lastTickFuelConsumed()
+                        > disabled.lastTickFuelConsumed() * 1.5f,
+                "fuel multiplier must reach per-tick accounting");
+
+        withAfterburner.setFuel(0f);
+        step(withAfterburner, 999, 1f, 0f, -0.15f, false, 64.0, true, 0f);
+        assertFalse(withAfterburner.afterburnerActive(), "no fuel must disable afterburner");
+        assertEquals(0f, withAfterburner.lastTickFuelConsumed(), 0.0001f);
+        assertEquals(0f, withAfterburner.fuel(), 0.0001f);
+    }
+
+    @Test
+    void absoluteAltitudeCeilingHoldsForEveryProfileIncludingAfterburner() {
+        double ceiling = 80.0;
+        for (String profile : VehicleDefinition.AIR_FLIGHT_PROFILES) {
+            AirPhysicsSolver solver = airSolver(profile, TEST_PROPS, 0.05f, 79.0, 64.0,
+                    ceiling, TEST_AFTERBURNER);
+            for (int tick = 0; tick < 500; tick++) {
+                float throttle;
+                float steer;
+                float pitch;
+                if (VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(profile)) {
+                    throttle = 1f;
+                    steer = 0f;
+                    pitch = -0.5f;
+                } else if (VehicleDefinition.FLIGHT_PROFILE_ROTORCRAFT.equals(profile)) {
+                    throttle = tick < 140 ? 0f : 1f;
+                    steer = 0f;
+                    pitch = tick < 140 ? 1f : 0f;
+                } else {
+                    throttle = 1f;
+                    steer = 0f;
+                    pitch = 0f;
+                }
+                step(solver, tick, throttle, steer, pitch, false, 64.0, true, 0f);
+                assertTrue(solver.y() <= ceiling + 1.0E-6,
+                        profile + " exceeded max_y at tick " + tick + ": " + solver.y());
+            }
+        }
+    }
+
+    @Test
+    void waterAndLavaFrictionAreAppliedInIaOrder() {
+        VehicleProperties properties = VehicleProperties.biplaneDefaults();
+        AirPhysicsSolver air = airSolverWithHorizontalVelocity(properties);
+        AirPhysicsSolver water = airSolverWithHorizontalVelocity(properties);
+        AirPhysicsSolver lava = airSolverWithHorizontalVelocity(properties);
+        step(air, 0, 0f, 0f, 0f, false, 64.0, false, false, false);
+        step(water, 0, 0f, 0f, 0f, false, 64.0, false, true, false);
+        step(lava, 0, 0f, 0f, 0f, false, 64.0, false, false, true);
+        double airSpeed = Math.abs(air.vx());
+        double waterSpeed = Math.abs(water.vx());
+        double lavaSpeed = Math.abs(lava.vx());
+        assertTrue(lavaSpeed < waterSpeed, "lavaFriction must decelerate faster than water");
+        assertTrue(waterSpeed < airSpeed, "waterFriction must decelerate faster than air");
+    }
+
+    @Test
+    void groundPlaceholderStaysGroundedSlidesAndRespectsCaps() {
+        GroundPlaceholderSolver solver = new GroundPlaceholderSolver(
+                VehicleProperties.bambooHopperDefaults(), MAX_FUEL, 1.5f, true, MAX_HEALTH, 1f,
+                70.0, 0.0, 80.0, 0.0, 0f, 0f, MAX_FUEL, MAX_HEALTH,
+                AfterburnerConfig.DISABLED);
+        for (int tick = 0; tick < 10; tick++) {
+            solver.step(new VehiclePhysicsInput(VehicleInput.idle(tick), false, false, false,
+                    64.0, false, 0f));
+        }
+        assertEquals(64.0, solver.y(), 1.0E-9);
+        assertTrue(solver.onGround());
+        assertEquals(0.0, solver.speedBlocksPerTick(), 1.0E-9);
+        assertEquals(MAX_FUEL, solver.fuel(), 1.0E-6);
+
+        float startFuel = solver.fuel();
+        for (int tick = 10; tick < 70; tick++) {
+            step(solver, tick, 1f, 1f, 0f, false, 64.0, false, 0f);
+        }
+        assertTrue(solver.speedBlocksPerTick() > 0.01, "throttle should push the ground placeholder");
+        assertTrue(Math.abs(solver.yaw()) > 1.0, "steering should turn the ground placeholder");
+        assertTrue(solver.fuel() < startFuel, "powered ground movement should consume fuel");
+        assertTrue(solver.lastTickDistanceMoved() >= 0.0);
+
+        for (int tick = 70; tick < 300; tick++) {
+            step(solver, tick, 0f, 0f, 0f, true, 64.0, false, 0f);
+        }
+        assertTrue(solver.speedBlocksPerTick() < 0.01, "ground friction/brake should stop the slide");
+
+        GroundPlaceholderSolver capped = new GroundPlaceholderSolver(
+                VehicleProperties.bambooHopperDefaults(), MAX_FUEL, 1.5f, true, MAX_HEALTH, 1f,
+                60.0, 0.0, 80.0, 0.0, 0f, 0f, MAX_FUEL, MAX_HEALTH,
+                AfterburnerConfig.DISABLED);
+        capped.step(new VehiclePhysicsInput(VehicleInput.idle(0), false, false, false, 64.0,
+                false, 0f));
+        assertTrue(capped.y() <= 60.0, "GROUND must still obey the absolute Y ceiling");
+    }
+
+    @Test
+    void registrySelectsSolverByTypeAndProfileWithoutIdBranches() {
+        VehiclePhysicsSolverRegistry registry = VehiclePhysicsSolverRegistry.defaults();
+        VehicleInstance instance = VehicleInstance.create("test:whatever", UUID.randomUUID(),
+                MAX_HEALTH, MAX_FUEL, "minecraft:overworld", 0.0, 64.0, 0.0);
+
+        VehicleDefinition airship = definition("test:one", VehicleType.AIR,
+                VehicleDefinition.FLIGHT_PROFILE_AIRSHIP);
+        VehicleDefinition quad = definition("test:two", VehicleType.AIR,
+                VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER);
+        VehicleDefinition ground = definition("test:three", VehicleType.GROUND,
+                VehicleDefinition.FLIGHT_PROFILE_GROUND_BASIC);
+
+        VehiclePhysicsSolver airshipSolver = registry.create(airship, instance);
+        VehiclePhysicsSolver quadSolver = registry.create(quad, instance);
+        VehiclePhysicsSolver groundSolver = registry.create(ground, instance);
+        assertInstanceOf(AirPhysicsSolver.class, airshipSolver);
+        assertInstanceOf(AirPhysicsSolver.class, quadSolver);
+        assertInstanceOf(GroundPlaceholderSolver.class, groundSolver);
+        assertEquals(VehicleDefinition.FLIGHT_PROFILE_AIRSHIP,
+                ((AirPhysicsSolver) airshipSolver).flightProfile());
+        assertEquals(VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER,
+                ((AirPhysicsSolver) quadSolver).flightProfile());
+        assertEquals(VehicleType.AIR, airshipSolver.type());
+        assertEquals(VehicleType.GROUND, groundSolver.type());
+        assertNotEquals(airship.id(), quad.id());
+    }
+
+    private static AirPhysicsSolver airSolver(String profile, VehicleProperties properties,
+                                              float fuelConsumption, double startY, double groundY,
+                                              double maxY, AfterburnerConfig afterburner) {
+        return new AirPhysicsSolver(properties, profile, MAX_FUEL, fuelConsumption, true,
+                MAX_HEALTH, 1f, maxY, 0.0, startY, 0.0, 0f, 0f, MAX_FUEL, MAX_HEALTH,
+                afterburner);
+    }
+
+    private static AirPhysicsSolver airSolverWithHorizontalVelocity(VehicleProperties properties) {
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, properties,
+                1.5f, 100.0, 64.0, 512.0, AfterburnerConfig.DISABLED);
+        VehiclePhysicsState base = solver.state();
+        solver.restore(new VehiclePhysicsState(base.x(), base.y(), base.z(), 1.0, 0.0, 0.0,
+                base.yaw(), base.pitch(), base.roll(), base.enginePower(), base.engineTarget(),
+                base.engineRotation(), base.fuel(), base.maxFuel(), base.health(), base.maxHealth(),
+                false, base.powered(), base.afterburnerActive(), base.pressingX(),
+                base.pressingY(), base.pressingZ()));
+        return solver;
+    }
+
+    private static void step(VehiclePhysicsSolver solver, int tick, float throttle, float steer,
+                             float pitch, boolean brake, double groundY, boolean afterburner,
+                             float pilotHeadYaw) {
+        step(solver, tick, throttle, steer, pitch, brake, groundY, afterburner, false, false,
+                pilotHeadYaw);
+    }
+
+    private static void step(VehiclePhysicsSolver solver, int tick, float throttle, float steer,
+                             float pitch, boolean brake, double groundY, boolean afterburner,
+                             boolean inWater, boolean inLava) {
+        step(solver, tick, throttle, steer, pitch, brake, groundY, afterburner, inWater, inLava, 0f);
+    }
+
+    private static void step(VehiclePhysicsSolver solver, int tick, float throttle, float steer,
+                             float pitch, boolean brake, double groundY, boolean afterburner,
+                             boolean inWater, boolean inLava, float pilotHeadYaw) {
+        solver.step(new VehiclePhysicsInput(new VehicleInput(tick, throttle, steer, pitch, brake),
+                true, inWater, inLava, groundY, afterburner, pilotHeadYaw));
+    }
+
+    private static VehicleDefinition definition(String id, VehicleType type, String profile) {
+        return new VehicleDefinition(id, type, id, "model.bbmodel", "texture.png",
+                VehicleProperties.bambooHopperDefaults(), true, MAX_FUEL, 1.5f, 0,
+                List.of(), List.of(), MAX_HEALTH, 1f, 256.0, 1, 10,
+                type == VehicleType.AIR ? "minecraft:happy_ghast" : "minecart", true, "red",
+                BoundingBoxDescriptor.UnifiedHitbox.of(1.5f, 1.0f), List.of(),
+                SeatCameraConfig.airDefault(), "author", "GPL-3.0-only",
+                List.of("vanilla_furnace_fuel"), "testpack", "test", Map.of(), profile,
+                TEST_AFTERBURNER, FlightSimulatorConfig.AIR_DEFAULT,
+                ModelConfig.legacy("model.bbmodel", "texture.png"), List.of(), Map.of(), MAX_HEALTH);
+    }
+
+    private static float wrap(float degrees) {
+        float wrapped = degrees % 360.0f;
+        if (wrapped >= 180.0f) {
+            wrapped -= 360.0f;
+        }
+        if (wrapped < -180.0f) {
+            wrapped += 360.0f;
+        }
+        return wrapped;
+    }
+}

@@ -111,6 +111,10 @@ public final class ClientProxyStateRegistry {
         state.vy = payload.vy();
         state.vz = payload.vz();
         state.onGround = payload.onGround();
+        state.afterburner = payload.afterburner();
+        state.lowFuelAlert = payload.lowFuelAlert();
+        state.lowHealthAlert = payload.lowHealthAlert();
+        state.flightSimulator = payload.flightSimulator();
         state.hasTelemetry = true;
         if (!state.attitudeInitialized) {
             state.prevYaw = payload.yaw();
@@ -214,6 +218,10 @@ public final class ClientProxyStateRegistry {
         public float vy;
         public float vz;
         public boolean onGround = true;
+        public boolean afterburner;
+        public boolean lowFuelAlert;
+        public boolean lowHealthAlert;
+        public boolean flightSimulator;
 
         public final InterpolatedFloat engineRotation = new InterpolatedFloat(5.0f);
         public final InterpolatedFloat pressingInterpolatedX = new InterpolatedFloat(6.0f);

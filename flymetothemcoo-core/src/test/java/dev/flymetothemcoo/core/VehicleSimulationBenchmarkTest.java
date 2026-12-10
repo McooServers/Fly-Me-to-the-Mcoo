@@ -3,9 +3,13 @@ package dev.flymetothemcoo.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.flymetothemcoo.core.ia.AfterburnerConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
-import dev.flymetothemcoo.core.ia.VehicleSimulation;
 import dev.flymetothemcoo.core.perf.LatencyStats;
+import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
+import dev.flymetothemcoo.core.physics.GroundPlaceholderSolver;
+import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
+import dev.flymetothemcoo.core.physics.VehiclePhysicsSolver;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -23,7 +27,7 @@ class VehicleSimulationBenchmarkTest {
 
     @Test
     void hundredActiveSimulationsStayUnderGenerousCeiling() {
-        List<VehicleSimulation> simulations = new ArrayList<>(INSTANCES);
+        List<VehiclePhysicsSolver> simulations = new ArrayList<>(INSTANCES);
         double[] groundHeights = new double[INSTANCES];
         for (int i = 0; i < INSTANCES; i++) {
             boolean air = i < INSTANCES / 2;
@@ -33,9 +37,16 @@ class VehicleSimulationBenchmarkTest {
             float capacity = air ? 100.0f : 120.0f;
             double groundY = 64.0;
             double startY = air ? 76.0 : groundY;
-            simulations.add(new VehicleSimulation(properties, capacity, air ? 1.5f : 2.0f, true,
-                    capacity, 1.0f, 256.0, i * 4.0, startY, 0.0,
-                    0.0f, 0.0f, capacity, capacity));
+            if (air) {
+                simulations.add(new AirPhysicsSolver(properties,
+                        VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, capacity, 1.5f, true,
+                        capacity, 1.0f, 256.0, i * 4.0, startY, 0.0, 0.0f, 0.0f,
+                        capacity, capacity, AfterburnerConfig.DISABLED));
+            } else {
+                simulations.add(new GroundPlaceholderSolver(properties, capacity, 0f, true,
+                        capacity, 1.0f, 256.0, i * 4.0, startY, 0.0, 0.0f, 0.0f,
+                        capacity, capacity, AfterburnerConfig.DISABLED));
+            }
             groundHeights[i] = groundY;
         }
 
@@ -47,8 +58,9 @@ class VehicleSimulationBenchmarkTest {
                 float throttle = 0.85f + 0.10f * (float) Math.sin(tick * 0.11 + i * 0.7);
                 float steer = 0.35f + 0.15f * (float) Math.sin(tick * 0.05 + i * 1.3);
                 float pitch = -0.12f + 0.20f * (float) Math.sin(tick * 0.033 + i * 0.9);
-                simulations.get(i).step(new VehicleInput(tick, throttle, steer, pitch, false),
-                        true, false, groundHeights[i]);
+                simulations.get(i).step(new VehiclePhysicsInput(
+                        new VehicleInput(tick, throttle, steer, pitch, false), true, false, false,
+                        groundHeights[i], false, 0f));
             }
             long elapsed = System.nanoTime() - start;
             if (tick >= WARMUP_TICKS) {
@@ -57,7 +69,7 @@ class VehicleSimulationBenchmarkTest {
         }
 
         LatencyStats.Snapshot stats = LatencyStats.ofNanos(samples);
-        System.out.println("[t5-core-bench] " + stats.format("VehicleSimulation x100"));
+        System.out.println("[t5-core-bench] " + stats.format("VehiclePhysicsSolver x100"));
         System.out.println("[t5-core-bench] per-instance avg="
                 + String.format(Locale.ROOT, "%.4f", stats.avgMs() / INSTANCES) + " ms/tick");
         assertTrue(stats.avgMs() < 5.0,

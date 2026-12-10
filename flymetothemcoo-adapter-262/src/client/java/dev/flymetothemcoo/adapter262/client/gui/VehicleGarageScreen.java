@@ -12,6 +12,8 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.MatView;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.StatsView;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ToggleView;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.hiore.adapter262.HiOreHost;
 import dev.hiore.api.SceneSize;
@@ -55,7 +57,9 @@ public final class VehicleGarageScreen extends Screen {
                                 new MatView("minecraft:iron_ingot", 8, 3)), false));
         List<InstView> instances = List.of(
                 new InstView(java.util.UUID.randomUUID().toString(), "flymetothemcoo:bamboo_hopper",
-                        "Bamboo Hopper", 80f, 100f, 40f, 100f, "ACTIVE"));
+                        "Bamboo Hopper", 80f, 100f, 40f, 100f, "ACTIVE",
+                        new ToggleView(false, false, true, true),
+                        new StatsView(0.0, 0.0, 0L, 0, 0, 0), 0L));
         int tab = DevHooks.intValue("flymetothemcoo.garage.demo.tab", 0);
         return new VehicleGarageScreen(
                 new GuiStatePayload(0, 12, "演示数据（本地）", defs, instances), tab);

@@ -8,6 +8,7 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ServerHelloAckPayload;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.core.VehicleToggle;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -61,12 +62,31 @@ public final class ClientGuiState {
     }
 
     public static void send(int action, String defId, String instanceId, String itemId) {
+        send(action, defId, instanceId, itemId, "", false);
+    }
+
+    public static void setToggle(String instanceId, VehicleToggle toggle, boolean value) {
+        if (toggle == null || instanceId == null || instanceId.isBlank()) {
+            return;
+        }
+        send(VehicleProtocol.ACTION_SET_TOGGLE, "", instanceId, "", toggle.name(), value);
+    }
+
+    public static void setFavorite(String defId, boolean value) {
+        if (defId == null || defId.isBlank()) {
+            return;
+        }
+        send(VehicleProtocol.ACTION_SET_FAVORITE, defId, "", "", "", value);
+    }
+
+    private static void send(int action, String defId, String instanceId, String itemId,
+                             String toggle, boolean value) {
         if (!ClientHandshake.isOperational() || !ClientPlayNetworking.canSend(GuiRequestPayload.TYPE)) {
             return;
         }
         ClientPlayNetworking.send(new GuiRequestPayload(counter++, action,
                 defId == null ? "" : defId, instanceId == null ? "" : instanceId,
-                itemId == null ? "" : itemId));
+                itemId == null ? "" : itemId, toggle == null ? "" : toggle, value));
     }
 
     private static void onState(Minecraft client, GuiStatePayload payload) {

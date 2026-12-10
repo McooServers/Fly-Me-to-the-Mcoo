@@ -5,6 +5,8 @@ import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.InstanceState;
 import dev.flymetothemcoo.core.PlayerProfile;
 import dev.flymetothemcoo.core.VehicleInstance;
+import dev.flymetothemcoo.core.VehicleInstanceStats;
+import dev.flymetothemcoo.core.VehicleInstanceToggles;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -19,8 +21,11 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class VehicleStore extends SavedData {
+    private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/store");
     public static final Codec<VehicleStore> CODEC =
             CompoundTag.CODEC.xmap(VehicleStore::new, VehicleStore::toTag);
     public static final SavedDataType<VehicleStore> TYPE = new SavedDataType<>(
@@ -132,6 +137,10 @@ public final class VehicleStore extends SavedData {
             CompoundTag tag = instanceList.getCompoundOrEmpty(i);
             VehicleInstance instance = instanceFromTag(tag);
             if (instance != null) {
+                if (instance.state() == InstanceState.DESTROYED) {
+                    LOGGER.info("event=store.migrate_destroyed instance={}", instance.instanceId());
+                    continue;
+                }
                 instances.put(instance.instanceId(), instance);
             }
         }
@@ -158,11 +167,47 @@ public final class VehicleStore extends SavedData {
         tag.putFloat("yaw", instance.yaw());
         tag.putFloat("pitch", instance.pitch());
         tag.putString("state", instance.state().name());
+        tag.putLong("lastUsedAt", instance.lastUsedAt());
+
+        CompoundTag toggles = new CompoundTag();
+        toggles.putBoolean("afterburner", instance.toggles().afterburner());
+        toggles.putBoolean("flightSimulator", instance.toggles().flightSimulator());
+        toggles.putBoolean("lowFuelAlert", instance.toggles().lowFuelAlert());
+        toggles.putBoolean("lowHealthAlert", instance.toggles().lowHealthAlert());
+        tag.put("toggles", toggles);
+
+        CompoundTag stats = new CompoundTag();
+        stats.putDouble("distanceTraveled", instance.stats().distanceTraveled());
+        stats.putDouble("fuelConsumed", instance.stats().fuelConsumed());
+        stats.putLong("repairMaterialsUsed", instance.stats().repairMaterialsUsed());
+        stats.putInt("refuelCount", instance.stats().refuelCount());
+        stats.putInt("summonCount", instance.stats().summonCount());
+        stats.putInt("repairCount", instance.stats().repairCount());
+        tag.put("stats", stats);
         return tag;
     }
 
     private static VehicleInstance instanceFromTag(CompoundTag tag) {
         try {
+            VehicleInstanceToggles toggles = VehicleInstanceToggles.legacyDefaults();
+            CompoundTag togglesTag = tag.getCompound("toggles").orElse(null);
+            if (togglesTag != null) {
+                toggles.setAfterburner(togglesTag.getBooleanOr("afterburner", false));
+                toggles.setFlightSimulator(togglesTag.getBooleanOr("flightSimulator", false));
+                toggles.setLowFuelAlert(togglesTag.getBooleanOr("lowFuelAlert", false));
+                toggles.setLowHealthAlert(togglesTag.getBooleanOr("lowHealthAlert", false));
+            }
+            VehicleInstanceStats stats = new VehicleInstanceStats();
+            CompoundTag statsTag = tag.getCompound("stats").orElse(null);
+            if (statsTag != null) {
+                stats = new VehicleInstanceStats(
+                        statsTag.getDoubleOr("distanceTraveled", 0.0),
+                        statsTag.getDoubleOr("fuelConsumed", 0.0),
+                        statsTag.getLongOr("repairMaterialsUsed", 0L),
+                        statsTag.getIntOr("refuelCount", 0),
+                        statsTag.getIntOr("summonCount", 0),
+                        statsTag.getIntOr("repairCount", 0));
+            }
             return new VehicleInstance(
                     UUID.fromString(tag.getStringOr("id", "")),
                     tag.getStringOr("def", ""),
@@ -175,7 +220,10 @@ public final class VehicleStore extends SavedData {
                     tag.getDoubleOr("z", 0.0),
                     tag.getFloatOr("yaw", 0f),
                     tag.getFloatOr("pitch", 0f),
-                    parseState(tag.getStringOr("state", "STORED")));
+                    parseState(tag.getStringOr("state", "STORED")),
+                    toggles,
+                    stats,
+                    Math.max(0L, tag.getLongOr("lastUsedAt", 0L)));
         } catch (IllegalArgumentException exception) {
             return null;
         }

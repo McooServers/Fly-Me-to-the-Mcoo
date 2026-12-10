@@ -12,8 +12,10 @@ import dev.flymetothemcoo.core.VehicleState;
 import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
-import dev.flymetothemcoo.core.ia.VehicleSimulation;
 import dev.flymetothemcoo.core.ia.VehicleStat;
+import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
+import dev.flymetothemcoo.core.physics.VehiclePhysicsSolver;
+import dev.flymetothemcoo.core.physics.VehiclePhysicsSolverRegistry;
 import java.util.Collection;
 import java.util.UUID;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
@@ -27,6 +29,8 @@ import net.minecraft.world.level.levelgen.Heightmap;
 public final class VehicleRuntime {
     private static final int HUD_INTERVAL = 2;
     private static final int INPUT_TIMEOUT_TICKS = 4;
+    private static final int PERSIST_INTERVAL_TICKS = 20;
+    private static final float ALERT_RATIO = 0.2f;
     private static boolean profiling;
     private static long profileTicks;
     private static long profilePhysicsNanos;
@@ -37,11 +41,12 @@ public final class VehicleRuntime {
     private final VehicleInstance instance;
     private final VehicleDefinition definition;
     private final UUID owner;
-    private final VehicleSimulation simulation;
+    private final VehiclePhysicsSolver solver;
     private VehicleInput lastInput = VehicleInput.idle(0);
     private int lastSeq;
     private int ticksSinceInput = INPUT_TIMEOUT_TICKS + 1;
     private int telemetryTicker;
+    private int persistTicker;
     private VehicleInput debugInput;
     private int debugTicks;
     private boolean dirty;
@@ -51,21 +56,8 @@ public final class VehicleRuntime {
         this.instance = instance;
         this.definition = definition;
         this.owner = instance.owner();
-        this.simulation = new VehicleSimulation(
-                definition.iaProperties(),
-                definition.fuelCapacity(),
-                definition.fuelConsumption(),
-                definition.fuelEnabled(),
-                definition.maxHealth(),
-                definition.minDurability(),
-                definition.maxAltitudeY(),
-                instance.x(),
-                instance.y(),
-                instance.z(),
-                instance.yaw(),
-                instance.pitch(),
-                instance.fuel(),
-                instance.health());
+        instance.applyToggleCapabilities(definition);
+        this.solver = VehiclePhysicsSolverRegistry.defaults().create(definition, instance);
     }
 
     public UUID owner() {
@@ -92,6 +84,10 @@ public final class VehicleRuntime {
         dirty = false;
     }
 
+    public void markDirty() {
+        dirty = true;
+    }
+
     void applyInput(VehicleInput input) {
         VehicleInput clamped = input.clamped();
         if (clamped.seq() <= lastSeq) {
@@ -108,46 +104,48 @@ public final class VehicleRuntime {
     }
 
     void addFuel(float amount) {
-        simulation.addFuel(amount);
+        solver.addFuel(amount);
         syncInstance();
         dirty = true;
     }
 
     void setFuel(float amount) {
-        simulation.setFuel(amount);
+        solver.setFuel(amount);
         syncInstance();
         dirty = true;
     }
 
     void setHealth(float amount) {
-        simulation.setHealth(amount);
+        solver.setHealth(amount);
         syncInstance();
         dirty = true;
     }
 
     void setMaxAltitudeY(double maxAltitudeY) {
-        simulation.setMaxAltitudeY(maxAltitudeY);
+        solver.setMaxAltitudeY(maxAltitudeY);
     }
 
     float enginePower() {
-        return simulation.enginePower();
+        return solver.enginePower();
     }
 
     boolean onGround() {
-        return simulation.onGround();
+        return solver.onGround();
     }
 
     double maxAltitudeY() {
-        return simulation.maxAltitudeY();
+        return solver.maxAltitudeY();
     }
 
     VehicleState snapshot() {
-        return simulation.snapshot();
+        return solver.snapshot();
     }
 
     ProxyConfigPayload buildConfigPayload() {
         BoundingBoxDescriptor.UnifiedHitbox hitbox = definition.hitbox();
         SeatCameraConfig cam = definition.seatCamera();
+        boolean flightSimulatorSupported = !definition.isGround()
+                && definition.flightSimulator().supported();
         return new ProxyConfigPayload(
                 proxy.getId(),
                 definition.id(),
@@ -163,24 +161,31 @@ public final class VehicleRuntime {
                 cam.thirdPersonDistance(),
                 definition.iaProperties().get(VehicleStat.YAW_SPEED),
                 definition.iaProperties().get(VehicleStat.PITCH_SPEED),
-                definition.type() == VehicleType.AIR);
+                definition.type() == VehicleType.AIR,
+                instance.instanceId().toString(),
+                flightSimulatorSupported,
+                instance.toggles().flightSimulator() && flightSimulatorSupported);
     }
 
     ProxyTelemetryPayload buildTelemetryPayload() {
         return new ProxyTelemetryPayload(
                 proxy.getId(),
-                simulation.yaw(),
-                simulation.pitch(),
-                simulation.roll(),
-                simulation.enginePower(),
-                simulation.engineTarget(),
-                simulation.pressingX(),
-                simulation.pressingY(),
-                simulation.pressingZ(),
-                (float) simulation.vx(),
-                (float) simulation.vy(),
-                (float) simulation.vz(),
-                simulation.onGround());
+                solver.yaw(),
+                solver.pitch(),
+                solver.roll(),
+                solver.enginePower(),
+                solver.engineTarget(),
+                solver.pressingX(),
+                solver.pressingY(),
+                solver.pressingZ(),
+                (float) solver.vx(),
+                (float) solver.vy(),
+                (float) solver.vz(),
+                solver.onGround(),
+                solver.afterburnerActive(),
+                lowFuelAlert(),
+                lowHealthAlert(),
+                flightSimulatorActive());
     }
 
     boolean isRemoved() {
@@ -213,11 +218,23 @@ public final class VehicleRuntime {
 
         ticksSinceInput++;
         double groundY = sampleTerrainHeight(level);
-        simulation.step(input, hasControl, proxy.isInWater(), groundY);
+        VehiclePhysicsInput physicsInput = new VehiclePhysicsInput(
+                input,
+                hasControl,
+                proxy.isInWater(),
+                proxy.isInLava(),
+                groundY,
+                instance.toggles().afterburner(),
+                pilot != null ? pilot.getYHeadRot() : solver.yaw());
+        solver.step(physicsInput);
         long entityStart = profiled ? System.nanoTime() : 0L;
         applyToEntity();
         syncInstance();
-        dirty = true;
+        accumulateStats(pilot);
+        if (++persistTicker >= PERSIST_INTERVAL_TICKS) {
+            persistTicker = 0;
+            dirty = true;
+        }
         long telemetryStart = profiled ? System.nanoTime() : 0L;
         tickTelemetryAndHud(pilot);
         if (profiled) {
@@ -257,16 +274,30 @@ public final class VehicleRuntime {
                 profileTicks, physics, entity, telemetry, physics + entity + telemetry);
     }
 
+    private void accumulateStats(ServerPlayer pilot) {
+        float fuelConsumed = solver.lastTickFuelConsumed();
+        if (fuelConsumed > 0f) {
+            instance.stats().addFuelConsumed(fuelConsumed);
+        }
+        if (pilot != null) {
+            instance.setLastUsedAt(System.currentTimeMillis());
+            double distance = solver.lastTickDistanceMoved();
+            if (distance > 0.0) {
+                instance.stats().addDistance(distance);
+            }
+        }
+    }
+
     private void syncInstance() {
-        instance.setPosition(simulation.x(), simulation.y(), simulation.z());
-        instance.setRotation(simulation.yaw(), simulation.pitch());
-        instance.setFuel(simulation.fuel());
-        instance.setHealth(simulation.health());
+        instance.setPosition(solver.x(), solver.y(), solver.z());
+        instance.setRotation(solver.yaw(), solver.pitch());
+        instance.setFuel(solver.fuel());
+        instance.setHealth(solver.health());
     }
 
     private double sampleTerrainHeight(ServerLevel level) {
-        int blockX = Mth.floor(simulation.x());
-        int blockZ = Mth.floor(simulation.z());
+        int blockX = Mth.floor(solver.x());
+        int blockZ = Mth.floor(solver.z());
         if (!level.hasChunk(blockX >> 4, blockZ >> 4)) {
             return level.getMinY();
         }
@@ -274,13 +305,13 @@ public final class VehicleRuntime {
     }
 
     private void applyToEntity() {
-        proxy.setPos(simulation.x(), simulation.y(), simulation.z());
+        proxy.setPos(solver.x(), solver.y(), solver.z());
         EntityProxyAccess access = (EntityProxyAccess) proxy;
-        access.flyme$setRot(simulation.yaw(), simulation.pitch());
-        access.flyme$setFlightAttitude(simulation.yaw(), simulation.pitch(), simulation.roll());
-        proxy.setYHeadRot(simulation.yaw());
-        proxy.setDeltaMovement(simulation.vx(), simulation.vy(), simulation.vz());
-        proxy.setOnGround(simulation.onGround());
+        access.flyme$setRot(solver.yaw(), solver.pitch());
+        access.flyme$setFlightAttitude(solver.yaw(), solver.pitch(), solver.roll());
+        proxy.setYHeadRot(solver.yaw());
+        proxy.setDeltaMovement(solver.vx(), solver.vy(), solver.vz());
+        proxy.setOnGround(solver.onGround());
     }
 
     private void tickTelemetryAndHud(ServerPlayer pilot) {
@@ -288,10 +319,11 @@ public final class VehicleRuntime {
             return;
         }
         if (pilot != null && ServerPlayNetworking.canSend(pilot, HudPayload.TYPE)) {
-            VehicleState state = simulation.snapshot();
+            VehicleState state = solver.snapshot();
             ServerPlayNetworking.send(pilot, new HudPayload(
                     (float) state.speed(), state.fuel(), state.maxFuel(), state.health(),
-                    state.maxHealth(), state.powered()));
+                    state.maxHealth(), state.powered(), solver.afterburnerActive(),
+                    lowFuelAlert(), lowHealthAlert(), flightSimulatorActive()));
         }
 
         Collection<ServerPlayer> tracking = PlayerLookup.tracking(proxy);
@@ -308,5 +340,27 @@ public final class VehicleRuntime {
                 && ServerPlayNetworking.canSend(pilot, ProxyTelemetryPayload.TYPE)) {
             ServerPlayNetworking.send(pilot, telemetry);
         }
+    }
+
+    private boolean lowFuelAlert() {
+        if (!instance.toggles().lowFuelAlert() || !definition.fuelEnabled()) {
+            return false;
+        }
+        float maxFuel = solver.maxFuel();
+        return maxFuel > 0f && solver.fuel() / maxFuel <= ALERT_RATIO;
+    }
+
+    private boolean lowHealthAlert() {
+        if (!instance.toggles().lowHealthAlert()) {
+            return false;
+        }
+        float maxHealth = solver.maxHealth();
+        return maxHealth > 0f && solver.health() / maxHealth <= ALERT_RATIO;
+    }
+
+    private boolean flightSimulatorActive() {
+        return instance.toggles().flightSimulator()
+                && !definition.isGround()
+                && definition.flightSimulator().supported();
     }
 }

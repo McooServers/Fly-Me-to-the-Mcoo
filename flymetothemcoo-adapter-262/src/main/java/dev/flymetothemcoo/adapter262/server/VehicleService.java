@@ -12,6 +12,8 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestFileRef;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.MatView;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.StatsView;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ToggleView;
 import dev.flymetothemcoo.adapter262.store.VehicleStore;
 import dev.flymetothemcoo.adapter262.store.VehicleStoreManager;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
@@ -20,6 +22,7 @@ import dev.flymetothemcoo.core.MaterialRequirement;
 import dev.flymetothemcoo.core.PlayerProfile;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleInstance;
+import dev.flymetothemcoo.core.VehicleToggle;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
 import dev.flymetothemcoo.core.pack.GlobalAssetIndex;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
@@ -89,8 +92,8 @@ public final class VehicleService {
             case VehicleProtocol.ACTION_CRAFT -> craft(player, request.defId());
             case VehicleProtocol.ACTION_REPAIR -> repair(player, request.instanceId());
             case VehicleProtocol.ACTION_SUMMON -> summon(player, request.instanceId());
-            case VehicleProtocol.ACTION_SET_TOGGLE -> "Not available yet";
-            case VehicleProtocol.ACTION_SET_FAVORITE -> "Not available yet";
+            case VehicleProtocol.ACTION_SET_TOGGLE -> setToggle(player, request);
+            case VehicleProtocol.ACTION_SET_FAVORITE -> setFavorite(player, request);
             case VehicleProtocol.ACTION_STORE -> store(player, request.instanceId());
             case VehicleProtocol.ACTION_REFUEL -> refuel(player, request.instanceId(), request.itemId());
             default -> "INVALID_REQUEST";
@@ -188,6 +191,10 @@ public final class VehicleService {
         if (definition == null) {
             return "Unknown definition";
         }
+        if (instance.health() >= definition.maxHealth()) {
+            return "Health full";
+        }
+        long materialsUsed = 0L;
         for (MaterialRequirement requirement : definition.repairMaterials()) {
             Item item = item(requirement.item());
             if (item == null || countItem(player, item) < requirement.count()) {
@@ -196,8 +203,12 @@ public final class VehicleService {
         }
         for (MaterialRequirement requirement : definition.repairMaterials()) {
             removeItem(player, item(requirement.item()), requirement.count());
+            materialsUsed += requirement.count();
         }
         instance.setHealth(definition.maxHealth());
+        instance.stats().addRepairMaterialsUsed(materialsUsed);
+        instance.stats().incrementRepairCount();
+        instance.touch(System.currentTimeMillis());
         Entity proxy = VehicleRuntimeRegistry.findProxyByInstance(player.level(), instance.instanceId());
         if (proxy != null) {
             VehicleRuntime runtime = VehicleRuntimeRegistry.find(proxy);
@@ -228,7 +239,64 @@ public final class VehicleService {
             return "Unknown definition";
         }
         Entity proxy = ProxyEntityController.spawnForInstance(player, instance, definition);
+        if (proxy != null) {
+            instance.stats().incrementSummonCount();
+            instance.touch(System.currentTimeMillis());
+            store.put(instance);
+            store.setDirty();
+        }
         return proxy != null ? "Summoned " + definition.displayName() : "Cannot summon here";
+    }
+
+    private static String setToggle(ServerPlayer player, GuiRequestPayload request) {
+        VehicleStore store = store(player);
+        VehicleInstance instance = instance(store, request.instanceId());
+        if (instance == null || !instance.owner().equals(player.getUUID())) {
+            return "No such vehicle";
+        }
+        VehicleDefinition definition = definition(instance.definitionId());
+        if (definition == null) {
+            return "Unknown definition";
+        }
+        VehicleToggle toggle = VehicleToggle.byName(request.toggle());
+        if (toggle == null) {
+            return "INVALID_REQUEST";
+        }
+        if (!isToggleAllowed(definition, toggle)) {
+            return "Toggle unavailable";
+        }
+        instance.toggles().set(toggle, request.value());
+        instance.applyToggleCapabilities(definition);
+        store.put(instance);
+        store.setDirty();
+        Entity proxy = VehicleRuntimeRegistry.findProxyByInstance(player.level(), instance.instanceId());
+        VehicleRuntime runtime = proxy == null ? null : VehicleRuntimeRegistry.find(proxy);
+        if (runtime != null) {
+            runtime.markDirty();
+            VehicleRuntimeRegistry.broadcastConfig(runtime);
+        }
+        return "Toggle " + toggle.name() + "=" + request.value();
+    }
+
+    private static String setFavorite(ServerPlayer player, GuiRequestPayload request) {
+        VehicleStore store = store(player);
+        VehicleDefinition definition = definition(request.defId());
+        if (store == null || definition == null) {
+            return "Unknown vehicle";
+        }
+        PlayerProfile profile = store.profile(player.getUUID());
+        profile.setFavorite(definition.id(), request.value());
+        store.setDirty();
+        return (request.value() ? "Favorited " : "Unfavorited ") + definition.id();
+    }
+
+    private static boolean isToggleAllowed(VehicleDefinition definition, VehicleToggle toggle) {
+        return switch (toggle) {
+            case AFTERBURNER -> definition.afterburner().enabled();
+            case FLIGHT_SIMULATOR -> !definition.isGround()
+                    && definition.flightSimulator().supported();
+            case LOW_FUEL_ALERT, LOW_HEALTH_ALERT -> true;
+        };
     }
 
     private static String store(ServerPlayer player, String instanceId) {
@@ -264,6 +332,9 @@ public final class VehicleService {
         if (!isAcceptedFuel(level, definition, itemId, sample)) {
             return "Not an accepted fuel";
         }
+        if (instance.fuel() >= definition.fuelCapacity()) {
+            return "Fuel full";
+        }
         if (countItem(player, item) < 1) {
             return "No " + itemId + " in inventory";
         }
@@ -275,6 +346,8 @@ public final class VehicleService {
         float gain = Math.max(1f, level.fuelValues().burnDuration(sample) / 20f);
         removeItem(player, item, 1);
         runtime.addFuel(gain);
+        instance.stats().incrementRefuelCount();
+        instance.touch(System.currentTimeMillis());
         store.put(instance);
         store.setDirty();
         return "Refueled +" + Math.round(gain);
@@ -284,9 +357,11 @@ public final class VehicleService {
         VehicleStore store = store(player);
         List<DefView> defs = new ArrayList<>();
         List<InstView> instances = new ArrayList<>();
+        List<String> favorites = List.of();
         int experienceLevel = player.experienceLevel;
         if (store != null) {
             PlayerProfile profile = store.profile(player.getUUID());
+            favorites = new ArrayList<>(profile.favorites());
             int owned = store.ownedBy(player.getUUID()).size();
             for (VehicleDefinition definition : DefinitionManager.current().all().values()) {
                 boolean unlocked = profile.isUnlocked(definition.id());
@@ -306,14 +381,25 @@ public final class VehicleService {
             for (VehicleInstance instance : store.ownedBy(player.getUUID())) {
                 VehicleDefinition definition = DefinitionManager.current()
                         .get(instance.definitionId()).orElse(null);
+                if (instance.applyToggleCapabilities(definition)) {
+                    store.put(instance);
+                }
                 String name = definition == null ? instance.definitionId() : definition.displayName();
                 float maxHealth = definition == null ? 100f : definition.maxHealth();
                 float maxFuel = definition == null ? 100f : definition.fuelCapacity();
+                ToggleView toggles = new ToggleView(instance.toggles().afterburner(),
+                        instance.toggles().flightSimulator(), instance.toggles().lowFuelAlert(),
+                        instance.toggles().lowHealthAlert());
+                StatsView stats = new StatsView(instance.stats().distanceTraveled(),
+                        instance.stats().fuelConsumed(), instance.stats().repairMaterialsUsed(),
+                        instance.stats().refuelCount(), instance.stats().summonCount(),
+                        instance.stats().repairCount());
                 instances.add(new InstView(instance.instanceId().toString(), instance.definitionId(), name,
-                        instance.health(), maxHealth, instance.fuel(), maxFuel, instance.state().name()));
+                        instance.health(), maxHealth, instance.fuel(), maxFuel, instance.state().name(),
+                        toggles, stats, instance.lastUsedAt()));
             }
         }
-        return new GuiStatePayload(requestId, experienceLevel, message, defs, instances);
+        return new GuiStatePayload(requestId, experienceLevel, message, defs, instances, favorites);
     }
 
     public static GuiStatePayload buildStateForPlayer(ServerPlayer player, String message) {

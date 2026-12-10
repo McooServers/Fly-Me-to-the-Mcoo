@@ -1,11 +1,11 @@
 package dev.flymetothemcoo.adapter262.client.net;
 
+import dev.flymetothemcoo.adapter262.client.compat.McooFlightSimCompat;
 import dev.flymetothemcoo.adapter262.client.hiore.HiOreSupport;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.HelloReason;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ServerHelloAckPayload;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
-import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -69,8 +69,8 @@ public final class ClientHandshake {
         if (HiOreSupport.isAvailable()) {
             caps |= VehicleProtocol.CAPABILITY_HAS_HIORE | VehicleProtocol.CAPABILITY_HAS_GUI;
         }
-        // Mcoo Flight Simulator's actual Fabric mod id verified in VEHICLE_PACK_SPEC.md §9.2.
-        if (FabricLoader.getInstance().isModLoaded("elytra_flight_simulator")) {
+        // Mcoo Flight Simulator's Fabric mod id is centralised in McooFlightSimCompat (spec §9.2).
+        if (McooFlightSimCompat.isInstalled()) {
             caps |= VehicleProtocol.CAPABILITY_HAS_FLIGHT_SIM;
         }
         return caps;

@@ -47,8 +47,15 @@ public final class VehicleNetworking {
         }
     }
 
+    /**
+     * Lightweight 10 Hz HUD state. {@code afterburner} is raw solver state; the low-fuel/health
+     * alerts already include the owner's per-instance alert toggles. {@code flightSimulator} tells
+     * the client that the external simulator may take over input generation for this instance.
+     */
     public record HudPayload(float speed, float fuel, float maxFuel, float health, float maxHealth,
-                             boolean powered) implements CustomPacketPayload {
+                             boolean powered, boolean afterburner, boolean lowFuelAlert,
+                             boolean lowHealthAlert, boolean flightSimulator)
+            implements CustomPacketPayload {
         public static final Type<HudPayload> TYPE = new Type<>(
                 VehicleProtocol.v3("hud"));
         public static final StreamCodec<RegistryFriendlyByteBuf, HudPayload> CODEC =
@@ -60,10 +67,15 @@ public final class VehicleNetworking {
                             buffer.writeFloat(payload.health);
                             buffer.writeFloat(payload.maxHealth);
                             buffer.writeBoolean(payload.powered);
+                            buffer.writeBoolean(payload.afterburner);
+                            buffer.writeBoolean(payload.lowFuelAlert);
+                            buffer.writeBoolean(payload.lowHealthAlert);
+                            buffer.writeBoolean(payload.flightSimulator);
                         },
                         buffer -> new HudPayload(buffer.readFloat(), buffer.readFloat(),
                                 buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
-                                buffer.readBoolean()));
+                                buffer.readBoolean(), buffer.readBoolean(), buffer.readBoolean(),
+                                buffer.readBoolean(), buffer.readBoolean()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
@@ -86,7 +98,10 @@ public final class VehicleNetworking {
             float thirdPersonDistance,
             float yawSpeed,
             float pitchSpeed,
-            boolean airplane) implements CustomPacketPayload {
+            boolean airplane,
+            String instanceId,
+            boolean flightSimulatorSupported,
+            boolean flightSimulatorToggle) implements CustomPacketPayload {
         public static final Type<ProxyConfigPayload> TYPE = new Type<>(
                 VehicleProtocol.v3("proxy_config"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ProxyConfigPayload> CODEC =
@@ -107,6 +122,9 @@ public final class VehicleNetworking {
                             buffer.writeFloat(p.yawSpeed);
                             buffer.writeFloat(p.pitchSpeed);
                             buffer.writeBoolean(p.airplane);
+                            buffer.writeUtf(p.instanceId == null ? "" : p.instanceId, 36);
+                            buffer.writeBoolean(p.flightSimulatorSupported);
+                            buffer.writeBoolean(p.flightSimulatorToggle);
                         },
                         buffer -> new ProxyConfigPayload(
                                 buffer.readVarInt(),
@@ -123,6 +141,9 @@ public final class VehicleNetworking {
                                 buffer.readFloat(),
                                 buffer.readFloat(),
                                 buffer.readFloat(),
+                                buffer.readBoolean(),
+                                buffer.readUtf(36),
+                                buffer.readBoolean(),
                                 buffer.readBoolean()));
 
         @Override
@@ -170,7 +191,11 @@ public final class VehicleNetworking {
             float vx,
             float vy,
             float vz,
-            boolean onGround) implements CustomPacketPayload {
+            boolean onGround,
+            boolean afterburner,
+            boolean lowFuelAlert,
+            boolean lowHealthAlert,
+            boolean flightSimulator) implements CustomPacketPayload {
         public static final Type<ProxyTelemetryPayload> TYPE = new Type<>(
                 VehicleProtocol.v3("proxy_telemetry"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ProxyTelemetryPayload> CODEC =
@@ -189,6 +214,10 @@ public final class VehicleNetworking {
                             buffer.writeFloat(p.vy);
                             buffer.writeFloat(p.vz);
                             buffer.writeBoolean(p.onGround);
+                            buffer.writeBoolean(p.afterburner);
+                            buffer.writeBoolean(p.lowFuelAlert);
+                            buffer.writeBoolean(p.lowHealthAlert);
+                            buffer.writeBoolean(p.flightSimulator);
                         },
                         buffer -> new ProxyTelemetryPayload(
                                 buffer.readVarInt(),
@@ -203,6 +232,10 @@ public final class VehicleNetworking {
                                 buffer.readFloat(),
                                 buffer.readFloat(),
                                 buffer.readFloat(),
+                                buffer.readBoolean(),
+                                buffer.readBoolean(),
+                                buffer.readBoolean(),
+                                buffer.readBoolean(),
                                 buffer.readBoolean()));
 
         @Override
