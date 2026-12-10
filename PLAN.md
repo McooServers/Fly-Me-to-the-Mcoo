@@ -11,12 +11,12 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-10
-- **当前版本**：`26.20.8+26.2`（唯一事实源：`gradle.properties`；Phase 5 发布收口 + Playtest Round 1 修复版本；HiOre 依赖 **`26.52.60+26.2`**）
-- **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Playtest Round 1 修复已完成，下一阶段 Phase 6 待启动
+- **当前版本**：`26.22.27+26.2`（唯一事实源：`gradle.properties`；基线 `26.20.7+26.2` + Playtest Round 1/2 共 20 项修复 + 2 项新功能 [按维度限制召唤、可配置按距离燃料与加注重整]；HiOre 依赖 **`26.53.62+26.2`**）
+- **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Playtest Round 1/2 修复与 HiOre `26.53.62+26.2` 接入已完成，下一阶段 Phase 6 待启动
 - **定位策略**：Stage 0、Phase 1–4 与 **Phase 5**（平台 jar 零内置第三方模型、仅加载 `packs/*.zip`、剥离历史开发探针、100 实例 tick 与 100 客户端冷加入压测、四端发布矩阵与 GPL/LGPL 合规审计）均已通过单测与实机验收，证据见 `docs/evidence/Phase5-release-verification.md`。
 - **双线并行边界**：
-  - **FlyMe 侧（当前主线）**：Phase 5 已收口，正式发布 jar 为 `flymetothemcoo-26.20.8+26.2-standalone.jar`；Playtest Round 1 修复已完成，下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
-  - **HiOre 侧（已完成发版）**：HiOre `26.52.60+26.2` 已落地 E1–E6（`OreBox`/`FitPolicy.CONTAIN`/`OreModal` 多层自定义弹窗/`OreItemSlot` 单数与 ARGB 着色/`OreIconButton`+外部纹理/`HiOreScreenRegistry`+`OreModSwitcherDrawer`）并发布至 `mavenLocal` 及独立 jar。
+  - **FlyMe 侧（当前主线）**：Phase 5 已收口，正式发布 jar 为 `flymetothemcoo-26.22.27+26.2-standalone.jar`；Playtest Round 1/2 修复已完成，下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
+  - **HiOre 侧（已完成发版）**：HiOre `26.53.62+26.2` 已发版并接入，在 E1–E6（`OreBox`/`FitPolicy.CONTAIN`/`OreModal` 多层自定义弹窗/`OreItemSlot` 单数与 ARGB 着色/`OreIconButton`+外部纹理/`HiOreScreenRegistry`+`OreModSwitcherDrawer`）基础上修复被动 `POINTER_MOVE` 悬停同步、`OreInteractive` 首帧禁用闪烁并新增每场景 `preferredGuiScale(int)`。
 - **同步状态**：已推送至 `origin/main`（SSH）并同步至 Alioth 项目中枢（`flymetothemcoo`）。
 
 ---
@@ -87,3 +87,4 @@
 | 2026-12-10 | 完成 **Phase 4B — 8 屏机库 GUI 与跨 Mod 切换抽屉**（版本 `26.19.7+26.2`）：升级 HiOre `26.52.60+26.2`，落地 `GarageTabBar`/`GarageChrome`/仓库状态面板/5 个 `OreModal`（含二层解锁叠层）/设置与关于页、`ClientSettings`（HUD/告警/第一人称模型/MouseFlight/第三人称距离/LOD/预览旋转/反馈）、`DefView` 展示与性能字段、原地状态刷新与手动模型同步；修复 HiOre `popClip` 回退导致嵌套裁剪泄漏、TitleScreen 物品组件未绑定与探针截图时序问题；通过 138 单测与 9 张 1600×900 实机截图验收，并完成逐屏视觉复修（标题层级、对齐、禁用对比度、高清采集）与第三轮收尾微调（卡片模型留白/搜索占位/维护分隔线/设置分组间距/去重复模型资产）；`docs/evidence/Phase4-gui-economy.md`，Phase 4 收口 |
 | 2026-12-10 | 完成 **Phase 5 — 发布清理、兼容压测与合规收口**（版本 `26.20.7+26.2`）：平台 jar 移除全部内置第三方载具模型/纹理并仅加载 `packs/*.zip`（legacy `vehicles/` 仅一次性迁移警告）；剥离 T1–T3、Phase3/4A/4B 探针、自动机、demo Garage 与预览屏，生产默认零开发监听器/命令；新增 100 客户端冷加入公平性压测（首包最大 43 tick、全量 50 tick、平均调度 0.037 ms/tick）与 `verifyReleaseJar` 自动审计；正式 `standaloneJar` 通过独立专用服、原版 26.2、无 HiOre Fabric、HiOre `26.52.60+26.2` + Sodium `0.9.2` + Iris `1.11.4` 四端矩阵及 High 优先级连续两轮 100 实例 tick 复验（Avg/P95/P99 `< 1.0 ms/tick`），`docs/evidence/Phase5-release-verification.md` |
 | 2026-12-10 | 完成 **Playtest Round 1 修复**（版本 `26.20.8+26.2`）：修复多包 `lang/*.json` 按文件名互相覆盖（改为按 SHA-256 合并）与 `name_key` 本地化丢失；全屏 3D 预览 Y 轴翻转与 3/4 视角；补齐 6 个 FlyMe 键位/双语翻译与纯原版 Shift 下车兼容、专属 R 键地面/空中二次确认下车；MouseFlight 默认关闭并接入设置页；遥测 2-tick 定速插值、`START_SERVER_TICK` 时序与 IA 乘客姿态同步；召唤水平前向探测消除俯视误报空间不足；HUD 五指标固定三列防跳变；GUI 边距/弹窗空态/分隔线/滚动条/空提示居中/标签残影等排版修复；新增多包 lang、插值恒速、召唤高度与协议回归单测 |
+| 2026-12-10 | 完成 **Playtest Round 1/2 修复与 HiOre `26.53.62+26.2` 接入**（版本 `26.22.27+26.2`）：HiOre #3 每屏 `preferredGuiScale(2)` 与 3D PIP 物理像素缩放、#7 首帧禁用按钮闪烁原生修复、#19 被动悬停同步；新增载具包 `limits.allowed_dimensions` 服务端召唤维度裁决与 `DIMENSION_NOT_ALLOWED`；燃料重整为 1 物品 = +1 燃料（`fuel_value` 可覆盖）、`fuel_system.blocks_per_fuel` 按实际飞行距离消耗、维护弹窗展示真实配置容量；补齐维度解析/距离燃料/协议回归单测 |

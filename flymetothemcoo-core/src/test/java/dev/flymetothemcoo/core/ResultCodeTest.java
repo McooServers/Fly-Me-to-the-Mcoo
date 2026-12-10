@@ -9,14 +9,14 @@ import org.junit.jupiter.api.Test;
 
 class ResultCodeTest {
     @Test
-    void exposesExactlyTheTwentySpecValuesInWireOrder() {
+    void exposesExactlyTheTwentyOneSpecValuesInWireOrder() {
         String[] expected = {
                 "OK", "UNKNOWN_DEFINITION", "UNKNOWN_INSTANCE", "NOT_OWNER", "LOCKED",
                 "INSUFFICIENT_XP", "MATERIALS_INCOMPLETE", "MATERIALS_MISSING", "MAX_OWNED",
                 "ALREADY_ACTIVE", "NOT_ACTIVE", "AIRBORNE", "NO_SPACE", "FUEL_FULL",
                 "FUEL_NOT_ACCEPTED", "HEALTH_FULL", "RATE_LIMITED", "REPLAY_REJECTED",
-                "PROTOCOL_REJECTED", "INVALID_REQUEST"};
-        assertEquals(20, ResultCode.values().length);
+                "PROTOCOL_REJECTED", "INVALID_REQUEST", "DIMENSION_NOT_ALLOWED"};
+        assertEquals(21, ResultCode.values().length);
         assertEquals(Arrays.asList(expected),
                 Arrays.stream(ResultCode.values()).map(Enum::name).toList());
     }
@@ -30,6 +30,8 @@ class ResultCodeTest {
                 ResultCode.FUEL_NOT_ACCEPTED.messageKey());
         assertEquals("flymetothemcoo.result.invalid_request",
                 ResultCode.INVALID_REQUEST.messageKey());
+        assertEquals("flymetothemcoo.result.dimension_not_allowed",
+                ResultCode.DIMENSION_NOT_ALLOWED.messageKey());
     }
 
     @Test

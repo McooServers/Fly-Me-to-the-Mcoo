@@ -312,7 +312,7 @@ unifiedH   = top - bottom
 **IA 真实数据兼容注记（已核实）**：
 
 - `driftDrag` 出现在 IA 26.2 全部官方 `aircraft/*.json` 与 schema 需求中，但 IA 26.2 Java 源码**没有任何读取点**（全仓仅数据文件出现）。平台将其列为“容忍但不生效”的 IA 历史键；不得据此报错或赋予自定义语义。
-- `maxRoll`、`maxPitch`、`fuelConsumption` **不是** IA 26.2 `VehicleStat` 的真实键（全仓无注册）：IA 26.2 没有速度相关的最大滚转/俯仰限制，滚转由 `rollFactor` 表达，燃料消耗率来自平台 `fuel_system.consumption` 与 `fuel` 倍率。载具包若写入这三个键 → 按未知键警告并忽略，不得伪造 IA 语义。
+- `maxRoll`、`maxPitch`、`fuelConsumption` **不是** IA 26.2 `VehicleStat` 的真实键（全仓无注册）：IA 26.2 没有速度相关的最大滚转/俯仰限制，滚转由 `rollFactor` 表达，燃料消耗率来自平台 `fuel_system.blocks_per_fuel`（legacy 包回退 `consumption`），距离制不受 IA `fuel` 倍率扭曲。载具包若写入这三个键 → 按未知键警告并忽略，不得伪造 IA 语义。
 - 平台物理求解器保留 75° 俯仰安全钳制（T3 移植值）；若未来要支持按速度变化的俯仰限制，必须作为平台扩展字段在规格修订中定义，不能塞进 `properties`。
 - IA 官方 `bamboo_hopper.json` 实际含拼写错误 `fraction` 与 `wasterFriction`；平台必须容忍未知 `properties` 键（警告但继续），否则会误杀官方模型。
 - `properties` 内不得出现字符串/数组/对象值；非数值忽略并警告。
@@ -469,11 +469,11 @@ unifiedH   = top - bottom
 "fuel_system": {
   "enabled": true,
   "capacity": 100.0,
-  "consumption": 1.5,
+  "blocks_per_fuel": 40.0,
   "accepted": [
-    { "item": "minecraft:coal", "count": 1, "fuel_value": 80.0 },
-    { "item": "minecraft:charcoal", "count": 1, "fuel_value": 80.0 },
-    { "tag": "#minecraft:coals", "count": 1, "fuel_value": 80.0 }
+    { "item": "minecraft:coal", "count": 1, "fuel_value": 1.0 },
+    { "item": "minecraft:charcoal", "count": 1, "fuel_value": 1.0 },
+    { "tag": "#minecraft:coals", "count": 1, "fuel_value": 1.0 }
   ]
 }
 ```
@@ -482,17 +482,22 @@ unifiedH   = top - bottom
 | :--- | :--- | :--- | :--- | :--- |
 | `enabled` | boolean | 否 | `true` | 是否启用燃料系统；`false` 时 GUI 隐藏燃料条与加注入口 |
 | `capacity` | float | 是（`enabled=true`） | 无（legacy v2 为 `100.0`） | 燃料上限，`> 0` |
-| `consumption` | float | 是（`enabled=true`） | 无（legacy v2 为 `1.5`） | 满油门每秒消耗的平台燃料单位；`≥ 0` |
+| `blocks_per_fuel` | float | 与 `consumption` 至少一个（`enabled=true`） | `40.0`（两者都省略时） | 每 1 单位燃料可飞行的格数，`> 0` |
+| `consumption` | float | 与 `blocks_per_fuel` 至少一个（`enabled=true`） | 无（legacy v2 为 `1.5`） | 旧版按秒消耗率；仅当包未声明 `blocks_per_fuel` 时作为兼容回退，`≥ 0` |
 | `accepted` | string/array | 是（`enabled=true`） | 无（legacy v2 为煤炭/木炭） | `vanilla_furnace_fuel` 预设，或燃料条目数组；必须非空 |
 
-- v3 载具包必须显式声明 `capacity`/`consumption`/`accepted`（D4 与 FR-05 的“燃料必须声明”）；缺失 → 整包拒绝 `FUEL_SYSTEM_INCOMPLETE`。仅 legacy v2 包在迁移时按上述默认值补齐并警告。
+- v3 载具包必须显式声明 `capacity` 与 `accepted`，并且 `blocks_per_fuel` 与 `consumption` 至少声明一个；缺失 → 整包拒绝 `FUEL_SYSTEM_INCOMPLETE`。仅 legacy v2 / `pack_format=0` 包在迁移时按上述默认值补齐并警告。
+- `blocks_per_fuel` 显式出现时必须有限且 `> 0`，否则整包拒绝 `FUEL_INVALID: blocks_per_fuel must be > 0`。省略 `blocks_per_fuel` 且同时省略 `consumption` 时默认 `40.0`；省略 `blocks_per_fuel` 但声明 `consumption` 时保持旧版按秒消耗（兼容旧包）。
 - `accepted` 两种写法：
-  1. **预设** `"vanilla_furnace_fuel"`：展开为 MC 26.2 原版熔炉燃料表；每物品 `fuel_value = burnDuration / 20`（秒）。
-  2. **数组**：每项 `{item|tag, count, fuel_value}`；`count` 默认 `1`，`≥ 1`；`fuel_value` 可选，缺省时按原版 `FuelValues` 推导，非原版燃料必须显式给出且 `> 0`。
+  1. **预设** `"vanilla_furnace_fuel"`：展开为 MC 26.2 原版熔炉燃料表；每个有效燃料物品 **+1 燃料**（仍以 `burnDuration > 0` 校验是否为合法熔炉燃料）。
+  2. **数组**：每项 `{item|tag, count, fuel_value}`；`count` 默认 `1`，`≥ 1`；`fuel_value` 可选，**缺省 `1.0`**；显式值必须有限且 `> 0`，否则 `FUEL_INVALID: fuel_value must be > 0`。
 - **默认值（D4/FR-05，仅 legacy v2 迁移）**：legacy 包 `accepted` 缺省时等价于 `minecraft:coal` 与 `minecraft:charcoal` 各 `count=1`、`fuel_value=80.0`；服务器应以原版燃料表复核数值。v3 新包必须显式声明 `accepted`，不得依赖缺省。
 - 加注语义：GUI 展示所有可接受燃料条目；玩家点击“加注燃料”时，服务端按声明顺序选择**第一个背包中可用**的条目，消耗该条目的 `count` 个物品，增加 `count × fuel_value` 燃料（钳制到 capacity）。原子操作，全部成功或全部不扣。无“选择某一种燃料再提交”的额外协议层。
+- **动力飞行按距离消耗**：`engineTarget > 0` 时每 tick 按实际移动距离计算
+  `burn = lastTickDistanceMoved / blocks_per_fuel × afterburner.fuelMultiplier`，
+  再与怠速微耗 `0.0002 × engineTarget × fuelMultiplier` 取较大值；滑翔（`engineTarget == 0`）不耗燃料。`blocks_per_fuel = 40` 表示每 1 单位燃料可飞 40 格，飞行 40 格恰好消耗 `1.0` 燃料，不受 `properties.fuel` 倍率扭曲。
 - 燃料耗尽 → `powered=false`：AIR 滑翔降落且无法起飞；GROUND 滑行停稳；必须加注恢复（D6/FR-05）。
-- 燃料单位统一为平台单位；IA 的 `VehicleStat.FUEL` 作为消耗倍率叠加。
+- 燃料单位统一为平台单位；仅 `blocks_per_fuel <= 0`（legacy 包）回退 IA `VehicleStat.FUEL` 作为按秒消耗倍率。
 
 #### 4.7.5 `limits`
 
@@ -500,7 +505,8 @@ unifiedH   = top - bottom
 "limits": {
   "max_owned": 1,
   "max_health": 100.0,
-  "min_durability": 1.0
+  "min_durability": 1.0,
+  "allowed_dimensions": ["minecraft:overworld"]
 }
 ```
 
@@ -509,7 +515,10 @@ unifiedH   = top - bottom
 | `max_owned` | int | `1` | `1`–`100` | 每名玩家该定义的最大拥有数（FR-02）；1 包 1 载具即每类型上限 |
 | `max_health` | float | `100.0` | `1.0`–`100000.0` | 满耐久 |
 | `min_durability` | float | `1.0` | `0.0`–`max_health` | 血量归零后的最低耐久（D6）；`health ≤ min_durability` 即失去动力 |
+| `allowed_dimensions` | string/array | `["minecraft:overworld"]` | 1+ 个合法维度 ID | 允许召唤的维度；支持单个字符串或非空数组 |
 
+- **`allowed_dimensions` 解析规则**：优先读取 `limits.allowed_dimensions`；缺省时回退顶层 `allowed_dimensions`；仍缺省则默认 `["minecraft:overworld"]`。条目支持友好简称 `overworld`、`nether`/`the_nether`、`end`/`the_end` 与完整 `namespace:path` ID；解析时 trim、转小写、去重保序。显式空数组、非字符串元素、含 `..`、空段或超过 128 字符的 ID → 整包拒绝 `LIMITS_INVALID`。
+- **服务端召唤裁决**：`SUMMON` 时当前维度不在 `allowed_dimensions` → `DIMENSION_NOT_ALLOWED`，不生成代理实体、不改变实例状态。
 - **`destroy_confirm_seconds` 已按 D9 移除**：v3 出现该字段 → 警告并忽略；v2 迁移时静默忽略并记录一次 `event=vehicle.deprecated_field field=destroy_confirm_seconds`。v3 定义不得再依赖销毁倒计时或销毁 token。
 - `limits` 与 `altitude` 分离：最大高度不放 `limits`（§4.5.1）。
 
@@ -658,10 +667,10 @@ unifiedH   = top - bottom
   "fuel_system": {
     "enabled": true,
     "capacity": 120.0,
-    "consumption": 2.0,
+    "blocks_per_fuel": 40.0,
     "accepted": [
-      { "item": "minecraft:coal", "count": 1, "fuel_value": 80.0 },
-      { "item": "minecraft:charcoal", "count": 1, "fuel_value": 80.0 }
+      { "item": "minecraft:coal", "count": 1, "fuel_value": 1.0 },
+      { "item": "minecraft:charcoal", "count": 1, "fuel_value": 1.0 }
     ]
   },
 
@@ -669,7 +678,8 @@ unifiedH   = top - bottom
   "limits": {
     "max_owned": 1,
     "max_health": 120.0,
-    "min_durability": 1.0
+    "min_durability": 1.0,
+    "allowed_dimensions": ["minecraft:overworld"]
   }
 }
 ```
@@ -860,7 +870,8 @@ DefinitionSummary {
   camera { firstPerson, thirdPerson, mouseFlight },
   properties { <26 IA stat keys, float> },
   altitudeMaxY,
-  fuel { enabled, capacity, consumption },
+  fuel { enabled, capacity, consumption, blocksPerFuel },
+  allowedDimensions [string],
   afterburner { enabled, speedMultiplier, fuelMultiplier },
   flightSimulator { supported },
   researchLevels,
@@ -908,7 +919,7 @@ data : byte[]
 | 3 | `CRAFT` | `defId` | 已提交材料且未达 `max_owned` → 即时生成实例 `STORED` |
 | 4 | `REPAIR` | `instanceId` | 一次性扣除单次维修材料并立即恢复耐久 |
 | 5 | `REFUEL` | `instanceId` | 一次性扣除第一个可满足燃料条目并加注 |
-| 6 | `SUMMON` | `instanceId` | 校验归属/维度/距离/地面/空间；空中默认拒绝；自动收纳旧 ACTIVE |
+| 6 | `SUMMON` | `instanceId` | 校验归属/维度/距离/地面/空间；维度不在 `limits.allowed_dimensions` → `DIMENSION_NOT_ALLOWED`；空中默认拒绝；自动收纳旧 ACTIVE |
 | 7 | `STORE` | `instanceId` | 安全下机 → 移除代理 → 写回存档 |
 | 8 | `SET_TOGGLE` | `instanceId`、`toggle`、`value` | 按实例持久化 `AFTERBURNER`/`FLIGHT_SIMULATOR`/`LOW_FUEL_ALERT`/`LOW_HEALTH_ALERT` |
 | 9 | `SET_FAVORITE` | `defId`、`value` | 持久化玩家收藏列表 |
@@ -937,6 +948,7 @@ RATE_LIMITED
 REPLAY_REJECTED
 PROTOCOL_REJECTED
 INVALID_REQUEST
+DIMENSION_NOT_ALLOWED
 ```
 
 - `messageKey` 为 i18n 键（如 `flymetothemcoo.result.materials_missing`）；客户端优先本地化，缺失时显示服务端附带的安全英文/中文短句，禁止回传原始异常堆栈。

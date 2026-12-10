@@ -41,8 +41,8 @@ public final class DefinitionLoader {
             "proxy", "hitbox", "bounding_boxes", "boundingBoxes", "passengerPositions", "seats",
             "camera", "properties", "physics", "altitude", "afterburner", "flight_simulator",
             "trails", "inventorySlots", "weaponMounts", "upgrades", "research", "craft", "repair",
-            "fuel_system", "limits", "author", "license", "destroy_confirm_seconds",
-            "time_seconds", "queue_size");
+            "fuel_system", "limits", "allowed_dimensions", "author", "license",
+            "destroy_confirm_seconds", "time_seconds", "queue_size");
     private static final Set<String> KNOWN_ANIMATION_VARIABLES = Set.of(
             "time", "engine_rotation", "pressing_interpolated_x", "pressing_interpolated_y",
             "pressing_interpolated_z", "yaw", "pitch", "roll", "velocity_x", "velocity_y",
@@ -222,6 +222,7 @@ public final class DefinitionLoader {
         float maxHealth = 100f;
         float minDurability = 1f;
         int destroyConfirmSeconds = 10;
+        List<String> allowedDimensions = null;
         if (root.has("limits")) {
             JsonObject limits = requireObject(root, "limits", "limits");
             maxHealth = clampFloat(optFloat(limits, "max_health", maxHealth), 1f, 100000f, maxHealth);
@@ -232,6 +233,16 @@ public final class DefinitionLoader {
                 destroyConfirmSeconds = Math.max(1, optInt(limits, "destroy_confirm_seconds", 10));
                 logDeprecated(sourceLabel, "destroy_confirm_seconds", logger);
             }
+            if (limits.has("allowed_dimensions") && !limits.get("allowed_dimensions").isJsonNull()) {
+                allowedDimensions = readAllowedDimensions(limits.get("allowed_dimensions"));
+            }
+        }
+        if (allowedDimensions == null && root.has("allowed_dimensions")
+                && !root.get("allowed_dimensions").isJsonNull()) {
+            allowedDimensions = readAllowedDimensions(root.get("allowed_dimensions"));
+        }
+        if (allowedDimensions == null) {
+            allowedDimensions = VehicleDefinition.DEFAULT_ALLOWED_DIMENSIONS;
         }
         if (root.has("destroy_confirm_seconds")) {
             destroyConfirmSeconds = Math.max(1, optInt(root, "destroy_confirm_seconds", 10));
@@ -263,7 +274,46 @@ public final class DefinitionLoader {
                 destroyConfirmSeconds, proxyResult.entity(), proxyResult.baby(), proxyResult.glowColor(),
                 bounding.hitbox(), bounding.boxes(), seatCamera, author, license, fuel.acceptedFuels(),
                 packId, description, performanceSummary, flightProfile, afterburner, flightSimulator,
-                modelResult.modelConfig(), fuel.entries(), options.lang(), repair.healthPerBatch());
+                modelResult.modelConfig(), fuel.entries(), options.lang(), repair.healthPerBatch(),
+                fuel.blocksPerFuel(), allowedDimensions);
+    }
+
+    /**
+     * Reads {@code limits.allowed_dimensions}: a single namespaced dimension string or a non-empty
+     * array of strings. Malformed declarations reject the whole pack before any snapshot swap.
+     */
+    private static List<String> readAllowedDimensions(JsonElement element) {
+        if (element != null && element.isJsonPrimitive()
+                && element.getAsJsonPrimitive().isString()) {
+            return List.of(normalizeDimension(element.getAsString()));
+        }
+        if (element == null || !element.isJsonArray()) {
+            throw new IllegalArgumentException(
+                    "LIMITS_INVALID: allowed_dimensions must be a string or array of strings");
+        }
+        JsonArray array = element.getAsJsonArray();
+        if (array.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "LIMITS_INVALID: allowed_dimensions must not be an empty array");
+        }
+        List<String> dimensions = new ArrayList<>(array.size());
+        for (JsonElement entry : array) {
+            if (entry == null || !entry.isJsonPrimitive()
+                    || !entry.getAsJsonPrimitive().isString()) {
+                throw new IllegalArgumentException(
+                        "LIMITS_INVALID: allowed_dimensions entries must be strings");
+            }
+            dimensions.add(normalizeDimension(entry.getAsString()));
+        }
+        return List.copyOf(dimensions);
+    }
+
+    private static String normalizeDimension(String raw) {
+        try {
+            return VehicleDefinition.normalizeDimensionId(raw);
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException("LIMITS_INVALID: " + exception.getMessage(), exception);
+        }
     }
 
     private static String readFlightProfile(JsonObject root, VehicleType type, boolean v3,
@@ -744,7 +794,10 @@ public final class DefinitionLoader {
                                            String sourceLabel, Logger logger) {
         boolean enabled = true;
         float capacity = 100f;
+        boolean hasConsumption = false;
         float consumption = 1.5f;
+        boolean hasBlocksPerFuel = false;
+        float blocksPerFuel = 0f;
         List<FuelEntry> entries = new ArrayList<>();
         List<String> accepted = new ArrayList<>();
         boolean hasSection = root.has("fuel_system") && root.get("fuel_system").isJsonObject();
@@ -752,9 +805,19 @@ public final class DefinitionLoader {
             JsonObject fuel = root.getAsJsonObject("fuel_system");
             enabled = optBool(fuel, "enabled", true);
             capacity = optFloat(fuel, "capacity", 100f);
+            hasConsumption = fuel.has("consumption") && !fuel.get("consumption").isJsonNull();
             consumption = optFloat(fuel, "consumption", 1.5f);
+            hasBlocksPerFuel = fuel.has("blocks_per_fuel")
+                    && !fuel.get("blocks_per_fuel").isJsonNull();
+            if (hasBlocksPerFuel) {
+                blocksPerFuel = optFloat(fuel, "blocks_per_fuel", 0f);
+                if (!Float.isFinite(blocksPerFuel) || blocksPerFuel <= 0f) {
+                    throw new IllegalArgumentException("FUEL_INVALID: blocks_per_fuel must be > 0");
+                }
+            }
             if (enabled && v3) {
-                if (!fuel.has("capacity") || !fuel.has("consumption") || !fuel.has("accepted")) {
+                if (!fuel.has("capacity") || !fuel.has("accepted")
+                        || (!hasBlocksPerFuel && !hasConsumption)) {
                     throw new IllegalArgumentException("FUEL_SYSTEM_INCOMPLETE");
                 }
             }
@@ -767,7 +830,7 @@ public final class DefinitionLoader {
                             accepted.add(FuelEntry.VANILLA_FURNACE_FUEL_PRESET);
                         } else {
                             PackSecurity.validateItemOrTagId(value, value.startsWith("#"));
-                            entries.add(new FuelEntry(value, 1, 0f));
+                            entries.add(new FuelEntry(value, 1, 1.0f));
                             accepted.add(value);
                         }
                     }
@@ -789,6 +852,11 @@ public final class DefinitionLoader {
         if (!Float.isFinite(consumption) || consumption < 0f) {
             consumption = 1.5f;
         }
+        if (!hasBlocksPerFuel && !hasConsumption) {
+            // Modern packs that omit both legacy consumption and blocks_per_fuel get the default
+            // 40 blocks per fuel unit; legacy packs declaring consumption keep time-based burn.
+            blocksPerFuel = 40.0f;
+        }
         if (accepted.isEmpty()) {
             if (v3) {
                 accepted.add(FuelEntry.VANILLA_FURNACE_FUEL_PRESET);
@@ -801,7 +869,7 @@ public final class DefinitionLoader {
                 accepted.add("minecraft:charcoal");
             }
         }
-        return new FuelReadResult(enabled, capacity, consumption, entries, accepted);
+        return new FuelReadResult(enabled, capacity, consumption, blocksPerFuel, entries, accepted);
     }
 
     private static void readFuelEntry(JsonElement element, boolean v3, List<FuelEntry> entries,
@@ -816,7 +884,7 @@ public final class DefinitionLoader {
                 return;
             }
             PackSecurity.validateItemOrTagId(value, value.startsWith("#"));
-            entries.add(new FuelEntry(value, 1, 0f));
+            entries.add(new FuelEntry(value, 1, 1.0f));
             accepted.add(value);
             return;
         }
@@ -833,9 +901,9 @@ public final class DefinitionLoader {
         if (count < 1) {
             throw new IllegalArgumentException("FUEL_INVALID: count must be >= 1");
         }
-        float fuelValue = optFloat(object, "fuel_value", 0f);
-        if (!Float.isFinite(fuelValue) || fuelValue < 0f) {
-            throw new IllegalArgumentException("FUEL_INVALID: fuel_value must be >= 0");
+        float fuelValue = optFloat(object, "fuel_value", 1.0f);
+        if (!Float.isFinite(fuelValue) || fuelValue <= 0f) {
+            throw new IllegalArgumentException("FUEL_INVALID: fuel_value must be > 0");
         }
         String value = !item.isEmpty() ? item : (tag.startsWith("#") ? tag : "#" + tag);
         PackSecurity.validateItemOrTagId(value, value.startsWith("#"));
@@ -844,7 +912,8 @@ public final class DefinitionLoader {
     }
 
     private record FuelReadResult(boolean enabled, float capacity, float consumption,
-                                  List<FuelEntry> entries, List<String> acceptedFuels) {
+                                  float blocksPerFuel, List<FuelEntry> entries,
+                                  List<String> acceptedFuels) {
     }
 
     private static void validateCompatibilityArrays(JsonObject root, String sourceLabel, Logger logger) {

@@ -36,6 +36,6 @@ public final class FlyMeModelPreviewRenderer implements IModelPreviewRenderer {
         }
         ScreenRectangle scissor = GuiRenderStateAccess.scissorArea(extractor);
         state.addPicturesInPictureState(new ModelPreviewState(modelHandle, x0, y0, x1, y1,
-                MODEL_SCALE, scissor, yaw, pitch, zoom, partialTick));
+                MODEL_SCALE * renderScale, scissor, yaw, pitch, zoom, partialTick));
     }
 }

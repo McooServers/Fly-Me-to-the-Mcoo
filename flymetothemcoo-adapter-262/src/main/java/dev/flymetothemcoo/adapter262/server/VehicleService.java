@@ -325,6 +325,12 @@ public final class VehicleService {
         if (definition == null) {
             return ActionResult.failure(ResultCode.UNKNOWN_DEFINITION);
         }
+        String currentDimension = player.level().dimension().identifier().toString();
+        if (!definition.isDimensionAllowed(currentDimension)) {
+            LOGGER.info("event=economy.summon_denied reason=dimension_not_allowed player={} def={} dimension={}",
+                    player.getScoreboardName(), definition.id(), currentDimension);
+            return ActionResult.failure(ResultCode.DIMENSION_NOT_ALLOWED);
+        }
         if (!player.onGround()) {
             return ActionResult.failure(ResultCode.AIRBORNE);
         }
@@ -479,7 +485,7 @@ public final class VehicleService {
                         definition.type().name(), definition.researchLevels(), unlocked, submitted,
                         craftPreview, repairPreview, fuels, craftable, description,
                         maxSpeed, maxAltitude, definition.maxHealth(), definition.maxOwned(),
-                        hasAfterburner));
+                        hasAfterburner, definition.fuelCapacity()));
             }
             for (VehicleInstance instance : store.ownedBy(player.getUUID())) {
                 VehicleDefinition definition = DefinitionManager.current()
@@ -711,6 +717,7 @@ public final class VehicleService {
             case REPLAY_REJECTED -> "重复请求已被拒绝";
             case PROTOCOL_REJECTED -> "协议请求被拒绝";
             case INVALID_REQUEST -> "无效请求";
+            case DIMENSION_NOT_ALLOWED -> "当前维度禁止召唤该载具";
         };
     }
 

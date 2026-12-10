@@ -79,6 +79,7 @@ public final class VehicleGarageScreen extends Screen {
         ScreenEvents.beforeExtract(this).register((screen, extractor, mouseX, mouseY, tickDelta) ->
                 garageContext.bindExtractor(extractor, tickDelta));
         SceneModel scene = SceneBuilder.create(800f, 450f)
+                .preferredGuiScale(2)
                 .padding(Space.NONE)
                 .gap(Space.NONE)
                 .fitPolicy(FitPolicy.CONTAIN)

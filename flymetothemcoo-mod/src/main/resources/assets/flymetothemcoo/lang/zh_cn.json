@@ -52,6 +52,7 @@
   "flymetothemcoo.result.replay_rejected": "重复请求已被拒绝",
   "flymetothemcoo.result.protocol_rejected": "协议请求被拒绝",
   "flymetothemcoo.result.invalid_request": "无效请求",
+  "flymetothemcoo.result.dimension_not_allowed": "当前维度禁止召唤该载具",
   "flymetothemcoo.gui.no_description": "暂无简介",
   "flymetothemcoo.gui.warehouse.empty": "前往右上角「全部载具」解锁或制造载具",
   "flymetothemcoo.gui.list.empty": "暂无匹配载具",

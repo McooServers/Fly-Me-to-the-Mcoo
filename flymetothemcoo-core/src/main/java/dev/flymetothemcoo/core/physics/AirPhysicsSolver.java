@@ -53,6 +53,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private final String flightProfile;
     private final float fuelCapacity;
     private final float fuelConsumptionPerSecond;
+    private final float blocksPerFuel;
     private final boolean fuelEnabled;
     private final float maxHealth;
     private final float minDurability;
@@ -105,7 +106,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                 definition.fuelConsumption(), definition.fuelEnabled(), definition.maxHealth(),
                 definition.minDurability(), definition.maxAltitudeY(), instance.x(), instance.y(),
                 instance.z(), instance.yaw(), instance.pitch(), instance.fuel(), instance.health(),
-                definition.afterburner());
+                definition.afterburner(), definition.blocksPerFuel());
     }
 
     public AirPhysicsSolver(VehicleProperties properties, String flightProfile, float fuelCapacity,
@@ -113,10 +114,21 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                             float minDurability, double maxAltitudeY, double x, double y, double z,
                             float yaw, float pitch, float fuel, float health,
                             AfterburnerConfig afterburner) {
+        this(properties, flightProfile, fuelCapacity, fuelConsumptionPerSecond, fuelEnabled,
+                maxHealth, minDurability, maxAltitudeY, x, y, z, yaw, pitch, fuel, health,
+                afterburner, 0f);
+    }
+
+    public AirPhysicsSolver(VehicleProperties properties, String flightProfile, float fuelCapacity,
+                            float fuelConsumptionPerSecond, boolean fuelEnabled, float maxHealth,
+                            float minDurability, double maxAltitudeY, double x, double y, double z,
+                            float yaw, float pitch, float fuel, float health,
+                            AfterburnerConfig afterburner, float blocksPerFuel) {
         this.properties = properties == null ? new VehicleProperties(null) : properties;
         this.flightProfile = normalizeFlightProfile(flightProfile);
         this.fuelCapacity = Math.max(1.0f, fuelCapacity);
         this.fuelConsumptionPerSecond = Math.max(0.0f, fuelConsumptionPerSecond);
+        this.blocksPerFuel = Float.isFinite(blocksPerFuel) && blocksPerFuel > 0f ? blocksPerFuel : 0f;
         this.fuelEnabled = fuelEnabled;
         this.maxHealth = Math.max(1.0f, maxHealth);
         this.minDurability = Math.max(0.0f, minDurability);
@@ -202,18 +214,11 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         float effectivePower = powered ? enginePower.getSmooth() : 0f;
         engineRotation.update((engineRotation.getValue() + effectivePower) % 1000.0f);
 
-        // 3. Afterburner and fuel burn (FR-02 / §4.5.2).
+        // 3. Afterburner state (FR-02 / §4.5.2). Fuel is burned after the distance is known.
         afterburnerActive = afterburner.enabled() && input.afterburnerActive() && powered
                 && effectivePower > 0f;
         float speedMultiplier = afterburnerActive ? afterburner.speedMultiplier() : 1f;
         float fuelMultiplier = afterburnerActive ? afterburner.fuelMultiplier() : 1f;
-        if (fuelEnabled && powered && engineTarget > 0f) {
-            float burnPerTick = engineTarget * (fuelConsumptionPerSecond / TICKS_PER_SECOND)
-                    * properties.get(VehicleStat.FUEL) * fuelMultiplier;
-            float before = fuel;
-            fuel = Math.max(0f, fuel - burnPerTick);
-            lastTickFuelConsumed = before - fuel;
-        }
 
         // 4. Velocity, lift, glide, friction, wind (AircraftEntity + profile overrides).
         updateVelocity(inWater, inLava, effectivePower);
@@ -266,6 +271,23 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         double deltaY = y - previousY;
         double deltaZ = z - previousZ;
         lastTickDistanceMoved = Math.sqrt(deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ);
+
+        // 6b. Fuel burn by distance travelled (FR-02 / §4.5.2), after integration so the exact
+        // blocks-per-fuel ratio is used instead of IA's per-second fuel stat.
+        if (fuelEnabled && powered && engineTarget > 0f) {
+            float burnPerTick;
+            if (blocksPerFuel > 0f) {
+                float distanceBurn = (float) (lastTickDistanceMoved / blocksPerFuel) * fuelMultiplier;
+                float idleBurn = 0.0002f * engineTarget * fuelMultiplier;
+                burnPerTick = Math.max(distanceBurn, idleBurn);
+            } else {
+                burnPerTick = engineTarget * (fuelConsumptionPerSecond / TICKS_PER_SECOND)
+                        * properties.get(VehicleStat.FUEL) * fuelMultiplier;
+            }
+            float before = fuel;
+            fuel = Math.max(0f, fuel - burnPerTick);
+            lastTickFuelConsumed = before - fuel;
+        }
 
         // 7. Smoothed input feedback for next tick and BBAnimationVariables.
         if (hasControl) {

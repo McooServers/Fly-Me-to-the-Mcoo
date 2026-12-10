@@ -227,7 +227,7 @@ final class VehicleMaintenanceModal {
             text(ctx, GarageTexts.tr("flymetothemcoo.gui.maintenance.required_materials",
                     "所需材料："), x + 8f, y + 49f, TypeRole.LABEL, TEXT_SECONDARY);
             float fuel = instance == null ? 0f : instance.fuel();
-            float maxFuel = instance == null ? 100f : instance.maxFuel();
+            float maxFuel = instance == null ? def.fuelCapacity() : instance.maxFuel();
             String fuelText = Math.round(fuel) + " / " + Math.round(maxFuel);
             text(ctx, GarageTexts.tr("flymetothemcoo.gui.maintenance.remaining_fuel",
                     "剩余燃料："), x + 8f, y + 100f, TypeRole.LABEL, TEXT_SECONDARY);

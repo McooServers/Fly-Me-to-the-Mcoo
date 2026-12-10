@@ -9,8 +9,11 @@ import dev.flymetothemcoo.core.ia.SeatCameraConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Pure-Java vehicle definition synced from configuration/packs.
@@ -54,7 +57,9 @@ public record VehicleDefinition(
         ModelConfig model,
         List<FuelEntry> fuelItems,
         Map<String, Map<String, String>> lang,
-        float repairHealthPerBatch) {
+        float repairHealthPerBatch,
+        float blocksPerFuel,
+        List<String> allowedDimensions) {
 
     public static final String FLIGHT_PROFILE_AIRPLANE = "AIRPLANE";
     public static final String FLIGHT_PROFILE_ROTORCRAFT = "ROTORCRAFT";
@@ -70,6 +75,13 @@ public record VehicleDefinition(
 
     /** Reserved performance-summary key carrying {@code display.name_key} to the GUI layer. */
     public static final String NAME_KEY_SUMMARY = "__name_key";
+
+    /** Dimensions a vehicle may be summoned in when the pack omits {@code limits.allowed_dimensions}. */
+    public static final List<String> DEFAULT_ALLOWED_DIMENSIONS = List.of("minecraft:overworld");
+
+    private static final Pattern DIMENSION_ID_PATTERN =
+            Pattern.compile("^[a-z0-9_.-]+:[a-z0-9_./-]+$");
+    private static final int MAX_DIMENSION_ID_LENGTH = 128;
 
     public VehicleDefinition(
             String id,
@@ -98,8 +110,7 @@ public record VehicleDefinition(
         this(id, type, displayName, modelFile, textureFile, iaProperties, fuelEnabled, fuelCapacity,
                 fuelConsumption, researchLevels, craftMaterials, repairMaterials, maxHealth, minDurability,
                 maxAltitudeY, maxOwned, destroyConfirmSeconds, proxyEntity, proxyBaby, glowColor,
-                hitbox, boundingBoxes, seatCamera, "", "", List.of("vanilla_furnace_fuel"),
-                "", "", Map.of(), "", AfterburnerConfig.DISABLED, null, null, List.of(), Map.of(), 0f);
+                hitbox, boundingBoxes, seatCamera, "", "", List.of("vanilla_furnace_fuel"));
     }
 
     public VehicleDefinition(
@@ -133,7 +144,54 @@ public record VehicleDefinition(
                 fuelConsumption, researchLevels, craftMaterials, repairMaterials, maxHealth, minDurability,
                 maxAltitudeY, maxOwned, destroyConfirmSeconds, proxyEntity, proxyBaby, glowColor,
                 hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels,
-                "", "", Map.of(), "", AfterburnerConfig.DISABLED, null, null, List.of(), Map.of(), 0f);
+                "", "", Map.of(), "", AfterburnerConfig.DISABLED, null, null, List.of(), Map.of(), 0f,
+                0f, DEFAULT_ALLOWED_DIMENSIONS);
+    }
+
+    /** Compatibility constructor matching the pre-v3.1 full surface (no distance fuel/dimensions). */
+    public VehicleDefinition(
+            String id,
+            VehicleType type,
+            String displayName,
+            String modelFile,
+            String textureFile,
+            VehicleProperties iaProperties,
+            boolean fuelEnabled,
+            float fuelCapacity,
+            float fuelConsumption,
+            int researchLevels,
+            List<MaterialRequirement> craftMaterials,
+            List<MaterialRequirement> repairMaterials,
+            float maxHealth,
+            float minDurability,
+            double maxAltitudeY,
+            int maxOwned,
+            int destroyConfirmSeconds,
+            String proxyEntity,
+            boolean proxyBaby,
+            String glowColor,
+            BoundingBoxDescriptor.UnifiedHitbox hitbox,
+            List<BoundingBoxDescriptor> boundingBoxes,
+            SeatCameraConfig seatCamera,
+            String author,
+            String license,
+            List<String> acceptedFuels,
+            String packId,
+            String description,
+            Map<String, String> performanceSummary,
+            String flightProfile,
+            AfterburnerConfig afterburner,
+            FlightSimulatorConfig flightSimulator,
+            ModelConfig model,
+            List<FuelEntry> fuelItems,
+            Map<String, Map<String, String>> lang,
+            float repairHealthPerBatch) {
+        this(id, type, displayName, modelFile, textureFile, iaProperties, fuelEnabled, fuelCapacity,
+                fuelConsumption, researchLevels, craftMaterials, repairMaterials, maxHealth,
+                minDurability, maxAltitudeY, maxOwned, destroyConfirmSeconds, proxyEntity, proxyBaby,
+                glowColor, hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels, packId,
+                description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
+                fuelItems, lang, repairHealthPerBatch, 0f, DEFAULT_ALLOWED_DIMENSIONS);
     }
 
     public VehicleDefinition {
@@ -213,6 +271,61 @@ public record VehicleDefinition(
         repairHealthPerBatch = Float.isFinite(repairHealthPerBatch) && repairHealthPerBatch > 0f
                 ? repairHealthPerBatch
                 : maxHealth;
+        blocksPerFuel = Float.isFinite(blocksPerFuel) && blocksPerFuel > 0f ? blocksPerFuel : 0f;
+        LinkedHashSet<String> normalizedDimensions = new LinkedHashSet<>();
+        if (allowedDimensions != null) {
+            for (String raw : allowedDimensions) {
+                normalizedDimensions.add(normalizeDimensionId(raw));
+            }
+        }
+        allowedDimensions = normalizedDimensions.isEmpty()
+                ? DEFAULT_ALLOWED_DIMENSIONS
+                : List.copyOf(normalizedDimensions);
+    }
+
+    /**
+     * Normalizes a dimension id for pack configuration.
+     *
+     * <p>Friendly shorthands ({@code overworld}, {@code nether}/{@code the_nether},
+     * {@code end}/{@code the_end}) expand to their {@code minecraft:} ids; full custom ids are
+     * validated against the namespaced-id grammar and the 128-character pack hard cap.</p>
+     *
+     * @throws IllegalArgumentException when the id is blank, too long or not namespaced
+     */
+    public static String normalizeDimensionId(String raw) {
+        if (raw == null) {
+            throw new IllegalArgumentException("dimension id must not be null");
+        }
+        String value = raw.trim().toLowerCase(Locale.ROOT);
+        if (value.isEmpty()) {
+            throw new IllegalArgumentException("dimension id must not be blank");
+        }
+        value = switch (value) {
+            case "overworld" -> "minecraft:overworld";
+            case "nether", "the_nether" -> "minecraft:the_nether";
+            case "end", "the_end" -> "minecraft:the_end";
+            default -> value;
+        };
+        if (value.length() > MAX_DIMENSION_ID_LENGTH) {
+            throw new IllegalArgumentException("dimension id exceeds " + MAX_DIMENSION_ID_LENGTH
+                    + " characters");
+        }
+        if (value.contains("..") || !DIMENSION_ID_PATTERN.matcher(value).matches()) {
+            throw new IllegalArgumentException("invalid dimension id: " + value);
+        }
+        return value;
+    }
+
+    /** @return true when {@code dimensionId} normalizes to one of this definition's allowed ids */
+    public boolean isDimensionAllowed(String dimensionId) {
+        if (dimensionId == null || dimensionId.isBlank()) {
+            return false;
+        }
+        try {
+            return allowedDimensions.contains(normalizeDimensionId(dimensionId));
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
     }
 
     public float researchCost() {

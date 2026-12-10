@@ -28,7 +28,8 @@ public enum ResultCode {
     RATE_LIMITED,
     REPLAY_REJECTED,
     PROTOCOL_REJECTED,
-    INVALID_REQUEST;
+    INVALID_REQUEST,
+    DIMENSION_NOT_ALLOWED;
 
     public String messageKey() {
         return "flymetothemcoo.result." + name().toLowerCase(Locale.ROOT);

@@ -214,7 +214,7 @@ class ProtocolV3CodecTest {
                 List.of(new MatView("minecraft:iron_ingot", 4, 4, 0)),
                 List.of(new FuelView("minecraft:coal", 1, 2, 80f),
                         new FuelView("#minecraft:coals", 1, 3, 80f)), true,
-                "A compact test airframe.", 12.5f, 256, 140f, 2, true));
+                "A compact test airframe.", 12.5f, 256, 140f, 2, true, 120f));
         List<InstView> instances = List.of(new InstView("instance-uuid", "p:alpha", "Alpha",
                 "vehicle.alpha.name", 90f, 100f, 10f, 20f, "ACTIVE",
                 new ToggleView(true, false, true, false),
@@ -244,6 +244,7 @@ class ProtocolV3CodecTest {
         assertEquals(140f, decodedDef.maxHealth(), 0.001f);
         assertEquals(2, decodedDef.maxOwned());
         assertTrue(decodedDef.hasAfterburner());
+        assertEquals(120f, decodedDef.fuelCapacity(), 0.001f);
         InstView inst = decoded.instances().get(0);
         assertEquals("instance-uuid", inst.instanceId());
         assertEquals("vehicle.alpha.name", inst.nameKey());
@@ -257,6 +258,18 @@ class ProtocolV3CodecTest {
         assertEquals(5, inst.stats().summonCount());
         assertEquals(6, inst.stats().repairCount());
         assertEquals(99L, inst.lastUsedAt());
+    }
+
+    @Test
+    void dimensionNotAllowedAppendsAfterInvalidRequestAndRoundTrips() {
+        assertEquals(ResultCode.INVALID_REQUEST.ordinal() + 1,
+                ResultCode.DIMENSION_NOT_ALLOWED.ordinal());
+        GuiStatePayload state = new GuiStatePayload("req-dim", 0,
+                ResultCode.DIMENSION_NOT_ALLOWED, "当前维度禁止召唤该载具",
+                List.of(), List.of(), List.of());
+        GuiStatePayload decoded = roundTrip(GuiStatePayload.CODEC, state);
+        assertEquals(ResultCode.DIMENSION_NOT_ALLOWED, decoded.resultCode());
+        assertEquals("flymetothemcoo.result.dimension_not_allowed", decoded.messageKey());
     }
 
     @Test

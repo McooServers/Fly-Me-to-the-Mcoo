@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.flymetothemcoo.core.MaterialRequirement;
 import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.economy.MaterialReservation;
+import dev.flymetothemcoo.core.ia.FuelEntry;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -57,5 +58,17 @@ class InventoryEconomyTest {
         assertEquals(ResultCode.OK, InventoryEconomy.refuelPrecheck(true, 99f, 100f));
         assertEquals(ResultCode.FUEL_NOT_ACCEPTED,
                 InventoryEconomy.refuelPrecheck(false, 0f, 100f));
+    }
+
+    @Test
+    void oneFuelItemAddsExactlyOneFuelByDefault() {
+        assertEquals(1.0f, InventoryEconomy.VANILLA_FURNACE_FUEL_GAIN, 0f);
+        assertEquals(1.0f, InventoryEconomy.fuelGain(
+                new FuelEntry("minecraft:coal", 1, 0f)), 0f);
+        assertEquals(1.0f, InventoryEconomy.fuelGain(
+                new FuelEntry("minecraft:coal", 1, 1.0f)), 0f);
+        assertEquals(80.0f, InventoryEconomy.fuelGain(
+                new FuelEntry("minecraft:coal", 1, 80f)), 0f);
+        assertEquals(1.0f, InventoryEconomy.fuelGain(null), 0f);
     }
 }

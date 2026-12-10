@@ -130,6 +130,60 @@ class AirPhysicsSolverTest {
     }
 
     @Test
+    void distanceBasedFuelMatchesBlocksPerFuelForBiplaneAndBambooHopper() {
+        FlightFuelResult biplane = flyDistanceBurn(VehicleProperties.biplaneDefaults(),
+                VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, 100f, 40f, 220);
+        assertTrue(biplane.distance() > 20.0, "biplane must actually travel");
+        assertTrue(biplane.consumed() > 0f, "powered distance flight must burn fuel");
+        assertRate(1.0 / 40.0, biplane.consumed() / biplane.distance());
+
+        FlightFuelResult bamboo = flyDistanceBurn(VehicleProperties.bambooHopperDefaults(),
+                VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, 150f, 30f, 220);
+        assertTrue(bamboo.distance() > 20.0, "bamboo hopper must actually travel");
+        assertTrue(bamboo.consumed() > 0f, "powered distance flight must burn fuel");
+        assertRate(1.0 / 30.0, bamboo.consumed() / bamboo.distance());
+    }
+
+    @Test
+    void glidingWithEngineTargetZeroBurnsNoFuel() {
+        AirPhysicsSolver solver = distanceSolver(VehicleProperties.biplaneDefaults(),
+                VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, 100f, 40f);
+        for (int tick = 0; tick < 160; tick++) {
+            float pitchInput = solver.onGround() ? 0f : -0.35f;
+            step(solver, tick, 1f, 0f, pitchInput, false, 64.0, false, 0f);
+        }
+        assertFalse(solver.onGround(), "must be airborne before gliding");
+
+        // Losing control clears the throttle target without turning the engine off.
+        solver.step(new VehiclePhysicsInput(new VehicleInput(1000, 0f, 0f, 0f, false), false,
+                false, false, 64.0, false, 0f));
+        assertEquals(0f, solver.engineTarget(), 1.0E-6);
+        assertTrue(solver.isPowered(), "gliding still has fuel in the tank");
+        assertEquals(0f, solver.lastTickFuelConsumed(), 1.0E-6);
+        for (int tick = 1001; tick < 1100; tick++) {
+            solver.step(new VehiclePhysicsInput(new VehicleInput(tick, 0f, 0f, 0f, false), false,
+                    false, false, 64.0, false, 0f));
+            assertEquals(0f, solver.lastTickFuelConsumed(), 1.0E-6);
+        }
+    }
+
+    @Test
+    void afterburnerMultipliesDistanceBasedFuelBurn() {
+        FlightFuelResult normal = flyDistanceBurn(VehicleProperties.biplaneDefaults(),
+                VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, 100f, 40f, 220);
+        FlightFuelResult boosted = flyDistanceBurn(VehicleProperties.biplaneDefaults(),
+                VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, 100f, 40f, TEST_AFTERBURNER, 220, true);
+
+        assertTrue(boosted.solver().afterburnerActive(), "afterburner should light up in flight");
+        double normalRate = normal.consumed() / normal.distance();
+        double boostedRate = boosted.consumed() / boosted.distance();
+        assertRate(1.0 / 40.0, normalRate);
+        assertRate(2.0 / 40.0, boostedRate);
+        assertEquals(normalRate * 2.0, boostedRate, normalRate * 0.12,
+                "afterburner must scale distance fuel burn by its fuel multiplier");
+    }
+
+    @Test
     void absoluteAltitudeCeilingHoldsForEveryProfileIncludingAfterburner() {
         double ceiling = 80.0;
         for (String profile : VehicleDefinition.AIR_FLIGHT_PROFILES) {
@@ -239,6 +293,44 @@ class AirPhysicsSolverTest {
         assertEquals(VehicleType.AIR, airshipSolver.type());
         assertEquals(VehicleType.GROUND, groundSolver.type());
         assertNotEquals(airship.id(), quad.id());
+    }
+
+    private static AirPhysicsSolver distanceSolver(VehicleProperties properties, String profile,
+                                                   float capacity, float blocksPerFuel) {
+        return new AirPhysicsSolver(properties, profile, capacity, 1.5f, true,
+                MAX_HEALTH, 1f, 512.0, 0.0, 64.0, 0.0, 0f, 0f, capacity, MAX_HEALTH,
+                AfterburnerConfig.DISABLED, blocksPerFuel);
+    }
+
+    private static FlightFuelResult flyDistanceBurn(VehicleProperties properties, String profile,
+                                                    float capacity, float blocksPerFuel, int ticks) {
+        return flyDistanceBurn(properties, profile, capacity, blocksPerFuel,
+                AfterburnerConfig.DISABLED, ticks, false);
+    }
+
+    private static FlightFuelResult flyDistanceBurn(VehicleProperties properties, String profile,
+                                                    float capacity, float blocksPerFuel,
+                                                    AfterburnerConfig afterburner, int ticks,
+                                                    boolean afterburnerInput) {
+        AirPhysicsSolver solver = new AirPhysicsSolver(properties, profile, capacity, 1.5f, true,
+                MAX_HEALTH, 1f, 512.0, 0.0, 64.0, 0.0, 0f, 0f, capacity, MAX_HEALTH,
+                afterburner, blocksPerFuel);
+        float consumed = 0f;
+        double distance = 0.0;
+        for (int tick = 0; tick < ticks; tick++) {
+            float pitchInput = solver.onGround() ? 0f : -0.35f;
+            step(solver, tick, 1f, 0f, pitchInput, false, 64.0, afterburnerInput, 0f);
+            consumed += solver.lastTickFuelConsumed();
+            distance += solver.lastTickDistanceMoved();
+        }
+        return new FlightFuelResult(consumed, distance, solver);
+    }
+
+    private static void assertRate(double expected, double actual) {
+        assertEquals(expected, actual, Math.max(0.002, Math.abs(expected) * 0.08));
+    }
+
+    private record FlightFuelResult(float consumed, double distance, AirPhysicsSolver solver) {
     }
 
     private static AirPhysicsSolver airSolver(String profile, VehicleProperties properties,

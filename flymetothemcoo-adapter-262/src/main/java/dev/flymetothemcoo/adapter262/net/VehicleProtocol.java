@@ -238,7 +238,7 @@ public final class VehicleProtocol {
                           boolean unlocked, boolean submitted, List<MatView> craftMaterials,
                           List<MatView> repairMaterials, List<FuelView> fuels, boolean craftable,
                           String description, float maxSpeed, int maxAltitude, float maxHealth,
-                          int maxOwned, boolean hasAfterburner) {
+                          int maxOwned, boolean hasAfterburner, float fuelCapacity) {
         public DefView {
             name = name == null ? "" : name;
             nameKey = nameKey == null ? "" : nameKey;
@@ -250,6 +250,18 @@ public final class VehicleProtocol {
             maxAltitude = Math.max(-64, Math.min(2048, maxAltitude));
             maxHealth = Float.isFinite(maxHealth) && maxHealth > 0f ? maxHealth : 100f;
             maxOwned = maxOwned <= 0 ? 1 : maxOwned;
+            fuelCapacity = Float.isFinite(fuelCapacity) && fuelCapacity > 0f ? fuelCapacity : 100f;
+        }
+
+        /** Compatibility constructor for callers that do not carry a fuel capacity. */
+        public DefView(String id, String name, String nameKey, String type, int researchLevels,
+                       boolean unlocked, boolean submitted, List<MatView> craftMaterials,
+                       List<MatView> repairMaterials, List<FuelView> fuels, boolean craftable,
+                       String description, float maxSpeed, int maxAltitude, float maxHealth,
+                       int maxOwned, boolean hasAfterburner) {
+            this(id, name, nameKey, type, researchLevels, unlocked, submitted, craftMaterials,
+                    repairMaterials, fuels, craftable, description, maxSpeed, maxAltitude,
+                    maxHealth, maxOwned, hasAfterburner, 100f);
         }
 
         /** Compatibility constructor for callers that do not carry a localization key. */
@@ -346,6 +358,7 @@ public final class VehicleProtocol {
                         buffer.writeFloat(def.maxHealth());
                         buffer.writeVarInt(def.maxOwned());
                         buffer.writeBoolean(def.hasAfterburner());
+                        buffer.writeFloat(def.fuelCapacity());
                         writeMaterials(buffer, def.craftMaterials(), true);
                         writeMaterials(buffer, def.repairMaterials(), false);
                         buffer.writeVarInt(def.fuels().size());
@@ -400,6 +413,7 @@ public final class VehicleProtocol {
                         float maxHealth = buffer.readFloat();
                         int maxOwned = buffer.readVarInt();
                         boolean hasAfterburner = buffer.readBoolean();
+                        float fuelCapacity = buffer.readFloat();
                         List<MatView> craftMaterials = readMaterials(buffer, true);
                         List<MatView> repairMaterials = readMaterials(buffer, false);
                         int fuelCount = Math.min(MAX_PREVIEW_ENTRIES,
@@ -411,7 +425,8 @@ public final class VehicleProtocol {
                         }
                         defs.add(new DefView(id, name, nameKey, type, researchLevels, unlocked, submitted,
                                 craftMaterials, repairMaterials, fuels, craftable, description,
-                                maxSpeed, maxAltitude, maxHealth, maxOwned, hasAfterburner));
+                                maxSpeed, maxAltitude, maxHealth, maxOwned, hasAfterburner,
+                                fuelCapacity));
                     }
                     int instCount = Math.min(MAX_MANIFEST_DEFINITIONS, Math.max(0, buffer.readVarInt()));
                     List<InstView> instances = new ArrayList<>(instCount);

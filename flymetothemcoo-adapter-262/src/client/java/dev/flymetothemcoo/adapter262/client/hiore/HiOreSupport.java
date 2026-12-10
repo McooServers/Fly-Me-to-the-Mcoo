@@ -21,7 +21,7 @@ public final class HiOreSupport {
     /** Fabric mod id of the optional GUI dependency. */
     public static final String HIORE_MOD_ID = "hiore";
     /** Minimum HiOre release understood by the current GUI contract. */
-    public static final String MINIMUM_VERSION = "26.52.60+26.2";
+    public static final String MINIMUM_VERSION = "26.53.62+26.2";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/hiore");
     private static final String MISSING_MESSAGE =

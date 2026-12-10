@@ -11,7 +11,7 @@ join and play normally.
 - Fabric Loader 0.19.3 or newer
 - Fabric API 0.161.0+26.2 or newer
 - Java 25
-- **Optional client GUI**: HiOre `26.52.60+26.2` or newer, installed separately in `mods/`
+- **Optional client GUI**: HiOre `26.53.62+26.2` or newer, installed separately in `mods/`
   (LGPL-3.0-only). HiOre is never bundled with this mod.
 
 ## Installation
@@ -21,7 +21,7 @@ join and play normally.
   dedicated server. Run `/flymetothemcoo reload` after adding or replacing vehicle packs.
 - **Client**: install Fabric Loader, Fabric API and the same
   `flymetothemcoo-<version>-standalone.jar` in `mods/`. To use the Garage, install HiOre
-  `26.52.60+26.2` or newer as a separate jar. Without HiOre, connecting, driving, HUD and world
+  `26.53.62+26.2` or newer as a separate jar. Without HiOre, connecting, driving, HUD and world
   vehicle rendering still work, but `/flymetothemcoo garage` explains that HiOre is required.
 - **Vanilla client**: no Fabric or mods needed. Players join normally and observe vehicles as
   vanilla proxy entities.

@@ -52,6 +52,7 @@
   "flymetothemcoo.result.replay_rejected": "Duplicate request rejected",
   "flymetothemcoo.result.protocol_rejected": "Protocol request rejected",
   "flymetothemcoo.result.invalid_request": "Invalid request",
+  "flymetothemcoo.result.dimension_not_allowed": "This vehicle cannot be summoned in the current dimension",
   "flymetothemcoo.gui.no_description": "No description",
   "flymetothemcoo.gui.warehouse.empty": "Open “All Vehicles” to unlock or craft your first vehicle",
   "flymetothemcoo.gui.list.empty": "No matching vehicles",

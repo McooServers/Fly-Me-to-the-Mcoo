@@ -35,6 +35,8 @@ import org.slf4j.LoggerFactory;
 public final class InventoryEconomy {
     private static final Logger LOGGER = LoggerFactory.getLogger(
             dev.flymetothemcoo.core.FlyMeToTheMcoo.MOD_ID + "/economy");
+    /** Every valid vanilla furnace fuel item adds exactly one platform fuel unit. */
+    static final float VANILLA_FURNACE_FUEL_GAIN = 1.0f;
 
     private InventoryEconomy() {
     }
@@ -219,15 +221,13 @@ public final class InventoryEconomy {
         for (String rule : accepted) {
             if (FuelEntry.VANILLA_FURNACE_FUEL_PRESET.equalsIgnoreCase(rule)) {
                 views.add(new FuelView(FuelEntry.VANILLA_FURNACE_FUEL_PRESET, 1,
-                        countVanillaFuel(player, slots), 0f));
+                        countVanillaFuel(player, slots), VANILLA_FURNACE_FUEL_GAIN));
                 continue;
             }
             FuelEntry entry = entryFor(rule, definition.fuelItems());
             MaterialRequirement requirement = new MaterialRequirement(entry.item(), entry.count());
             int available = countMatching(slots, requirement);
-            float value = entry.fuelValue() > 0f ? entry.fuelValue()
-                    : inferBurnValue(player, slots, requirement);
-            views.add(new FuelView(entry.item(), entry.count(), available, value));
+            views.add(new FuelView(entry.item(), entry.count(), available, fuelGain(entry)));
         }
         return List.copyOf(views);
     }
@@ -270,11 +270,7 @@ public final class InventoryEconomy {
                 }
                 continue;
             }
-            float gain = entry.fuelValue() > 0f ? entry.fuelValue()
-                    : inferBurnValue(player, slots, requirement);
-            if (gain <= 0f) {
-                continue;
-            }
+            float gain = fuelGain(entry);
             return new FuelSelection(ResultCode.OK, gain, slots, plan.deductPerSlot(),
                     entry.item(), entry.count());
         }
@@ -297,7 +293,7 @@ public final class InventoryEconomy {
             }
             int[] deduct = new int[slots.size()];
             deduct[i] = 1;
-            return new FuelSelection(ResultCode.OK, burnTicks / 20f, slots, deduct,
+            return new FuelSelection(ResultCode.OK, VANILLA_FURNACE_FUEL_GAIN, slots, deduct,
                     slot.itemId(), 1);
         }
         return null;
@@ -314,23 +310,15 @@ public final class InventoryEconomy {
         return total;
     }
 
-    private static float inferBurnValue(ServerPlayer player, List<InventorySlot> slots,
-                                        MaterialRequirement requirement) {
-        for (InventorySlot slot : slots) {
-            if (!slot.matches(requirement)) {
-                continue;
-            }
-            Item item = item(slot.itemId());
-            if (item == null) {
-                continue;
-            }
-            ItemStack sample = new ItemStack(item);
-            int burnTicks = player.level().fuelValues().burnDuration(sample);
-            if (burnTicks > 0) {
-                return burnTicks / 20f;
-            }
+    /**
+     * Gain per fuel item. Explicit entries default to {@code 1.0} when the pack omitted
+     * {@code fuel_value}; the old {@code burnDuration / 20} inference is gone.
+     */
+    static float fuelGain(FuelEntry entry) {
+        if (entry == null) {
+            return 1.0f;
         }
-        return 0f;
+        return entry.fuelValue() > 0f ? entry.fuelValue() : 1.0f;
     }
 
     private static int countMatching(List<InventorySlot> slots, MaterialRequirement requirement) {
