@@ -3,6 +3,7 @@ package dev.flymetothemcoo.adapter262.client.input;
 import dev.flymetothemcoo.adapter262.DevHooks;
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
+import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.core.ProxyTags;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -48,6 +49,7 @@ public final class VehicleInputSender {
         }
         ClientPlayNetworking.send(new VehicleNetworking.ControlPayload(sequence++, throttle, steer,
                 pitch, brake));
+        T5TrafficProbe.onInputSent();
     }
 
     private static float axis(KeyMapping positive, KeyMapping negative) {

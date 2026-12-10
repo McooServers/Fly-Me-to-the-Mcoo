@@ -16,6 +16,7 @@ import dev.flymetothemcoo.core.VehicleInstance;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -38,6 +39,7 @@ public final class VehicleRuntimeRegistry {
     private static final int SAVE_INTERVAL = 100;
     private static final Map<UUID, VehicleRuntime> RUNTIMES = new HashMap<>();
     private static int tickCounter;
+    private static volatile long lastTickNanos;
 
     private VehicleRuntimeRegistry() {
     }
@@ -170,23 +172,40 @@ public final class VehicleRuntimeRegistry {
     }
 
     private static void tickServer(MinecraftServer server) {
-        tickCounter++;
-        VehicleStore store = VehicleStoreManager.get(server);
-        if (store != null && tickCounter % SAVE_INTERVAL == 0) {
-            store.setDirty();
-        }
-        if (tickCounter % SCAN_INTERVAL == 0) {
-            scan(server, store);
-        }
-        for (VehicleRuntime runtime : new ArrayList<>(RUNTIMES.values())) {
-            if (!runtime.tick()) {
-                RUNTIMES.remove(runtime.proxy().getUUID());
+        long startNanos = System.nanoTime();
+        try {
+            tickCounter++;
+            VehicleStore store = VehicleStoreManager.get(server);
+            if (store != null && tickCounter % SAVE_INTERVAL == 0) {
+                store.setDirty();
             }
-            if (runtime.isDirty() && store != null) {
-                store.put(runtime.instance());
-                runtime.clearDirty();
+            if (tickCounter % SCAN_INTERVAL == 0) {
+                scan(server, store);
             }
+            Iterator<Map.Entry<UUID, VehicleRuntime>> iterator = RUNTIMES.entrySet().iterator();
+            while (iterator.hasNext()) {
+                VehicleRuntime runtime = iterator.next().getValue();
+                if (!runtime.tick()) {
+                    iterator.remove();
+                }
+                if (runtime.isDirty() && store != null) {
+                    store.put(runtime.instance());
+                    runtime.clearDirty();
+                }
+            }
+        } finally {
+            lastTickNanos = System.nanoTime() - startNanos;
         }
+    }
+
+    /** Last measured duration of {@link #tickServer(MinecraftServer)} in nanoseconds. */
+    public static long lastTickNanos() {
+        return lastTickNanos;
+    }
+
+    /** Number of currently managed vehicle runtimes. */
+    public static int runtimeCount() {
+        return RUNTIMES.size();
     }
 
     private static void scan(MinecraftServer server, VehicleStore store) {

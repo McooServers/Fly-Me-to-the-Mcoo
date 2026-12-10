@@ -1,7 +1,9 @@
 package dev.flymetothemcoo.adapter262.server;
 
+import dev.flymetothemcoo.adapter262.DevHooks;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.definition.LoadedPack.PackAssetData;
+import dev.flymetothemcoo.adapter262.net.PayloadWireMetrics;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ClientHelloPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
@@ -66,8 +68,16 @@ public final class PackSyncManager {
         }
         KNOWN_HASHES.put(player.getUUID(), known);
 
+        ManifestPayload manifest = VehicleService.buildManifest();
+        if (DevHooks.enabled()) {
+            PayloadWireMetrics.Sizes hello = PayloadWireMetrics.measure(ClientHelloPayload.CODEC, payload);
+            PayloadWireMetrics.Sizes manifestSizes = PayloadWireMetrics.measure(
+                    ManifestPayload.CODEC, manifest);
+            LOGGER.info("[packsync] sizes player={} {} ; {}", player.getScoreboardName(),
+                    hello.format("hello"), manifestSizes.format("manifest"));
+        }
         if (ServerPlayNetworking.canSend(player, ManifestPayload.TYPE)) {
-            ServerPlayNetworking.send(player, VehicleService.buildManifest());
+            ServerPlayNetworking.send(player, manifest);
         }
 
         List<PackAssetData> allAssets = DefinitionManager.allPackAssets();
@@ -81,6 +91,10 @@ public final class PackSyncManager {
 
     public static void onReload(MinecraftServer server, Set<String> removedDefIds) {
         ManifestPayload manifest = VehicleService.buildManifest();
+        if (DevHooks.enabled()) {
+            LOGGER.info("[packsync] sizes reload {}",
+                    PayloadWireMetrics.measure(ManifestPayload.CODEC, manifest).format("manifest"));
+        }
         List<PackAssetData> allAssets = DefinitionManager.allPackAssets();
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (!ServerPlayNetworking.canSend(player, ManifestPayload.TYPE)) {
@@ -153,14 +167,25 @@ public final class PackSyncManager {
                 }
                 queue.poll();
                 PackAssetRef ref = next.ref();
-                ServerPlayNetworking.send(player, new ModelDataPayload(
-                        ref.definitionId(), ref.kind(), ref.fileName(), ref.sha256(), next.bytes()));
+                ModelDataPayload payload = new ModelDataPayload(
+                        ref.definitionId(), ref.kind(), ref.fileName(), ref.sha256(), next.bytes());
+                if (DevHooks.enabled()) {
+                    LOGGER.info("[packsync] sizes player={} {}",
+                            player.getScoreboardName(),
+                            PayloadWireMetrics.measure(ModelDataPayload.CODEC, payload)
+                                    .format("model def=" + ref.definitionId() + " file=" + ref.fileName()));
+                }
+                ServerPlayNetworking.send(player, payload);
                 known.add(ref.sha256());
                 sentAssets++;
                 sentBytes += next.bytes().length;
                 LOGGER.info("[packsync] sent player={} kind={} def={} file={} sha256={} bytes={}",
                         player.getScoreboardName(), ref.kind(), ref.definitionId(),
                         ref.fileName(), ref.sha256(), next.bytes().length);
+            }
+            if (sentAssets > 0) {
+                LOGGER.info("[packsync] tick player={} assets={} bytes={} queueRemaining={}",
+                        player.getScoreboardName(), sentAssets, sentBytes, queue.size());
             }
             if (queue.isEmpty()) {
                 SEND_QUEUES.remove(playerId);

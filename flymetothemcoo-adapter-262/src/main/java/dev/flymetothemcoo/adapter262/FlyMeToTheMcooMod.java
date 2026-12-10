@@ -5,6 +5,7 @@ import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.server.PackSyncManager;
 import dev.flymetothemcoo.adapter262.server.ProxyEntityController;
+import dev.flymetothemcoo.adapter262.server.VehicleBenchmark;
 import dev.flymetothemcoo.adapter262.server.VehicleRuntimeRegistry;
 import dev.flymetothemcoo.adapter262.server.VehicleService;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
@@ -35,6 +36,9 @@ public final class FlyMeToTheMcooMod implements ModInitializer {
         PackSyncManager.register();
         ProxyEntityController.register();
         VehicleRuntimeRegistry.register();
+        if (DevHooks.enabled()) {
+            VehicleBenchmark.register();
+        }
         VehicleService.register();
     }
 }

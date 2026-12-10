@@ -11,11 +11,11 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-10
-- **当前版本**：`26.14.5+26.2`（唯一事实源：`gradle.properties`；HiOre 当前基线 `26.45.52+26.2`，扩展需求已落 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`）
-- **当前阶段**：**Stage 0.2 — 前期技术验证（PoC）收尾（Active）**
-- **定位策略**：现有代码作为**前期技术验证原型**，已证实核心创意与 26.2 关键链路可行（G1–G5 均有实机证据）；补完剩余 5 项不依赖 GUI 重构的后端/渲染/IA 移植技术验证（**T1–T5**）后，即冻结原型并全面转向**通用载具平台（1 包 1 载具 `.zip` 驱动、能搬尽搬 Immersive Aircraft）**正式开发。
+- **当前版本**：`26.15.5+26.2`（唯一事实源：`gradle.properties`；HiOre 当前基线 `26.45.52+26.2`，扩展需求已落 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`）
+- **当前阶段**：**Phase 1 — 平台规格冻结（Active）**（Stage 0 前期技术验证 G1–G5 + T1–T5 已全部通过并冻结退出）
+- **定位策略**：Stage 0 原型验证已全部收口，无未知 MC 26.2 / Fabric / HiOre / IA 移植盲区；现全面转向**通用载具平台（1 包 1 载具 `.zip` 驱动、能搬尽搬 Immersive Aircraft）**正式开发。
 - **双线并行边界**：
-  - **FlyMe 侧（现在即可换新对话推进）**：`Stage 0.2` 的 **T1 → T2 → T3 → T4（G6）→ T5**，以及 `Phase 1` 的 **`VEHICLE_PACK_SPEC.md`**。
+  - **FlyMe 侧（当前主线）**：推进 `Phase 1` 落档 `VEHICLE_PACK_SPEC.md`（随后依次进入 `Phase 2` 载具包引擎与 `Phase 3` IA 完整移植）。
   - **HiOre 侧（已交接可并行推进）**：8 屏设计稿已通过 `jsdesign` MCP 解析落档 `GUI_DESIGN_MAPPING.md`，面向 DeepSeek 维护者的无歧义接口规范已落档 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；待 HiOre 补齐能力发版且列表弹窗底部搜索/筛选补图后，在 `Phase 4` 按图 1:1 实现。
 - **同步状态**：已推送至 `origin/main`（SSH）并同步至 Alioth 项目中枢（`flymetothemcoo`）。
 
@@ -25,10 +25,10 @@
 
 ### 前期技术验证（PoC）
 - [x] **Stage 0.1 — 前期调研与需求冻结**：IA 1.21.1/26.2 分支、HiOre、MC 26.2/Fabric API 核对，D1–D17 确认（2026-11-30 ~ 2026-12-02）。
-- [ ] **Stage 0.2 — 技术验证收尾（Active，无需 UI 设计稿）**：G1–G5 核心原型已通过；待按下方 §3.2 展开清单补完 **T1–T5**，随后冻结原型代码。
+- [x] **Stage 0.2 — 技术验证收尾**：G1–G5 与 T1–T5 全部通过并在 `docs/evidence/` 留存可复核实机证据（2026-12-09 ~ 2026-12-10），PoC 正式收口退出。
 
 ### 通用载具平台化开发（PoC 退出后全面启动）
-- [ ] **Phase 1 — 平台规格冻结**：落档 `VEHICLE_PACK_SPEC.md`（1 包 1 载具 `.zip`、JSONC 注释 + IA `VehicleData` 骨架、`<pack_id>:<vehicle_id>`、五版本独立、schema v3 / 协议 v3、IA 类映射表）；`GUI_DESIGN_MAPPING.md` 与 `HIORE_GUI_EXTENSION_REQUIREMENTS.md` 已先行落档（待列表弹窗底部搜索/筛选补图微调）。
+- [ ] **Phase 1 — 平台规格冻结（Active）**：落档 `VEHICLE_PACK_SPEC.md`（1 包 1 载具 `.zip`、JSONC 注释 + IA `VehicleData` 骨架、`<pack_id>:<vehicle_id>`、五版本独立、schema v3 / 协议 v3、IA 类映射表）；`GUI_DESIGN_MAPPING.md` 与 `HIORE_GUI_EXTENSION_REQUIREMENTS.md` 已先行落档（待列表弹窗底部搜索/筛选补图微调）。
 - [ ] **Phase 2 — 载具包引擎与资产分发层**：JSONC 剥离解析、`.zip` 安全校验/单包隔离原子热加载、D13 删除清理、`.bbmodel`+外置纹理按 SHA-256 真差量分片与当前服务器隔离缓存。
 - [ ] **Phase 3 — 完整移植 IA 核心（替换自造物理）与多模型渲染**：彻底废弃 PoC 自造 `VehicleMotion`/`VehicleProfile`，以侧挂控制器完整移植 IA 26.2 `AircraftEntity`/`EngineVehicle`/`VehicleStat`、`BBAnimationVariables`+mXparser、`MouseFlight`/`VehicleCameraTransform`/`CameraMixin`、`BoundingBoxDescriptor` 统一代理碰撞箱，以及动态 `entity ↔ definitionId` 渲染；支持加力倍速与 `Mcoo-Flight-Simulator` 软兼容开关接口。
 - [ ] **Phase 4 — 平台级 8 屏机库 GUI、经济与安全收口**：接入升级后的 HiOre（Fit-Scale 缩放、多内容弹窗、图标按钮、红绿数量槽、跨 Mod 切换抽屉），按 `GUI_DESIGN_MAPPING.md` 1:1 复刻全部 8 屏；补齐背包全量红/绿校验扣料、实例统计、收藏列表、请求限频防重放与 OP 管理命令（D9 主动销毁已弃用）。
@@ -37,68 +37,33 @@
 
 ---
 
-## 3. Active 阶段：Stage 0.2 — 前期技术验证收尾（可换对话直接执行）
+## 3. 已完成的前期技术验证（Stage 0）与 Active 阶段（Phase 1）
 
-### 3.1 已完成的核心技术验证（G1–G5）
+### 3.1 Stage 0 技术验证收口总览（G1–G5 + T1–T5 全部通过）
 
 | ID | 验证项 | 状态 | 可复核证据与真实结论 |
 | :--- | :--- | :--- | :--- |
 | G1 | 空 mod 服务端 + 原版 26.2 客户端进服 | done | `docs/evidence/G1-server-start.log`、`G1-build.txt`；零同步 registry 污染，原版客户端正常登录游玩 |
 | G2 | 代理实体 + 单驾驶员 + owner-only + 红/黄发光 | done | `docs/evidence/G2-proxy.md`；幼年快乐恶魂（红）/矿车（黄）隔离、NBT 锁定与服务端 `UseEntityCallback` 校验通过 |
 | G3 | `.bbmodel` 世界渲染 + HiOre `OreModelPreview` PIP + Sodium/Iris | done | `docs/evidence/G3-render.md`；HiOre `26.45.52+26.2` 落地 `OreModelPreview` + `setChromeVisible(false)`；Sodium 0.9.2 + Iris 1.11.4、mXparser 动画与 48 格 LOD 实机通过 |
-| G4 | 服务端权威物理原型 + 燃料/耐久 + 四角 HUD + SavedData 持久化/自愈 | done | `docs/evidence/G4-G5-phase4.md`；20 Hz 输入、燃料滑行、HUD 四角像素/OCR 量化、`vehicles.dat` 重启自愈与单测通过（注：自造物理原型将在平台期整体替换为 IA 26.2 移植） |
-| G5-PoC | 配置迁移 + 服务端裁决 GUI 网络链路 + 模型字节下发原型 | done | `docs/evidence/G4-G5-phase4.md`；v1→v2 迁移、研发/制造/维修/召唤服务端裁决网络链路与 `ModelDataPayload` 落盘原型通过（注：PoC 流式 GUI 布局不可用，仅算管线验证，正式 GUI 待设计稿重构） |
+| G4 | 服务端权威物理原型 + 燃料/耐久 + 四角 HUD + SavedData 持久化/自愈 | done | `docs/evidence/G4-G5-phase4.md`；20 Hz 输入、燃料滑行、HUD 四角像素/OCR 量化、`vehicles.dat` 重启自愈与单测通过 |
+| G5-PoC | 配置迁移 + 服务端裁决 GUI 网络链路 + 模型字节下发原型 | done | `docs/evidence/G4-G5-phase4.md`；v1→v2 迁移、研发/制造/维修/召唤服务端裁决网络链路与 `ModelDataPayload` 落盘原型通过 |
+| T1 | 单代理类型多模型动态渲染绑定 | done | `docs/evidence/T1-dynamic-model.md`；移除双模型硬编码，`ProxyModelRegistry` 同步两具 `happy_ghast` 并排渲染双机型及收纳移除，原版端零报错 |
+| T2 | 1 包 1 载具 `.zip` 真差量分发 + 单包隔离热加载 + D13 清理 | done | `docs/evidence/T2-pack-sync-reload.md`；JSONC 剥离/安全校验/单包损坏保留旧快照、冷入服同步 + 重连 `0` 字节 + 单纹理热更新 + D13 清理实机通过 |
+| T3 | IA 26.2 核心移植（统一碰撞箱 + 侧挂物理/动画 + `MouseFlight`/相机） | done | `docs/evidence/T3-ia-port-hitbox-camera.md`；统一代理碰撞箱拦截方块放置、`VehicleSimulation` + `BBAnimationVariables` 实机飞行/限高/滑翔、第一/三人称相机与 `MouseFlight` 通过 |
+| T4（G6） | 双端打包、HiOre 服务端隔离与 GPL/LGPL 合规 | done | `docs/evidence/T4-G6-packaging.md`；定案 HiOre 独立客户端依赖、`recommends` + `HiOreSupport` 缺失安全降级、`DevHooks` 统一门控、`standaloneJar` 四端实机与合规审计通过 |
+| T5 | 100 实例服务端 tick 与资产分发带宽基线实测 | done | `docs/evidence/T5-perf-bandwidth.md`；100 实例实机 FlyMe tick Avg `0.229` / P95 `0.523` / P99 `0.696 ms/tick`（远低于 `1.0 ms/tick`），纯 core `0.089 ms/tick`；冷入服 8 资产 4 tick / 热重连 `0` 资产字节 / 每驾驶员 C2S `0.74` + S2C `1.14 KB/s` |
 
-### 3.2 剩余 5 项技术验证任务卡（无需 UI 设计稿，可直接按卡开工）
+### 3.2 Active 阶段：Phase 1 — 平台规格冻结
 
-> **执行原则**：每项只验证**决定平台架构是否无坑落地**的技术难点，验证完立刻留证到 `docs/evidence/` 并提交推送；不要在原型上过度打磨业务细节（如完整 OP 命令、旧流式 GUI 调样式）。
-> **推荐推进顺序**：`T1` → `T2` → `T3`（技术风险最高，亦可前置）→ `T4（G6）` → `T5`。
-
-#### T1：单代理类型多模型动态渲染绑定（`done`，2026-12-09）
-- **核心问题**：当前 `FlyMeToTheMcooClient` 将 `HAPPY_GHAST` 写死为 `bamboo_hopper.bbmodel`、`MINECART` 写死为 `biplane.bbmodel`，装 mod 客户端召唤同属 `AIR` 代理的 `biplane` 会渲染成错模型。
-- **涉及位置**：`ProxyModelRegistry.java`、`VehicleNetworking.java`、`VehicleRuntime.java`、`VehicleRuntimeRegistry.java`、`ProxyEntityController.java`、`ClientModelCache.java`、`BBModelLoader.java`、`ClientProxyStateRegistry.java`、`ProxyModelRenderer.java`、`FlyMeToTheMcooClient.java`。
-- **实机验证结论与证据（`docs/evidence/T1-dynamic-model.md`）**：
-  - 核心新增 `ProxyModelRegistry` 维护 `entityId ↔ (definitionId, modelFile)` 并覆写 `ProxyConfigPayload` / `ProxyRemovePayload` 同步与 `STOP_TRACKING`/`store`/`despawn` 清理，严格以 `ServerPlayNetworking.canSend` 隔离原版端；移除 `FlyMeToTheMcooClient` 与 `ProxyModelRenderer` 双模型硬编码，未就绪或非安全路径安全回退原版渲染；
-  - 同世界同屏在两具 `minecraft:happy_ghast` 代理上并排正确渲染 `bamboo_hopper.bbmodel`（58 objects）与 `biplane.bbmodel`（9 objects）且隐藏原版恶魂（[t1-two-air-models.png](docs/evidence/t1-two-air-models.png)），`store` 收纳 `biplane` 后即时解绑移除（[t1-after-remove.png](docs/evidence/t1-after-remove.png)）；
-  - 纯净原版 26.2 客户端 `T1Vanilla` 正常进服见两只幼年红色发光快乐恶魂且零报错；`ProxyModelRegistryTest` 与 `./gradlew check`（含 `docsCheck`）全绿通过。
-
-#### T2：1 包 1 载具 `.zip` 磁盘资产（含外置 `.png`）真差量分发 + 单包隔离热加载 + D13 清理（`done`，2026-12-09）
-- **核心问题**：当前 `VehicleService` 仍从 jar 内 `/assets/` 读模型且每次开 GUI 全量发 `.bbmodel`（不发外置 `.png` 纹理）；`reload` 未实现单包损坏保留旧快照与 D13 删除清理。
-- **涉及位置**：`core/pack/*`、`PackZipLoader.java`、`DefinitionLoader.java`、`DefinitionManager.java`、`PackSyncManager.java`、`VehicleCleanup.java`、`VehicleService.java`、`VehicleProtocol.java`、`ClientModelCache.java`、`ProxyEntityController.java`、`BBTexture.java`、`BBModelLoader.java`、`BBModelRenderer.java`。
-- **实机与单测结论（`docs/evidence/T2-pack-sync-reload.md`）**：
-  1. 落地 `core/pack/` 纯 Java 状态机（`JsoncStripper`、`PackSecurity`、`AssetDiff`、`PackReloadPlanner`、`PackCleanupPlan`）与 `PackZipLoader`，在 `config/flymetothemcoo/packs/*.zip` 实现 1 包 1 载具安全加载、JSONC 剥离、单包错误隔离及原子快照保留；
-  2. 新增 `ClientHelloPayload` + SHA-256 限速队列（`PackSyncManager`）+ `ClientModelCache` 按服磁盘缓存与 `DynamicTexture` 注册；实机验证首次冷入服同步 2 份磁盘 `.zip` 包（`t2pack:sky_hopper` 青蓝 + `t2pack:crimson_biplane` 绯红，[t2-disk-packs-render.png](docs/evidence/t2-disk-packs-render.png)）、二次重连发送 `0` 字节（`knownHashes=8 -> deltaAssets=0`）、仅改单包纹理热加载仅下发 `1` 份 PNG（[t2-after-texture-reload.png](docs/evidence/t2-after-texture-reload.png)）、损坏及 `../escape.txt` 包错误隔离保留旧快照；
-  3. 落地 `VehicleCleanup` D13 清理，删包 `reload` 后即时安全下机、`ProxyRemovePayload` 销毁代理并清空 `VehicleStore` 实例/制造槽/解锁与客户端缓存（[t2-after-d13-delete.png](docs/evidence/t2-after-d13-delete.png)）；纯净原版 26.2 客户端 `T2Vanilla` 全程零报错；`./gradlew check`（含 `docsCheck`、`core/pack/*Test`、`PackZipLoaderTest`）全绿通过。
-
-#### T3：IA 26.2 核心移植验证（统一代理碰撞箱 + 侧挂物理/动画 + `MouseFlight` 与自定义相机）（`done`）
-- **核心问题**：验证“能搬尽搬 IA 26.2”最核心的 3 处解耦风险——不注册自定义 `EntityType` 时，IA 物理、相机与统一碰撞箱能否无缝嫁接到原版 `HappyGhast` / `Minecart` 代理实体上。
-- **IA 源码参考**：本地 `.research/ia-262-src/` 中的 `AircraftEntity`、`EngineVehicle`、`VehicleStat`、`BBAnimationVariables`、`MouseFlight`、`VehicleCameraTransform`、`CameraMixin`、`CameraAccessorMixin`、`BoundingBoxDescriptor`、`VehicleEntity`。
-- **实机与单测结论（`docs/evidence/T3-ia-port-hitbox-camera.md`）**：
-  1. **统一碰撞箱（`ProxyEntityAdapter` + `EntityDimensionsMixin` / `LivingEntityDimensionsMixin`）**：`AIR`（`3.00×1.50×3.00`）与 `GROUND`（`1.80×1.00×1.80`）均实机拦截重叠方块放置（`testplace`）；核实 MC 26.2 `HappyGhast.sanitizeScale` 硬限制 `scale <= 1.0f`，幼年代理（`0.95×0.95`）在原版客户端不能放大，但服务端统一 AABB + `blocksBuilding` 权威回滚阻断，杜绝卡方块掉血（含 Phase 3 成年代理可选权衡结论）；
-  2. **侧挂物理与 mXparser 动画（`VehicleSimulation` 替换 `VehicleMotion` / `VehicleProfile`）**：单测与实机完整跑通起滑离地 → 盘旋爬升（`roll=-18.77°`、`pitch=-52.85°`、`11.88 m/s`）→ 绝对 Y 限高（`78.00` 严守不越界）→ `fuel=0` 滑翔落地；`BBAnimationVariables`（`engine_rotation` `0→404.41`、`pressing_interpolated_*`）驱动实机像素变化 `8.87%`；
-  3. **相机与 `MouseFlight` + 原版零污染**：第一人称驾驶位/相机偏移、第三人称距（`6.0`）、`MouseFlight` 准星与机头指示、下机完全恢复均截图验证（Sodium 0.9.2 + Iris 1.11.4）；未装 mod 原版 26.2 客户端 `T3Vanilla` 正常进服零报错。
-
-#### T4（G6）：双端打包、HiOre 服务端隔离与 GPL/LGPL 合规验证（`done`，2026-12-10）
-- **核心问题**：原 `fabric.mod.json` 写死 `"depends": { "hiore": "*" }` 且 `adapter-262/build.gradle` 内嵌 5 个 HiOre jar，与 `NOTICE` 独立依赖声明及 HiOre `"environment": "client"` 定位冲突；`standaloneJar` 未将 `:flymetothemcoo-core` 写入 `fabric.mod.json` `jars` 数组；生产包默认暴露 `GuiAutoPilot` / `demo` 与测试子命令。
-- **涉及位置**：`fabric.mod.json`、`adapter-262/build.gradle`、`DevHooks.java`、`DevHooksTest.java`、`client/hiore/HiOreSupport.java`、`HiOreScreens.java`、`FlyMeToTheMcooClient.java`、`ProxyEntityController.java`、`NOTICE`、`README.md`。
-- **实机与合规验证结论（`docs/evidence/T4-G6-packaging.md`）**：
-  1. **打包与许可自洽**：确认 HiOre 为 `environment: "client"` / `LGPL-3.0-only`，定案为**独立客户端依赖（不 JiJ 内嵌）**；`fabric.mod.json` 将 `hiore` 移至 `recommends`（`>=26.45.52+26.2`），`build.gradle` 移除 5 个 HiOre `include`、改用 `include project(':flymetothemcoo-core')` + `MathParser.org-mXparser:5.2.1`；审计 `standaloneJar` 确认根含 `LICENSE`/`NOTICE`、`META-INF/jars/` 仅含 `core` 与 `mXparser`（零 `hiore-*`），`NOTICE` 与 `README.md` 同步一致；
-  2. **客户端隔离与开发钩子门控**：新增 `HiOreSupport`/`HiOreScreens` 隔离所有 `dev.hiore.*` 类加载，新增 `DevHooks` 统一以 `-Dflymetothemcoo.devHooks=true` 门控全部 probe / `GuiAutoPilot` / `demo` 与开发子命令；`DevHooksTest`（6/6）与 `./gradlew check`（含 `docsCheck`）全绿零警告；
-  3. **真实 `standaloneJar` 四端实机验证**：干净独立专用服（仅 Fabric Loader + Fabric API + `standaloneJar`，无 HiOre）`2.240s` 正常启动且 `/flymetothemcoo reload` 可用、开发子命令不可见；官方原版 26.2 客户端 `T4Vanilla` 零报错进服；Fabric 客户端无 HiOre（52 mods）正常启动、世界渲染/骑乘/HUD 数据链路正常并安全提示缺失 HiOre；Fabric 客户端含独立 HiOre jar（53 mods）正常加载 Garage 与 3D 预览。
-
-#### T5：100 实例服务端 tick 与资产分发带宽基线实测（`pending`）
-- **核心问题**：`AGENTS.md` 铁律十一要求 100 实例稳态 < 1 ms/tick 及带宽可复核实测，目前全为估算。
-- **验证切口**：
-  1. 编写可复现的压测命令或基准测试：在服务端生成 100 个活跃/托管载具实例（跑完 T3 的 IA 侧挂物理步进），采样连续 200+ ticks 的平均/P95/P99 tick 耗时；
-  2. 在 T2 真差量分发链路上统计单客户端首次同步（`.bbmodel` + `.png` 原始与压缩字节）与二次重连差量同步的真实收发字节数。
-- **通过标准与证据（`docs/evidence/T5-perf-bandwidth.md`）**：
-  - 产出含测试环境（CPU/JVM/MC 版本）、复现步骤、平均/P95 tick 耗时与真实带宽记录的基准报告，确认满足或记录需在平台期优化的具体瓶颈。
-
-### 3.3 退出 Stage 0（全面转向平台化开发）的条件
-
-1. **T1–T5** 全部通过并在 `docs/evidence/` 留存可复核证据；
-2. 无阻碍载具包平台的未知 MC 26.2 / Fabric / HiOre / IA 移植技术盲区；
-3. 冻结当前原型实现，进入 **Phase 1**：先落档 `VEHICLE_PACK_SPEC.md`；收到用户即时设计稿（SVG + @2x PNG）后落档 `GUI_DESIGN_MAPPING.md` 并统一敲定 HiOre 布局原语扩展。
+1. **落档 `VEHICLE_PACK_SPEC.md`**：
+   - 定义 1 包 1 载具 `.zip` 目录结构、`vehicle.jsonc` 完整 schema v3（JSONC 注释 + IA `VehicleData` 骨架、`<pack_id>:<vehicle_id>`、`author`/`license`、`AIR`/`GROUND` 类型、经济/多燃料/加力倍速与 `Mcoo-Flight-Simulator` 软兼容字段）；
+   - 明确五版本独立演进矩阵（MC / 协议 v3 / 定义 schema v3 / 载具包格式 / 模型格式）与不匹配降级契约；
+   - 固化 IA 26.2 核心类映射表（复用 vs 解耦适配边界），以及 Phase 2/3/4 验收标准。
+2. **收口 GUI 与 HiOre 协作接口**：
+   - 已落档 `GUI_DESIGN_MAPPING.md` 与 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；待补齐列表弹窗底部搜索/筛选细节并跟踪 HiOre 新版发布。
+3. **退出 Phase 1 条件**：
+   - `VEHICLE_PACK_SPEC.md` 评审冻结且 `./gradlew docsCheck` 全绿，即可并行推进 `Phase 2` 载具包引擎与 `Phase 3` IA 完整移植。
 
 ---
 
@@ -118,3 +83,4 @@
 | 2026-12-09 | 完成 Stage 0.2 **T1**（版本 `26.12.5+26.2`）：移除 `HAPPY_GHAST`/`MINECART` 双模型硬编码，落地 `ProxyModelRegistry`、`ProxyConfigPayload` + `ProxyRemovePayload` 实体模型同步/移除与 `ProxyModelRenderer` 动态解析回退；通过双端同屏双机型渲染、收纳移除及纯净原版 26.2 客户端零报错实机验证与单测（`docs/evidence/T1-dynamic-model.md`） |
 | 2026-12-09 | 完成 Stage 0.2 **T2**（版本 `26.13.5+26.2`）：落地 `core/pack/`、`PackZipLoader`（1 包 1 载具 JSONC `.zip` 安全加载）、单包隔离原子热加载、`ClientHelloPayload` + `PackSyncManager` SHA-256 限速差量下发、客户端 `DynamicTexture` 缓存与 D13 删除清理；通过 5 场景双端实机与单测验证（`docs/evidence/T2-pack-sync-reload.md`） |
 | 2026-12-10 | 完成 Stage 0.2 **T4（G6）**（版本 `26.14.5+26.2`）：定案 HiOre 独立客户端依赖（移除 5 个 HiOre JiJ、`fabric.mod.json` 改 `recommends`）、`include project(':flymetothemcoo-core')` 合规嵌套、`HiOreSupport`/`HiOreScreens` 缺失安全降级、`DevHooks` 统一门控与 `NOTICE`/`README.md` 合规收口；通过真实 `standaloneJar` 四端实机（独立专用服无 HiOre、原版 26.2 端、Fabric 端无/含 HiOre）与单测验证（`docs/evidence/T4-G6-packaging.md`） |
+| 2026-12-10 | 完成 Stage 0.2 **T5** 并正式收口退出 Stage 0（版本 `26.15.5+26.2`）：落地 `LatencyStats`、`VehicleBenchmark`（devHooks 门控）、`PayloadWireMetrics`、`T5TrafficProbe` 及热路径零分配优化；实机 100 实例 FlyMe tick Avg `0.229` / P95 `0.523` / P99 `0.696 ms/tick`（满足 `< 1.0 ms/tick`），纯 core `0.089 ms/tick`，T2 冷同步/单纹理热更/热重连与稳态 20 Hz / 10 Hz 带宽全部留证（`docs/evidence/T5-perf-bandwidth.md`），进入 Phase 1 平台规格冻结 |

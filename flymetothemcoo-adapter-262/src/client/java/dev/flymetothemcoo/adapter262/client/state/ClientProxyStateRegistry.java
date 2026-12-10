@@ -4,6 +4,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
+import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
 import dev.flymetothemcoo.adapter262.proxy.EntityProxyAccess;
 import dev.flymetothemcoo.core.ProxyModelRegistry;
@@ -96,6 +97,7 @@ public final class ClientProxyStateRegistry {
     }
 
     private static void onTelemetry(Minecraft client, ProxyTelemetryPayload payload) {
+        T5TrafficProbe.onTelemetryReceived();
         ClientProxyState state = STATES.computeIfAbsent(payload.entityId(), id -> new ClientProxyState());
         state.targetYaw = payload.yaw();
         state.targetPitch = payload.pitch();

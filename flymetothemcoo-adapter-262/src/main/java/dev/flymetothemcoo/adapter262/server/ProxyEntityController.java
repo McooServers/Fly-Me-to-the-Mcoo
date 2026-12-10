@@ -69,6 +69,7 @@ public static void register() {
                     .then(Commands.literal("reload").executes(context ->
                             reloadDefinitions(context.getSource())));
             if (DevHooks.enabled()) {
+                root.then(VehicleBenchmark.command());
                 root.then(Commands.literal("proxy")
                                 .then(Commands.literal("air").executes(context ->
                                         spawnDebug(context.getSource(), true)))
@@ -524,6 +525,14 @@ public static void register() {
                 "stats def=%s instances=%d craftSlots=%d unlocked=%s proxies=%d mounted=%s",
                 defId, fInst, craftSlots, unlocked, fProxies, mounted)), false);
         return 1;
+    }
+
+    static void trackProxy(Entity proxy) {
+        PROXIES.add(proxy);
+    }
+
+    static void untrackProxy(Entity proxy) {
+        PROXIES.remove(proxy);
     }
 
     private static void lockProxy(Entity entity) {

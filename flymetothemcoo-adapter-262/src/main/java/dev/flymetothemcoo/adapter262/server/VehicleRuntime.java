@@ -14,8 +14,7 @@ import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
 import dev.flymetothemcoo.core.ia.VehicleSimulation;
 import dev.flymetothemcoo.core.ia.VehicleStat;
-import java.util.LinkedHashSet;
-import java.util.Set;
+import java.util.Collection;
 import java.util.UUID;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -28,6 +27,11 @@ import net.minecraft.world.level.levelgen.Heightmap;
 public final class VehicleRuntime {
     private static final int HUD_INTERVAL = 2;
     private static final int INPUT_TIMEOUT_TICKS = 4;
+    private static boolean profiling;
+    private static long profileTicks;
+    private static long profilePhysicsNanos;
+    private static long profileEntityNanos;
+    private static long profileTelemetryNanos;
 
     private final Entity proxy;
     private final VehicleInstance instance;
@@ -190,6 +194,8 @@ public final class VehicleRuntime {
         if (!(proxy.level() instanceof ServerLevel level)) {
             return true;
         }
+        boolean profiled = profiling;
+        long phaseStart = profiled ? System.nanoTime() : 0L;
 
         ServerPlayer pilot = proxy.getFirstPassenger() instanceof ServerPlayer player
                 && owner.equals(player.getUUID()) ? player : null;
@@ -208,11 +214,47 @@ public final class VehicleRuntime {
         ticksSinceInput++;
         double groundY = sampleTerrainHeight(level);
         simulation.step(input, hasControl, proxy.isInWater(), groundY);
+        long entityStart = profiled ? System.nanoTime() : 0L;
         applyToEntity();
         syncInstance();
         dirty = true;
+        long telemetryStart = profiled ? System.nanoTime() : 0L;
         tickTelemetryAndHud(pilot);
+        if (profiled) {
+            long end = System.nanoTime();
+            profileTicks++;
+            profilePhysicsNanos += entityStart - phaseStart;
+            profileEntityNanos += telemetryStart - entityStart;
+            profileTelemetryNanos += end - telemetryStart;
+        }
         return true;
+    }
+
+    /** Enables the dev-only per-phase profiler used by {@link VehicleBenchmark}. */
+    public static void setProfiling(boolean enabled) {
+        profiling = enabled;
+        resetProfile();
+    }
+
+    /** Resets accumulated dev-only phase timings. */
+    public static void resetProfile() {
+        profileTicks = 0L;
+        profilePhysicsNanos = 0L;
+        profileEntityNanos = 0L;
+        profileTelemetryNanos = 0L;
+    }
+
+    /** Average microseconds per vehicle-tick for each measured phase. */
+    public static String profileSummary() {
+        if (profileTicks <= 0L) {
+            return "profile=empty";
+        }
+        double physics = profilePhysicsNanos / (double) profileTicks / 1000.0;
+        double entity = profileEntityNanos / (double) profileTicks / 1000.0;
+        double telemetry = profileTelemetryNanos / (double) profileTicks / 1000.0;
+        return String.format(java.util.Locale.ROOT,
+                "profile vehicleTicks=%d physics=%.3f us entityWrite=%.3f us telemetry=%.3f us total=%.3f us",
+                profileTicks, physics, entity, telemetry, physics + entity + telemetry);
     }
 
     private void syncInstance() {
@@ -252,15 +294,19 @@ public final class VehicleRuntime {
                     state.maxHealth(), state.powered()));
         }
 
-        ProxyTelemetryPayload telemetry = buildTelemetryPayload();
-        Set<ServerPlayer> recipients = new LinkedHashSet<>(PlayerLookup.tracking(proxy));
-        if (pilot != null) {
-            recipients.add(pilot);
+        Collection<ServerPlayer> tracking = PlayerLookup.tracking(proxy);
+        if (tracking.isEmpty() && pilot == null) {
+            return;
         }
-        for (ServerPlayer viewer : recipients) {
+        ProxyTelemetryPayload telemetry = buildTelemetryPayload();
+        for (ServerPlayer viewer : tracking) {
             if (ServerPlayNetworking.canSend(viewer, ProxyTelemetryPayload.TYPE)) {
                 ServerPlayNetworking.send(viewer, telemetry);
             }
+        }
+        if (pilot != null && !tracking.contains(pilot)
+                && ServerPlayNetworking.canSend(pilot, ProxyTelemetryPayload.TYPE)) {
+            ServerPlayNetworking.send(pilot, telemetry);
         }
     }
 }

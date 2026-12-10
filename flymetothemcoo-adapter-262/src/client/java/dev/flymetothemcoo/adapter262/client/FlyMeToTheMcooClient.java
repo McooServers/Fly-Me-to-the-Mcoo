@@ -10,6 +10,7 @@ import dev.flymetothemcoo.adapter262.client.hud.VehicleHud;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
 import dev.flymetothemcoo.adapter262.client.input.VehicleInputSender;
 import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
+import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
 import dev.flymetothemcoo.adapter262.client.render.ProxyModelRenderer;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.proxy.ProxyClientHooks;
@@ -63,7 +64,10 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
 
         ClientProxyStateRegistry.register();
         ClientPlayNetworking.registerGlobalReceiver(VehicleNetworking.HudPayload.TYPE,
-                (payload, context) -> context.client().execute(() -> VehicleHudState.accept(payload)));
+                (payload, context) -> context.client().execute(() -> {
+                    T5TrafficProbe.onHudReceived();
+                    VehicleHudState.accept(payload);
+                }));
         HudElementRegistry.addLast(
                 Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "vehicle_hud"),
                 new VehicleHud());
@@ -75,6 +79,7 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(
                 dev.flymetothemcoo.adapter262.client.render.T2VerificationProbe::tick);
         ClientTickEvents.END_CLIENT_TICK.register(VehicleInputSender::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(T5TrafficProbe::tick);
         ClientGuiState.register();
 
         Identifier bambooModel = Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID,
