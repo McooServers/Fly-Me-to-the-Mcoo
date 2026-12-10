@@ -1,10 +1,11 @@
 package dev.flymetothemcoo.adapter262.client;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
+import dev.flymetothemcoo.adapter262.DevHooks;
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
-import dev.flymetothemcoo.adapter262.client.gui.VehiclePreviewScreen;
 import dev.flymetothemcoo.adapter262.client.gui.preview.ModelPreviewPipRenderer;
+import dev.flymetothemcoo.adapter262.client.hiore.HiOreSupport;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHud;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
 import dev.flymetothemcoo.adapter262.client.input.VehicleInputSender;
@@ -50,7 +51,9 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         EntityRenderers.register(EntityTypes.MINECART, context ->
                 new ProxyModelRenderer<>(context, new MinecartRenderer(context, ModelLayers.MINECART)));
 
-        PictureInPictureRendererRegistry.register(context -> new ModelPreviewPipRenderer());
+        if (HiOreSupport.isAvailable()) {
+            PictureInPictureRendererRegistry.register(context -> new ModelPreviewPipRenderer());
+        }
 
         MouseFlight.init();
         ProxyClientHooks.setSuppressSeatYawRotation((proxy, passenger) ->
@@ -78,23 +81,33 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
                 "objects/bamboo_hopper.bbmodel");
         Identifier biplaneModel = Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID,
                 "objects/biplane.bbmodel");
-        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
-                dispatcher.register(ClientCommands.literal(FlyMeToTheMcoo.MOD_ID)
-                        .then(ClientCommands.literal("preview")
-                                .executes(context -> openPreview(Minecraft.getInstance(),
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
+            var root = ClientCommands.literal(FlyMeToTheMcoo.MOD_ID)
+                    .then(ClientCommands.literal("garage").executes(context ->
+                            HiOreSupport.openGarageFromCommand(Minecraft.getInstance())))
+                    .then(ClientCommands.literal("mouseflight")
+                            .executes(context -> setMouseFlight("toggle"))
+                            .then(ClientCommands.argument("mode", StringArgumentType.word())
+                                    .executes(context -> setMouseFlight(
+                                            StringArgumentType.getString(context, "mode")))))
+                    .then(ClientCommands.literal("hud")
+                            .then(ClientCommands.literal("topleft").executes(context ->
+                                    setHudCorner(VehicleHudState.Corner.TOP_LEFT)))
+                            .then(ClientCommands.literal("topright").executes(context ->
+                                    setHudCorner(VehicleHudState.Corner.TOP_RIGHT)))
+                            .then(ClientCommands.literal("bottomleft").executes(context ->
+                                    setHudCorner(VehicleHudState.Corner.BOTTOM_LEFT)))
+                            .then(ClientCommands.literal("bottomright").executes(context ->
+                                    setHudCorner(VehicleHudState.Corner.BOTTOM_RIGHT)))
+                            .then(ClientCommands.literal("off").executes(context ->
+                                    setHudCorner(VehicleHudState.Corner.OFF))));
+            if (DevHooks.enabled()) {
+                root.then(ClientCommands.literal("preview")
+                                .executes(context -> HiOreSupport.openPreview(Minecraft.getInstance(),
                                         bambooModel, "Bamboo Hopper"))
                                 .then(ClientCommands.literal("biplane").executes(context ->
-                                        openPreview(Minecraft.getInstance(), biplaneModel,
-                                                "Biplane"))))
-                        .then(ClientCommands.literal("garage").executes(context -> {
-                            ClientGuiState.requestOpen(Minecraft.getInstance());
-                            return 1;
-                        }))
-                        .then(ClientCommands.literal("mouseflight")
-                                .executes(context -> setMouseFlight("toggle"))
-                                .then(ClientCommands.argument("mode", StringArgumentType.word())
-                                        .executes(context -> setMouseFlight(
-                                                StringArgumentType.getString(context, "mode")))))
+                                        HiOreSupport.openPreview(Minecraft.getInstance(),
+                                                biplaneModel, "Biplane"))))
                         .then(ClientCommands.literal("camera")
                                 .then(ClientCommands.literal("first").executes(context ->
                                         setCamera(CameraType.FIRST_PERSON)))
@@ -103,36 +116,29 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
                                 .then(ClientCommands.literal("front").executes(context ->
                                         setCamera(CameraType.THIRD_PERSON_FRONT))))
                         .then(ClientCommands.literal("hitbox")
-                                .then(ClientCommands.literal("on").executes(context -> setHitbox(true)))
-                                .then(ClientCommands.literal("off").executes(context -> setHitbox(false))))
-                        .then(ClientCommands.literal("hud")
-                                .then(ClientCommands.literal("topleft").executes(context ->
-                                        setHudCorner(VehicleHudState.Corner.TOP_LEFT)))
-                                .then(ClientCommands.literal("topright").executes(context ->
-                                        setHudCorner(VehicleHudState.Corner.TOP_RIGHT)))
-                                .then(ClientCommands.literal("bottomleft").executes(context ->
-                                        setHudCorner(VehicleHudState.Corner.BOTTOM_LEFT)))
-                                .then(ClientCommands.literal("bottomright").executes(context ->
-                                        setHudCorner(VehicleHudState.Corner.BOTTOM_RIGHT)))
+                                .then(ClientCommands.literal("on").executes(context ->
+                                        setHitbox(true)))
                                 .then(ClientCommands.literal("off").executes(context ->
-                                        setHudCorner(VehicleHudState.Corner.OFF))))));
+                                        setHitbox(false))));
+            }
+            dispatcher.register(root);
+        });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (Boolean.getBoolean("flymetothemcoo.preview")
+            if (DevHooks.flag("flymetothemcoo.preview")
                     && !autoPreviewOpened
                     && client.player != null
                     && client.gui.screen() == null) {
                 autoPreviewOpened = true;
                 boolean biplane = "biplane".equals(
                         System.getProperty("flymetothemcoo.preview.model"));
-                client.gui.setScreen(new VehiclePreviewScreen(
-                        biplane ? biplaneModel : bambooModel,
-                        biplane ? "Biplane" : "Bamboo Hopper"));
+                HiOreSupport.openPreview(client, biplane ? biplaneModel : bambooModel,
+                        biplane ? "Biplane" : "Bamboo Hopper");
             }
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (Boolean.getBoolean("flymetothemcoo.garage")
+            if (DevHooks.flag("flymetothemcoo.garage")
                     && !autoGarageOpened
                     && client.player != null
                     && client.gui.screen() == null) {
@@ -142,24 +148,20 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (Boolean.getBoolean("flymetothemcoo.garage.demo") && !demoGarageOpened
+            if (DevHooks.flag("flymetothemcoo.garage.demo") && !demoGarageOpened
                     && client.gui.screen() instanceof net.minecraft.client.gui.screens.TitleScreen) {
                 demoGarageOpened = true;
-                client.gui.setScreen(dev.flymetothemcoo.adapter262.client.gui.VehicleGarageScreen.demo());
+                HiOreSupport.openDemoGarage(client);
             }
         });
         ClientTickEvents.END_CLIENT_TICK.register(
                 dev.flymetothemcoo.adapter262.client.net.GuiAutoPilot::tick);
 
-        LOGGER.info("Fly Me to the Mcoo client initialized (IA camera/MouseFlight + BBModel + HiOre).");
-    }
-
-    private static int openPreview(Minecraft client, Identifier modelId, String title) {
-        if (client.player == null || client.level == null) {
-            return 0;
+        if (!HiOreSupport.isAvailable()) {
+            LOGGER.warn("HiOre not detected: Garage/3D preview GUI disabled; driving, HUD and world "
+                    + "vehicle rendering remain active.");
         }
-        client.gui.setScreen(new VehiclePreviewScreen(modelId, title));
-        return 1;
+        LOGGER.info("Fly Me to the Mcoo client initialized (IA camera/MouseFlight + BBModel).");
     }
 
     private static int setHudCorner(VehicleHudState.Corner corner) {

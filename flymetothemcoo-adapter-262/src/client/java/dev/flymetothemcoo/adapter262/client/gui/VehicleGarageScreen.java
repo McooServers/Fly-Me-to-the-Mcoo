@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
+import dev.flymetothemcoo.adapter262.DevHooks;
 import dev.flymetothemcoo.adapter262.client.gui.preview.BbModelPreviewHandle;
 import dev.flymetothemcoo.adapter262.client.gui.preview.FlyMeModelPreviewRenderer;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
@@ -54,7 +55,7 @@ public final class VehicleGarageScreen extends Screen {
         List<InstView> instances = List.of(
                 new InstView(java.util.UUID.randomUUID().toString(), "flymetothemcoo:bamboo_hopper",
                         "Bamboo Hopper", 80f, 100f, 40f, 100f, "ACTIVE"));
-        int tab = Integer.getInteger("flymetothemcoo.garage.demo.tab", 0);
+        int tab = DevHooks.intValue("flymetothemcoo.garage.demo.tab", 0);
         return new VehicleGarageScreen(
                 new GuiStatePayload(0, 12, "演示数据（本地）", defs, instances), tab);
     }

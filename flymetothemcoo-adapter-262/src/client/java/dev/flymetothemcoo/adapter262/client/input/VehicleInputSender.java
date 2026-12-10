@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.input;
 
+import dev.flymetothemcoo.adapter262.DevHooks;
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
@@ -33,7 +34,7 @@ public final class VehicleInputSender {
         }
 
         Options options = minecraft.options;
-        boolean autoDrive = Boolean.getBoolean("flymetothemcoo.autodrive");
+        boolean autoDrive = DevHooks.flag("flymetothemcoo.autodrive");
         float manualSteer = autoDrive ? 0f : axis(options.keyLeft, options.keyRight);
         float manualPitch = autoDrive ? 0f : axis(options.keyUp, options.keyDown);
         float throttle = autoDrive ? 1f : axis(options.keyJump, options.keySprint);

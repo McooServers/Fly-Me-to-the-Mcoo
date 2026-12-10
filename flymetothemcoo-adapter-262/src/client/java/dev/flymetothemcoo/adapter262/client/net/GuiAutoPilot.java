@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.net;
 
+import dev.flymetothemcoo.adapter262.DevHooks;
 import dev.flymetothemcoo.adapter262.client.gui.VehicleGarageScreen;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
@@ -12,12 +13,12 @@ import org.slf4j.LoggerFactory;
 
 public final class GuiAutoPilot {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/autotest");
-    private static final boolean CRAFT = Boolean.getBoolean("flymetothemcoo.autotest.craft");
-    private static final boolean SUBMIT_ONLY = Boolean.getBoolean("flymetothemcoo.autotest.submit");
-    private static final boolean REPAIR = Boolean.getBoolean("flymetothemcoo.autotest.repair");
-    private static final boolean WIDGET = Boolean.getBoolean("flymetothemcoo.autotest.widgetclick");
-    private static final boolean SUMMON = Boolean.getBoolean("flymetothemcoo.autotest.summon");
-    private static final int HUD_CYCLE = Integer.getInteger("flymetothemcoo.hud.cycle", 0);
+    private static final boolean CRAFT = DevHooks.flag("flymetothemcoo.autotest.craft");
+    private static final boolean SUBMIT_ONLY = DevHooks.flag("flymetothemcoo.autotest.submit");
+    private static final boolean REPAIR = DevHooks.flag("flymetothemcoo.autotest.repair");
+    private static final boolean WIDGET = DevHooks.flag("flymetothemcoo.autotest.widgetclick");
+    private static final boolean SUMMON = DevHooks.flag("flymetothemcoo.autotest.summon");
+    private static final int HUD_CYCLE = DevHooks.intValue("flymetothemcoo.hud.cycle", 0);
     private static final VehicleHudState.Corner[] ORDER = {
             VehicleHudState.Corner.TOP_LEFT, VehicleHudState.Corner.TOP_RIGHT,
             VehicleHudState.Corner.BOTTOM_LEFT, VehicleHudState.Corner.BOTTOM_RIGHT};

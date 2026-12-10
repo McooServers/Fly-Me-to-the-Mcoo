@@ -1,6 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.net;
 
-import dev.flymetothemcoo.adapter262.client.gui.VehicleGarageScreen;
+import dev.flymetothemcoo.adapter262.client.hiore.HiOreSupport;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiRequestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
@@ -39,9 +39,14 @@ public final class ClientGuiState {
                 (payload, context) -> context.client().execute(() -> ClientModelCache.acceptModel(context.client(), payload)));
     }
 
-    public static void requestOpen(Minecraft client) {
+    public static boolean requestOpen(Minecraft client) {
+        if (!HiOreSupport.isAvailable()) {
+            HiOreSupport.notifyMissing(client, false);
+            return false;
+        }
         pendingOpen = true;
         send(VehicleProtocol.ACTION_OPEN, "", "", "");
+        return true;
     }
 
     public static void send(int action, String defId, String instanceId, String itemId) {
@@ -58,10 +63,10 @@ public final class ClientGuiState {
         if (payload.message() != null && !payload.message().isEmpty()) {
             LOGGER.info("[gui] {}", payload.message());
         }
-        boolean garageOpen = client.gui.screen() instanceof VehicleGarageScreen;
+        boolean garageOpen = HiOreSupport.isGarageScreen(client.gui.screen());
         if (pendingOpen || garageOpen) {
             pendingOpen = false;
-            client.gui.setScreen(new VehicleGarageScreen(latest, tab));
+            HiOreSupport.openGarage(client, latest, tab);
         }
     }
 

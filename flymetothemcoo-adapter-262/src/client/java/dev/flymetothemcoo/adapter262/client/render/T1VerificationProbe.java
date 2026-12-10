@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.render;
 
+import dev.flymetothemcoo.adapter262.DevHooks;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModel;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
@@ -23,7 +24,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class T1VerificationProbe {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/t1probe");
-    private static final boolean ENABLED = Boolean.getBoolean("flymetothemcoo.t1probe");
+    private static final boolean ENABLED = DevHooks.flag("flymetothemcoo.t1probe");
     private static final String OUT_DIR = System.getProperty("flymetothemcoo.t1probe.out", "");
 
     private static int settleTicks;

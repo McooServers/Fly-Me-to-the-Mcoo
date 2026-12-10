@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import dev.flymetothemcoo.adapter262.DevHooks;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.store.VehicleStore;
@@ -61,17 +62,23 @@ public final class ProxyEntityController {
     private ProxyEntityController() {
     }
 
-    public static void register() {
-        CommandRegistrationCallback.EVENT.register((dispatcher, buildContext, selection) ->
-                dispatcher.register(Commands.literal(FlyMeToTheMcoo.MOD_ID)
-                        .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_MODERATOR))
-                        .then(Commands.literal("proxy")
-                                .then(Commands.literal("air").executes(context -> spawnDebug(context.getSource(), true)))
-                                .then(Commands.literal("ground").executes(context -> spawnDebug(context.getSource(), false)))
+public static void register() {
+        CommandRegistrationCallback.EVENT.register((dispatcher, buildContext, selection) -> {
+            var root = Commands.literal(FlyMeToTheMcoo.MOD_ID)
+                    .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_MODERATOR))
+                    .then(Commands.literal("reload").executes(context ->
+                            reloadDefinitions(context.getSource())));
+            if (DevHooks.enabled()) {
+                root.then(Commands.literal("proxy")
+                                .then(Commands.literal("air").executes(context ->
+                                        spawnDebug(context.getSource(), true)))
+                                .then(Commands.literal("ground").executes(context ->
+                                        spawnDebug(context.getSource(), false)))
                                 .then(Commands.literal("def")
                                         .then(Commands.argument("definitionId", StringArgumentType.string())
                                                 .executes(context -> spawnByDefinition(context.getSource(),
-                                                        StringArgumentType.getString(context, "definitionId"))))))
+                                                        StringArgumentType.getString(context,
+                                                                "definitionId"))))))
                         .then(Commands.literal("store").executes(context ->
                                 storeCurrent(context.getSource())))
                         .then(Commands.literal("fuel")
@@ -114,8 +121,6 @@ public final class ProxyEntityController {
                                 .then(Commands.argument("amount", FloatArgumentType.floatArg(0.1f, 10000f))
                                         .executes(context -> damage(context.getSource(),
                                                 FloatArgumentType.getFloat(context, "amount")))))
-                        .then(Commands.literal("reload").executes(context ->
-                                reloadDefinitions(context.getSource())))
                         .then(Commands.literal("debug")
                                 .then(Commands.literal("seedslot")
                                         .then(Commands.argument("definitionId", StringArgumentType.string())
@@ -124,7 +129,11 @@ public final class ProxyEntityController {
                                 .then(Commands.literal("storestats")
                                         .then(Commands.argument("definitionId", StringArgumentType.string())
                                                 .executes(context -> debugStoreStats(context.getSource(),
-                                                        StringArgumentType.getString(context, "definitionId"))))))));
+                                                        StringArgumentType.getString(context,
+                                                                "definitionId"))))));
+            }
+            dispatcher.register(root);
+        });
 
         UseEntityCallback.EVENT.register((player, level, hand, entity, hitResult) -> {
             if (level.isClientSide() || !ProxyTags.isProxy(entity.entityTags())) {

@@ -27,3 +27,9 @@ Third-party notices:
   Licensed under LGPL-3.0-only.
   Used as a client-side GUI library. HiOre is distributed as a separate
   dependency; its license and NOTICE are retained with its distribution.
+
+- MathParser.org-mXparser 5.2.1 (https://mathparser.org/)
+  Copyright (C) 2010-2023 Mariusz Gromada - All rights reserved
+  Dual-licensed; this project uses it for non-commercial purposes under the
+  BSD 2-Clause License. Bundled via Fabric Loader Jar-in-Jar; the full license
+  text is retained in the bundled jar's META-INF/LICENSE.

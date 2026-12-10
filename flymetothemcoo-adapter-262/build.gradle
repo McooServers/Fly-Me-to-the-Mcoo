@@ -25,22 +25,20 @@ dependencies {
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 
+    // HiOre is a client-only, LGPL-3.0-only dependency and is distributed separately.
+    // Never Jar-in-Jar it: dedicated servers must boot without it, and players install it themselves.
     implementation "dev.hiore:hiore-adapter-262:26.45.52+26.2"
     implementation "dev.hiore:hiore-components:26.45.52+26.2"
     implementation "dev.hiore:hiore-core:26.45.52+26.2"
     implementation "dev.hiore:hiore-layout:26.45.52+26.2"
     implementation "dev.hiore:hiore-theme:26.45.52+26.2"
 
-    include "dev.hiore:hiore-adapter-262:26.45.52+26.2"
-    include "dev.hiore:hiore-components:26.45.52+26.2"
-    include "dev.hiore:hiore-core:26.45.52+26.2"
-    include "dev.hiore:hiore-layout:26.45.52+26.2"
-    include "dev.hiore:hiore-theme:26.45.52+26.2"
-
     implementation "org.mariuszgromada.math:MathParser.org-mXparser:5.2.1"
     include "org.mariuszgromada.math:MathParser.org-mXparser:5.2.1"
 
     api project(':flymetothemcoo-core')
+    // Loom adds the project jar to META-INF/jars and fabric.mod.json's "jars" array.
+    include project(':flymetothemcoo-core')
 
     testImplementation "org.junit.jupiter:junit-jupiter:5.14.4"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.14.4"
@@ -61,26 +59,22 @@ tasks.withType(Jar).configureEach {
     from(rootProject.file('NOTICE'))
 }
 
-def coreModules = [':flymetothemcoo-core']
+// Loom's jar is the production artifact in this non-remapping setup: it contains the processed
+// fabric.mod.json (including the "jars" array) and META-INF/jars nested dependencies. Building the
+// standalone jar from it keeps nested metadata and payloads in lockstep instead of duplicating them.
+def productionJarTask = tasks.named('jar')
 
 tasks.register('standaloneJar', Jar) {
     group = 'build'
-    description = 'Builds a drop-in mod jar with the pure-Java core nested.'
+    description = 'Builds the drop-in mod jar, preserving Loom nested core/mXparser dependencies.'
     archiveBaseName = rootProject.archives_base_name
     archiveClassifier = 'standalone'
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    dependsOn tasks.named('jar')
-    coreModules.each { dependsOn "${it}:jar" }
-    from({ zipTree(tasks.named('jar').get().archiveFile) }) {
+    dependsOn productionJarTask
+    from({ zipTree(productionJarTask.get().archiveFile) }) {
         exclude 'META-INF/MANIFEST.MF'
-
         exclude 'LICENSE'
         exclude 'NOTICE'
-    }
-    coreModules.each { path ->
-        from({ project(path).tasks.named('jar').get().archiveFile }) {
-            into 'META-INF/jars'
-        }
     }
 }
 

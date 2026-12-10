@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.render;
 
+import dev.flymetothemcoo.adapter262.DevHooks;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
@@ -16,7 +17,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class T2VerificationProbe {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/t2probe");
-    private static final boolean ENABLED = Boolean.getBoolean("flymetothemcoo.t2probe");
+    private static final boolean ENABLED = DevHooks.flag("flymetothemcoo.t2probe");
     private static final String OUT_DIR = System.getProperty("flymetothemcoo.t2probe.out", "");
 
     private T2VerificationProbe() {

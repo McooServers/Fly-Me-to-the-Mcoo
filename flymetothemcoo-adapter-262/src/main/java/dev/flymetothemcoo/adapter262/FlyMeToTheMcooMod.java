@@ -28,6 +28,8 @@ public final class FlyMeToTheMcooMod implements ModInitializer {
         DefinitionManager.reload(configDir, LOGGER);
         LOGGER.info("Fly Me to the Mcoo protocol {} initialized ({} vehicle definitions; no registry entries).",
                 FlyMeToTheMcoo.PROTOCOL_VERSION, DefinitionManager.current().size());
+        LOGGER.info("Development hooks {} (enable with -D{}=true).",
+                DevHooks.enabled() ? "ENABLED" : "disabled", DevHooks.GATE_PROPERTY);
         VehicleNetworking.register();
         VehicleProtocol.register();
         PackSyncManager.register();

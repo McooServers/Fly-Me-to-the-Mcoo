@@ -10,8 +10,8 @@
 
 ## 1. 当前状态
 
-- **日期**：2026-12-09
-- **当前版本**：`26.13.5+26.2`（唯一事实源：`gradle.properties`；HiOre 当前基线 `26.45.52+26.2`，扩展需求已落 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`）
+- **日期**：2026-12-10
+- **当前版本**：`26.14.5+26.2`（唯一事实源：`gradle.properties`；HiOre 当前基线 `26.45.52+26.2`，扩展需求已落 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`）
 - **当前阶段**：**Stage 0.2 — 前期技术验证（PoC）收尾（Active）**
 - **定位策略**：现有代码作为**前期技术验证原型**，已证实核心创意与 26.2 关键链路可行（G1–G5 均有实机证据）；补完剩余 5 项不依赖 GUI 重构的后端/渲染/IA 移植技术验证（**T1–T5**）后，即冻结原型并全面转向**通用载具平台（1 包 1 载具 `.zip` 驱动、能搬尽搬 Immersive Aircraft）**正式开发。
 - **双线并行边界**：
@@ -78,15 +78,13 @@
   2. **侧挂物理与 mXparser 动画（`VehicleSimulation` 替换 `VehicleMotion` / `VehicleProfile`）**：单测与实机完整跑通起滑离地 → 盘旋爬升（`roll=-18.77°`、`pitch=-52.85°`、`11.88 m/s`）→ 绝对 Y 限高（`78.00` 严守不越界）→ `fuel=0` 滑翔落地；`BBAnimationVariables`（`engine_rotation` `0→404.41`、`pressing_interpolated_*`）驱动实机像素变化 `8.87%`；
   3. **相机与 `MouseFlight` + 原版零污染**：第一人称驾驶位/相机偏移、第三人称距（`6.0`）、`MouseFlight` 准星与机头指示、下机完全恢复均截图验证（Sodium 0.9.2 + Iris 1.11.4）；未装 mod 原版 26.2 客户端 `T3Vanilla` 正常进服零报错。
 
-#### T4（G6）：双端打包、HiOre 服务端隔离与 GPL/LGPL 合规验证（`pending`）
-- **核心问题**：当前 `fabric.mod.json` 写死通用 `"depends": { "hiore": "*" }` 且 `adapter-262/build.gradle` 用 `include` 内嵌了 HiOre 5 个 jar，与 `NOTICE`“HiOre is distributed as a separate dependency”声明及 HiOre client-only 定位冲突；同时生产包中混有 `GuiAutoPilot` / `demo` 测试钩子。
-- **涉及位置**：`flymetothemcoo-adapter-262/src/main/resources/fabric.mod.json`、`flymetothemcoo-adapter-262/build.gradle`、`NOTICE`、`LICENSE`、`README.md`、`FlyMeToTheMcooClient.java`。
-- **验证切口**：
-  1. 拍板并统一打包策略（建议核实 HiOre 的 `environment` 声明：服务端不应强依赖 client-only 的 HiOre，或者通过独立依赖/合规 Jar-in-Jar 附带 HiOre LICENSE+NOTICE 实现与 `NOTICE`、`fabric.mod.json` 完全一致）；
-  2. 隔离或门控开发测试钩子（`GuiAutoPilot`、`flymetothemcoo.garage.demo` 等不默认对玩家生效）；
-  3. 用打出的最终 `standaloneJar` 在**干净的专用服务器**（仅 Fabric Loader + Fabric API + 本 mod）和**客户端**分别实机启动，并用**原版 26.2 客户端**进服验证。
-- **通过标准与证据（`docs/evidence/T4-G6-packaging.md`）**：
-  - 专用服务器无 HiOre/客户端类加载错误启动、原版 26.2 客户端正常进服游玩、装 mod 客户端正常加载 GUI/渲染；jar 内 `LICENSE` / `NOTICE` / 署名与 `fabric.mod.json` 严格自洽。
+#### T4（G6）：双端打包、HiOre 服务端隔离与 GPL/LGPL 合规验证（`done`，2026-12-10）
+- **核心问题**：原 `fabric.mod.json` 写死 `"depends": { "hiore": "*" }` 且 `adapter-262/build.gradle` 内嵌 5 个 HiOre jar，与 `NOTICE` 独立依赖声明及 HiOre `"environment": "client"` 定位冲突；`standaloneJar` 未将 `:flymetothemcoo-core` 写入 `fabric.mod.json` `jars` 数组；生产包默认暴露 `GuiAutoPilot` / `demo` 与测试子命令。
+- **涉及位置**：`fabric.mod.json`、`adapter-262/build.gradle`、`DevHooks.java`、`DevHooksTest.java`、`client/hiore/HiOreSupport.java`、`HiOreScreens.java`、`FlyMeToTheMcooClient.java`、`ProxyEntityController.java`、`NOTICE`、`README.md`。
+- **实机与合规验证结论（`docs/evidence/T4-G6-packaging.md`）**：
+  1. **打包与许可自洽**：确认 HiOre 为 `environment: "client"` / `LGPL-3.0-only`，定案为**独立客户端依赖（不 JiJ 内嵌）**；`fabric.mod.json` 将 `hiore` 移至 `recommends`（`>=26.45.52+26.2`），`build.gradle` 移除 5 个 HiOre `include`、改用 `include project(':flymetothemcoo-core')` + `MathParser.org-mXparser:5.2.1`；审计 `standaloneJar` 确认根含 `LICENSE`/`NOTICE`、`META-INF/jars/` 仅含 `core` 与 `mXparser`（零 `hiore-*`），`NOTICE` 与 `README.md` 同步一致；
+  2. **客户端隔离与开发钩子门控**：新增 `HiOreSupport`/`HiOreScreens` 隔离所有 `dev.hiore.*` 类加载，新增 `DevHooks` 统一以 `-Dflymetothemcoo.devHooks=true` 门控全部 probe / `GuiAutoPilot` / `demo` 与开发子命令；`DevHooksTest`（6/6）与 `./gradlew check`（含 `docsCheck`）全绿零警告；
+  3. **真实 `standaloneJar` 四端实机验证**：干净独立专用服（仅 Fabric Loader + Fabric API + `standaloneJar`，无 HiOre）`2.240s` 正常启动且 `/flymetothemcoo reload` 可用、开发子命令不可见；官方原版 26.2 客户端 `T4Vanilla` 零报错进服；Fabric 客户端无 HiOre（52 mods）正常启动、世界渲染/骑乘/HUD 数据链路正常并安全提示缺失 HiOre；Fabric 客户端含独立 HiOre jar（53 mods）正常加载 Garage 与 3D 预览。
 
 #### T5：100 实例服务端 tick 与资产分发带宽基线实测（`pending`）
 - **核心问题**：`AGENTS.md` 铁律十一要求 100 实例稳态 < 1 ms/tick 及带宽可复核实测，目前全为估算。
@@ -119,3 +117,4 @@
 | 2026-12-09 | 完成 Stage 0.2 **T3**（版本 `26.11.5+26.2`）：废弃 `VehicleMotion`/`VehicleProfile`，移植 IA 26.2 `VehicleSimulation`/`VehicleStat`/`VehicleProperties`/`BoundingBoxDescriptor`/`MouseFlight`/`VehicleCameraTransform` 及统一代理碰撞箱 Mixin，通过装 mod + 纯原版 26.2 客户端双端实机与单测验证（`docs/evidence/T3-ia-port-hitbox-camera.md`） |
 | 2026-12-09 | 完成 Stage 0.2 **T1**（版本 `26.12.5+26.2`）：移除 `HAPPY_GHAST`/`MINECART` 双模型硬编码，落地 `ProxyModelRegistry`、`ProxyConfigPayload` + `ProxyRemovePayload` 实体模型同步/移除与 `ProxyModelRenderer` 动态解析回退；通过双端同屏双机型渲染、收纳移除及纯净原版 26.2 客户端零报错实机验证与单测（`docs/evidence/T1-dynamic-model.md`） |
 | 2026-12-09 | 完成 Stage 0.2 **T2**（版本 `26.13.5+26.2`）：落地 `core/pack/`、`PackZipLoader`（1 包 1 载具 JSONC `.zip` 安全加载）、单包隔离原子热加载、`ClientHelloPayload` + `PackSyncManager` SHA-256 限速差量下发、客户端 `DynamicTexture` 缓存与 D13 删除清理；通过 5 场景双端实机与单测验证（`docs/evidence/T2-pack-sync-reload.md`） |
+| 2026-12-10 | 完成 Stage 0.2 **T4（G6）**（版本 `26.14.5+26.2`）：定案 HiOre 独立客户端依赖（移除 5 个 HiOre JiJ、`fabric.mod.json` 改 `recommends`）、`include project(':flymetothemcoo-core')` 合规嵌套、`HiOreSupport`/`HiOreScreens` 缺失安全降级、`DevHooks` 统一门控与 `NOTICE`/`README.md` 合规收口；通过真实 `standaloneJar` 四端实机（独立专用服无 HiOre、原版 26.2 端、Fabric 端无/含 HiOre）与单测验证（`docs/evidence/T4-G6-packaging.md`） |
