@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import java.util.EnumMap;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.joml.Vector3f;
 
@@ -16,10 +17,18 @@ public final class BBAnimator {
     private final Map<Channel, int[]> frameLookup = new EnumMap<>(Channel.class);
     /** Authored animator name; matches the outliner bone/mesh name when its UUID drifted. */
     public final String name;
+    /**
+     * BlockBench animator target type ({@code bone} or {@code mesh}); defaults to {@code bone}.
+     * Name fallback is only legal for bone animators and bone render objects.
+     */
+    public final String type;
 
     public BBAnimator(JsonObject element, BBAnimation animation) {
         this.name = element.has("name")
                 ? element.getAsJsonPrimitive("name").getAsString() : "";
+        this.type = element.has("type")
+                ? element.getAsJsonPrimitive("type").getAsString().toLowerCase(Locale.ROOT)
+                : "bone";
         element.getAsJsonArray("keyframes").forEach(entry -> {
             BBKeyframe frame = new BBKeyframe(entry.getAsJsonObject());
             frames.computeIfAbsent(frame.channel, key -> new LinkedList<>()).add(frame);

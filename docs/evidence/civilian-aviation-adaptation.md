@@ -287,3 +287,13 @@ skyhawk_blackred.zip    1,220,400 B  entries=29 faces=1794 bones=12 lights=13 so
 - 最终 jar：`1,495,401` 字节，SHA-256 `0c72b04e7edf76cb98d016956a2f8c0626405fe8b168c4a09322f7f475467433`；已覆盖 `.research/live-test-server/mods/` 与 `.research/live-test-client/mods/`。
 - core 34 类 / 144 用例、adapter 31 类 / 156 用例，`failures=0`、`errors=0`；`verifyReleaseJar OK`、`docsCheck OK (26.31.62+26.2)`。
 - 专用服短跑：7 条 `pack.loaded`、85 资产、`0 error(s)`、`0 ERROR/Exception/deprecated_field`，`Done (0.507s)`，`exit code 0`，无残留 `KnotServer`。
+
+### 8.8 Playtest Round 8 补丁 — Comanche 舱门二次旋转根治（`26.31.63+26.2`，2026-12-11）
+
+- **现象**：其余 16 项复测通过；仅有 Comanche 舱门打开后仍绕过铰链甩到机头。
+- **根因**：`comanche_blackredstripe.bbmodel` 的骨骼为 `DoorR`（UUID `1edb0cf1-...`），子 mesh 仍名 `door_r`（UUID `accc5e75-...`，`origin=[0,0,0]`）；动画中残留废弃的 `type="bone"` animator `door_r`（UUID `ef70255c-...`）。骨骼 `DoorR` 先按 UUID 命中主 animator 正常旋转 50°，子 mesh 又因名称回退命中废弃 animator，在 `origin=0` 上额外旋转 50°，把门扭到机头；`doorhandle_r` 留在原位。上一轮 `hasBoneNamed("door_r")` 也因骨骼名 `DoorR` 无下划线而返回 false。
+- **修复**：`BBModelRenderer` 的名称回退严格限制为 `object instanceof BBBone`（`allowsNameFallback`）；UUID 精确命中仍对所有对象生效。`BBModel` 删除公共 `hasBoneNamed`（私有同名方法仅保留给 `lod1` 识别）；`BBAnimator` 记录 `type`（缺省 `bone`）。`BBAnimationAnimatorFallbackTest` 新增真实 Comanche 门图（`DoorR` 骨骼 + `door_r` mesh + 废弃 animator）与 `type` 缺省用例，保留 Eclipse 骨骼 stale-UUID 回退与 UUID 精确优先断言。
+- **构建**：`flymetothemcoo-26.31.63+26.2-standalone.jar`，1,495,491 字节，SHA-256 `6606cb72264812b78c8a8ae696640739c93f49ccf8066eae1e5dde5c8c4c84ae`；已删除测试端旧 `26.31.62` jar，复制为 `flymetothemcoo-26.31.63+26.2.jar`。
+- **门禁**：`core:test + adapter:test + compileClientJava + standaloneJar + verifyReleaseJar + docsCheck` BUILD SUCCESSFUL；core 34 类/144 用例、adapter 31 类/158 用例，`failures=0`、`errors=0`；`verifyReleaseJar OK`、`docsCheck OK (26.31.63+26.2)`。
+- **测试服**：按简报要求本轮**未启动**测试服；由总控后续拉起复核。
+- **仓库**：`git status` 无 `.zip/.ogg/.bbmodel/.png` 私有资产；未执行 `git commit` / `git push`。

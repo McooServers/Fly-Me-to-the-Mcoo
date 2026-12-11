@@ -148,10 +148,11 @@ public final class BBModelRenderer {
 
         if (!model.animations.isEmpty()) {
             BBAnimation animation = model.animations.get(0);
-            // UUID first. Name fallback is allowed for bones and for meshes without a same-named
-            // bone; applying a bone animator to its same-named child mesh rotates the door twice.
-            boolean allowNameFallback = object instanceof BBBone
-                    || !model.hasBoneNamed(object.name);
+            // UUID is authoritative for every object, including meshes with historical UUIDs.
+            // Name fallback is reserved for bones: BlockBench can retain a legacy type="bone"
+            // animator whose name matches a child mesh (Comanche DoorR/door_r), and applying it to
+            // the mesh too rotates the door a second time around the mesh's origin=0.
+            boolean allowNameFallback = allowsNameFallback(object);
             BBAnimator animator = animation.findAnimator(object.uuid, object.name,
                     allowNameFallback);
             if (animator != null) {
@@ -204,6 +205,15 @@ public final class BBModelRenderer {
         }
 
         matrixStack.popPose();
+    }
+
+    /**
+     * Name fallback is only legal for bones. A mesh must never replay a bone animator by name,
+     * even when the outliner bone was renamed (Comanche's {@code DoorR} vs {@code door_r mesh}) and
+     * the model has no bone with the exact mesh name.
+     */
+    static boolean allowsNameFallback(BBObject object) {
+        return object instanceof BBBone;
     }
 
     private static void renderFaces(BBFaceContainer container, PoseStack matrixStack,

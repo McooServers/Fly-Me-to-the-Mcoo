@@ -191,11 +191,6 @@ public final class BBModel {
         return false;
     }
 
-    /** True when the outliner contains a bone whose name matches case-insensitively. */
-    public boolean hasBoneNamed(String name) {
-        return name != null && hasBoneNamed(root, name);
-    }
-
     public float getTextureWidth(BBTexture texture) {
         return meta.modelFormat.equals("free") ? texture.uvWidth : textureWidth;
     }
