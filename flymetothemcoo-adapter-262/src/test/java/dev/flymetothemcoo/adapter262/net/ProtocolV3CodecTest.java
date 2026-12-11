@@ -299,9 +299,11 @@ class ProtocolV3CodecTest {
         assertEquals(128f, hud.altitude(), 0.001f);
 
         ProxyTelemetryPayload telemetry = roundTrip(ProxyTelemetryPayload.CODEC,
-                new ProxyTelemetryPayload(42, 128.25, 64.5, -88.75, 90f, -5f, 12f, 0.8f, 1f, 0.1f, -0.2f, 0.3f,
+                new ProxyTelemetryPayload(42, 987_654, 128.25, 64.5, -88.75, 90f, -5f, 12f, 0.8f, 1f, 0.1f, -0.2f, 0.3f,
                         0.4f, -0.1f, 0.2f, false, true, true, false, true));
         assertEquals(42, telemetry.entityId());
+        assertEquals(987_654, telemetry.serverTick(),
+                "authoritative server tick must survive the varint round trip");
         assertEquals(128.25, telemetry.x(), 1.0E-9);
         assertEquals(64.5, telemetry.y(), 1.0E-9);
         assertEquals(-88.75, telemetry.z(), 1.0E-9);

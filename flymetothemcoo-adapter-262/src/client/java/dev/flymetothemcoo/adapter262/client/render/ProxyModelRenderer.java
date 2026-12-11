@@ -54,6 +54,16 @@ public final class ProxyModelRenderer<T extends Entity>
         Identifier resolvedModel = ClientProxyStateRegistry.resolveModelId(entity).orElse(null);
         state.modelId = resolvedModel;
         state.proxy = resolvedModel != null;
+        ClientProxyState proxyState = ClientProxyStateRegistry.get(entity);
+
+        // MC 26.2's EntityRenderer lerps xOld/yOld/zOld, while Camera lerps xo/yo/zo. Mixins keep
+        // both pairs on the replay clock, but explicitly pinning the render position here makes
+        // model/camera lockstep independent of any other vanilla path touching the proxy entity.
+        if (proxyState != null && proxyState.posInitialized) {
+            state.x = proxyState.posX(tickDelta);
+            state.y = proxyState.posY(tickDelta);
+            state.z = proxyState.posZ(tickDelta);
+        }
 
         // Keep the vanilla state populated even for proxies so unmapped entities fall back cleanly.
         extractFallback(entity, state.fallbackState, tickDelta);
@@ -63,7 +73,6 @@ public final class ProxyModelRenderer<T extends Entity>
             state.light = getPackedLightCoords(entity, tickDelta);
             state.time = (entity.level().getGameTime() % 24000 + tickDelta) / 20.0f;
 
-            ClientProxyState proxyState = ClientProxyStateRegistry.get(entity);
             state.modelScale = 1.0f;
             state.lodDistance = 0.0f;
             if (proxyState != null && proxyState.config != null) {

@@ -7,6 +7,7 @@ import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.Clien
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -34,7 +35,8 @@ public abstract class LocalPlayerMixin extends AbstractClientPlayer {
                 if (state != null && state.hasTelemetry) {
                     // Use the same smoothed clock as the renderer; never mix in the 6.67 Hz
                     // byte-quantized vanilla entity yaw, which caused audible/visible jitter.
-                    yaw += state.yaw(tickDelta) - state.yaw;
+                    // wrapDegrees keeps the partial-tick delta on the shortest arc across +-180.
+                    yaw += Mth.wrapDegrees(state.yaw(tickDelta) - state.yaw);
                 } else {
                     yaw += rootVehicle.getViewYRot(tickDelta) - rootVehicle.getYRot();
                 }

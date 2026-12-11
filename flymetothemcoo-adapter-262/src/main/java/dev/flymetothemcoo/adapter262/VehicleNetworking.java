@@ -319,6 +319,7 @@ public final class VehicleNetworking {
 
     public record ProxyTelemetryPayload(
             int entityId,
+            int serverTick,
             double x,
             double y,
             double z,
@@ -338,12 +339,25 @@ public final class VehicleNetworking {
             boolean lowFuelAlert,
             boolean lowHealthAlert,
             boolean flightSimulator) implements CustomPacketPayload {
+        /** Compatibility constructor for call sites predating authoritative server-tick stamps. */
+        public ProxyTelemetryPayload(int entityId, double x, double y, double z, float yaw,
+                                     float pitch, float roll, float enginePower,
+                                     float engineTarget, float pressingX, float pressingY,
+                                     float pressingZ, float vx, float vy, float vz,
+                                     boolean onGround, boolean afterburner, boolean lowFuelAlert,
+                                     boolean lowHealthAlert, boolean flightSimulator) {
+            this(entityId, 0, x, y, z, yaw, pitch, roll, enginePower, engineTarget, pressingX,
+                    pressingY, pressingZ, vx, vy, vz, onGround, afterburner, lowFuelAlert,
+                    lowHealthAlert, flightSimulator);
+        }
+
         public static final Type<ProxyTelemetryPayload> TYPE = new Type<>(
                 VehicleProtocol.v3("proxy_telemetry"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ProxyTelemetryPayload> CODEC =
                 StreamCodec.of(
                         (buffer, p) -> {
                             buffer.writeVarInt(p.entityId);
+                            buffer.writeVarInt(p.serverTick);
                             buffer.writeDouble(p.x);
                             buffer.writeDouble(p.y);
                             buffer.writeDouble(p.z);
@@ -365,6 +379,7 @@ public final class VehicleNetworking {
                             buffer.writeBoolean(p.flightSimulator);
                         },
                         buffer -> new ProxyTelemetryPayload(
+                                buffer.readVarInt(),
                                 buffer.readVarInt(),
                                 buffer.readDouble(),
                                 buffer.readDouble(),

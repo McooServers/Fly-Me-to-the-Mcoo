@@ -9,6 +9,7 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ServerHelloAckPayload;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.VehicleToggle;
 import java.util.UUID;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -109,8 +110,16 @@ public final class ClientGuiState {
 
     private static void onState(Minecraft client, GuiStatePayload payload) {
         latest = payload;
-        LOGGER.info("[gui] req={} result={} key={} msg={}", payload.requestId(),
-                payload.resultCode(), payload.messageKey(), payload.message());
+        // A held refuel button yields ~10 state refreshes per second. Keep those expected
+        // responses off INFO so neither console floods; only unexpected codes warn.
+        ResultCode code = payload.resultCode();
+        if (isExpectedRefresh(code)) {
+            LOGGER.debug("[gui] req={} result={} key={} msg={}", payload.requestId(),
+                    code, payload.messageKey(), payload.message());
+        } else {
+            LOGGER.warn("[gui] req={} result={} key={} msg={}", payload.requestId(),
+                    code, payload.messageKey(), payload.message());
+        }
         boolean garageOpen = HiOreSupport.isGarageScreen(client.gui.screen());
         if (garageOpen) {
             pendingOpen = false;
@@ -120,6 +129,18 @@ public final class ClientGuiState {
             pendingOpen = false;
             HiOreSupport.openGarage(client, latest, tab);
         }
+    }
+
+    /** Routine results caused by normal use (including a held refuel button reaching full). */
+    private static boolean isExpectedRefresh(ResultCode code) {
+        if (code == null || code.isOk()) {
+            return true;
+        }
+        return switch (code) {
+            case FUEL_FULL, MATERIALS_INCOMPLETE, MATERIALS_MISSING, INSUFFICIENT_XP,
+                    HEALTH_FULL, RATE_LIMITED, NOT_ACTIVE, ALREADY_ACTIVE -> true;
+            default -> false;
+        };
     }
 
     public static GuiStatePayload latest() {

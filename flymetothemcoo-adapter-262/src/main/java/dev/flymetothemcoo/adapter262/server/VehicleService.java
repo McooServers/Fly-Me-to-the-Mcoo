@@ -305,7 +305,9 @@ public final class VehicleService {
         instance.touch(System.currentTimeMillis());
         store.put(instance);
         store.setDirty();
-        LOGGER.info("event=economy.refuel player={} instance={} item={} count={} gain={} fuel={}",
+        // A held refuel button succeeds ~10 times per second until full; keep it off INFO so the
+        // server console never floods. One-shot economy actions stay at INFO.
+        LOGGER.debug("event=economy.refuel player={} instance={} item={} count={} gain={} fuel={}",
                 player.getScoreboardName(), instance.instanceId(), selection.itemId(),
                 selection.quantity(), selection.gain(), next);
         return ActionResult.success("已加注 +" + Math.round(selection.gain())

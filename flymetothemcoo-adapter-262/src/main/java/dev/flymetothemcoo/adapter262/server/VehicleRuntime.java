@@ -201,8 +201,13 @@ public final class VehicleRuntime {
     }
 
     ProxyTelemetryPayload buildTelemetryPayload() {
+        // Authoritative tick stamp: the client replays poses on this timeline so OS/TCP arrival
+        // jitter cannot turn 10 Hz samples into a stop/sprint beat.
+        int serverTick = proxy.level().getServer() != null
+                ? proxy.level().getServer().getTickCount() : proxy.tickCount;
         return new ProxyTelemetryPayload(
                 proxy.getId(),
+                serverTick,
                 solver.x(),
                 solver.y(),
                 solver.z(),

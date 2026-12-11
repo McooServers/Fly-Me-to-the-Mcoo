@@ -10,6 +10,7 @@ import dev.flymetothemcoo.adapter262.proxy.EntityProxyAccess;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.ProxyModelRegistry;
 import dev.flymetothemcoo.core.ia.InterpolatedFloat;
+import dev.flymetothemcoo.core.net.VehiclePoseBuffer;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Optional;
@@ -30,15 +31,6 @@ import org.slf4j.LoggerFactory;
  */
 public final class ClientProxyStateRegistry {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/proxy_state");
-    /** Server telemetry is 10 Hz (every 2 ticks); interpolate each update over exactly two ticks. */
-    private static final int TELEMETRY_INTERP_STEPS = 2;
-    /** Velocity dead-reckoning is capped so packet loss can never fly far away. */
-    private static final int POSITION_LEAD_CAP = 4;
-    private static final int POSITION_TELEMETRY_TICK_CAP = 6;
-    /** Error below this many blocks converges smoothly; above it is treated as a teleport. */
-    private static final double POSITION_SNAP_DISTANCE_SQ = 36.0;
-    /** Per-tick fraction of the remaining error folded in on top of the constant-velocity step. */
-    private static final double POSITION_CORRECTION = 0.20;
     private static final Map<Integer, ClientProxyState> STATES = new ConcurrentHashMap<>();
     private static final ProxyModelRegistry MODEL_REGISTRY = new ProxyModelRegistry();
 
@@ -177,9 +169,6 @@ public final class ClientProxyStateRegistry {
     private static void onTelemetry(Minecraft client, ProxyTelemetryPayload payload) {
         T5TrafficProbe.onTelemetryReceived();
         ClientProxyState state = STATES.computeIfAbsent(payload.entityId(), id -> new ClientProxyState());
-        state.targetYaw = payload.yaw();
-        state.targetPitch = payload.pitch();
-        state.targetRoll = payload.roll();
         state.enginePower = payload.enginePower();
         state.engineTarget = payload.engineTarget();
         state.targetPressingX = payload.pressingX();
@@ -188,67 +177,44 @@ public final class ClientProxyStateRegistry {
         state.vx = payload.vx();
         state.vy = payload.vy();
         state.vz = payload.vz();
-        state.serverX = payload.x();
-        state.serverY = payload.y();
-        state.serverZ = payload.z();
-        state.ticksSinceTelemetry = 0;
-        if (!state.posInitialized) {
-            state.posX = state.prevPosX = state.serverX;
-            state.posY = state.prevPosY = state.serverY;
-            state.posZ = state.prevPosZ = state.serverZ;
-            state.posInitialized = true;
+        int serverTick = payload.serverTick();
+        if (serverTick <= 0) {
+            // Compatibility constructor (no authoritative stamp): keep a monotonic 10 Hz timeline.
+            serverTick = state.poseBuffer.isInitialized()
+                    ? state.poseBuffer.latestServerTick() + 2 : 1;
         }
+        state.poseBuffer.push(serverTick, payload.x(), payload.y(), payload.z(),
+                payload.vx(), payload.vy(), payload.vz(),
+                payload.yaw(), payload.pitch(), payload.roll());
+        syncPose(state);
         state.onGround = payload.onGround();
         state.afterburner = payload.afterburner();
         state.lowFuelAlert = payload.lowFuelAlert();
         state.lowHealthAlert = payload.lowHealthAlert();
         state.flightSimulator = payload.flightSimulator();
         state.hasTelemetry = true;
-        beginAttitudeInterpolation(state, payload.yaw(), payload.pitch(), payload.roll());
     }
 
-    /** Starts a fixed number of equal interpolation slices towards the latest telemetry pose. */
-    static void beginAttitudeInterpolation(ClientProxyState state, float yaw, float pitch,
-                                           float roll) {
-        state.targetYaw = yaw;
-        state.targetPitch = pitch;
-        state.targetRoll = roll;
-        if (!state.attitudeInitialized) {
-            state.prevYaw = yaw;
-            state.yaw = yaw;
-            state.prevPitch = pitch;
-            state.pitch = pitch;
-            state.prevRoll = roll;
-            state.roll = roll;
-            state.attitudeInitialized = true;
-            state.interpStepsRemaining = 0;
-            return;
-        }
-        // Fixed-step linear interpolation: exactly two equal slices per 10 Hz telemetry packet,
-        // so per-tick angular velocity is constant instead of the 2.2:1 exponential sawtooth.
-        state.stepYaw = Mth.wrapDegrees(yaw - state.yaw) / TELEMETRY_INTERP_STEPS;
-        state.stepPitch = (pitch - state.pitch) / TELEMETRY_INTERP_STEPS;
-        state.stepRoll = (roll - state.roll) / TELEMETRY_INTERP_STEPS;
-        state.interpStepsRemaining = TELEMETRY_INTERP_STEPS;
-    }
-
-    /** Advances exactly one fixed slice; callers store the previous pose for partial-tick lerp. */
-    static void advanceAttitudeInterpolation(ClientProxyState state) {
-        if (state.interpStepsRemaining > 0) {
-            state.yaw = Mth.wrapDegrees(state.yaw + state.stepYaw);
-            state.pitch += state.stepPitch;
-            state.roll += state.stepRoll;
-            state.interpStepsRemaining--;
-            if (state.interpStepsRemaining == 0) {
-                state.yaw = state.targetYaw;
-                state.pitch = state.targetPitch;
-                state.roll = state.targetRoll;
-            }
-        } else {
-            state.yaw = state.targetYaw;
-            state.pitch = state.targetPitch;
-            state.roll = state.targetRoll;
-        }
+    /**
+     * Mirrors the replay buffer's current/previous sample into the flat fields consumed by the
+     * renderer, camera transform, trail, audio and input controllers. Runs once per client tick
+     * (and once per packet) with no allocation.
+     */
+    static void syncPose(ClientProxyState state) {
+        VehiclePoseBuffer buffer = state.poseBuffer;
+        state.posInitialized = buffer.isInitialized();
+        state.posX = buffer.posX();
+        state.posY = buffer.posY();
+        state.posZ = buffer.posZ();
+        state.prevPosX = buffer.prevPosX();
+        state.prevPosY = buffer.prevPosY();
+        state.prevPosZ = buffer.prevPosZ();
+        state.yaw = buffer.yaw();
+        state.pitch = buffer.pitch();
+        state.roll = buffer.roll();
+        state.prevYaw = buffer.prevYaw();
+        state.prevPitch = buffer.prevPitch();
+        state.prevRoll = buffer.prevRoll();
     }
 
     private static void tickClient(Minecraft client) {
@@ -275,13 +241,11 @@ public final class ClientProxyStateRegistry {
                 applyConfigToEntity(entity, state.config);
             }
 
-            state.prevYaw = state.yaw;
-            state.prevPitch = state.pitch;
-            state.prevRoll = state.roll;
-
             if (state.hasTelemetry) {
-                advancePosition(state);
-                advanceAttitudeInterpolation(state);
+                // Replay the authoritative pose timeline; prevYaw/pitch/roll come from the buffer
+                // so partial-tick lerp stays correct across jittered packet arrivals.
+                state.poseBuffer.stepClientTick();
+                syncPose(state);
                 state.engineRotation.update((state.engineRotation.getValue() + state.enginePower) % 1000.0f);
                 state.pressingInterpolatedX.update(state.targetPressingX);
                 state.pressingInterpolatedY.update(state.targetPressingY);
@@ -290,9 +254,15 @@ public final class ClientProxyStateRegistry {
                 // Position is written before ClientLevel ticks entities, so positionRider and the
                 // camera see the smoothed pose for this tick.
                 if (state.posInitialized) {
+                    // Camera lerps xo/yo/zo; EntityRenderer.extractRenderState lerps xOld/yOld/zOld.
+                    // MC 26.2 reads BOTH pairs, so restoring only xo made the model freeze at the
+                    // new position every tick while the camera glided (visible 20 Hz tearing).
                     entity.xo = state.prevPosX;
                     entity.yo = state.prevPosY;
                     entity.zo = state.prevPosZ;
+                    entity.xOld = state.prevPosX;
+                    entity.yOld = state.prevPosY;
+                    entity.zOld = state.prevPosZ;
                     entity.setPos(state.posX, state.posY, state.posZ);
                     entity.setDeltaMovement(0.0, 0.0, 0.0);
                     entity.setNoGravity(true);
@@ -312,46 +282,6 @@ public final class ClientProxyStateRegistry {
                 state.yaw = entity.getYRot();
                 state.pitch = entity.getXRot();
             }
-        }
-    }
-
-    /**
-     * Constant-velocity position advance with gentle error convergence.
-     *
-     * <p>The previous approach had no position smoothing at all: vanilla's 3-tick HappyGhast
-     * tracker + packet jitter produced a rhythmic fast-slow pulse for both the pilot and
-     * spectators. Each tick now steps by the authoritative velocity and folds in only a fraction
-     * of the prediction error, so per-tick displacement is uniform instead of sawtoothing.</p>
-     */
-    static void advancePosition(ClientProxyState state) {
-        state.prevPosX = state.posX;
-        state.prevPosY = state.posY;
-        state.prevPosZ = state.posZ;
-        if (!state.posInitialized) {
-            return;
-        }
-        if (state.ticksSinceTelemetry < POSITION_TELEMETRY_TICK_CAP) {
-            state.ticksSinceTelemetry++;
-        }
-        int lead = Math.min(state.ticksSinceTelemetry, POSITION_LEAD_CAP);
-        double expectedX = state.serverX + state.vx * lead;
-        double expectedY = state.serverY + state.vy * lead;
-        double expectedZ = state.serverZ + state.vz * lead;
-        double nextX = state.posX + state.vx;
-        double nextY = state.posY + state.vy;
-        double nextZ = state.posZ + state.vz;
-        double errorX = expectedX - nextX;
-        double errorY = expectedY - nextY;
-        double errorZ = expectedZ - nextZ;
-        if (errorX * errorX + errorY * errorY + errorZ * errorZ > POSITION_SNAP_DISTANCE_SQ) {
-            // Teleport / dimension transition: snap instead of rubber-banding across the world.
-            state.posX = expectedX;
-            state.posY = expectedY;
-            state.posZ = expectedZ;
-        } else {
-            state.posX = nextX + errorX * POSITION_CORRECTION;
-            state.posY = nextY + errorY * POSITION_CORRECTION;
-            state.posZ = nextZ + errorZ * POSITION_CORRECTION;
         }
     }
 
@@ -386,12 +316,14 @@ public final class ClientProxyStateRegistry {
     public static final class ClientProxyState {
         public ProxyConfigPayload config;
         public boolean hasTelemetry;
-        public boolean attitudeInitialized;
         public int missingTicks;
         /** Last logged LOD side; null until the first render. */
         public Boolean lastLodFar;
 
-        /** Set true on the first telemetry packet; before that vanilla tracking is untouched. */
+        /** Authoritative server-tick pose timeline with jitter-tolerant replay scheduling. */
+        public final VehiclePoseBuffer poseBuffer = new VehiclePoseBuffer();
+
+        /** Mirrors {@link #poseBuffer}; set true on the first telemetry packet. */
         public boolean posInitialized;
         public double posX;
         public double posY;
@@ -399,12 +331,6 @@ public final class ClientProxyStateRegistry {
         public double prevPosX;
         public double prevPosY;
         public double prevPosZ;
-        /** Latest authoritative server position from {@code ProxyTelemetryPayload}. */
-        public double serverX;
-        public double serverY;
-        public double serverZ;
-        /** Ticks since the last telemetry packet, capped for bounded dead-reckoning. */
-        public int ticksSinceTelemetry;
 
         public float yaw;
         public float prevYaw;
@@ -412,15 +338,6 @@ public final class ClientProxyStateRegistry {
         public float prevPitch;
         public float roll;
         public float prevRoll;
-
-        public float targetYaw;
-        public float targetPitch;
-        public float targetRoll;
-        /** Remaining fixed 2-tick slices for the current telemetry target. */
-        public int interpStepsRemaining;
-        public float stepYaw;
-        public float stepPitch;
-        public float stepRoll;
 
         public float enginePower;
         public float engineTarget;

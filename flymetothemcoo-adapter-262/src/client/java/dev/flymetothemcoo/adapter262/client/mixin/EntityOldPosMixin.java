@@ -14,13 +14,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * Preserves the smoothed previous pose across vanilla {@code setOldPosAndRot()} calls.
  *
- * <p>Vanilla resets {@code xo/yo/zo} to the current position right before the entity tick. For a
- * managed proxy that would destroy the partial-tick lerp and turn the 20 Hz authoritative
- * position into visible stepping. Riders need the same treatment: {@code ClientLevel} calls
+ * <p>MC 26.2 uses two separate previous-position pairs for rendering: {@code Camera} lerps
+ * {@code xo/yo/zo}, while {@code EntityRenderer.extractRenderState} lerps {@code xOld/yOld/zOld}.
+ * Vanilla {@code setOldPos} writes both pairs to the current position right before the entity
+ * tick, so a managed proxy needs both restored to the previous replay sample; restoring only
+ * {@code xo} froze the model at the new position every tick while the camera glided, producing
+ * 20 Hz front/back tearing. Riders need the same treatment: {@code ClientLevel} calls
  * {@code passenger.setOldPosAndRot()} after the proxy already moved, so without restoring the
  * previous seat position the camera freezes at the new seat every tick and visually oscillates
- * against the smoothly interpolated aircraft. {@code xOld/yOld/zOld} keep their vanilla
- * semantics; only the render interpolation fields are restored.</p>
+ * against the smoothly interpolated aircraft.</p>
  */
 @Mixin(Entity.class)
 public abstract class EntityOldPosMixin {
@@ -35,6 +37,9 @@ public abstract class EntityOldPosMixin {
             self.xo = state.prevPosX;
             self.yo = state.prevPosY;
             self.zo = state.prevPosZ;
+            self.xOld = state.prevPosX;
+            self.yOld = state.prevPosY;
+            self.zOld = state.prevPosZ;
             self.yRotO = state.prevYaw;
             self.xRotO = state.prevPitch;
             return;
@@ -58,5 +63,8 @@ public abstract class EntityOldPosMixin {
         self.xo = previousSeat.x();
         self.yo = previousSeat.y();
         self.zo = previousSeat.z();
+        self.xOld = previousSeat.x();
+        self.yOld = previousSeat.y();
+        self.zOld = previousSeat.z();
     }
 }

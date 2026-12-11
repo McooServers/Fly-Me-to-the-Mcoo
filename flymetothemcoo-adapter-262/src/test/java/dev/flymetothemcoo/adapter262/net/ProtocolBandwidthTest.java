@@ -48,7 +48,7 @@ class ProtocolBandwidthTest {
                         false, false, true, 0.75f, 128f));
         PayloadWireMetrics.Sizes telemetry = PayloadWireMetrics.measure(
                 ProxyTelemetryPayload.CODEC,
-                new ProxyTelemetryPayload(123, 128.25, 64.5, -88.75, 45.5f, -12.25f, -18.75f,
+                new ProxyTelemetryPayload(123, 1_234_567, 128.25, 64.5, -88.75, 45.5f, -12.25f, -18.75f,
                         0.82f, 0.9f, 0.3f, 0.9f, -0.2f, 0.12f, -0.03f, 0.45f, false, true,
                         false, false, true));
         PayloadWireMetrics.Sizes config = PayloadWireMetrics.measure(
@@ -68,8 +68,8 @@ class ProtocolBandwidthTest {
 
         assertTrue(control.rawWireBytes() <= 48, "control payload must stay tiny");
         assertTrue(hud.rawWireBytes() <= 64, "HUD payload must stay tiny");
-        // +24 bytes of authoritative position (3 doubles) still leaves the 10 Hz telemetry
-        // packet far below the Iron Rule 11 budget (112 B at 10 Hz = 1.1 KB/s per viewer).
+        // Authoritative position (3 doubles) plus the monotonic server-tick varint still leaves the
+        // 10 Hz telemetry packet below the Iron Rule 11 budget (112 B at 10 Hz = 1.1 KB/s).
         assertTrue(telemetry.rawWireBytes() <= 112, "telemetry payload must stay small");
         assertTrue(config.rawWireBytes() <= 256, "proxy config is a one-shot tracking packet");
         assertTrue(remove.rawWireBytes() <= 40, "remove payload must stay tiny");
@@ -173,7 +173,7 @@ class ProtocolBandwidthTest {
                         false, false, true, 0.75f, 128f));
         PayloadWireMetrics.Sizes telemetry = PayloadWireMetrics.measure(
                 ProxyTelemetryPayload.CODEC,
-                new ProxyTelemetryPayload(123, 128.25, 64.5, -88.75, 45.5f, -12.25f, -18.75f,
+                new ProxyTelemetryPayload(123, 1_234_567, 128.25, 64.5, -88.75, 45.5f, -12.25f, -18.75f,
                         0.82f, 0.9f, 0.3f, 0.9f, -0.2f, 0.12f, -0.03f, 0.45f, false, true,
                         false, false, true));
 
