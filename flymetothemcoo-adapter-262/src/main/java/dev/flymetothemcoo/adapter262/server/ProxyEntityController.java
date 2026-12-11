@@ -154,7 +154,8 @@ public static void register() {
 
             if (!ProxyTags.isOwner(entity.entityTags(), player.getUUID())) {
                 if (player instanceof ServerPlayer serverPlayer) {
-                    serverPlayer.sendSystemMessage(Component.literal("This vehicle belongs to another player."), true);
+                    serverPlayer.sendSystemMessage(Component.translatableWithFallback(
+                            "flymetothemcoo.hint.not_owner", "该载具属于其他玩家"), true);
                 }
                 return InteractionResult.FAIL;
             }
