@@ -54,7 +54,7 @@ public final class VehicleDismountController {
                 lastAirPressTick = now;
                 player.sendOverlayMessage(Component.translatable(
                         "flymetothemcoo.hint.dismount_air",
-                        Component.translatable("key.flymetothemcoo.dismount")));
+                        VehicleKeyBindings.DISMOUNT_KEY.getTranslatedKeyMessage()));
             } else {
                 lastAirPressTick = -1_000;
                 sendDismount();
@@ -73,7 +73,7 @@ public final class VehicleDismountController {
                     stoppedTicks = 0;
                     player.sendOverlayMessage(Component.translatable(
                             "flymetothemcoo.hint.dismount_ground",
-                            Component.translatable("key.flymetothemcoo.dismount")));
+                            VehicleKeyBindings.DISMOUNT_KEY.getTranslatedKeyMessage()));
                 }
             } else {
                 stoppedTicks = 0;

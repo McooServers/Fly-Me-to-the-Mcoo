@@ -41,6 +41,7 @@
   "flymetothemcoo.camera.free.off": "三轴自由视角：已关闭",
   "flymetothemcoo.hint.dismount_air": "再次按 [%s] 确认跳机",
   "flymetothemcoo.hint.dismount_ground": "按 [%s] 脱离载具",
+  "flymetothemcoo.hint.dismount_onboard": "按 %s 脱离载具",
   "flymetothemcoo.hint.not_owner": "该载具属于其他玩家",
   "flymetothemcoo.mouse_flight.on": "鼠标控制：开启（按住 %s 自由视角）",
   "flymetothemcoo.mouse_flight.off": "鼠标控制：关闭",

@@ -121,7 +121,8 @@ public final class VehicleInputSender {
         return value;
     }
 
-    private static boolean isProxy(Entity entity) {
+    /** Managed by the server registry, or still carrying the proxy marker before config arrives. */
+    public static boolean isProxy(Entity entity) {
         return ClientProxyStateRegistry.isManagedProxy(entity)
                 || (entity.getCustomName() != null && ProxyTags.PROXY.equals(entity.getCustomName().getString()));
     }

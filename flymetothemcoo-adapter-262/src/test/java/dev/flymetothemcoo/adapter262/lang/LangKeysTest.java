@@ -26,7 +26,8 @@ class LangKeysTest {
             "flymetothemcoo.hud.lights_on",
             "flymetothemcoo.hud.lights_off",
             "flymetothemcoo.hud.gear_deployed",
-            "flymetothemcoo.hud.gear_retracted");
+            "flymetothemcoo.hud.gear_retracted",
+            "flymetothemcoo.hint.dismount_onboard");
 
     @Test
     void bothLocalesContainEveryWaveTwoKey() throws IOException {

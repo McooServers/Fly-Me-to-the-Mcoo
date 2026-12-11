@@ -44,7 +44,6 @@ final class VehicleEngineSoundController {
     private static final float ACTIVE_THRESHOLD = 0.02f;
     private static final double MAX_AUDIBLE_DISTANCE = 48.0;
     private static final int MAX_ACTIVE_LAYERS = 4;
-    private static final int SPUTTER_COOLDOWN_TICKS = 40;
     private static final Map<String, SoundEvent> EVENTS = new HashMap<>();
     private static final Map<Integer, LoopEngineSession> SESSIONS = new HashMap<>();
 
@@ -163,15 +162,6 @@ final class VehicleEngineSoundController {
         if (power <= ACTIVE_THRESHOLD) {
             stopLayers(session);
             return;
-        }
-
-        if (state.lowFuelAlert && power > 0.05f) {
-            if (session.sputterCooldown-- <= 0) {
-                playOneShot(config, profile.sputterKey(), state.posX, y, state.posZ, 0.7f);
-                session.sputterCooldown = SPUTTER_COOLDOWN_TICKS;
-            }
-        } else {
-            session.sputterCooldown = Math.max(0, session.sputterCooldown - 1);
         }
 
         if (distance >= profile.maxDistance()) {
@@ -306,7 +296,6 @@ final class VehicleEngineSoundController {
         private int candidateCount;
         private float prevPower;
         private boolean initialized;
-        private int sputterCooldown;
         private int tick;
 
         private void clearCandidates() {
