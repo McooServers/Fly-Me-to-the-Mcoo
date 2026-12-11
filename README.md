@@ -1,82 +1,163 @@
 # Fly Me to the Mcoo
 
-A server-authoritative vehicle platform for **Minecraft Java Edition 26.2** (Fabric). The server
-owns physics, research, crafting, repair, fuel, summoning and storage. The client mod adds the
-Garage GUI, flight controls, HUD and custom vehicle rendering. Players without the client mod can
-join and play normally.
+**Minecraft Java Edition 26.2（Fabric）的通用载具平台。** 服务端权威、载具包驱动：解锁、制造、
+维修、燃料、召唤与收纳全部由服务端裁决；装备客户端的玩家可以驾驶带 3D 模型、动画、相机与
+HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进服游玩。
 
-## Requirements
+- [GitHub Releases](https://github.com/McooServers/Fly-Me-to-the-Mcoo/releases)
+- [GitHub Wiki](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki)
+- [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)
 
-- Minecraft Java Edition 26.2
-- Fabric Loader 0.19.3 or newer
-- Fabric API 0.161.0+26.2 or newer
-- Java 25
-- **Optional client GUI**: HiOre `26.53.62+26.2` or newer, installed separately in `mods/`
-  (LGPL-3.0-only). HiOre is never bundled with this mod.
+当前版本：**26.25.34+26.2**
 
-## Installation
+---
 
-- **Server**: install Fabric Loader and Fabric API for 26.2, then place
-  `flymetothemcoo-<version>-standalone.jar` in `mods/`. HiOre is neither required nor supported on a
-  dedicated server. Run `/flymetothemcoo reload` after adding or replacing vehicle packs.
-- **Client**: install Fabric Loader, Fabric API and the same
-  `flymetothemcoo-<version>-standalone.jar` in `mods/`. To use the Garage, install HiOre
-  `26.53.62+26.2` or newer as a separate jar. Without HiOre, connecting, driving, HUD and world
-  vehicle rendering still work, but `/flymetothemcoo garage` explains that HiOre is required.
-- **Vanilla client**: no Fabric or mods needed. Players join normally and observe vehicles as
-  vanilla proxy entities.
+## 核心特性
 
-## Vehicle packs
+- **服务端权威防作弊**：客户端只发送输入与操作请求，不直接修改位置、耐久、燃料、材料、经验或
+  解锁状态；所有成本扣除与结算均由服务端完成。
+- **零同步注册表污染**：不注册任何 `EntityType`、`Item`、`ParticleType` 等同步 registry 内容，
+  载具以原版实体作为服务端代理，因此**纯原版客户端可直连**。
+- **1 包 1 载具 `.zip`**：载具的模型、纹理、动画、物理参数、相机、碰撞箱、经济与燃料全部写在
+  包内；投放后执行 `/flymetothemcoo reload` 即可热加载，单包损坏只隔离该包。
+- **SHA-256 差量同步**：客户端只下载缺失资产并按哈希校验缓存；服务器是唯一事实源。
+- **按距离耗油**：以 `blocks_per_fuel` 计算实际飞行距离消耗；每件燃料默认 +1 点，维护页按住
+  「加注燃料」可连续补充。
+- **可配置维度限制**：`allowed_dimensions` 决定载具可以在哪些维度召唤，默认仅主世界。
+- **撞击安全速度**：低速碰撞不扣耐久；超过包内安全速度后按超速量递增扣耐久，载具**永不永久
+  销毁**，耐久见底只会停机，可维修恢复。
+- **HiOre 机库 GUI**：仓库、设置、关于三大页面，以及「全部载具」列表、解锁、维护、统计等弹窗；
+  支持跨 Mod 抽屉、载具记忆、原版控制页与机库设置页双向改键。
+- **Sodium / Iris 兼容**：世界与 GUI 渲染走 26.2 标准渲染管线，支持远距离 LOD 降级。
 
-The platform jar contains **no third-party vehicle models or textures**. Every vehicle is provided
-by a server-side `pack_format=1` `.zip` pack:
+---
 
-1. Put one pack per vehicle in `config/flymetothemcoo/packs/` on the server.
-2. Run `/flymetothemcoo reload`.
-3. Connected clients download only the assets they are missing and refresh automatically.
+## 环境要求
 
-Packs must declare their license, author, vehicle type, research cost, crafting and repair
-materials, and accepted fuel. The old `config/flymetothemcoo/vehicles/` folder format is no longer
-loaded; if it still exists, the server logs a one-time migration warning and continues with zero or
-more `.zip` packs.
-
-## Controls
-
-| Action | Default key |
+| 组件 | 要求 |
 | :--- | :--- |
-| Open garage | `V` |
-| Pitch down / forward | `W` |
-| Pitch up / backward | `S` |
-| Steer left / right | `A` / `D` |
-| Throttle up | `Space` |
-| Throttle down / brake | `Left Shift` |
-| Dismount | `R` |
-| Free look | `Left Alt` |
-| Mouse control toggle | `M` |
+| Minecraft Java Edition | **26.2** |
+| Fabric Loader | **>= 0.19.3** |
+| Fabric API | **>= 0.161.0+26.2** |
+| Java | **25** |
+| 可选客户端 GUI 前置 HiOre | **>= 26.53.62+26.2**（独立下载，从不内置） |
 
-Every binding can be changed either in Minecraft **Options → Controls** or in the Garage
-**Settings** tab; both edit the same key mappings. Hold the refuel button in the maintenance modal
-to refuel continuously.
+> HiOre 只服务客户端。专用服务器不需要、也不应安装 HiOre。
 
-## Usage
+---
 
-- `/flymetothemcoo garage` — open the vehicle Garage (requires HiOre on the client).
-- `/flymetothemcoo mouseflight <on|off|toggle>` — toggle mouse-flight steering.
-- `/flymetothemcoo hud <topleft|topright|bottomleft|bottomright|off>` — move or hide the HUD.
-- Administrators (permission level 2): `reload`, `list`, `give`, `remove`, `summon`, `store`.
+## 安装
 
-## Compatibility
+发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.25.34+26.2.jar`。请以 Releases 页面
+实际提供的文件名为准。
 
-- Vanilla 26.2 clients can join servers without any registry or payload errors.
-- Sodium and Iris are supported; vehicles use the standard 26.2 render pipeline and LOD.
-- The client only caches assets distributed by the currently connected server, keyed by SHA-256.
+### 服务端
 
-## License
+1. 安装 Fabric Loader 0.19.3+ 与 Fabric API 0.161.0+26.2。
+2. 把 `flymetothemcoo-<version>.jar` 放入服务端 `mods/`。
+3. 把载具包 `*.zip` 放入服务端 `config/flymetothemcoo/packs/`（首次启动后目录会自动创建）。
+4. 执行 `/flymetothemcoo reload`。
 
-GPL-3.0-only. Flight physics, animation, camera and `.bbmodel` rendering code are derived from
-[ImmersiveAircraft](https://github.com/Luke100000/ImmersiveAircraft), also GPL-3.0. See `LICENSE` and
-`NOTICE`. HiOre is a separate LGPL-3.0-only client dependency.
+**服务端不需要安装 HiOre。**
 
-## Disclaimer
+### 装了 Mod 的客户端
 
-This is an unofficial mod. It is not affiliated with or endorsed by Mojang Studios or Microsoft.
+1. 安装 Fabric Loader 0.19.3+、Fabric API 0.161.0+26.2 与本 Mod。
+2. 把 `hiore-<version>.jar`（>= 26.53.62+26.2）放入 `mods/`。
+3. 进服后自动同步服务端资产，**无需手动放载具包**。
+4. 未安装 HiOre 时仍可看到载具模型、驾驶、使用 HUD；打开机库时会提示安装 HiOre。
+
+### 纯原版 26.2 客户端
+
+不安装 Fabric 或任何 Mod，直接进服。载具显示为发光的原版代理实体（空中为幼年快乐恶魂，地面
+为矿车），可正常与服务器交互，但无法驾驶或打开机库。
+
+---
+
+## 载具包快速使用
+
+Releases 附带两个可直接使用的示例包：
+
+- `biplane.zip` — 双翼机（AIR）
+- `sky_hopper.zip` — 竹跃机（AIR）
+
+把 `.zip` **原样**放入 `config/flymetothemcoo/packs/`，执行 `/flymetothemcoo reload`。不要解压，
+也不要多套一层文件夹。完整的从零制作教程（目录结构、字段字典、Blockbench、物理调校与排错）
+见 [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)。
+
+---
+
+## 默认操作按键
+
+| 操作 | 默认按键 |
+| :--- | :--- |
+| 打开机库 | `V` |
+| 俯冲 / 前进 | `W` |
+| 拉升 / 后退 | `S` |
+| 左转 / 右转 | `A` / `D` |
+| 加油门 | `Space` |
+| 收油门 / 刹车 | `Left Shift` |
+| 脱离载具 | `R`（空中双击，防止误触） |
+| 自由视角 | `Left Alt` |
+| 鼠标飞行开关 | `M` |
+
+所有按键都可以在**原版「选项 → 控制」**或**机库「设置 → 操作」**中修改，两处编辑的是同一组
+按键映射，修改后立即写入 `options.txt`。维护页按住「加注燃料」会以固定间隔连续补充燃料。
+
+---
+
+## 常用指令
+
+玩家指令（客户端本地执行）：
+
+| 指令 | 说明 |
+| :--- | :--- |
+| `/flymetothemcoo garage` | 打开机库（需要客户端安装 HiOre） |
+| `/flymetothemcoo mouseflight <on\|off\|toggle>` | 开关鼠标飞行 |
+| `/flymetothemcoo hud <topleft\|topright\|bottomleft\|bottomright\|off>` | 移动或隐藏 HUD |
+
+管理员指令（需要 OP Level 2）：
+
+| 指令 | 说明 |
+| :--- | :--- |
+| `/flymetothemcoo reload` | 重新扫描并热加载 `packs/*.zip` |
+| `/flymetothemcoo list` | 列出已加载的载具定义 |
+| `/flymetothemcoo list <玩家>` | 查看某玩家的解锁、收藏与实例 |
+| `/flymetothemcoo give <玩家> <定义ID>` | 直接发放一个已解锁的实例 |
+| `/flymetothemcoo remove <玩家> <实例UUID>` | 删除指定实例（不返还材料） |
+| `/flymetothemcoo summon <玩家> <实例UUID>` | 为玩家召唤指定实例 |
+| `/flymetothemcoo store <玩家> [实例UUID]` | 收纳玩家当前或指定实例 |
+
+`give` 的 `<定义ID>` 建议写完整命名空间（如 `example_biplane:biplane`）；省略命名空间时会按
+`flymetothemcoo:` 补全。
+
+---
+
+## 兼容性与缓存
+
+- **纯原版兼容**：未安装本 Mod 的 26.2 客户端不会收到任何载具 payload，也不会出现 registry
+  或网络错误。
+- **Sodium / Iris**：载具使用 26.2 标准实体渲染管线与 LOD，不调用 raw OpenGL。
+- **客户端缓存**：资产按当前服务器隔离，存放在
+  `config/flymetothemcoo/cache/<serverCacheKey>/<sha256>.bin`。每个文件写入前校验 SHA-256，
+  损坏文件会被清除并重新请求；切换服务器不会复用其他服务器的内容。
+- **服务端权威**：客户端缓存仅供渲染，不是游戏状态的事实源；删除载具包并 reload 后，服务端会
+  清理对应实例、代理实体与玩家进度，不返还材料，客户端在下次同步时裁剪缓存。
+
+---
+
+## 开源许可与致谢
+
+- 本项目使用 **GPL-3.0-only**。完整条款见 `LICENSE`，第三方署名与来源说明见 `NOTICE`。
+- 飞行物理、动画、相机与 `.bbmodel` 渲染代码源自
+  [ImmersiveAircraft](https://github.com/Luke100000/ImmersiveAircraft)（GPL-3.0），
+  感谢作者 Luke100000 与贡献者。
+- **HiOre** 是独立的客户端 GUI 依赖，采用 **LGPL-3.0-only**，不属于本项目产物，也不与本项目
+  捆绑分发。
+
+---
+
+## 免责声明
+
+这是一个非官方 Mod，与 Mojang Studios、Microsoft 无任何隶属或背书关系。使用前请备份存档；
+在多人服务器部署时请遵守服务器与社区的规则。
