@@ -68,9 +68,9 @@ class ProtocolBandwidthTest {
 
         assertTrue(control.rawWireBytes() <= 48, "control payload must stay tiny");
         assertTrue(hud.rawWireBytes() <= 64, "HUD payload must stay tiny");
-        // Authoritative position (3 doubles) plus the monotonic server-tick varint still leaves the
-        // 10 Hz telemetry packet below the Iron Rule 11 budget (112 B at 10 Hz = 1.1 KB/s).
-        assertTrue(telemetry.rawWireBytes() <= 112, "telemetry payload must stay small");
+        // Authoritative position (3 doubles), the monotonic server-tick varint and the actuator
+        // flags varint keep the 10 Hz telemetry packet within the 115 B budget.
+        assertTrue(telemetry.rawWireBytes() <= 115, "telemetry payload must stay small");
         assertTrue(config.rawWireBytes() <= 256, "proxy config is a one-shot tracking packet");
         assertTrue(remove.rawWireBytes() <= 40, "remove payload must stay tiny");
     }

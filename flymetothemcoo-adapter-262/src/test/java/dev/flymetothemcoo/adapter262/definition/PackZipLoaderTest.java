@@ -7,6 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager.ReloadReport;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefinitionAssetSummary;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
+import dev.flymetothemcoo.adapter262.server.VehicleService;
 import dev.flymetothemcoo.core.PlayerProfile;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleDefinitionRegistry;
@@ -352,7 +355,7 @@ class PackZipLoaderTest {
         String firstDescription = first.registry().get("example:sky_hopper").orElseThrow().description();
         assertFalse(firstDescription.isBlank());
 
-        writeV1Pack(pack, vehicleV3().replace("\"schema_version\": 3", "\"schema_version\": 4"));
+        writeV1Pack(pack, vehicleV3().replace("\"schema_version\": 3", "\"schema_version\": 5"));
         ReloadReport newerSchema = DefinitionManager.reloadWithReport(root, LOGGER);
         assertEquals(1, newerSchema.errors().size());
         assertEquals(firstDescription,
@@ -490,6 +493,166 @@ class PackZipLoaderTest {
         assertEquals(0, empty.loadedCount());
         assertEquals(0, empty.errors().size());
         assertTrue(empty.registry().all().isEmpty());
+    }
+
+    @Test
+    void loadsAndValidatesSoundAndLightsAssets(@TempDir Path root) throws Exception {
+        Path packsDir = root.resolve("flymetothemcoo/packs");
+        Files.createDirectories(packsDir);
+        Path pack = packsDir.resolve("example_heli.zip");
+        writeActuatorPack(pack, lightsJson(), oggBytes(1));
+
+        var result = PackZipLoader.loadZip(pack, LOGGER);
+        assertTrue(result.succeeded(), result.error());
+        VehicleDefinition definition = result.value().definition();
+        assertEquals(VehicleDefinition.FLIGHT_PROFILE_HELICOPTER, definition.flightProfile());
+        assertEquals(30.0f, definition.engineReactionSpeed(), 0.001f);
+        assertEquals(1, definition.actuators().doorCount());
+        assertEquals("door_open", definition.actuators().doors().get(0).openSound());
+        assertTrue(definition.actuators().lights().enabled());
+        assertEquals("lights/vehicle.json",
+                definition.actuators().lights().definitionFile());
+        assertEquals(1, definition.render().propellerBlurs().size());
+        assertEquals(1, definition.sound().loopProfile().bands().size());
+
+        assertEquals(3, result.value().assets().stream()
+                .filter(asset -> PackAssetRef.KIND_SOUND.equals(asset.ref().kind())).count());
+        assertEquals(1, result.value().assets().stream()
+                .filter(asset -> PackAssetRef.KIND_LIGHTS.equals(asset.ref().kind())).count());
+
+        DefinitionManager.set(VehicleDefinitionRegistry.empty());
+        ReloadReport report = DefinitionManager.reloadWithReport(root, LOGGER);
+        assertEquals(0, report.errors().size(), String.join(", ", report.errors()));
+        ManifestPayload manifest = VehicleService.buildManifest("0123456789abcdef");
+        DefinitionAssetSummary summary = manifest.definitions().stream()
+                .filter(def -> "example:sky_hopper".equals(def.id()))
+                .findFirst().orElseThrow();
+        assertFalse(summary.lightsSha256().isEmpty(),
+                "manifest must wire the lights JSON hash to the definition");
+        assertEquals(1, summary.soundAssetHashes().get("heli_loop").size());
+        assertFalse(summary.soundAssetHashes().isEmpty(),
+                "manifest must wire logical sound keys to content hashes");
+
+        Path badSound = root.resolve("example_bad_sound.zip");
+        writeActuatorPack(badSound, lightsJson(), new byte[] {1, 2, 3, 4});
+        var badSoundResult = PackZipLoader.loadZip(badSound, LOGGER);
+        assertFalse(badSoundResult.succeeded());
+        assertTrue(badSoundResult.error().contains("SOUND_INVALID"),
+                badSoundResult.error());
+
+        Path badLights = root.resolve("example_bad_lights.zip");
+        writeActuatorPack(badLights, "{\"lights\":[{\"objectName\":\"\"}]}", oggBytes(2));
+        var badLightsResult = PackZipLoader.loadZip(badLights, LOGGER);
+        assertFalse(badLightsResult.succeeded());
+        assertTrue(badLightsResult.error().contains("LIGHTS_INVALID"),
+                badLightsResult.error());
+    }
+
+    private static void writeActuatorPack(Path pack, String lightsJson, byte[] loopOgg)
+            throws Exception {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put("manifest.jsonc", manifestV1().getBytes(StandardCharsets.UTF_8));
+        entries.put("vehicle.jsonc", actuatorVehicleJson().getBytes(StandardCharsets.UTF_8));
+        entries.put("models/sky_hopper.bbmodel", bbmodel410("sky_hopper.png")
+                .getBytes(StandardCharsets.UTF_8));
+        entries.put("textures/sky_hopper.png", minimalPng(4, 4, (byte) 0x21));
+        entries.put("textures/sky_hopper_wing.png", minimalPng(4, 4, (byte) 0x22));
+        entries.put("lights/vehicle.json", lightsJson.getBytes(StandardCharsets.UTF_8));
+        entries.put("sounds/heli/loop.ogg", loopOgg);
+        entries.put("sounds/door/open.ogg", oggBytes(3));
+        entries.put("sounds/door/close.ogg", oggBytes(4));
+        writeEntriesZip(pack, entries);
+    }
+
+    private static String actuatorVehicleJson() {
+        String actuatorSections = """
+                "physics": { "engine_reaction_speed": 30.0 },
+                  "actuators": {
+                    "doors": [
+                      {
+                        "id": "left",
+                        "variable": "door_l",
+                        "move_ticks": 12,
+                        "reach": 3.5,
+                        "closed_hitbox": { "center": [0.0, 1.0, 0.0],
+                                           "half": [0.4, 0.7, 0.2] },
+                        "auto_close_on_mount": true,
+                        "auto_close_on_engine_start": true,
+                        "open_sound": "door_open",
+                        "close_sound": "door_close"
+                      }
+                    ],
+                    "lights": {
+                      "enabled": true,
+                      "default_on": false,
+                      "definition_file": "lights/vehicle.json",
+                      "lod_distance": 96.0
+                    },
+                    "landing_gear": {
+                      "enabled": true,
+                      "deployed_by_default": true,
+                      "gear_variable": "landing_gear",
+                      "hatch_variable": "gear_hatch",
+                      "move_ticks": 8
+                    }
+                  },
+                  "render": {
+                    "translucent_parts": ["#translucent_3prop_mblur"],
+                    "propeller_blurs": [
+                      { "blade_bone": "propeller", "blur_bone": "blur_propeller",
+                        "blur_start": 0.35, "blur_full": 0.75 }
+                    ]
+                  },
+                  "sound": {
+                    "loop_profile": {
+                      "start_key": "engine_start",
+                      "bands": [
+                        { "center": 0.25, "width": 0.5, "pitch_min": 0.9,
+                          "pitch_max": 1.2, "volume": 0.8, "exterior": "heli_loop" }
+                      ],
+                      "distant_start": 24.0,
+                      "far_distant_start": 64.0,
+                      "max_distance": 140.0
+                    },
+                    "assets": [
+                      { "key": "heli_loop", "file": "sounds/heli/loop.ogg" },
+                      { "key": "door_open", "file": "sounds/door/open.ogg" },
+                      { "key": "door_close", "file": "sounds/door/close.ogg" }
+                    ]
+                  },
+                  "vendor_extension": true
+                """;
+        return vehicleV3()
+                .replace("\"schema_version\": 3", "\"schema_version\": 4")
+                .replace("\"flight_profile\": \"AIRPLANE\"",
+                        "\"flight_profile\": \"HELICOPTER\"")
+                .replace("\"vendor_extension\": true", actuatorSections);
+    }
+
+    private static String lightsJson() {
+        return """
+                [
+                  {
+                    "objectName": "&NavigationLight",
+                    "emissive": true,
+                    "color": "FF0000",
+                    "center": [0.0, 1.0, 0.0],
+                    "brightnessAnimations": [
+                      { "variable": "engines_on", "animationType": "visibility",
+                        "clampMin": 0.0, "clampMax": 1.0, "axis": [0.0, 1.0, 0.0],
+                        "offset": 0.0 }
+                    ],
+                    "blendableComponents": [
+                      { "pos": [0.0, 1.0, 0.0], "axis": [0.0, 1.0, 0.0],
+                        "flareWidth": 0.2, "flareHeight": 0.2 }
+                    ]
+                  }
+                ]
+                """;
+    }
+
+    private static byte[] oggBytes(int seed) {
+        return new byte[] {'O', 'g', 'g', 'S', (byte) seed, (byte) (seed + 1), 0, 0};
     }
 
     private static void writeV1Pack(Path pack, String vehicleJson) throws Exception {

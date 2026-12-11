@@ -14,8 +14,12 @@ import org.joml.Vector3f;
 public final class BBAnimator {
     private final Map<Channel, List<BBKeyframe>> frames = new EnumMap<>(Channel.class);
     private final Map<Channel, int[]> frameLookup = new EnumMap<>(Channel.class);
+    /** Authored animator name; matches the outliner bone/mesh name when its UUID drifted. */
+    public final String name;
 
     public BBAnimator(JsonObject element, BBAnimation animation) {
+        this.name = element.has("name")
+                ? element.getAsJsonPrimitive("name").getAsString() : "";
         element.getAsJsonArray("keyframes").forEach(entry -> {
             BBKeyframe frame = new BBKeyframe(entry.getAsJsonObject());
             frames.computeIfAbsent(frame.channel, key -> new LinkedList<>()).add(frame);

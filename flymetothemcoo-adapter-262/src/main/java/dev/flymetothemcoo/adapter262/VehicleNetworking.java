@@ -2,9 +2,22 @@ package dev.flymetothemcoo.adapter262;
 
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.core.actuator.ActuatorConfig;
+import dev.flymetothemcoo.core.actuator.DoorConfig;
+import dev.flymetothemcoo.core.actuator.DoorHitbox;
+import dev.flymetothemcoo.core.actuator.LandingGearConfig;
+import dev.flymetothemcoo.core.actuator.LightsConfig;
+import dev.flymetothemcoo.core.ia.LoopSoundProfile;
+import dev.flymetothemcoo.core.ia.RpmBand;
 import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
+import dev.flymetothemcoo.core.pack.PackSecurity;
+import dev.flymetothemcoo.core.render.PropellerBlurConfig;
+import dev.flymetothemcoo.core.render.RenderConfig;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -23,16 +36,156 @@ public final class VehicleNetworking {
     public static void register() {
         PayloadTypeRegistry.serverboundPlay().register(ControlPayload.TYPE, ControlPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(DismountPayload.TYPE, DismountPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ActuatorActionPayload.TYPE,
+                ActuatorActionPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyConfigPayload.TYPE, ProxyConfigPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyTelemetryPayload.TYPE, ProxyTelemetryPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyRemovePayload.TYPE, ProxyRemovePayload.CODEC);
     }
 
+    /** Door/light/gear action request; every field is validated server-side. */
+    public record ActuatorActionPayload(int entityId, int action, int targetIndex, int requestId)
+            implements CustomPacketPayload {
+        public static final int ACTION_TOGGLE_DOOR = 0;
+        public static final int ACTION_CLOSE_ALL_DOORS = 1;
+        public static final int ACTION_TOGGLE_LIGHTS = 2;
+        public static final int ACTION_TOGGLE_GEAR = 3;
+        public static final int MAX_ACTION = ACTION_TOGGLE_GEAR;
+
+        public static final Type<ActuatorActionPayload> TYPE = new Type<>(
+                VehicleProtocol.v4("actuator_action"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ActuatorActionPayload> CODEC =
+                StreamCodec.of(
+                        (buffer, payload) -> {
+                            buffer.writeVarInt(payload.entityId);
+                            buffer.writeVarInt(payload.action);
+                            buffer.writeVarInt(payload.targetIndex);
+                            buffer.writeVarInt(payload.requestId);
+                        },
+                        buffer -> new ActuatorActionPayload(buffer.readVarInt(), buffer.readVarInt(),
+                                buffer.readVarInt(), buffer.readVarInt()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** Compact door config synchronized to every tracking client. */
+    public record DoorSync(String id, String variable, int moveTicks, float reach,
+                           DoorHitbox closedHitbox, DoorHitbox openHitbox,
+                           boolean autoCloseOnMount, boolean autoCloseOnEngineStart,
+                           String openSound, String closeSound) {
+        public static DoorSync from(DoorConfig door) {
+            return new DoorSync(door.id(), door.variable(), door.moveTicks(), door.reach(),
+                    door.closedHitbox(), door.openHitbox(), door.autoCloseOnMount(),
+                    door.autoCloseOnEngineStart(), door.openSound(), door.closeSound());
+        }
+
+        public DoorConfig toConfig() {
+            return new DoorConfig(id, variable, moveTicks, reach, closedHitbox, openHitbox,
+                    autoCloseOnMount, autoCloseOnEngineStart, openSound, closeSound);
+        }
+    }
+
+    public record LightsSync(boolean enabled, boolean defaultOn, String lightsSha256,
+                             float lodDistance) {
+        public static final LightsSync NONE =
+                new LightsSync(false, false, "", LightsConfig.DEFAULT_LOD_DISTANCE);
+    }
+
+    public record GearSync(boolean enabled, boolean deployedByDefault, String gearVariable,
+                           String hatchVariable, int moveTicks) {
+        public static final GearSync NONE = new GearSync(false, true,
+                LandingGearConfig.DEFAULT_GEAR_VARIABLE, LandingGearConfig.DEFAULT_HATCH_VARIABLE,
+                LandingGearConfig.DEFAULT_MOVE_TICKS);
+    }
+
+    public record ActuatorSync(List<DoorSync> doors, LightsSync lights, GearSync landingGear) {
+        public static final ActuatorSync NONE = new ActuatorSync(List.of(), LightsSync.NONE,
+                GearSync.NONE);
+
+        public ActuatorSync {
+            List<DoorSync> normalized = new ArrayList<>();
+            if (doors != null) {
+                for (DoorSync door : doors) {
+                    if (normalized.size() >= PackSecurity.MAX_DOORS) {
+                        break;
+                    }
+                    if (door != null) {
+                        normalized.add(door);
+                    }
+                }
+            }
+            doors = List.copyOf(normalized);
+            lights = lights == null ? LightsSync.NONE : lights;
+            landingGear = landingGear == null ? GearSync.NONE : landingGear;
+        }
+
+        public static ActuatorSync from(ActuatorConfig config, String lightsSha256) {
+            ActuatorConfig normalized = config == null ? ActuatorConfig.NONE : config;
+            List<DoorSync> doors = new ArrayList<>();
+            for (DoorConfig door : normalized.doors()) {
+                doors.add(DoorSync.from(door));
+            }
+            LightsConfig lights = normalized.lights();
+            GearSync gear = new GearSync(normalized.landingGear().enabled(),
+                    normalized.landingGear().deployedByDefault(),
+                    normalized.landingGear().gearVariable(),
+                    normalized.landingGear().hatchVariable(),
+                    normalized.landingGear().moveTicks());
+            return new ActuatorSync(doors,
+                    new LightsSync(lights.enabled(), lights.defaultOn(),
+                            lightsSha256 == null ? "" : lightsSha256, lights.lodDistance()),
+                    gear);
+        }
+    }
+
+    public record PropellerBlurSync(String bladeBone, String blurBone, float blurStart,
+                                    float blurFull) {
+        public static PropellerBlurSync from(PropellerBlurConfig config) {
+            return new PropellerBlurSync(config.bladeBone(), config.blurBone(),
+                    config.blurStart(), config.blurFull());
+        }
+    }
+
+    public record RenderSync(List<String> translucentParts,
+                             List<PropellerBlurSync> propellerBlurs) {
+        public static final RenderSync DEFAULT = new RenderSync(List.of(), List.of());
+
+        public RenderSync {
+            translucentParts = translucentParts == null ? List.of()
+                    : List.copyOf(translucentParts.subList(0,
+                    Math.min(translucentParts.size(), PackSecurity.MAX_TRANSLUCENT_PARTS)));
+            List<PropellerBlurSync> blurs = new ArrayList<>();
+            if (propellerBlurs != null) {
+                for (PropellerBlurSync blur : propellerBlurs) {
+                    if (blurs.size() >= PackSecurity.MAX_PROPELLER_BLURS) {
+                        break;
+                    }
+                    if (blur != null) {
+                        blurs.add(blur);
+                    }
+                }
+            }
+            propellerBlurs = List.copyOf(blurs);
+        }
+
+        public static RenderSync from(RenderConfig config) {
+            RenderConfig normalized = config == null ? RenderConfig.DEFAULT : config;
+            List<PropellerBlurSync> blurs = new ArrayList<>();
+            for (PropellerBlurConfig blur : normalized.propellerBlurs()) {
+                blurs.add(PropellerBlurSync.from(blur));
+            }
+            return new RenderSync(normalized.translucentParts(), blurs);
+        }
+    }
+
     public record ControlPayload(int seq, float throttle, float steer, float pitch, boolean brake)
             implements CustomPacketPayload {
         public static final Type<ControlPayload> TYPE = new Type<>(
-                VehicleProtocol.v3("control"));
+                VehicleProtocol.v4("control"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ControlPayload> CODEC =
                 StreamCodec.of(
                         (buffer, payload) -> {
@@ -54,7 +207,7 @@ public final class VehicleNetworking {
     /** Dedicated dismount request; the server validates the ridden proxy and its owner. */
     public record DismountPayload(int seq) implements CustomPacketPayload {
         public static final Type<DismountPayload> TYPE = new Type<>(
-                VehicleProtocol.v3("dismount"));
+                VehicleProtocol.v4("dismount"));
         public static final StreamCodec<RegistryFriendlyByteBuf, DismountPayload> CODEC =
                 StreamCodec.of(
                         (buffer, payload) -> buffer.writeVarInt(payload.seq),
@@ -90,7 +243,7 @@ public final class VehicleNetworking {
         }
 
         public static final Type<HudPayload> TYPE = new Type<>(
-                VehicleProtocol.v3("hud"));
+                VehicleProtocol.v4("hud"));
         public static final StreamCodec<RegistryFriendlyByteBuf, HudPayload> CODEC =
                 StreamCodec.of(
                         (buffer, payload) -> {
@@ -150,7 +303,11 @@ public final class VehicleNetworking {
             String engineSound,
             String engineStartSound,
             float soundVolume,
-            float soundPitch) implements CustomPacketPayload {
+            float soundPitch,
+            ActuatorSync actuators,
+            RenderSync render,
+            LoopSoundProfile loopProfile,
+            Map<String, String> soundAssetSha256) implements CustomPacketPayload {
         public ProxyConfigPayload {
             trails = trails == null || trails.isEmpty()
                     ? List.of() : List.copyOf(trails.subList(0,
@@ -161,6 +318,24 @@ public final class VehicleNetworking {
                     ? Math.max(0f, Math.min(2f, soundVolume)) : 0.35f;
             soundPitch = Float.isFinite(soundPitch)
                     ? Math.max(0.25f, Math.min(2f, soundPitch)) : 1.0f;
+            actuators = actuators == null ? ActuatorSync.NONE : actuators;
+            render = render == null ? RenderSync.DEFAULT : render;
+            loopProfile = loopProfile == null ? LoopSoundProfile.NONE : loopProfile;
+            Map<String, String> normalizedSounds = new LinkedHashMap<>();
+            if (soundAssetSha256 != null) {
+                for (Map.Entry<String, String> entry : soundAssetSha256.entrySet()) {
+                    if (normalizedSounds.size() >= PackSecurity.MAX_SOUND_ASSETS) {
+                        break;
+                    }
+                    String key = entry.getKey() == null ? "" : entry.getKey().trim();
+                    String hash = entry.getValue();
+                    if (key.isEmpty() || key.length() > 64 || !PackSecurity.isValidSha256(hash)) {
+                        continue;
+                    }
+                    normalizedSounds.put(key, hash);
+                }
+            }
+            soundAssetSha256 = Collections.unmodifiableMap(new LinkedHashMap<>(normalizedSounds));
         }
 
         /**
@@ -183,11 +358,35 @@ public final class VehicleNetworking {
                     pitchSpeed, modelScale, lodDistance, eyeHeight, thirdPersonYOffset,
                     thirdPersonPitchOffset, mouseFlightEnabled, mouseFlightSensitivity,
                     mouseFlightDeadzone, airplane, instanceId, flightSimulatorSupported,
-                    flightSimulatorToggle, trails, "", "", 0.35f, 1.0f);
+                    flightSimulatorToggle, trails, "", "", 0.35f, 1.0f,
+                    ActuatorSync.NONE, RenderSync.DEFAULT, LoopSoundProfile.NONE, Map.of());
+        }
+
+        /** Compatibility constructor for pre-actuator call sites with legacy audio fields. */
+        public ProxyConfigPayload(int entityId, String definitionId, String modelFile,
+                                  float hitboxWidth, float hitboxHeight, float seatX, float seatY,
+                                  float seatZ, float camOffsetX, float camOffsetY, float camOffsetZ,
+                                  float thirdPersonDistance, float yawSpeed, float pitchSpeed,
+                                  float modelScale, float lodDistance, float eyeHeight,
+                                  float thirdPersonYOffset, float thirdPersonPitchOffset,
+                                  boolean mouseFlightEnabled, float mouseFlightSensitivity,
+                                  float mouseFlightDeadzone, boolean airplane, String instanceId,
+                                  boolean flightSimulatorSupported,
+                                  boolean flightSimulatorToggle,
+                                  List<TrailEmitterConfig> trails, String engineSound,
+                                  String engineStartSound, float soundVolume, float soundPitch) {
+            this(entityId, definitionId, modelFile, hitboxWidth, hitboxHeight, seatX, seatY,
+                    seatZ, camOffsetX, camOffsetY, camOffsetZ, thirdPersonDistance, yawSpeed,
+                    pitchSpeed, modelScale, lodDistance, eyeHeight, thirdPersonYOffset,
+                    thirdPersonPitchOffset, mouseFlightEnabled, mouseFlightSensitivity,
+                    mouseFlightDeadzone, airplane, instanceId, flightSimulatorSupported,
+                    flightSimulatorToggle, trails, engineSound, engineStartSound, soundVolume,
+                    soundPitch, ActuatorSync.NONE, RenderSync.DEFAULT, LoopSoundProfile.NONE,
+                    Map.of());
         }
 
         public static final Type<ProxyConfigPayload> TYPE = new Type<>(
-                VehicleProtocol.v3("proxy_config"));
+                VehicleProtocol.v4("proxy_config"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ProxyConfigPayload> CODEC =
                 StreamCodec.of(
                         (buffer, p) -> {
@@ -232,6 +431,19 @@ public final class VehicleNetworking {
                             buffer.writeUtf(p.engineStartSound == null ? "" : p.engineStartSound);
                             buffer.writeFloat(p.soundVolume);
                             buffer.writeFloat(p.soundPitch);
+                            boolean extended = hasExtendedConfig(p);
+                            buffer.writeBoolean(extended);
+                            if (extended) {
+                                writeActuatorSync(buffer, p.actuators);
+                                writeRenderSync(buffer, p.render);
+                                writeLoopProfile(buffer, p.loopProfile);
+                                buffer.writeVarInt(p.soundAssetSha256.size());
+                                for (Map.Entry<String, String> entry
+                                        : p.soundAssetSha256.entrySet()) {
+                                    buffer.writeUtf(entry.getKey(), 64);
+                                    buffer.writeUtf(entry.getValue(), 64);
+                                }
+                            }
                         },
                         buffer -> {
                             int entityId = buffer.readVarInt();
@@ -274,6 +486,23 @@ public final class VehicleNetworking {
                             String engineStartSound = buffer.readUtf();
                             float soundVolume = buffer.readFloat();
                             float soundPitch = buffer.readFloat();
+                            boolean extended = buffer.readBoolean();
+                            ActuatorSync actuators = ActuatorSync.NONE;
+                            RenderSync render = RenderSync.DEFAULT;
+                            LoopSoundProfile loopProfile = LoopSoundProfile.NONE;
+                            Map<String, String> soundAssets = Map.of();
+                            if (extended) {
+                                actuators = readActuatorSync(buffer);
+                                render = readRenderSync(buffer);
+                                loopProfile = readLoopProfile(buffer);
+                                int soundCount = Math.min(PackSecurity.MAX_SOUND_ASSETS,
+                                        Math.max(0, buffer.readVarInt()));
+                                Map<String, String> decodedSounds = new LinkedHashMap<>();
+                                for (int i = 0; i < soundCount; i++) {
+                                    decodedSounds.put(buffer.readUtf(64), buffer.readUtf(64));
+                                }
+                                soundAssets = decodedSounds;
+                            }
                             return new ProxyConfigPayload(entityId, definitionId, modelFile,
                                     hitboxWidth, hitboxHeight, seatX, seatY, seatZ, camOffsetX,
                                     camOffsetY, camOffsetZ, thirdPersonDistance, yawSpeed,
@@ -282,7 +511,8 @@ public final class VehicleNetworking {
                                     mouseFlightEnabled, mouseFlightSensitivity,
                                     mouseFlightDeadzone, airplane, instanceId,
                                     flightSimulatorSupported, flightSimulatorToggle, trails,
-                                    engineSound, engineStartSound, soundVolume, soundPitch);
+                                    engineSound, engineStartSound, soundVolume, soundPitch,
+                                    actuators, render, loopProfile, soundAssets);
                         });
 
         @Override
@@ -298,7 +528,7 @@ public final class VehicleNetworking {
         public static final int REASON_TRACKING = 3;
 
         public static final Type<ProxyRemovePayload> TYPE = new Type<>(
-                VehicleProtocol.v3("proxy_remove"));
+                VehicleProtocol.v4("proxy_remove"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ProxyRemovePayload> CODEC =
                 StreamCodec.of(
                         (buffer, p) -> {
@@ -338,7 +568,20 @@ public final class VehicleNetworking {
             boolean afterburner,
             boolean lowFuelAlert,
             boolean lowHealthAlert,
-            boolean flightSimulator) implements CustomPacketPayload {
+            boolean flightSimulator,
+            int actuatorFlags) implements CustomPacketPayload {
+        /** Compatibility constructor for call sites predating actuator state sync. */
+        public ProxyTelemetryPayload(int entityId, int serverTick, double x, double y, double z,
+                                     float yaw, float pitch, float roll, float enginePower,
+                                     float engineTarget, float pressingX, float pressingY,
+                                     float pressingZ, float vx, float vy, float vz,
+                                     boolean onGround, boolean afterburner, boolean lowFuelAlert,
+                                     boolean lowHealthAlert, boolean flightSimulator) {
+            this(entityId, serverTick, x, y, z, yaw, pitch, roll, enginePower, engineTarget,
+                    pressingX, pressingY, pressingZ, vx, vy, vz, onGround, afterburner,
+                    lowFuelAlert, lowHealthAlert, flightSimulator, 0);
+        }
+
         /** Compatibility constructor for call sites predating authoritative server-tick stamps. */
         public ProxyTelemetryPayload(int entityId, double x, double y, double z, float yaw,
                                      float pitch, float roll, float enginePower,
@@ -352,7 +595,7 @@ public final class VehicleNetworking {
         }
 
         public static final Type<ProxyTelemetryPayload> TYPE = new Type<>(
-                VehicleProtocol.v3("proxy_telemetry"));
+                VehicleProtocol.v4("proxy_telemetry"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ProxyTelemetryPayload> CODEC =
                 StreamCodec.of(
                         (buffer, p) -> {
@@ -377,6 +620,7 @@ public final class VehicleNetworking {
                             buffer.writeBoolean(p.lowFuelAlert);
                             buffer.writeBoolean(p.lowHealthAlert);
                             buffer.writeBoolean(p.flightSimulator);
+                            buffer.writeVarInt(p.actuatorFlags);
                         },
                         buffer -> new ProxyTelemetryPayload(
                                 buffer.readVarInt(),
@@ -399,11 +643,154 @@ public final class VehicleNetworking {
                                 buffer.readBoolean(),
                                 buffer.readBoolean(),
                                 buffer.readBoolean(),
-                                buffer.readBoolean()));
+                                buffer.readBoolean(),
+                                buffer.readVarInt()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
             return TYPE;
         }
+    }
+
+    private static boolean hasExtendedConfig(ProxyConfigPayload payload) {
+        return !payload.actuators().doors().isEmpty()
+                || payload.actuators().lights().enabled()
+                || payload.actuators().landingGear().enabled()
+                || !payload.render().translucentParts().isEmpty()
+                || !payload.render().propellerBlurs().isEmpty()
+                || !payload.loopProfile().silent()
+                || !payload.soundAssetSha256().isEmpty();
+    }
+
+    private static void writeActuatorSync(RegistryFriendlyByteBuf buffer, ActuatorSync sync) {
+        ActuatorSync value = sync == null ? ActuatorSync.NONE : sync;
+        buffer.writeVarInt(value.doors().size());
+        for (DoorSync door : value.doors()) {
+            buffer.writeUtf(door.id(), 64);
+            buffer.writeUtf(door.variable(), 64);
+            buffer.writeVarInt(door.moveTicks());
+            buffer.writeFloat(door.reach());
+            writeDoorHitbox(buffer, door.closedHitbox());
+            writeDoorHitbox(buffer, door.openHitbox());
+            buffer.writeBoolean(door.autoCloseOnMount());
+            buffer.writeBoolean(door.autoCloseOnEngineStart());
+            buffer.writeUtf(door.openSound() == null ? "" : door.openSound(), 128);
+            buffer.writeUtf(door.closeSound() == null ? "" : door.closeSound(), 128);
+        }
+        LightsSync lights = value.lights();
+        buffer.writeBoolean(lights.enabled());
+        buffer.writeBoolean(lights.defaultOn());
+        buffer.writeUtf(lights.lightsSha256() == null ? "" : lights.lightsSha256(), 64);
+        buffer.writeFloat(lights.lodDistance());
+        GearSync gear = value.landingGear();
+        buffer.writeBoolean(gear.enabled());
+        buffer.writeBoolean(gear.deployedByDefault());
+        buffer.writeUtf(gear.gearVariable(), 64);
+        buffer.writeUtf(gear.hatchVariable(), 64);
+        buffer.writeVarInt(gear.moveTicks());
+    }
+
+    private static ActuatorSync readActuatorSync(RegistryFriendlyByteBuf buffer) {
+        int doorCount = Math.min(PackSecurity.MAX_DOORS, Math.max(0, buffer.readVarInt()));
+        List<DoorSync> doors = new ArrayList<>(doorCount);
+        for (int i = 0; i < doorCount; i++) {
+            doors.add(new DoorSync(buffer.readUtf(64), buffer.readUtf(64), buffer.readVarInt(),
+                    buffer.readFloat(), readDoorHitbox(buffer), readDoorHitbox(buffer),
+                    buffer.readBoolean(), buffer.readBoolean(),
+                    buffer.readUtf(128), buffer.readUtf(128)));
+        }
+        LightsSync lights = new LightsSync(buffer.readBoolean(), buffer.readBoolean(),
+                buffer.readUtf(64), buffer.readFloat());
+        GearSync gear = new GearSync(buffer.readBoolean(), buffer.readBoolean(),
+                buffer.readUtf(64), buffer.readUtf(64), buffer.readVarInt());
+        return new ActuatorSync(doors, lights, gear);
+    }
+
+    private static void writeDoorHitbox(RegistryFriendlyByteBuf buffer, DoorHitbox hitbox) {
+        DoorHitbox value = hitbox == null ? DoorHitbox.DEFAULT : hitbox;
+        buffer.writeFloat(value.centerX());
+        buffer.writeFloat(value.centerY());
+        buffer.writeFloat(value.centerZ());
+        buffer.writeFloat(value.halfX());
+        buffer.writeFloat(value.halfY());
+        buffer.writeFloat(value.halfZ());
+    }
+
+    private static DoorHitbox readDoorHitbox(RegistryFriendlyByteBuf buffer) {
+        return new DoorHitbox(buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat(), buffer.readFloat());
+    }
+
+    private static void writeRenderSync(RegistryFriendlyByteBuf buffer, RenderSync sync) {
+        RenderSync value = sync == null ? RenderSync.DEFAULT : sync;
+        buffer.writeVarInt(value.translucentParts().size());
+        for (String part : value.translucentParts()) {
+            buffer.writeUtf(part, 128);
+        }
+        buffer.writeVarInt(value.propellerBlurs().size());
+        for (PropellerBlurSync blur : value.propellerBlurs()) {
+            buffer.writeUtf(blur.bladeBone(), 128);
+            buffer.writeUtf(blur.blurBone(), 128);
+            buffer.writeFloat(blur.blurStart());
+            buffer.writeFloat(blur.blurFull());
+        }
+    }
+
+    private static RenderSync readRenderSync(RegistryFriendlyByteBuf buffer) {
+        int partCount = Math.min(PackSecurity.MAX_TRANSLUCENT_PARTS,
+                Math.max(0, buffer.readVarInt()));
+        List<String> parts = new ArrayList<>(partCount);
+        for (int i = 0; i < partCount; i++) {
+            parts.add(buffer.readUtf(128));
+        }
+        int blurCount = Math.min(PackSecurity.MAX_PROPELLER_BLURS,
+                Math.max(0, buffer.readVarInt()));
+        List<PropellerBlurSync> blurs = new ArrayList<>(blurCount);
+        for (int i = 0; i < blurCount; i++) {
+            blurs.add(new PropellerBlurSync(buffer.readUtf(128), buffer.readUtf(128),
+                    buffer.readFloat(), buffer.readFloat()));
+        }
+        return new RenderSync(parts, blurs);
+    }
+
+    private static void writeLoopProfile(RegistryFriendlyByteBuf buffer, LoopSoundProfile profile) {
+        LoopSoundProfile value = profile == null ? LoopSoundProfile.NONE : profile;
+        buffer.writeUtf(value.startKey(), 64);
+        buffer.writeUtf(value.stopKey(), 64);
+        buffer.writeUtf(value.sputterKey(), 64);
+        buffer.writeUtf(value.crankKey(), 64);
+        buffer.writeUtf(value.crankInsideKey(), 64);
+        buffer.writeVarInt(value.bands().size());
+        for (RpmBand band : value.bands()) {
+            buffer.writeUtf(band.exteriorKey(), 64);
+            buffer.writeUtf(band.interiorKey(), 64);
+            buffer.writeUtf(band.distantKey(), 64);
+            buffer.writeUtf(band.farDistantKey(), 64);
+            buffer.writeFloat(band.center());
+            buffer.writeFloat(band.width());
+            buffer.writeFloat(band.pitchMin());
+            buffer.writeFloat(band.pitchMax());
+            buffer.writeFloat(band.volume());
+        }
+        buffer.writeFloat(value.distantStart());
+        buffer.writeFloat(value.farDistantStart());
+        buffer.writeFloat(value.maxDistance());
+    }
+
+    private static LoopSoundProfile readLoopProfile(RegistryFriendlyByteBuf buffer) {
+        String start = buffer.readUtf(64);
+        String stop = buffer.readUtf(64);
+        String sputter = buffer.readUtf(64);
+        String crank = buffer.readUtf(64);
+        String crankInside = buffer.readUtf(64);
+        int bandCount = Math.min(LoopSoundProfile.MAX_BANDS, Math.max(0, buffer.readVarInt()));
+        List<RpmBand> bands = new ArrayList<>(bandCount);
+        for (int i = 0; i < bandCount; i++) {
+            bands.add(new RpmBand(buffer.readUtf(64), buffer.readUtf(64), buffer.readUtf(64),
+                    buffer.readUtf(64), buffer.readFloat(), buffer.readFloat(),
+                    buffer.readFloat(), buffer.readFloat(), buffer.readFloat()));
+        }
+        return new LoopSoundProfile(start, stop, sputter, crank, crankInside, bands,
+                buffer.readFloat(), buffer.readFloat(), buffer.readFloat());
     }
 }

@@ -26,7 +26,7 @@ public final class PackSecurity {
     public static final long MAX_VEHICLE_BYTES = 512L * 1024L;
     public static final long MAX_LANG_BYTES = 64L * 1024L;
     public static final long MAX_BBMODEL_BYTES = 4L * 1024L * 1024L;
-    public static final int MAX_ENTRIES = 64;
+    public static final int MAX_ENTRIES = 128;
     public static final int MAX_PATH_DEPTH = 6;
     public static final int MAX_TEXTURE_DIMENSION = 2048;
     public static final int MAX_MANIFEST_JSON_DEPTH = 8;
@@ -36,7 +36,16 @@ public final class PackSecurity {
     public static final int MAX_PACK_ID_LENGTH = 64;
     public static final int MAX_DEFINITION_ID_LENGTH = 128;
     public static final int MAX_ASSET_FILE_NAME_LENGTH = 128;
-    public static final int MAX_BBMODEL_FACES = 2000;
+    public static final int MAX_ASSET_PATH_LENGTH = 192;
+    public static final long MAX_SOUND_BYTES = 1024L * 1024L;
+    public static final long MAX_PACK_SOUNDS_BYTES = 8L * 1024L * 1024L;
+    public static final long MAX_LIGHTS_BYTES = 64L * 1024L;
+    public static final int MAX_LIGHTS_COUNT = 64;
+    public static final int MAX_DOORS = 4;
+    public static final int MAX_PROPELLER_BLURS = 8;
+    public static final int MAX_TRANSLUCENT_PARTS = 32;
+    public static final int MAX_SOUND_ASSETS = 64;
+    public static final int MAX_BBMODEL_FACES = 3000;
     public static final int MAX_BBMODEL_ELEMENTS = 512;
     public static final int MAX_BBMODEL_BONES = 256;
     public static final int MAX_BBMODEL_COORDINATE = 4096;
@@ -185,6 +194,45 @@ public final class PackSecurity {
             throw new IllegalArgumentException("ASSET_FILE_INVALID: " + raw);
         }
         return lower;
+    }
+
+    /**
+     * Normalizes and validates a pack-relative asset path (for example a sound or light file)
+     * against a required prefix/suffix. Rejects traversal, absolute paths and overlength silently
+     * hostile inputs before any file is read.
+     */
+    public static String normalizePackAssetPath(String raw, String requiredPrefix,
+                                                String requiredSuffix) {
+        if (raw == null || raw.isBlank()) {
+            throw new IllegalArgumentException("ASSET_PATH_INVALID: blank path");
+        }
+        String normalized = normalizeZipEntryPath(raw.trim()).toLowerCase(Locale.ROOT);
+        if (normalized.length() > MAX_ASSET_PATH_LENGTH) {
+            throw new IllegalArgumentException("ASSET_PATH_INVALID: path too long");
+        }
+        String prefix = requiredPrefix == null ? "" : requiredPrefix.toLowerCase(Locale.ROOT);
+        String suffix = requiredSuffix == null ? "" : requiredSuffix.toLowerCase(Locale.ROOT);
+        if (!normalized.startsWith(prefix) || !normalized.endsWith(suffix)) {
+            throw new IllegalArgumentException("ASSET_PATH_INVALID: " + raw
+                    + " must start with " + requiredPrefix + " and end with " + requiredSuffix);
+        }
+        return normalized;
+    }
+
+    /**
+     * Validates an Ogg Vorbis payload: non-empty, within {@link #MAX_SOUND_BYTES}, and prefixed with
+     * the {@code OggS} capture pattern. The decoder itself is never invoked by the platform.
+     */
+    public static void validateOggHeader(byte[] data) {
+        if (data == null || data.length < 4) {
+            throw new IllegalArgumentException("SOUND_INVALID: Ogg payload too small");
+        }
+        if (data.length > MAX_SOUND_BYTES) {
+            throw new IllegalArgumentException("SOUND_INVALID: Ogg payload exceeds " + MAX_SOUND_BYTES);
+        }
+        if (data[0] != 'O' || data[1] != 'g' || data[2] != 'g' || data[3] != 'S') {
+            throw new IllegalArgumentException("SOUND_INVALID: missing OggS capture pattern");
+        }
     }
 
     public static boolean isForbiddenExecutableEntry(String normalizedPath) {
@@ -362,6 +410,10 @@ public final class PackSecurity {
             cap = MAX_VEHICLE_BYTES;
         } else if (lower.startsWith("lang/") && leaf.endsWith(".json")) {
             cap = MAX_LANG_BYTES;
+        } else if (lower.startsWith("lights/") && leaf.endsWith(".json")) {
+            cap = MAX_LIGHTS_BYTES;
+        } else if (leaf.endsWith(".ogg")) {
+            cap = MAX_SOUND_BYTES;
         } else if (leaf.endsWith(".bbmodel")) {
             cap = MAX_BBMODEL_BYTES;
         }

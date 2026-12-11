@@ -10,12 +10,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Client-side v3 handshake state machine ({@code VEHICLE_PACK_SPEC.md} §6.3).
+ * Client-side v4 handshake state machine ({@code VEHICLE_PACK_SPEC.md} §6.3).
  *
  * <p>On join the client sends {@code ClientHelloPayload} and retries at 1 Hz up to 10 times while
  * no {@code ServerHelloAckPayload} arrives. A rejection (protocol mismatch / server disabled) or a
- * timeout against a vanilla or v2 server disables vehicle C2S and GUI gracefully; normal vanilla
- * play is never interrupted.</p>
+ * timeout against a vanilla or legacy server disables vehicle C2S and GUI gracefully; normal
+ * vanilla play is never interrupted.</p>
  */
 public final class ClientHandshake {
     public enum State {
@@ -98,13 +98,13 @@ public final class ClientHandshake {
         retryCooldownTicks = RETRY_INTERVAL_TICKS;
     }
 
-    /** Server does not know the v3 hello identifier (vanilla or v2); stop spamming quickly. */
+    /** Server does not know the v4 hello identifier (vanilla or legacy); stop spamming quickly. */
     public static void markUnavailableAttempt() {
         attempts++;
         retryCooldownTicks = RETRY_INTERVAL_TICKS;
         if (attempts >= 3) {
             state = State.UNAVAILABLE;
-            logTerminal("server does not expose the v3 handshake (vanilla or v2 server)");
+            logTerminal("server does not expose the v4 handshake (vanilla or legacy server)");
         }
     }
 

@@ -84,7 +84,7 @@ class DefinitionLoaderMigrationTest {
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> DefinitionLoader.parse(json, LOGGER));
-        assertEquals("SCHEMA_UNSUPPORTED: 9 supported=3", error.getMessage());
+        assertEquals("SCHEMA_UNSUPPORTED: 9 supported=4", error.getMessage());
     }
 
     @Test

@@ -15,7 +15,7 @@ import org.slf4j.LoggerFactory;
 /**
  * Discard-only receivers for known v2 S2C identifiers ({@code VEHICLE_PACK_SPEC.md} §6.1).
  *
- * <p>A v3 server never registers these identifiers. A v2 server may still push them to a v3
+ * <p>A v4 server never registers these identifiers. A v2 server may still push them to a v4
  * client; registering a body-skipping codec keeps the connection alive while guaranteeing that no
  * v2 logic runs. The first legacy payload logs {@code event=protocol.legacy_server} once and
  * disables vehicle sync/GUI for the session.</p>

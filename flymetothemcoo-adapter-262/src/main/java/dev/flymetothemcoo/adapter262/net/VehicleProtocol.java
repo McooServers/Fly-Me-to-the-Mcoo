@@ -6,7 +6,10 @@ import dev.flymetothemcoo.core.pack.AssetIndexEntry;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -14,13 +17,14 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 
 /**
- * Versioned v3 payload identifiers and codecs ({@code flymetothemcoo:v3/*}).
+ * Versioned v4 payload identifiers and codecs ({@code flymetothemcoo:v4/*}).
  *
- * <p>All identifiers are version-prefixed so an older client can never mis-decode a v3 body.
- * Legacy v2 S2C identifiers are only registered (as discard receivers) on the client.</p>
+ * <p>All identifiers are version-prefixed so an older client can never mis-decode a v4 body.
+ * Legacy v2/v3 S2C identifiers are only registered (as discard receivers) on the client.</p>
  */
 public final class VehicleProtocol {
-    public static final String V3_PREFIX = "v3/";
+    public static final String V4_PREFIX = "v4/";
+    public static final String LEGACY_V3_PREFIX = "v3/";
 
     public static final int ACTION_OPEN = 0;
     public static final int ACTION_RESEARCH = 1;
@@ -45,11 +49,14 @@ public final class VehicleProtocol {
     public static final int FEATURE_AFTERBURNER = 1 << 2;
     public static final int FEATURE_FLIGHT_SIM_HOOK = 1 << 3;
     public static final int FEATURE_GROUND_PHYSICS = 1 << 4;
+    public static final int FEATURE_ACTUATORS = 1 << 5;
 
-    public static final int MAX_HELLO_HASHES = 512;
+    public static final int MAX_HELLO_HASHES = 2048;
     public static final int MAX_MANIFEST_DEFINITIONS = 256;
     public static final int MAX_DEFINITION_TEXTURES = 64;
     public static final int MAX_DEFINITION_LANGS = 16;
+    public static final int MAX_SOUND_ASSET_KEYS = 64;
+    public static final int MAX_SOUND_HASHES_PER_KEY = 16;
     public static final int MAX_MANIFEST_ASSETS = 4096;
     public static final int MAX_MANIFEST_RAW_BYTES = 512 * 1024;
     public static final int MAX_ASSET_DATA_BYTES = 8 * 1024 * 1024;
@@ -60,8 +67,8 @@ public final class VehicleProtocol {
     private VehicleProtocol() {
     }
 
-    public static Identifier v3(String shortName) {
-        return Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, V3_PREFIX + shortName);
+    public static Identifier v4(String shortName) {
+        return Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, V4_PREFIX + shortName);
     }
 
     /** @return true for the ten frozen v3 GUI actions {@code 0..9} */
@@ -89,7 +96,7 @@ public final class VehicleProtocol {
 
     public record ClientHelloPayload(String protocolVersion, List<String> knownHashes, int capabilities)
             implements CustomPacketPayload {
-        public static final Type<ClientHelloPayload> TYPE = new Type<>(v3("client_hello"));
+        public static final Type<ClientHelloPayload> TYPE = new Type<>(v4("client_hello"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ClientHelloPayload> CODEC = StreamCodec.of(
                 (buffer, payload) -> {
                     buffer.writeUtf(nullToEmpty(payload.protocolVersion), 16);
@@ -128,7 +135,7 @@ public final class VehicleProtocol {
             HelloReason reason,
             String serverCacheKey,
             int features) implements CustomPacketPayload {
-        public static final Type<ServerHelloAckPayload> TYPE = new Type<>(v3("server_hello_ack"));
+        public static final Type<ServerHelloAckPayload> TYPE = new Type<>(v4("server_hello_ack"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ServerHelloAckPayload> CODEC = StreamCodec.of(
                 (buffer, payload) -> {
                     buffer.writeUtf(nullToEmpty(payload.serverProtocolVersion), 16);
@@ -152,7 +159,7 @@ public final class VehicleProtocol {
     }
 
     public record SyncRequestPayload(int requestId) implements CustomPacketPayload {
-        public static final Type<SyncRequestPayload> TYPE = new Type<>(v3("sync_request"));
+        public static final Type<SyncRequestPayload> TYPE = new Type<>(v4("sync_request"));
         public static final StreamCodec<RegistryFriendlyByteBuf, SyncRequestPayload> CODEC = StreamCodec.of(
                 (buffer, payload) -> buffer.writeVarInt(payload.requestId),
                 buffer -> new SyncRequestPayload(buffer.readVarInt()));
@@ -170,7 +177,7 @@ public final class VehicleProtocol {
     public record GuiRequestPayload(String requestId, int action, String defId, String instanceId,
                                     String itemId, String toggle, boolean value)
             implements CustomPacketPayload {
-        public static final Type<GuiRequestPayload> TYPE = new Type<>(v3("gui_request"));
+        public static final Type<GuiRequestPayload> TYPE = new Type<>(v4("gui_request"));
         public static final StreamCodec<RegistryFriendlyByteBuf, GuiRequestPayload> CODEC = StreamCodec.of(
                 (buffer, payload) -> {
                     buffer.writeUtf(nullToEmpty(payload.requestId), MAX_REQUEST_ID_CHARS);
@@ -333,7 +340,7 @@ public final class VehicleProtocol {
                                   String messageKey, String message, List<DefView> defs,
                                   List<InstView> instances, List<String> favorites)
             implements CustomPacketPayload {
-        public static final Type<GuiStatePayload> TYPE = new Type<>(v3("gui_state"));
+        public static final Type<GuiStatePayload> TYPE = new Type<>(v4("gui_state"));
         public static final StreamCodec<RegistryFriendlyByteBuf, GuiStatePayload> CODEC = StreamCodec.of(
                 (buffer, payload) -> {
                     buffer.writeUtf(nullToEmpty(payload.requestId), MAX_REQUEST_ID_CHARS);
@@ -541,10 +548,49 @@ public final class VehicleProtocol {
             String modelFile,
             String modelSha256,
             List<ManifestFileRef> textures,
-            List<ManifestFileRef> langFiles) {
+            List<ManifestFileRef> langFiles,
+            String lightsSha256,
+            Map<String, List<String>> soundAssetHashes) {
         public DefinitionAssetSummary {
             textures = textures == null ? List.of() : List.copyOf(textures);
             langFiles = langFiles == null ? List.of() : List.copyOf(langFiles);
+            lightsSha256 = lightsSha256 == null ? "" : lightsSha256;
+            if (!lightsSha256.isEmpty() && !PackSecurity.isValidSha256(lightsSha256)) {
+                throw new IllegalArgumentException("Invalid lights SHA-256 hash: " + lightsSha256);
+            }
+            Map<String, List<String>> normalized = new LinkedHashMap<>();
+            if (soundAssetHashes != null) {
+                for (Map.Entry<String, List<String>> entry : soundAssetHashes.entrySet()) {
+                    if (normalized.size() >= MAX_SOUND_ASSET_KEYS) {
+                        break;
+                    }
+                    String key = entry.getKey() == null ? "" : entry.getKey().trim();
+                    if (key.isEmpty() || key.length() > MAX_REQUEST_ID_CHARS) {
+                        throw new IllegalArgumentException("Invalid sound asset key: " + key);
+                    }
+                    List<String> hashes = new ArrayList<>();
+                    if (entry.getValue() != null) {
+                        for (String hash : entry.getValue()) {
+                            if (hashes.size() >= MAX_SOUND_HASHES_PER_KEY) {
+                                break;
+                            }
+                            if (!PackSecurity.isValidSha256(hash)) {
+                                throw new IllegalArgumentException("Invalid sound SHA-256 hash: " + hash);
+                            }
+                            hashes.add(hash);
+                        }
+                    }
+                    normalized.put(key, List.copyOf(hashes));
+                }
+            }
+            soundAssetHashes = Collections.unmodifiableMap(new LinkedHashMap<>(normalized));
+        }
+
+        /** Compatibility constructor for pre-v4 summaries without light/sound wiring. */
+        public DefinitionAssetSummary(String id, String modelFile, String modelSha256,
+                                      List<ManifestFileRef> textures,
+                                      List<ManifestFileRef> langFiles) {
+            this(id, modelFile, modelSha256, textures, langFiles, "", Map.of());
         }
     }
 
@@ -561,7 +607,7 @@ public final class VehicleProtocol {
                                   List<DefinitionAssetSummary> definitions,
                                   List<AssetIndexEntry> assets)
             implements CustomPacketPayload {
-        public static final Type<ManifestPayload> TYPE = new Type<>(v3("manifest"));
+        public static final Type<ManifestPayload> TYPE = new Type<>(v4("manifest"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ManifestPayload> CODEC = StreamCodec.of(
                 (buffer, payload) -> {
                     int start = buffer.writerIndex();
@@ -581,6 +627,16 @@ public final class VehicleProtocol {
                         for (ManifestFileRef lang : def.langFiles()) {
                             buffer.writeUtf(lang.fileName(), 128);
                             buffer.writeUtf(lang.sha256(), 64);
+                        }
+                        buffer.writeUtf(nullToEmpty(def.lightsSha256()), 64);
+                        buffer.writeVarInt(def.soundAssetHashes().size());
+                        for (Map.Entry<String, List<String>> entry
+                                : def.soundAssetHashes().entrySet()) {
+                            buffer.writeUtf(entry.getKey(), MAX_REQUEST_ID_CHARS);
+                            buffer.writeVarInt(entry.getValue().size());
+                            for (String hash : entry.getValue()) {
+                                buffer.writeUtf(hash, 64);
+                            }
                         }
                     }
                     buffer.writeVarInt(payload.assets.size());
@@ -615,7 +671,22 @@ public final class VehicleProtocol {
                         for (int j = 0; j < langCount; j++) {
                             langFiles.add(new ManifestFileRef(buffer.readUtf(128), buffer.readUtf(64)));
                         }
-                        defs.add(new DefinitionAssetSummary(id, modelFile, modelSha, textures, langFiles));
+                        String lightsSha = buffer.readUtf(64);
+                        int soundKeyCount = Math.min(MAX_SOUND_ASSET_KEYS,
+                                Math.max(0, buffer.readVarInt()));
+                        Map<String, List<String>> soundHashes = new LinkedHashMap<>();
+                        for (int j = 0; j < soundKeyCount; j++) {
+                            String key = buffer.readUtf(MAX_REQUEST_ID_CHARS);
+                            int hashCount = Math.min(MAX_SOUND_HASHES_PER_KEY,
+                                    Math.max(0, buffer.readVarInt()));
+                            List<String> hashes = new ArrayList<>(hashCount);
+                            for (int k = 0; k < hashCount; k++) {
+                                hashes.add(buffer.readUtf(64));
+                            }
+                            soundHashes.put(key, hashes);
+                        }
+                        defs.add(new DefinitionAssetSummary(id, modelFile, modelSha, textures,
+                                langFiles, lightsSha, soundHashes));
                     }
                     int assetCount = Math.min(MAX_MANIFEST_ASSETS, Math.max(0, buffer.readVarInt()));
                     List<AssetIndexEntry> assets = new ArrayList<>(assetCount);
@@ -653,7 +724,7 @@ public final class VehicleProtocol {
      */
     public record AssetDataPayload(String sha256, String kind, String fileName, byte[] data)
             implements CustomPacketPayload {
-        public static final Type<AssetDataPayload> TYPE = new Type<>(v3("asset_data"));
+        public static final Type<AssetDataPayload> TYPE = new Type<>(v4("asset_data"));
         public static final StreamCodec<RegistryFriendlyByteBuf, AssetDataPayload> CODEC = StreamCodec.of(
                 (buffer, payload) -> {
                     buffer.writeUtf(nullToEmpty(payload.sha256()), 64);
@@ -700,6 +771,8 @@ public final class VehicleProtocol {
     public static boolean isValidKind(String kind) {
         return PackAssetRef.KIND_MODEL.equals(kind)
                 || PackAssetRef.KIND_TEXTURE.equals(kind)
-                || PackAssetRef.KIND_LANG.equals(kind);
+                || PackAssetRef.KIND_LANG.equals(kind)
+                || PackAssetRef.KIND_SOUND.equals(kind)
+                || PackAssetRef.KIND_LIGHTS.equals(kind);
     }
 }

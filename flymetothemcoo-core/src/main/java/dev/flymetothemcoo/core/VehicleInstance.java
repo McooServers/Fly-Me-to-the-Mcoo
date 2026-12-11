@@ -1,5 +1,7 @@
 package dev.flymetothemcoo.core;
 
+import dev.flymetothemcoo.core.actuator.ActuatorConfig;
+import dev.flymetothemcoo.core.actuator.ActuatorFlags;
 import java.util.UUID;
 
 public final class VehicleInstance {
@@ -17,6 +19,8 @@ public final class VehicleInstance {
     private InstanceState state;
     private final VehicleInstanceToggles toggles;
     private final VehicleInstanceStats stats;
+    private boolean actuatorDefaultsPending;
+    private int actuatorFlags;
     private long lastUsedAt;
 
     public VehicleInstance(UUID instanceId, String definitionId, UUID owner, float health, float fuel,
@@ -30,6 +34,24 @@ public final class VehicleInstance {
                            String dimension, double x, double y, double z, float yaw, float pitch,
                            InstanceState state, VehicleInstanceToggles toggles,
                            VehicleInstanceStats stats, long lastUsedAt) {
+        this(instanceId, definitionId, owner, health, fuel, dimension, x, y, z, yaw, pitch, state,
+                toggles, stats, lastUsedAt, ActuatorFlags.DEFAULT_FLAGS, true);
+    }
+
+    /** Full constructor for callers that already know the persisted actuator bit layout. */
+    public VehicleInstance(UUID instanceId, String definitionId, UUID owner, float health, float fuel,
+                           String dimension, double x, double y, double z, float yaw, float pitch,
+                           InstanceState state, VehicleInstanceToggles toggles,
+                           VehicleInstanceStats stats, long lastUsedAt, int actuatorFlags) {
+        this(instanceId, definitionId, owner, health, fuel, dimension, x, y, z, yaw, pitch, state,
+                toggles, stats, lastUsedAt, actuatorFlags, false);
+    }
+
+    private VehicleInstance(UUID instanceId, String definitionId, UUID owner, float health,
+                            float fuel, String dimension, double x, double y, double z, float yaw,
+                            float pitch, InstanceState state, VehicleInstanceToggles toggles,
+                            VehicleInstanceStats stats, long lastUsedAt, int actuatorFlags,
+                            boolean actuatorDefaultsPending) {
         this.instanceId = instanceId;
         this.definitionId = definitionId;
         this.owner = owner;
@@ -44,6 +66,8 @@ public final class VehicleInstance {
         this.state = state == null ? InstanceState.STORED : state;
         this.toggles = toggles == null ? new VehicleInstanceToggles() : toggles;
         this.stats = stats == null ? new VehicleInstanceStats() : stats;
+        this.actuatorFlags = actuatorFlags & ActuatorFlags.KNOWN_MASK;
+        this.actuatorDefaultsPending = actuatorDefaultsPending;
         this.lastUsedAt = Math.max(0L, lastUsedAt);
     }
 
@@ -51,6 +75,16 @@ public final class VehicleInstance {
                                          String dimension, double x, double y, double z) {
         return new VehicleInstance(UUID.randomUUID(), definitionId, owner, maxHealth, fuel, dimension,
                 x, y, z, 0f, 0f, InstanceState.STORED);
+    }
+
+    /** Creates an instance whose initial actuator bits already match the definition defaults. */
+    public static VehicleInstance create(String definitionId, UUID owner, float maxHealth, float fuel,
+                                         String dimension, double x, double y, double z,
+                                         ActuatorConfig actuators) {
+        ActuatorConfig config = actuators == null ? ActuatorConfig.NONE : actuators;
+        return new VehicleInstance(UUID.randomUUID(), definitionId, owner, maxHealth, fuel, dimension,
+                x, y, z, 0f, 0f, InstanceState.STORED, new VehicleInstanceToggles(),
+                new VehicleInstanceStats(), 0L, ActuatorFlags.defaultFlags(config));
     }
 
     public UUID instanceId() {
@@ -148,6 +182,71 @@ public final class VehicleInstance {
 
     public void touch(long epochMillis) {
         setLastUsedAt(epochMillis);
+    }
+
+    public int actuatorFlags() {
+        return actuatorFlags;
+    }
+
+    public void setActuatorFlags(int flags) {
+        this.actuatorFlags = flags & ActuatorFlags.KNOWN_MASK;
+        this.actuatorDefaultsPending = false;
+    }
+
+    public boolean isDoorOpen(int index) {
+        return ActuatorFlags.isDoorOpen(actuatorFlags, index);
+    }
+
+    public void setDoorOpen(int index, boolean open) {
+        actuatorFlags = ActuatorFlags.setDoorOpen(actuatorFlags, index, open);
+        actuatorDefaultsPending = false;
+    }
+
+    public void closeAllDoors() {
+        actuatorFlags = ActuatorFlags.closeAllDoors(actuatorFlags);
+        actuatorDefaultsPending = false;
+    }
+
+    public boolean lightsOn() {
+        return ActuatorFlags.lightsOn(actuatorFlags);
+    }
+
+    public void setLightsOn(boolean on) {
+        actuatorFlags = ActuatorFlags.setLightsOn(actuatorFlags, on);
+        actuatorDefaultsPending = false;
+    }
+
+    public boolean gearDeployed() {
+        return ActuatorFlags.gearDeployed(actuatorFlags);
+    }
+
+    public void setGearDeployed(boolean deployed) {
+        actuatorFlags = ActuatorFlags.setGearDeployed(actuatorFlags, deployed);
+        actuatorDefaultsPending = false;
+    }
+
+    /**
+     * Applies pack defaults once (legacy saves and legacy constructors) and then strips bits for
+     * features the current definition does not expose.
+     *
+     * @return true when the persisted bit set changed
+     */
+    public boolean applyActuatorConfiguration(ActuatorConfig config) {
+        boolean changed = false;
+        if (actuatorDefaultsPending) {
+            actuatorDefaultsPending = false;
+            int defaults = ActuatorFlags.defaultFlags(config);
+            if (defaults != actuatorFlags) {
+                actuatorFlags = defaults;
+                changed = true;
+            }
+        }
+        int sanitized = ActuatorFlags.sanitize(actuatorFlags, config);
+        if (sanitized != actuatorFlags) {
+            actuatorFlags = sanitized;
+            changed = true;
+        }
+        return changed;
     }
 
     /**

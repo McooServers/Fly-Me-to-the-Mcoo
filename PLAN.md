@@ -11,13 +11,13 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-11
-- **当前版本**：`26.27.46+26.2`（唯一事实源：`gradle.properties`；基线 `26.20.7+26.2` + Playtest Round 1–6 [Round 4 3D 预览自动居中/乘客相机锁步/IA 引擎音效；Round 5 `xOld` 渲染锁步、服务端 tick 回放时钟、加注日志防刷屏；Round 6 低燃料/低耐久屏幕告警横幅与右键他人载具提示汉化]；HiOre 依赖 **`26.53.62+26.2`**）
-- **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Playtest Round 6 低燃料/低耐久屏幕告警与右键提示汉化已完成，下一阶段 Phase 6 待启动
+- **当前版本**：`26.30.48+26.2`（唯一事实源：`gradle.properties`；基线 `26.27.46+26.2` + Wave 4 [Civilian Aviation 直升机物理、舱门/灯光/起落架执行器与 `L`/`G` 快捷键、包内动态 OGG 循环音效；`animator.name` 回退匹配与 `BBMesh` 三角面修复]；HiOre 依赖 **`26.53.62+26.2`**）
+- **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Wave 4 民用航空适配与 3 项渲染/配置暗坑修复已完成，下一阶段 Phase 6 待启动
 - **定位策略**：Stage 0、Phase 1–4 与 **Phase 5**（平台 jar 零内置第三方模型、仅加载 `packs/*.zip`、剥离历史开发探针、100 实例 tick 与 100 客户端冷加入压测、四端发布矩阵与 GPL/LGPL 合规审计）均已通过单测与实机验收，证据见 `docs/evidence/Phase5-release-verification.md`。
 - **双线并行边界**：
-  - **FlyMe 侧（当前主线）**：Phase 5 已收口，最新通过实机验收的发布 jar 为 `flymetothemcoo-26.27.46+26.2-standalone.jar`；Playtest Round 2（选择记忆、收纳一致性、HUD 列宽/耐久、按速度碰撞伤害、连发加注、双向键位）、Round 3（20 Hz 权威位置平滑、地面相机去抖、鞍具音替换、屋顶/桥/洞穴防传送、包配置烟花尾迹、节流引擎声；Round 4 已替换为 IA 音效套件）、Round 4（3D 预览按真实包围球自动居中/自适应、乘客上一 tick 座位锁步消除 20 Hz 相机抖动、IA GPL 引擎音效套件与 `sound` 包配置）与 Round 5（同时恢复 `xo`/`xOld` 双位置对消除模型与相机 20 Hz 前后撕扯、服务端 tick 快照回放消除 10 Hz 到达抖动导致的转向停顿/突进、持续加注界面与服务端日志降级 debug）与 Round 6（关闭角落 HUD 仍显示的顶部居中低燃料/低耐久脉冲告警横幅、燃料/耐久行同步脉冲亮色、右键非 owner 载具提示汉化且纯原版客户端回退中文）已完成并实机验收通过，主仓文档与 GitHub Wiki 已同步至 `26.27.46+26.2`（待总控统一提交推送），下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
+  - **FlyMe 侧（当前主线）**：Phase 5 已收口，最新通过实机验收的发布 jar 为 `flymetothemcoo-26.30.48+26.2-standalone.jar`；Playtest Round 1–6 与 Wave 4 民用航空批次（5 款 CA 私有包、`HELICOPTER` 物理、舱门/灯光/起落架执行器、动态 OGG 循环音效、Animator 名称回退与三角面渲染修复）已完成并实机验收通过，主仓文档与 GitHub Wiki 已同步至 `26.30.48+26.2`（待总控统一提交推送），下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
   - **HiOre 侧（已完成发版）**：HiOre `26.53.62+26.2` 已发版并接入，在 E1–E6（`OreBox`/`FitPolicy.CONTAIN`/`OreModal` 多层自定义弹窗/`OreItemSlot` 单数与 ARGB 着色/`OreIconButton`+外部纹理/`HiOreScreenRegistry`+`OreModSwitcherDrawer`）基础上修复被动 `POINTER_MOVE` 悬停同步、`OreInteractive` 首帧禁用闪烁并新增每场景 `preferredGuiScale(int)`。
-- **同步状态**：Round 5/6 变更已完成并通过全部 Gradle 门禁与实机验收，主仓文档与 GitHub Wiki 已同步至 `26.27.46+26.2` 并推送至 `origin/main`。
+- **同步状态**：Wave 4 变更已完成并通过全部 Gradle 门禁与专用服 7 包 0 WARN 加载验证，证据见 `docs/evidence/civilian-aviation-adaptation.md`。
 
 ---
 
@@ -90,3 +90,4 @@
 | 2026-12-10 | 完成 **Playtest Round 1/2 修复与 HiOre `26.53.62+26.2` 接入**（版本 `26.22.27+26.2`）：HiOre #3 每屏 `preferredGuiScale(2)` 与 3D PIP 物理像素缩放、#7 首帧禁用按钮闪烁原生修复、#19 被动悬停同步；新增载具包 `limits.allowed_dimensions` 服务端召唤维度裁决与 `DIMENSION_NOT_ALLOWED`；燃料重整为 1 物品 = +1 燃料（`fuel_value` 可覆盖）、`fuel_system.blocks_per_fuel` 按实际飞行距离消耗、维护弹窗展示真实配置容量；补齐维度解析/距离燃料/协议回归单测 |
 | 2026-12-11 | 完成 **Playtest Round 5 平滑性与日志修复**（版本 `26.27.44+26.2`）：代理实体与乘客同时恢复 `xo/yo/zo` 与 `xOld/yOld/zOld`（MC 26.2 `Camera` 读前者、`EntityRenderer` 读后者），并在 `ProxyModelRenderer` 显式钉住回放采样，消除模型/相机 20 Hz 前后撕扯；新增纯 Java `VehiclePoseBuffer`（服务端 tick 快照环、3.0 tick 目标延迟、0.5–5.5 死区全匀速、死区外温和 PLL、有界外推、6 格传送 snap、乱序/重复/重置处理），`ProxyTelemetryPayload` 携带 `serverTick` 且带宽仍 ≤112 B，消除 10 Hz 到达抖动造成的转向/位移停顿与突进；`LocalPlayerMixin` 跨 ±180° 使用 `wrapDegrees`；持续加注的客户端 `GUI INFO` 与服务端 `economy.refuel` 降为 debug 消除双端刷屏；新增 `VehiclePoseBufferTest` 并重写状态/协议回归测试 |
 | 2026-12-11 | 完成 **Playtest Round 6 告警与提示汉化**（版本 `26.27.46+26.2`）：`VehicleHud` 新增顶部居中脉冲告警横幅（低燃料琥珀、低耐久赤红，双触发垂直堆叠，关闭角落 HUD 仍显示），燃料/耐久行同步脉冲亮色；新增 `hud.flymetothemcoo.alert.low_fuel` / `low_health` 与 `flymetothemcoo.hint.not_owner` 双语键，右键他人载具改用 `Component.translatableWithFallback` 保证纯原版客户端回退中文；新增 `VehicleHudAlertTest`（告警条目/百分比边界/脉冲范围/双语键 JSON 校验） |
+| 2026-12-11 | 完成 **Wave 4 — Civilian Aviation 适配收口与渲染暗坑修复**（版本 `26.30.48+26.2`）：协议升级 v4（`ActuatorActionPayload`、`ProxyTelemetryPayload.actuatorFlags`、`ProxyConfigPayload` 执行器/渲染/循环音效、`AssetKind.SOUND/LIGHTS`、`MAX_HELLO_HASHES=2048`、v2/v3 丢弃接收器）；新增 `HELICOPTER` 物理与 `physics.engine_reaction_speed`、舱门/灯光/起落架执行器及 `L`/`G` 快捷键、包内动态 OGG 循环音效；修复 BlockBench animator UUID 漂移时按 `animator.name` 回退匹配、`BBMesh` 三角面退化四边形与 >4 面扇形三角化、`physics.engine_reaction_speed` 误报 `deprecated_field`；通过全量单测、`verifyReleaseJar`、`docsCheck` 与专用服 7 包 0 WARN 启动（`docs/evidence/civilian-aviation-adaptation.md`） |

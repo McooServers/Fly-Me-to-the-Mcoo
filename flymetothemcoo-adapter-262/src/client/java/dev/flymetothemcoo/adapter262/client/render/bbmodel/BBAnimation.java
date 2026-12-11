@@ -16,6 +16,12 @@ public final class BBAnimation {
     public final float length;
     public final int snapping;
     public final Map<String, BBAnimator> animators = new HashMap<>();
+    /**
+     * Fallback index keyed by the authored animator {@code name}. BlockBench keeps animator
+     * entries alive when an outliner object is re-created, so the stored UUID can differ from the
+     * bone UUID while the name still identifies the target. UUID hits always win.
+     */
+    public final Map<String, BBAnimator> animatorsByName = new HashMap<>();
     public final int frameCount;
 
     public BBAnimation(JsonObject element) {
@@ -32,6 +38,11 @@ public final class BBAnimation {
                 if (entry.getValue().getAsJsonObject().has("keyframes")) {
                     BBAnimator animator = new BBAnimator(entry.getValue().getAsJsonObject(), this);
                     this.animators.put(entry.getKey(), animator);
+                    if (!animator.name.isEmpty()) {
+                        // First authored entry wins; duplicate names in the CA models carry
+                        // identical keyframes, and UUID lookups still reach the exact one.
+                        this.animatorsByName.putIfAbsent(animator.name, animator);
+                    }
                 }
             });
         }
@@ -39,6 +50,19 @@ public final class BBAnimation {
 
     public boolean hasAnimator(String objectUuid) {
         return animators.containsKey(objectUuid);
+    }
+
+    /**
+     * Resolves the animator for a render object: the authored UUID is authoritative, and only a
+     * miss falls back to the animator name (bone/mesh name) so stale BlockBench UUIDs still drive
+     * doors, gear, hatches and propellers.
+     */
+    public BBAnimator findAnimator(String objectUuid, String objectName) {
+        BBAnimator animator = animators.get(objectUuid);
+        if (animator == null && objectName != null && !objectName.isEmpty()) {
+            animator = animatorsByName.get(objectName);
+        }
+        return animator;
     }
 
     public Vector3f sample(String objectUuid, BBAnimator.Channel channel, float time) {

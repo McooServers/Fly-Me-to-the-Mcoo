@@ -5,9 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ActuatorActionPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ActuatorSync;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.DoorSync;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.GearSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.LightsSync;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.PropellerBlurSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.AssetDataPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ClientHelloPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefinitionAssetSummary;
@@ -25,6 +32,10 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ServerHelloAckPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.SyncRequestPayload;
 import dev.flymetothemcoo.core.ResultCode;
+import dev.flymetothemcoo.core.actuator.ActuatorFlags;
+import dev.flymetothemcoo.core.actuator.DoorHitbox;
+import dev.flymetothemcoo.core.ia.LoopSoundProfile;
+import dev.flymetothemcoo.core.ia.RpmBand;
 import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
 import dev.flymetothemcoo.core.pack.CooldownGate;
@@ -33,7 +44,9 @@ import dev.flymetothemcoo.core.pack.PackSecurity;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -41,7 +54,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import org.junit.jupiter.api.Test;
 
 /**
- * Protocol v3 wire-contract tests: versioned identifiers, hello/ack negotiation, content-addressed
+ * Protocol v4 wire-contract tests: versioned identifiers, hello/ack negotiation, content-addressed
  * manifest/asset payloads, sync request, and safety caps.
  */
 class ProtocolV3CodecTest {
@@ -49,31 +62,31 @@ class ProtocolV3CodecTest {
 
     @Test
     void allPayloadIdentifiersAreVersionedUnderV3() {
-        assertEquals("flymetothemcoo:v3/client_hello", ClientHelloPayload.TYPE.id().toString());
-        assertEquals("flymetothemcoo:v3/server_hello_ack", ServerHelloAckPayload.TYPE.id().toString());
-        assertEquals("flymetothemcoo:v3/sync_request", SyncRequestPayload.TYPE.id().toString());
-        assertEquals("flymetothemcoo:v3/manifest", ManifestPayload.TYPE.id().toString());
-        assertEquals("flymetothemcoo:v3/asset_data", AssetDataPayload.TYPE.id().toString());
-        assertEquals("flymetothemcoo:v3/gui_request", VehicleProtocol.GuiRequestPayload.TYPE.id().toString());
-        assertEquals("flymetothemcoo:v3/gui_state", VehicleProtocol.GuiStatePayload.TYPE.id().toString());
-        assertEquals("flymetothemcoo:v3/control",
+        assertEquals("flymetothemcoo:v4/client_hello", ClientHelloPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v4/server_hello_ack", ServerHelloAckPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v4/sync_request", SyncRequestPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v4/manifest", ManifestPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v4/asset_data", AssetDataPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v4/gui_request", VehicleProtocol.GuiRequestPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v4/gui_state", VehicleProtocol.GuiStatePayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v4/control",
                 dev.flymetothemcoo.adapter262.VehicleNetworking.ControlPayload.TYPE.id().toString());
-        assertEquals("flymetothemcoo:v3/dismount",
+        assertEquals("flymetothemcoo:v4/dismount",
                 dev.flymetothemcoo.adapter262.VehicleNetworking.DismountPayload.TYPE.id().toString());
-        assertEquals("flymetothemcoo:v3/hud",
+        assertEquals("flymetothemcoo:v4/hud",
                 dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload.TYPE.id().toString());
-        assertEquals("flymetothemcoo:v3/proxy_config",
+        assertEquals("flymetothemcoo:v4/proxy_config",
                 dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload.TYPE.id().toString());
-        assertEquals("flymetothemcoo:v3/proxy_remove",
+        assertEquals("flymetothemcoo:v4/proxy_remove",
                 dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload.TYPE.id().toString());
-        assertEquals("flymetothemcoo:v3/proxy_telemetry",
+        assertEquals("flymetothemcoo:v4/proxy_telemetry",
                 dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload.TYPE.id().toString());
     }
 
     @Test
     void clientHelloCarriesCapabilitiesAndClampsHashList() {
         List<String> hashes = new ArrayList<>();
-        for (int i = 0; i < 600; i++) {
+        for (int i = 0; i < VehicleProtocol.MAX_HELLO_HASHES + 100; i++) {
             hashes.add(String.format("%064d", i));
         }
         int capabilities = VehicleProtocol.CAPABILITY_HAS_HIORE
@@ -362,6 +375,114 @@ class ProtocolV3CodecTest {
         assertEquals("", config.engineStartSound());
         assertEquals(0.35f, config.soundVolume(), 0.001f);
         assertEquals(1.0f, config.soundPitch(), 0.001f);
+    }
+
+    @Test
+    void actuatorActionAndTelemetryFlagsRoundTrip() {
+        assertEquals("flymetothemcoo:v4/actuator_action",
+                ActuatorActionPayload.TYPE.id().toString());
+        ActuatorActionPayload action = roundTrip(ActuatorActionPayload.CODEC,
+                new ActuatorActionPayload(77, ActuatorActionPayload.ACTION_TOGGLE_DOOR, 2, 1234));
+        assertEquals(77, action.entityId());
+        assertEquals(ActuatorActionPayload.ACTION_TOGGLE_DOOR, action.action());
+        assertEquals(2, action.targetIndex());
+        assertEquals(1234, action.requestId());
+
+        int flags = ActuatorFlags.setDoorOpen(ActuatorFlags.DEFAULT_FLAGS, 1, true);
+        flags = ActuatorFlags.setLightsOn(flags, true);
+        ProxyTelemetryPayload telemetry = roundTrip(ProxyTelemetryPayload.CODEC,
+                new ProxyTelemetryPayload(42, 987_654, 128.25, 64.5, -88.75, 90f, -5f, 12f,
+                        0.8f, 1f, 0.1f, -0.2f, 0.3f, 0.4f, -0.1f, 0.2f, false, true, true,
+                        false, true, flags));
+        assertEquals(flags, telemetry.actuatorFlags());
+        assertTrue(telemetry.afterburner());
+    }
+
+    @Test
+    void proxyConfigCarriesExtendedActuatorRenderAndLoopSoundConfig() {
+        String lightsSha = PackSecurity.sha256Hex("lights");
+        String soundSha = PackSecurity.sha256Hex("sound");
+        DoorHitbox closed = new DoorHitbox(0f, 1f, 0f, 0.4f, 0.7f, 0.2f);
+        DoorHitbox open = new DoorHitbox(0.1f, 1.1f, 0.5f, 0.5f, 0.8f, 0.3f);
+        DoorSync door = new DoorSync("left", "door_l", 12, 3.5f, closed, open,
+                true, false, "door_open", "door_close");
+        ActuatorSync actuators = new ActuatorSync(List.of(door),
+                new LightsSync(true, true, lightsSha, 0f),
+                new GearSync(true, false, "landing_gear", "gear_hatch", 8));
+        RenderSync render = new RenderSync(List.of("#translucent_blur"),
+                List.of(new PropellerBlurSync("propeller", "blur_propeller", 0.4f, 0.8f)));
+        LoopSoundProfile loop = new LoopSoundProfile("engine_start", "engine_stop", "sputter",
+                "crank", "crank_inside",
+                List.of(new RpmBand("heli_loop", "heli_inside", "heli_distant", "heli_far",
+                        0.25f, 0.5f, 0.9f, 1.2f, 0.8f)), 20f, 60f, 150f);
+        ProxyConfigPayload config = roundTrip(ProxyConfigPayload.CODEC,
+                new ProxyConfigPayload(42, "p:heli", "heli.bbmodel", 2f, 1f, 0f, 0.5f, 0f,
+                        0f, 0.2f, 0.1f, 5f, 3.5f, 3.5f, 1.25f, 20f, 0.7f, 0.4f, 7f,
+                        true, 1.5f, 0.1f, true, "01234567-89ab-cdef-0123-456789abcdef",
+                        true, true, List.of(), "woosh", "engine_start", 0.4f, 1.0f,
+                        actuators, render, loop, Map.of("heli_loop", soundSha)));
+
+        assertEquals(1, config.actuators().doors().size());
+        assertEquals(12, config.actuators().doors().get(0).moveTicks());
+        assertEquals(0.4f, config.actuators().doors().get(0).closedHitbox().halfX(), 0.001f);
+        assertEquals(0.5f, config.actuators().doors().get(0).openHitbox().halfX(), 0.001f);
+        assertTrue(config.actuators().lights().enabled());
+        assertEquals(lightsSha, config.actuators().lights().lightsSha256());
+        assertTrue(config.actuators().landingGear().enabled());
+        assertEquals(List.of("#translucent_blur"), config.render().translucentParts());
+        assertEquals(0.8f, config.render().propellerBlurs().get(0).blurFull(), 0.001f);
+        assertEquals(1, config.loopProfile().bands().size());
+        assertEquals("heli_far", config.loopProfile().bands().get(0).farDistantKey());
+        assertEquals(soundSha, config.soundAssetSha256().get("heli_loop"));
+    }
+
+    @Test
+    void manifestAndAssetDataCarryLightsAndSoundHashes() {
+        String lightsSha = PackSecurity.sha256Hex("lights-json");
+        String soundSha = PackSecurity.sha256Hex("loop-ogg");
+        String modelSha = PackSecurity.sha256Hex("model");
+        DefinitionAssetSummary summary = new DefinitionAssetSummary("p:heli", "heli.bbmodel",
+                modelSha, List.of(), List.of(), lightsSha, Map.of("heli_loop", List.of(soundSha)));
+        List<AssetIndexEntry> assets = List.of(
+                new AssetIndexEntry(lightsSha, PackAssetRef.KIND_LIGHTS, "heli.json", 10),
+                new AssetIndexEntry(soundSha, PackAssetRef.KIND_SOUND, "loop.ogg", 20));
+        ManifestPayload manifest = roundTrip(ManifestPayload.CODEC,
+                new ManifestPayload(7L, CACHE_KEY, List.of(summary), assets));
+        DefinitionAssetSummary decoded = manifest.definitions().get(0);
+        assertEquals(lightsSha, decoded.lightsSha256());
+        assertEquals(List.of(soundSha), decoded.soundAssetHashes().get("heli_loop"));
+        assertEquals(PackAssetRef.KIND_LIGHTS, manifest.assets().get(0).kind());
+        assertEquals(PackAssetRef.KIND_SOUND, manifest.assets().get(1).kind());
+        assertTrue(VehicleProtocol.isValidKind(PackAssetRef.KIND_SOUND));
+        assertTrue(VehicleProtocol.isValidKind(PackAssetRef.KIND_LIGHTS));
+
+        byte[] lightsBytes = "{\"lights\":[]}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] soundBytes = new byte[] {'O', 'g', 'g', 'S', 1, 2, 3};
+        AssetDataPayload lightsPayload = roundTrip(AssetDataPayload.CODEC,
+                new AssetDataPayload(lightsSha, PackAssetRef.KIND_LIGHTS, "heli.json", lightsBytes));
+        AssetDataPayload soundPayload = roundTrip(AssetDataPayload.CODEC,
+                new AssetDataPayload(soundSha, PackAssetRef.KIND_SOUND, "loop.ogg", soundBytes));
+        assertEquals(PackAssetRef.KIND_LIGHTS, lightsPayload.kind());
+        assertEquals(PackAssetRef.KIND_SOUND, soundPayload.kind());
+        assertEquals(soundBytes.length, soundPayload.data().length);
+    }
+
+    @Test
+    void extendedConfigCollectionsAreClampedAtWireBudgets() {
+        List<ActuatorSync> ignored = new ArrayList<>();
+        List<DoorSync> doors = new ArrayList<>();
+        DoorHitbox box = DoorHitbox.DEFAULT;
+        for (int i = 0; i < 6; i++) {
+            doors.add(new DoorSync("d" + i, "door_l", 10, 3f, box, box, false, true, "", ""));
+        }
+        ActuatorSync actuators = new ActuatorSync(doors, LightsSync.NONE, GearSync.NONE);
+        assertEquals(4, actuators.doors().size());
+        List<String> parts = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            parts.add("part" + i);
+        }
+        RenderSync render = new RenderSync(parts, List.of());
+        assertEquals(32, render.translucentParts().size());
     }
 
     private static <T extends CustomPacketPayload> T roundTrip(

@@ -358,6 +358,191 @@ class DefinitionLoaderTest {
                 """);
     }
 
+    @Test
+    void parsesActuatorsRenderLoopSoundsAndHelicopterPhysics() {
+        VehicleDefinition definition = parse("""
+                {
+                  "schema_version": 4,
+                  "id": "test:heli",
+                  "type": "AIR",
+                  "flight_profile": "HELICOPTER",
+                  "physics": { "engine_reaction_speed": 35.0 },
+                  "repair": { "health_per_batch": 10.0 },
+                  "actuators": {
+                    "doors": [
+                      {
+                        "id": "left",
+                        "variable": "door_l",
+                        "move_ticks": 12,
+                        "reach": 3.5,
+                        "closed_hitbox": {
+                          "center": [0.0, 1.0, 0.0],
+                          "half": [0.4, 0.7, 0.2]
+                        },
+                        "open_hitbox": {
+                          "center_x": 0.1, "center_y": 1.1, "center_z": 0.5,
+                          "half_x": 0.5, "half_y": 0.8, "half_z": 0.3
+                        },
+                        "auto_close_on_mount": true,
+                        "auto_close_on_engine_start": false,
+                        "open_sound": "door_open",
+                        "close_sound": "minecraft:block.iron_door.close"
+                      }
+                    ],
+                    "lights": {
+                      "enabled": true,
+                      "default_on": true,
+                      "definition_file": "lights/heli.json",
+                      "lod_distance": 0.0
+                    },
+                    "landing_gear": {
+                      "enabled": true,
+                      "deployed_by_default": false,
+                      "gear_variable": "landing_gear",
+                      "hatch_variable": "gear_hatch",
+                      "move_ticks": 8
+                    }
+                  },
+                  "render": {
+                    "translucent_parts": ["#translucent_blur"],
+                    "propeller_blurs": [
+                      { "blade_bone": "propeller", "blur_bone": "blur_propeller",
+                        "blur_start": 0.4, "blur_full": 0.8 }
+                    ]
+                  },
+                  "sound": {
+                    "engine": "woosh",
+                    "loop_profile": {
+                      "start_key": "engine_start",
+                      "stop_key": "engine_stop",
+                      "sputter_key": "sputter",
+                      "crank_key": "crank",
+                      "crank_inside_key": "crank_inside",
+                      "distant_start": 20.0,
+                      "far_distant_start": 60.0,
+                      "max_distance": 150.0,
+                      "bands": [
+                        {
+                          "center": 0.25, "width": 0.5,
+                          "pitch_min": 0.9, "pitch_max": 1.2, "volume": 0.8,
+                          "exterior": "heli_loop", "interior": "heli_inside",
+                          "distant": "heli_distant", "far_distant": "heli_far"
+                        }
+                      ]
+                    },
+                    "assets": [
+                      { "key": "heli_loop", "file": "sounds/heli/loop.ogg" }
+                    ]
+                  }
+                }
+                """);
+
+        assertEquals(VehicleDefinition.FLIGHT_PROFILE_HELICOPTER, definition.flightProfile());
+        assertEquals(35.0f, definition.engineReactionSpeed(), 0.001f);
+        assertEquals(1, definition.actuators().doorCount());
+        var door = definition.actuators().doors().get(0);
+        assertEquals("left", door.id());
+        assertEquals("door_l", door.variable());
+        assertEquals(12, door.moveTicks());
+        assertEquals(3.5f, door.reach(), 0.001f);
+        assertEquals(0.4f, door.closedHitbox().halfX(), 0.001f);
+        assertEquals(0.5f, door.openHitbox().halfX(), 0.001f);
+        assertTrue(door.autoCloseOnMount());
+        assertFalse(door.autoCloseOnEngineStart());
+        assertEquals("door_open", door.openSound());
+        assertTrue(definition.actuators().lights().enabled());
+        assertTrue(definition.actuators().lights().defaultOn());
+        assertEquals("lights/heli.json", definition.actuators().lights().definitionFile());
+        assertEquals(0.0f, definition.actuators().lights().lodDistance(), 0.001f);
+        assertTrue(definition.actuators().landingGear().enabled());
+        assertFalse(definition.actuators().landingGear().deployedByDefault());
+        assertEquals(8, definition.actuators().landingGear().moveTicks());
+        assertEquals(List.of("#translucent_blur"), definition.render().translucentParts());
+        assertEquals(1, definition.render().propellerBlurs().size());
+        assertEquals(0.4f, definition.render().propellerBlurs().get(0).blurStart(), 0.001f);
+        assertEquals(1, definition.sound().loopProfile().bands().size());
+        assertEquals("heli_loop",
+                definition.sound().loopProfile().bands().get(0).exteriorKey());
+        assertEquals(150.0f, definition.sound().loopProfile().maxDistance(), 0.001f);
+        assertEquals(1, definition.sound().assets().size());
+        assertEquals("sounds/heli/loop.ogg", definition.sound().assets().get(0).file());
+    }
+
+    @Test
+    void v4AcceptsAllTwentyNineAnimationVariablesAndRejectsUnknownOnes() {
+        String[] names = {
+            "time", "engine_rotation", "pressing_interpolated_x", "pressing_interpolated_y",
+            "pressing_interpolated_z", "yaw", "pitch", "roll", "velocity_x", "velocity_y",
+            "velocity_z", "turret_yaw", "turret_pitch", "turret_cooldown", "balloon_pitch",
+            "balloon_roll", "chest", "door_l", "door_r", "sidedoor_l", "sidedoor_r",
+            "landing_gear", "gear_hatch", "gear_state", "lever_stick", "lever_stick_z",
+            "stick", "stick_animation", "throttle"
+        };
+        StringBuilder variables = new StringBuilder();
+        for (int i = 0; i < names.length; i++) {
+            if (i > 0) {
+                variables.append(',');
+            }
+            variables.append('"').append(names[i]).append("\":0.0");
+        }
+        VehicleDefinition definition = parse("""
+                {"schema_version":4,"id":"test:variables","type":"AIR",
+                 "repair":{"health_per_batch":10.0},
+                 "animation":{"variables":{%s}}}
+                """.formatted(variables));
+        assertEquals("test:variables", definition.id());
+        assertEquals(29, names.length);
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> parse("""
+                        {"schema_version":4,"id":"test:badvar","type":"AIR",
+                         "repair":{"health_per_batch":10.0},
+                         "animation":{"variables":{"hook":0.0}}}
+                        """));
+        assertTrue(error.getMessage().startsWith("UNKNOWN_ANIMATION_VARIABLE:"),
+                error.getMessage());
+    }
+
+    @Test
+    void invalidActuatorAndSoundAssetDeclarationsAreIsolated() {
+        String fiveDoors = """
+                {"schema_version":4,"id":"test:doors","type":"AIR","actuators":{"doors":[
+                  {"id":"a","variable":"door_l"},{"id":"b","variable":"door_r"},
+                  {"id":"c","variable":"sidedoor_l"},{"id":"d","variable":"sidedoor_r"},
+                  {"id":"e","variable":"door_l"}]}}
+                """;
+        IllegalArgumentException doorsError = assertThrows(IllegalArgumentException.class,
+                () -> parse(fiveDoors));
+        assertTrue(doorsError.getMessage().startsWith("ACTUATORS_INVALID:"),
+                doorsError.getMessage());
+
+        IllegalArgumentException variableError = assertThrows(IllegalArgumentException.class,
+                () -> parse("""
+                        {"schema_version":4,"id":"test:doorvar","type":"AIR",
+                         "actuators":{"doors":[{"id":"a","variable":"not_registered"}]}}
+                        """));
+        assertTrue(variableError.getMessage().contains("UNKNOWN_ANIMATION_VARIABLE"),
+                variableError.getMessage());
+
+        IllegalArgumentException lightsError = assertThrows(IllegalArgumentException.class,
+                () -> parse("""
+                        {"schema_version":4,"id":"test:lights","type":"AIR",
+                         "actuators":{"lights":{"enabled":true,
+                           "definition_file":"../evil/lights.json"}}}
+                        """));
+        assertTrue(lightsError.getMessage().startsWith("ACTUATORS_INVALID:"),
+                lightsError.getMessage());
+
+        assertSoundInvalid("""
+                {"schema_version":4,"id":"test:soundpath","type":"AIR","sound":{
+                  "assets":[{"key":"bad","file":"textures/bad.ogg"}]}}
+                """);
+        assertSoundInvalid("""
+                {"schema_version":4,"id":"test:band","type":"AIR","sound":{
+                  "loop_profile":{"bands":[{"center":2.0,"exterior":"a"}]}}}
+                """);
+    }
+
     private static void assertSoundInvalid(String json) {
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> parse(json));

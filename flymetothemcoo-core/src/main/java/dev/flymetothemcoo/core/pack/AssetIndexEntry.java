@@ -19,7 +19,9 @@ public record AssetIndexEntry(
         }
         if (!PackAssetRef.KIND_MODEL.equals(kind)
                 && !PackAssetRef.KIND_TEXTURE.equals(kind)
-                && !PackAssetRef.KIND_LANG.equals(kind)) {
+                && !PackAssetRef.KIND_LANG.equals(kind)
+                && !PackAssetRef.KIND_SOUND.equals(kind)
+                && !PackAssetRef.KIND_LIGHTS.equals(kind)) {
             throw new IllegalArgumentException("Unsupported asset kind: " + kind);
         }
         fileName = PackSecurity.sanitizeFileName(fileName);

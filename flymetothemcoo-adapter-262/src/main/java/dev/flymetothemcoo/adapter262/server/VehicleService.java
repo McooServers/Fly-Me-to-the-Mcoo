@@ -25,14 +25,18 @@ import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleInstance;
 import dev.flymetothemcoo.core.VehicleToggle;
+import dev.flymetothemcoo.core.actuator.DoorConfig;
 import dev.flymetothemcoo.core.economy.MaterialReservation;
+import dev.flymetothemcoo.core.ia.SoundAssetBinding;
 import dev.flymetothemcoo.core.ia.VehicleStat;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
 import dev.flymetothemcoo.core.pack.GlobalAssetIndex;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
+import dev.flymetothemcoo.core.pack.PackSecurity;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -221,7 +225,7 @@ public final class VehicleService {
         float initialFuel = definition.fuelEnabled() ? definition.fuelCapacity() : 0f;
         VehicleInstance instance = VehicleInstance.create(defId, player.getUUID(),
                 definition.maxHealth(), initialFuel, level.dimension().identifier().toString(),
-                position.x, position.y, position.z);
+                position.x, position.y, position.z, definition.actuators());
         instance.setState(InstanceState.STORED);
         store.put(instance);
         profile.clearCraftSlot(defId);
@@ -637,6 +641,8 @@ public final class VehicleService {
             String modelSha = "";
             List<ManifestFileRef> textures = new ArrayList<>();
             List<ManifestFileRef> langFiles = new ArrayList<>();
+            String lightsSha256 = "";
+            Map<String, String> soundByLeaf = new LinkedHashMap<>();
             for (PackAssetData asset : assets) {
                 PackAssetRef ref = asset.ref();
                 if (PackAssetRef.KIND_MODEL.equals(ref.kind()) && modelSha.isEmpty()) {
@@ -646,10 +652,15 @@ public final class VehicleService {
                     textures.add(new ManifestFileRef(ref.fileName(), ref.sha256()));
                 } else if (PackAssetRef.KIND_LANG.equals(ref.kind())) {
                     langFiles.add(new ManifestFileRef(ref.fileName(), ref.sha256()));
+                } else if (PackAssetRef.KIND_LIGHTS.equals(ref.kind()) && lightsSha256.isEmpty()) {
+                    lightsSha256 = ref.sha256();
+                } else if (PackAssetRef.KIND_SOUND.equals(ref.kind())) {
+                    soundByLeaf.put(ref.fileName(), ref.sha256());
                 }
             }
+            Map<String, List<String>> soundAssetHashes = soundAssetHashes(definition, soundByLeaf);
             summaries.add(new DefinitionAssetSummary(definition.id(), modelFile, modelSha,
-                    textures, langFiles));
+                    textures, langFiles, lightsSha256, soundAssetHashes));
         }
         List<AssetIndexEntry> index = GlobalAssetIndex.build(refs);
         return new ManifestPayload(DefinitionManager.current().version(),
@@ -663,6 +674,52 @@ public final class VehicleService {
                     <= VehicleProtocol.MAX_MANIFEST_RAW_BYTES;
         } catch (RuntimeException exception) {
             return false;
+        }
+    }
+
+    /**
+     * Maps logical audio keys to the content-addressed SHA-256 list the client must cache. Door
+     * sound keys resolve through {@code sound.assets}; direct {@code sounds/.../*.ogg} door
+     * references are included under their own key.
+     */
+    private static Map<String, List<String>> soundAssetHashes(VehicleDefinition definition,
+                                                              Map<String, String> soundByLeaf) {
+        Map<String, List<String>> result = new LinkedHashMap<>();
+        if (soundByLeaf.isEmpty()) {
+            return result;
+        }
+        for (SoundAssetBinding binding : definition.sound().assets()) {
+            putSoundHash(result, soundByLeaf, binding.key(), binding.file());
+        }
+        for (DoorConfig door : definition.actuators().doors()) {
+            putDirectSoundHash(result, soundByLeaf, door.openSound());
+            putDirectSoundHash(result, soundByLeaf, door.closeSound());
+        }
+        return result;
+    }
+
+    private static void putSoundHash(Map<String, List<String>> result,
+                                     Map<String, String> soundByLeaf, String key, String file) {
+        if (result.size() >= VehicleProtocol.MAX_SOUND_ASSET_KEYS || file == null) {
+            return;
+        }
+        try {
+            String sha = soundByLeaf.get(PackSecurity.sanitizeFileName(file));
+            if (sha != null) {
+                List<String> hashes = result.computeIfAbsent(key, ignored -> new ArrayList<>());
+                if (hashes.size() < VehicleProtocol.MAX_SOUND_HASHES_PER_KEY) {
+                    hashes.add(sha);
+                }
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Already validated at pack load; a stale definition can only be skipped here.
+        }
+    }
+
+    private static void putDirectSoundHash(Map<String, List<String>> result,
+                                           Map<String, String> soundByLeaf, String key) {
+        if (key != null && key.startsWith("sounds/") && key.endsWith(".ogg")) {
+            putSoundHash(result, soundByLeaf, key, key);
         }
     }
 

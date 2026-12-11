@@ -52,6 +52,17 @@ public final class BBKeyframe {
             return constants[index];
         }
         Expression expression = expressions[index];
-        return expression.getSyntaxStatus() ? (float) expression.calculate() : Float.NaN;
+        if (!expression.getSyntaxStatus()) {
+            return 0f;
+        }
+        float value;
+        try {
+            value = (float) expression.calculate();
+        } catch (RuntimeException exception) {
+            // A third-party expression may reference unknown variables or unsupported functions;
+            // never let a bad pack inject NaN into the transform matrices.
+            return 0f;
+        }
+        return Float.isFinite(value) ? value : 0f;
     }
 }

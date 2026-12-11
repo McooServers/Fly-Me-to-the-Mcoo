@@ -47,6 +47,8 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private static final float QUADCOPTER_MAX_HEAD_YAW_ERROR = 60.0f;
     private static final float QUADCOPTER_INPUT_STEPS = 5.0f;
     private static final float DEFAULT_INPUT_STEPS = 10.0f;
+    private static final float HELICOPTER_HORIZONTAL_POWER_THRESHOLD = 0.8f;
+    private static final float HELICOPTER_GROUND_PITCH_RECOVERY = 0.8f;
     private static final float DEGREES_TO_RADIANS = (float) (Math.PI / 180.0);
 
     private final VehicleProperties properties;
@@ -58,6 +60,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private final float maxHealth;
     private final float minDurability;
     private final AfterburnerConfig afterburner;
+    private final float configuredEngineReactionSpeed;
 
     private double maxAltitudeY;
     private double x;
@@ -106,7 +109,8 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                 definition.fuelConsumption(), definition.fuelEnabled(), definition.maxHealth(),
                 definition.minDurability(), definition.maxAltitudeY(), instance.x(), instance.y(),
                 instance.z(), instance.yaw(), instance.pitch(), instance.fuel(), instance.health(),
-                definition.afterburner(), definition.blocksPerFuel());
+                definition.afterburner(), definition.blocksPerFuel(),
+                definition.engineReactionSpeed());
     }
 
     public AirPhysicsSolver(VehicleProperties properties, String flightProfile, float fuelCapacity,
@@ -116,7 +120,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                             AfterburnerConfig afterburner) {
         this(properties, flightProfile, fuelCapacity, fuelConsumptionPerSecond, fuelEnabled,
                 maxHealth, minDurability, maxAltitudeY, x, y, z, yaw, pitch, fuel, health,
-                afterburner, 0f);
+                afterburner, 0f, 0f);
     }
 
     public AirPhysicsSolver(VehicleProperties properties, String flightProfile, float fuelCapacity,
@@ -124,6 +128,17 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                             float minDurability, double maxAltitudeY, double x, double y, double z,
                             float yaw, float pitch, float fuel, float health,
                             AfterburnerConfig afterburner, float blocksPerFuel) {
+        this(properties, flightProfile, fuelCapacity, fuelConsumptionPerSecond, fuelEnabled,
+                maxHealth, minDurability, maxAltitudeY, x, y, z, yaw, pitch, fuel, health,
+                afterburner, blocksPerFuel, 0f);
+    }
+
+    public AirPhysicsSolver(VehicleProperties properties, String flightProfile, float fuelCapacity,
+                            float fuelConsumptionPerSecond, boolean fuelEnabled, float maxHealth,
+                            float minDurability, double maxAltitudeY, double x, double y, double z,
+                            float yaw, float pitch, float fuel, float health,
+                            AfterburnerConfig afterburner, float blocksPerFuel,
+                            float engineReactionSpeed) {
         this.properties = properties == null ? new VehicleProperties(null) : properties;
         this.flightProfile = normalizeFlightProfile(flightProfile);
         this.fuelCapacity = Math.max(1.0f, fuelCapacity);
@@ -133,6 +148,8 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         this.maxHealth = Math.max(1.0f, maxHealth);
         this.minDurability = Math.min(this.maxHealth, Math.max(0.0f, minDurability));
         this.afterburner = afterburner == null ? AfterburnerConfig.DISABLED : afterburner;
+        this.configuredEngineReactionSpeed = Float.isFinite(engineReactionSpeed)
+                ? Math.max(0f, engineReactionSpeed) : 0f;
         this.maxAltitudeY = maxAltitudeY;
         this.x = x;
         this.y = y;
@@ -157,6 +174,8 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                     VehicleDefinition.FLIGHT_PROFILE_ROTORCRAFT;
             case VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER, "QUADROCOPTER" ->
                     VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER;
+            case VehicleDefinition.FLIGHT_PROFILE_HELICOPTER ->
+                    VehicleDefinition.FLIGHT_PROFILE_HELICOPTER;
             default -> VehicleDefinition.FLIGHT_PROFILE_AIRPLANE;
         };
     }
@@ -331,9 +350,13 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         applyFriction(inWater, inLava, effectivePower);
 
         if (onGround) {
-            float groundPitch = properties.get(VehicleStat.GROUND_PITCH);
-            pitch = clamp((pitch + groundPitch) * 0.9f - groundPitch,
-                    -MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+            if (isHelicopter()) {
+                pitch *= HELICOPTER_GROUND_PITCH_RECOVERY;
+            } else {
+                float groundPitch = properties.get(VehicleStat.GROUND_PITCH);
+                pitch = clamp((pitch + groundPitch) * 0.9f - groundPitch,
+                        -MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+            }
         } else if (!inWater) {
             float wind = (float) ((WIND_CLEAR_WEATHER + speedBlocksPerTick())
                     * properties.get(VehicleStat.WIND));
@@ -427,6 +450,8 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             updateAirshipController(powered, effectivePower, speedMultiplier);
         } else if (isRotorcraft()) {
             updateRotorcraftController(powered, effectivePower, speedMultiplier);
+        } else if (isHelicopter()) {
+            updateHelicopterController(powered, effectivePower, speedMultiplier);
         }
     }
 
@@ -510,6 +535,33 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         }
         velocityX += forwardX * thrust;
         velocityZ += forwardZ * thrust;
+    }
+
+    /**
+     * Helicopter profile: the rotor maintains working RPM whenever a pilot is in control, vertical
+     * thrust follows the collective along the body top axis, and horizontal translation unlocks
+     * only at high power so the hover remains stable and controllable.
+     */
+    private void updateHelicopterController(boolean powered, float effectivePower,
+                                            float speedMultiplier) {
+        if (powered) {
+            engineTarget = 1f;
+        }
+        float verticalThrust = effectivePower * properties.get(VehicleStat.VERTICAL_SPEED)
+                * pressingY.getSmooth() * speedMultiplier;
+        if (verticalThrust != 0f) {
+            computeTopDirection();
+            velocityX += topX * verticalThrust;
+            velocityY += topY * verticalThrust;
+            velocityZ += topZ * verticalThrust;
+        }
+        if (effectivePower >= HELICOPTER_HORIZONTAL_POWER_THRESHOLD) {
+            float forwardThrust = (float) (Math.pow(effectivePower, 2.0)
+                    * properties.get(VehicleStat.ENGINE_SPEED))
+                    * pressingZ.getSmooth() * speedMultiplier;
+            velocityX += forwardX * forwardThrust;
+            velocityZ += forwardZ * forwardThrust;
+        }
     }
 
     private void updateQuadcopterController(boolean powered, float effectivePower,
@@ -624,6 +676,9 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     }
 
     private float engineReactionSpeed() {
+        if (configuredEngineReactionSpeed > 0f) {
+            return configuredEngineReactionSpeed;
+        }
         return isAirship() ? AIRSHIP_ENGINE_REACTION_SPEED : DEFAULT_ENGINE_REACTION_SPEED;
     }
 
@@ -641,6 +696,10 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 
     private boolean isQuadcopter() {
         return VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER.equals(flightProfile);
+    }
+
+    private boolean isHelicopter() {
+        return VehicleDefinition.FLIGHT_PROFILE_HELICOPTER.equals(flightProfile);
     }
 
 @Override

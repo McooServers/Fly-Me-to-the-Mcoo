@@ -29,10 +29,11 @@ public class BBMesh extends BBObject implements BBFaceContainer {
         return vertices;
     }
 
-    private static float[] getNormal(List<String> vertexIdentifiers, Map<String, float[]> positions) {
-        float[] p1 = positions.get(vertexIdentifiers.get(0));
-        float[] p2 = positions.get(vertexIdentifiers.get(1));
-        float[] p3 = positions.get(vertexIdentifiers.get(2));
+    private static float[] getNormal(List<String> vertexIdentifiers, Map<String, float[]> positions,
+                                    int first, int second, int third) {
+        float[] p1 = positions.get(vertexIdentifiers.get(first));
+        float[] p2 = positions.get(vertexIdentifiers.get(second));
+        float[] p3 = positions.get(vertexIdentifiers.get(third));
 
         float[] v1 = new float[]{p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]};
         float[] v2 = new float[]{p3[0] - p1[0], p3[1] - p1[1], p3[2] - p1[2]};
@@ -44,11 +45,53 @@ public class BBMesh extends BBObject implements BBFaceContainer {
         };
 
         float length = (float) Math.sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+        if (length < 1.0E-6f) {
+            // Degenerate triangle (repeated vertices): keep a finite normal instead of NaN.
+            return new float[] {0f, 1f, 0f};
+        }
         normal[0] /= length;
         normal[1] /= length;
         normal[2] /= length;
 
         return normal;
+    }
+
+    /**
+     * Emits one quad using four vertex identifiers. Triangles are emitted as a degenerate quad
+     * {@code (v0, v1, v2, v2)} because the vanilla {@code QUADS} pipeline requires four vertices;
+     * the repeated vertex contributes no area and keeps texture/normal order intact.
+     */
+    private void addFace(BBModel model, List<String> vertexIdentifiers, Map<String, float[]> positions,
+                         Map<String, float[]> uvs, BBTexture texture, int a, int b, int c, int d) {
+        float[] n = getNormal(vertexIdentifiers, positions, a, b, c);
+        float textureWidth = model.getTextureWidth(texture);
+        float textureHeight = model.getTextureHeight(texture);
+        int[] order = {a, b, c, d};
+        BBFace.BBVertex[] vertices = new BBFace.BBVertex[4];
+        for (int index = 0; index < order.length; index++) {
+            String identifier = vertexIdentifiers.get(order[index]);
+            float[] uv = uvs.get(identifier);
+            float[] pos = positions.get(identifier);
+            if (uv == null || pos == null) {
+                LOGGER.warn("Face vertex {} missing position/uv in model: {}!", identifier, model.id);
+                return;
+            }
+
+            BBFace.BBVertex vd = new BBFace.BBVertex();
+            vd.x = pos[0] / 16.0f;
+            vd.y = pos[1] / 16.0f;
+            vd.z = pos[2] / 16.0f;
+            vd.nx = n[0];
+            vd.ny = n[1];
+            vd.nz = n[2];
+            vd.u = uv[0] / textureWidth;
+            vd.v = uv[1] / textureHeight;
+            vertices[index] = vd;
+        }
+
+        BBFace f = new BBFace(vertices);
+        f.texture = texture;
+        this.faces.add(f);
     }
 
     public BBMesh(JsonObject element, BBModel model) {
@@ -74,35 +117,20 @@ public class BBMesh extends BBObject implements BBFaceContainer {
                     vertexIdentifiers.add(jsonElement.getAsString());
                 }
 
-                if (vertexIdentifiers.size() != 4) {
-                    LOGGER.warn("Non-quad face found in model: {}!", model.id);
+                int size = vertexIdentifiers.size();
+                if (size < 3) {
+                    LOGGER.warn("Face with {} vertices found in model: {}!", size, model.id);
+                } else if (size == 3) {
+                    addFace(model, vertexIdentifiers, positions, uvs, texture, 0, 1, 2, 2);
+                } else if (size == 4) {
+                    addFace(model, vertexIdentifiers, positions, uvs, texture, 0, 1, 2, 3);
                 } else {
-                    // Get normal vector
-                    float[] n = getNormal(vertexIdentifiers, positions);
-                    int index = 0;
-                    BBFace.BBVertex[] vertices = new BBFace.BBVertex[4];
-                    for (String identifier : vertexIdentifiers) {
-                        float[] uv = uvs.get(identifier);
-                        float[] pos = positions.get(identifier);
-
-                        float textureWidth = model.getTextureWidth(texture);
-                        float textureHeight = model.getTextureHeight(texture);
-
-                        BBFace.BBVertex vd = new BBFace.BBVertex();
-                        vd.x = pos[0] / 16.0f;
-                        vd.y = pos[1] / 16.0f;
-                        vd.z = pos[2] / 16.0f;
-                        vd.nx = n[0];
-                        vd.ny = n[1];
-                        vd.nz = n[2];
-                        vd.u = uv[0] / textureWidth;
-                        vd.v = uv[1] / textureHeight;
-                        vertices[index++] = vd;
+                    // Fan triangulation keeps every authored polygon visible; each triangle is
+                    // emitted as the same degenerate quad used for native 3-vertex faces.
+                    for (int index = 1; index < size - 1; index++) {
+                        addFace(model, vertexIdentifiers, positions, uvs, texture,
+                                0, index, index + 1, index + 1);
                     }
-
-                    BBFace f = new BBFace(vertices);
-                    f.texture = texture;
-                    this.faces.add(f);
                 }
             }
         });

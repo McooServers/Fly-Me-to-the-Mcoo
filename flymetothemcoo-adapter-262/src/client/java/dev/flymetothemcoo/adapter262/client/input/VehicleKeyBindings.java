@@ -25,6 +25,9 @@ public final class VehicleKeyBindings {
     public static final KeyMapping DISMOUNT_KEY = register("dismount", GLFW.GLFW_KEY_R);
     public static final KeyMapping MOUSE_CONTROL_KEY = register("mouse_control", GLFW.GLFW_KEY_M);
     public static final KeyMapping FREE_LOOK_KEY = register("free_look", GLFW.GLFW_KEY_LEFT_ALT);
+    public static final KeyMapping TOGGLE_LIGHTS_KEY = register("toggle_lights", GLFW.GLFW_KEY_L);
+    public static final KeyMapping TOGGLE_LANDING_GEAR_KEY = register("toggle_landing_gear",
+            GLFW.GLFW_KEY_G);
     public static final KeyMapping PITCH_DOWN_KEY = register("pitch_down", GLFW.GLFW_KEY_W);
     public static final KeyMapping PITCH_UP_KEY = register("pitch_up", GLFW.GLFW_KEY_S);
     public static final KeyMapping STEER_LEFT_KEY = register("steer_left", GLFW.GLFW_KEY_A);
@@ -33,8 +36,8 @@ public final class VehicleKeyBindings {
     /** Every FlyMe key binding, in settings-tab display order. */
     public static final List<KeyMapping> ALL = List.of(
             PITCH_DOWN_KEY, PITCH_UP_KEY, STEER_LEFT_KEY, STEER_RIGHT_KEY,
-            THROTTLE_UP_KEY, THROTTLE_DOWN_KEY, DISMOUNT_KEY, FREE_LOOK_KEY,
-            MOUSE_CONTROL_KEY, OPEN_GARAGE_KEY);
+            THROTTLE_UP_KEY, THROTTLE_DOWN_KEY, TOGGLE_LIGHTS_KEY, TOGGLE_LANDING_GEAR_KEY,
+            DISMOUNT_KEY, FREE_LOOK_KEY, MOUSE_CONTROL_KEY, OPEN_GARAGE_KEY);
 
     private VehicleKeyBindings() {
     }

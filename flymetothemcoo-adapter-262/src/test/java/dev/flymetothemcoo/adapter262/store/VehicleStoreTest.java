@@ -108,6 +108,31 @@ class VehicleStoreTest {
     }
 
     @Test
+    void persistsActuatorFlagsAndLegacySavesDefaultSafely() {
+        UUID owner = UUID.randomUUID();
+        UUID instanceId = UUID.randomUUID();
+        VehicleStore store = new VehicleStore();
+        int flags = dev.flymetothemcoo.core.actuator.ActuatorFlags.setDoorOpen(0, 0, true);
+        flags = dev.flymetothemcoo.core.actuator.ActuatorFlags.setDoorOpen(flags, 3, true);
+        flags = dev.flymetothemcoo.core.actuator.ActuatorFlags.setLightsOn(flags, true);
+        flags = dev.flymetothemcoo.core.actuator.ActuatorFlags.setGearDeployed(flags, true);
+        VehicleInstance instance = new VehicleInstance(instanceId, "example:heli", owner,
+                100f, 50f, "minecraft:overworld", 0.0, 64.0, 0.0, 0f, 0f,
+                InstanceState.ACTIVE, new VehicleInstanceToggles(), new VehicleInstanceStats(),
+                0L, flags);
+        store.put(instance);
+
+        Tag savedTag = VehicleStore.CODEC.encodeStart(NbtOps.INSTANCE, store).getOrThrow();
+        VehicleStore loaded = VehicleStore.CODEC.parse(NbtOps.INSTANCE, savedTag).getOrThrow();
+        VehicleInstance restored = loaded.instance(instanceId).orElseThrow();
+        assertEquals(flags, restored.actuatorFlags());
+        assertTrue(restored.isDoorOpen(0));
+        assertTrue(restored.isDoorOpen(3));
+        assertTrue(restored.lightsOn());
+        assertTrue(restored.gearDeployed());
+    }
+
+    @Test
     void v2SaveWithoutNewFieldsDefaultsSafelyAndDropsDestroyed() {
         UUID owner = UUID.randomUUID();
         UUID activeId = UUID.randomUUID();
@@ -128,6 +153,7 @@ class VehicleStoreTest {
         assertFalse(active.toggles().afterburner());
         assertFalse(active.toggles().flightSimulator());
         assertFalse(active.toggles().lowFuelAlert());
+        assertEquals(0, active.actuatorFlags());
         assertFalse(active.toggles().lowHealthAlert());
         assertEquals(0.0, active.stats().distanceTraveled(), 1.0E-9);
         assertEquals(0L, active.stats().repairMaterialsUsed());

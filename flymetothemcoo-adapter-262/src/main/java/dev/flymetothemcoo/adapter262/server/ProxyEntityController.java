@@ -164,9 +164,19 @@ public static void register() {
                 return InteractionResult.SUCCESS_SERVER;
             }
 
-            return player.startRiding(entity, true, true)
-                    ? InteractionResult.SUCCESS_SERVER
-                    : InteractionResult.FAIL;
+            if (player instanceof ServerPlayer serverPlayer
+                    && ActuatorRequestHandler.consumeDoorInteractionGuard(serverPlayer, entity,
+                    level.getGameTime())) {
+                return InteractionResult.SUCCESS_SERVER;
+            }
+
+            if (!player.startRiding(entity, true, true)) {
+                return InteractionResult.FAIL;
+            }
+            if (player instanceof ServerPlayer serverPlayer) {
+                autoCloseDoorsOnMount(serverPlayer, entity);
+            }
+            return InteractionResult.SUCCESS_SERVER;
         });
 
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
@@ -182,7 +192,8 @@ public static void register() {
 
     public static Entity spawnVehicle(ServerPlayer player, VehicleDefinition definition) {
         VehicleInstance instance = VehicleInstance.create(definition.id(), player.getUUID(),
-                definition.maxHealth(), definition.fuelCapacity(), "", 0.0, 0.0, 0.0);
+                definition.maxHealth(), definition.fuelCapacity(), "", 0.0, 0.0, 0.0,
+                definition.actuators());
         instance.setState(InstanceState.STORED);
         return spawnForInstance(player, instance, definition);
     }
@@ -225,7 +236,31 @@ public static void register() {
         VehicleRuntimeRegistry.attach(proxy, instance, definition);
         applyTeam(level, proxy, definition);
         player.startRiding(proxy, true, true);
+        autoCloseDoorsOnMount(player, proxy);
         return proxy;
+    }
+
+    private static InteractionResult mountSuccess(ServerPlayer player, Entity proxy) {
+        autoCloseDoorsOnMount(player, proxy);
+        return InteractionResult.SUCCESS_SERVER;
+    }
+
+    /** Pack-driven convenience: doors flagged {@code auto_close_on_mount} snap closed once the owner
+     * is actually seated. The authoritative bit set is persisted immediately.
+     */
+    private static void autoCloseDoorsOnMount(ServerPlayer player, Entity proxy) {
+        VehicleRuntime runtime = VehicleRuntimeRegistry.find(proxy);
+        if (runtime == null || !runtime.owner().equals(player.getUUID())) {
+            return;
+        }
+        int closed = runtime.autoCloseDoorsOnMount();
+        if (closed > 0) {
+            runtime.markDirty();
+            markStoreDirty(player);
+            LOGGER.info("event=actuator.mount_auto_close player={} instance={} doors={} flags={}",
+                    player.getScoreboardName(), runtime.instance().instanceId(), closed,
+                    runtime.actuatorFlags());
+        }
     }
 
     /** Shared summon position: two blocks in front of the player, one above the feet. */

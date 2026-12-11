@@ -56,7 +56,7 @@ public final class ClientGuiState {
             return false;
         }
         if (!ClientHandshake.isOperational()) {
-            LOGGER.warn("[gui] open ignored: handshake state={} (server has no compatible v3 "
+            LOGGER.warn("[gui] open ignored: handshake state={} (server has no compatible v4 "
                     + "vehicle channel)", ClientHandshake.state());
             return false;
         }

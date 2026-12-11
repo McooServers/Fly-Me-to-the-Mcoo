@@ -8,12 +8,16 @@ import dev.flymetothemcoo.adapter262.client.gui.preview.ModelPreviewPipRenderer;
 import dev.flymetothemcoo.adapter262.client.hiore.HiOreSupport;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHud;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
+import dev.flymetothemcoo.adapter262.client.input.ClientActuatorController;
 import dev.flymetothemcoo.adapter262.client.input.VehicleDismountController;
 import dev.flymetothemcoo.adapter262.client.input.VehicleInputSender;
 import dev.flymetothemcoo.adapter262.client.input.VehicleKeyBindings;
 import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
+import dev.flymetothemcoo.adapter262.client.net.ClientLegacyPayloads;
 import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
 import dev.flymetothemcoo.adapter262.client.render.ProxyModelRenderer;
+import dev.flymetothemcoo.adapter262.client.render.VehicleLightRenderer;
+import dev.flymetothemcoo.adapter262.client.state.ClientAudioReloadListener;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.proxy.ProxyClientHooks;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
@@ -24,6 +28,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.PictureInPictureRendererRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.entity.EntityRenderers;
@@ -31,6 +36,7 @@ import net.minecraft.client.renderer.entity.HappyGhastRenderer;
 import net.minecraft.client.renderer.entity.MinecartRenderer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.PackType;
 import net.minecraft.world.entity.EntityTypes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,7 +51,12 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ClientSettings.load();
+        ClientLegacyPayloads.register();
+        ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(
+                Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "client_audio_reset"),
+                new ClientAudioReloadListener());
         VehicleKeyBindings.init();
+        VehicleLightRenderer.init();
         EntityRenderers.register(EntityTypes.HAPPY_GHAST, context ->
                 new ProxyModelRenderer<>(context, new HappyGhastRenderer(context)));
         EntityRenderers.register(EntityTypes.MINECART, context ->
@@ -74,8 +85,10 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
                 new VehicleHud());
         ClientTickEvents.END_CLIENT_TICK.register(MouseFlight::tick);
         ClientTickEvents.END_CLIENT_TICK.register(VehicleKeyBindings::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(ClientActuatorController::tick);
         ClientTickEvents.END_CLIENT_TICK.register(VehicleDismountController::tick);
         ClientTickEvents.END_CLIENT_TICK.register(VehicleInputSender::tick);
+        ClientActuatorController.register();
         if (T5TrafficProbe.enabled()) {
             ClientTickEvents.END_CLIENT_TICK.register(T5TrafficProbe::tick);
         }

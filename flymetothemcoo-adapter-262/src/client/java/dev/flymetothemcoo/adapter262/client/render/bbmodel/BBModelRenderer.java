@@ -6,6 +6,8 @@ import com.mojang.math.Axis;
 import dev.flymetothemcoo.adapter262.client.render.DeferredRenderBuffer;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.LightCoordsUtil;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -19,7 +21,9 @@ import org.joml.Vector3f;
 public final class BBModelRenderer {
     private static final float DEGREES_TO_RADIANS = (float) (Math.PI / 180.0);
     private static final float PREVIEW_ENGINE_ROTATION = 0.1f;
+    private static final float ALPHA_CUTOFF = 0.004f;
     private static final ModelPartRenderHandler PLATFORM_PARTS = ModelPartRenderHandler.platformDefault();
+    private static final ModelPartRenderHandler PREVIEW_PARTS = ModelPartRenderHandler.previewDefault();
 
     private BBModelRenderer() {
     }
@@ -32,7 +36,7 @@ public final class BBModelRenderer {
     public static void renderModel(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
                                    int light, float time, boolean near) {
         renderModel(model, matrixStack, buffer, light, time, near,
-                ModelPartContext.preview(time), PLATFORM_PARTS);
+                ModelPartContext.preview(time), PREVIEW_PARTS);
     }
 
     public static void renderModel(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
@@ -42,11 +46,20 @@ public final class BBModelRenderer {
             return;
         }
 
+        // Preview and any legacy caller: zero every actuator input so a previous world submission
+        // cannot leak doors/gear/throttle into this model.
+        BBAnimationVariables.resetAllDynamic();
         BBAnimationVariables.set("time", time);
         BBAnimationVariables.set("engine_rotation", time * PREVIEW_ENGINE_ROTATION);
         BBAnimationVariables.set("pressing_interpolated_x", 0f);
         BBAnimationVariables.set("pressing_interpolated_y", 0f);
         BBAnimationVariables.set("pressing_interpolated_z", 0f);
+        BBAnimationVariables.set("yaw", 0f);
+        BBAnimationVariables.set("pitch", 0f);
+        BBAnimationVariables.set("roll", 0f);
+        BBAnimationVariables.set("velocity_x", 0f);
+        BBAnimationVariables.set("velocity_y", 0f);
+        BBAnimationVariables.set("velocity_z", 0f);
         BBAnimationVariables.resetReserved();
 
         LodSelection selection = LodSelection.of(near, model.hasLod1Bone);
@@ -67,19 +80,40 @@ public final class BBModelRenderer {
         renderRoot(model, matrixStack, buffer, light, time, selection, context, parts);
     }
 
+    /**
+     * Re-renders one named object (and, when the name is a bone, its subtree) with an emissive
+     * tint. Used by the light renderer to make the model's own lamp faces glow.
+     */
+    public static boolean renderEmissiveObject(BBModel model, String objectName,
+                                               PoseStack matrixStack, DeferredRenderBuffer buffer,
+                                               int light, float time, LodSelection selection,
+                                               ModelPartContext context, ModelPartRenderHandler parts,
+                                               float red, float green, float blue, float alpha) {
+        if (model == null || objectName == null || objectName.isBlank()) {
+            return false;
+        }
+        Highlight highlight = new Highlight(objectName, red, green, blue, alpha);
+        PartTransform transform = new PoseStackPartTransform(matrixStack);
+        model.root.forEach(object -> renderObject(model, object, matrixStack, buffer, light, time,
+                selection, context, parts, transform, 1f, highlight, false));
+        return true;
+    }
+
     private static void renderRoot(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
                                    int light, float time, LodSelection selection,
                                    ModelPartContext context, ModelPartRenderHandler parts) {
         ModelPartRenderHandler handler = parts == null ? PLATFORM_PARTS : parts;
         PartTransform transform = new PoseStackPartTransform(matrixStack);
         model.root.forEach(object -> renderObject(model, object, matrixStack, buffer, light, time,
-                selection, context, handler, transform));
+                selection, context, handler, transform, 1f, null, false));
     }
 
     private static void renderObject(BBModel model, BBObject object, PoseStack matrixStack,
                                      DeferredRenderBuffer buffer, int light, float time,
                                      LodSelection selection, ModelPartContext context,
-                                     ModelPartRenderHandler parts, PartTransform transform) {
+                                     ModelPartRenderHandler parts, PartTransform transform,
+                                     float inheritedAlpha, Highlight highlight,
+                                     boolean insideHighlight) {
         // Banner/weapon meshes need dedicated pipelines and are out of v1 scope (§8.5).
         if (ModelPartRenderHandler.isSuppressed(object.name)) {
             return;
@@ -90,16 +124,19 @@ public final class BBModelRenderer {
 
         if (!model.animations.isEmpty()) {
             BBAnimation animation = model.animations.get(0);
-            if (animation.hasAnimator(object.uuid)) {
-                Vector3f position = animation.sample(object.uuid, BBAnimator.Channel.POSITION, time);
+            // UUID first, then the authored animator name for models whose BlockBench UUIDs
+            // drifted away from the outliner object UUID.
+            BBAnimator animator = animation.findAnimator(object.uuid, object.name);
+            if (animator != null) {
+                Vector3f position = animator.sample(animation, BBAnimator.Channel.POSITION, time);
                 position.mul(1.0f / 16.0f);
                 matrixStack.translate(position.x(), position.y(), position.z());
 
-                Vector3f rotation = animation.sample(object.uuid, BBAnimator.Channel.ROTATION, time);
+                Vector3f rotation = animator.sample(animation, BBAnimator.Channel.ROTATION, time);
                 rotation.mul(DEGREES_TO_RADIANS);
                 matrixStack.mulPose(BbUtil.fromXYZ(rotation));
 
-                Vector3f scale = animation.sample(object.uuid, BBAnimator.Channel.SCALE, time);
+                Vector3f scale = animator.sample(animation, BBAnimator.Channel.SCALE, time);
                 matrixStack.scale(scale.x(), scale.y(), scale.z());
             }
         }
@@ -119,36 +156,78 @@ public final class BBModelRenderer {
                 shouldRender = parts.isVisible(bone.name, context, shouldRender);
             }
             if (shouldRender) {
+                float boneAlpha = parts.alpha(bone.name, context, inheritedAlpha);
+                boolean inside = insideHighlight
+                        || (highlight != null && highlight.matches(bone.name));
                 bone.children.forEach(child -> renderObject(model, child, matrixStack, buffer, light,
-                        time, selection, context, parts, transform));
+                        time, selection, context, parts, transform, boneAlpha, highlight, inside));
             }
         } else if (object instanceof BBFaceContainer container) {
-            renderFaces(container, matrixStack, buffer, light);
+            boolean selected = insideHighlight
+                    || (highlight != null && highlight.matches(container.getName()));
+            if (highlight == null || selected) {
+                float alpha = parts.alpha(container.getName(), context, inheritedAlpha);
+                renderFaces(container, matrixStack, buffer, light, alpha, parts,
+                        selected ? highlight : null);
+            }
         }
 
         matrixStack.popPose();
     }
 
     private static void renderFaces(BBFaceContainer container, PoseStack matrixStack,
-                                    DeferredRenderBuffer buffer, int light) {
+                                    DeferredRenderBuffer buffer, int light, float alpha,
+                                    ModelPartRenderHandler parts, Highlight highlight) {
+        if (alpha <= ALPHA_CUTOFF) {
+            return;
+        }
         PoseStack.Pose pose = matrixStack.last();
         Matrix4f matrix = pose.pose();
+        boolean emissive = highlight != null;
+        float red = emissive ? highlight.red() : 1f;
+        float green = emissive ? highlight.green() : 1f;
+        float blue = emissive ? highlight.blue() : 1f;
+        float tintAlpha = emissive ? highlight.alpha() : 1f;
+        int packedLight = emissive ? LightCoordsUtil.FULL_BRIGHT : light;
         for (BBFace face : container.getFaces()) {
             if (face.texture == null) {
                 continue;
             }
-            net.minecraft.resources.Identifier texLoc = face.texture.resolveLocation();
-            VertexConsumer vertices = buffer.getBuffer(container.enableCulling()
-                    ? RenderTypes.entityCutoutCull(texLoc)
-                    : RenderTypes.entityCutout(texLoc));
+            Identifier texLoc = face.texture.resolveLocation();
+            VertexConsumer vertices = buffer.getBuffer(renderType(container, texLoc, alpha,
+                    parts, emissive));
+            int vertexAlpha = Math.round(255f * Math.max(0f, Math.min(1f, alpha * tintAlpha)));
+            int redChannel = Math.round(255f * Math.max(0f, Math.min(1f, red)));
+            int greenChannel = Math.round(255f * Math.max(0f, Math.min(1f, green)));
+            int blueChannel = Math.round(255f * Math.max(0f, Math.min(1f, blue)));
             for (BBFace.BBVertex vertex : face.vertices) {
                 vertices.addVertex(matrix, vertex.x, vertex.y, vertex.z)
-                        .setColor(255, 255, 255, 255)
+                        .setColor(redChannel, greenChannel, blueChannel, vertexAlpha)
                         .setUv(vertex.u, vertex.v)
                         .setOverlay(OverlayTexture.NO_OVERLAY)
-                        .setLight(light)
+                        .setLight(packedLight)
                         .setNormal(pose, vertex.nx, vertex.ny, vertex.nz);
             }
+        }
+    }
+
+    private static net.minecraft.client.renderer.rendertype.RenderType renderType(
+            BBFaceContainer container, Identifier texture, float alpha,
+            ModelPartRenderHandler parts, boolean emissive) {
+        if (emissive) {
+            return RenderTypes.entityTranslucentEmissive(texture);
+        }
+        if (alpha < 0.999f || parts.isTranslucent(container.getName())) {
+            return RenderTypes.entityTranslucent(texture);
+        }
+        return container.enableCulling()
+                ? RenderTypes.entityCutoutCull(texture)
+                : RenderTypes.entityCutout(texture);
+    }
+
+    private record Highlight(String objectName, float red, float green, float blue, float alpha) {
+        private boolean matches(String candidate) {
+            return candidate != null && candidate.equalsIgnoreCase(objectName);
         }
     }
 

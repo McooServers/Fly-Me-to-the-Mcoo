@@ -12,6 +12,9 @@ import dev.flymetothemcoo.adapter262.client.render.bbmodel.ModelPartRenderHandle
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
+import dev.flymetothemcoo.core.actuator.DoorConfig;
+import dev.flymetothemcoo.core.actuator.LandingGearConfig;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -55,6 +58,8 @@ public final class ProxyModelRenderer<T extends Entity>
         state.modelId = resolvedModel;
         state.proxy = resolvedModel != null;
         ClientProxyState proxyState = ClientProxyStateRegistry.get(entity);
+        state.proxyState = proxyState;
+        state.partialTick = tickDelta;
 
         // MC 26.2's EntityRenderer lerps xOld/yOld/zOld, while Camera lerps xo/yo/zo. Mixins keep
         // both pairs on the replay clock, but explicitly pinning the render position here makes
@@ -147,7 +152,13 @@ public final class ProxyModelRenderer<T extends Entity>
         BBAnimationVariables.set("velocity_x", state.vx);
         BBAnimationVariables.set("velocity_y", state.vy);
         BBAnimationVariables.set("velocity_z", state.vz);
+        BBAnimationVariables.resetAllDynamic();
         BBAnimationVariables.resetReserved();
+        writeActuatorVariables(state, state.proxyState, state.partialTick);
+        PARTS.setTranslucentParts(state.proxyState == null
+                ? List.of() : state.proxyState.renderConfig.translucentParts());
+        PARTS.setPropellerBlurs(state.proxyState == null
+                ? List.of() : state.proxyState.renderConfig.propellerBlurs(), state.enginePower);
 
         LodSelection lod = LodSelection.select((float) state.distanceToCameraSq,
                 state.lodDistance, model.hasLod1Bone);
@@ -163,6 +174,9 @@ public final class ProxyModelRenderer<T extends Entity>
         matrixStack.scale(scale, scale, scale);
         BBModelRenderer.renderWorldModel(model, matrixStack, buffer, state.light, state.time, lod,
                 state.context, PARTS);
+        VehicleLightRenderer.submit(state.proxyState, matrixStack, buffer, cameraState, model, lod,
+                state.context, PARTS, state.time, state.light, state.x, state.y, state.z,
+                state.partialTick);
         matrixStack.popPose();
         buffer.submit(collector);
     }
@@ -176,6 +190,38 @@ public final class ProxyModelRenderer<T extends Entity>
     private void submitFallback(EntityRenderState state, PoseStack matrixStack,
                                 SubmitNodeCollector collector, CameraRenderState cameraState) {
         ((EntityRenderer) fallback).submit(state, matrixStack, collector, cameraState);
+    }
+
+    private static void writeActuatorVariables(ProxyRenderState<?> state,
+                                               ClientProxyState proxyState, float partialTick) {
+        float tick = Float.isFinite(partialTick) ? Math.max(0f, Math.min(1f, partialTick)) : 0f;
+        BBAnimationVariables.set("throttle", state.enginePower);
+        BBAnimationVariables.set("lever_stick", state.pressingX);
+        BBAnimationVariables.set("lever_stick_z",
+                Math.max(-0.5f, Math.min(1f, state.pressingZ)));
+        BBAnimationVariables.set("stick", state.pressingX);
+        BBAnimationVariables.set("stick_animation", state.pressingX);
+        BBAnimationVariables.set("gear_state", 0f);
+        if (proxyState == null) {
+            return;
+        }
+        int doorCount = proxyState.actuatorConfig.doorCount();
+        for (int i = 0; i < doorCount; i++) {
+            DoorConfig door = proxyState.actuatorConfig.door(i);
+            if (door == null) {
+                continue;
+            }
+            float progress = net.minecraft.util.Mth.lerp(tick,
+                    proxyState.prevDoorProgress[i], proxyState.doorProgress[i]);
+            BBAnimationVariables.set(door.variable(), progress);
+        }
+        LandingGearConfig gear = proxyState.actuatorConfig.landingGear();
+        if (gear.enabled()) {
+            BBAnimationVariables.set(gear.gearVariable(), net.minecraft.util.Mth.lerp(tick,
+                    proxyState.prevGearProgress, proxyState.gearAnimation.gear));
+            BBAnimationVariables.set(gear.hatchVariable(), net.minecraft.util.Mth.lerp(tick,
+                    proxyState.prevHatchProgress, proxyState.gearAnimation.hatch));
+        }
     }
 
     public static final class ProxyRenderState<T extends Entity> extends EntityRenderState {
@@ -198,8 +244,10 @@ public final class ProxyModelRenderer<T extends Entity>
         public int tickCount;
         public float modelScale = 1.0f;
         public float lodDistance;
+        public float partialTick;
         public ModelPartContext context = ModelPartContext.preview(0f);
         public Identifier modelId;
+        public ClientProxyState proxyState;
         public EntityRenderState fallbackState;
     }
 }

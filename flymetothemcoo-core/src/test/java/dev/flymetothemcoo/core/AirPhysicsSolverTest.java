@@ -37,6 +37,11 @@ class AirPhysicsSolverTest {
                     "verticalSpeed", 0.05f,
                     "yawSpeed", 0.15f));
 
+    private static final VehicleProperties HELI_PROPS = TEST_PROPS.withOverrides(Map.of(
+            "glideFactor", 0.0f,
+            "wind", 0.0f,
+            "verticalDecay", 1.0f));
+
     @Test
     void officialIaBambooHopperAndBiplaneTakeOffAndLand() {
         VehicleProperties[] variants = {
@@ -293,6 +298,95 @@ class AirPhysicsSolverTest {
         assertEquals(VehicleType.AIR, airshipSolver.type());
         assertEquals(VehicleType.GROUND, groundSolver.type());
         assertNotEquals(airship.id(), quad.id());
+    }
+
+    @Test
+    void helicopterCollectiveHoverAndHighPowerForwardFlight() {
+        AirPhysicsSolver heli = helicopterSolver(100.0f, 0.0f);
+        for (int tick = 0; tick < 40; tick++) {
+            step(heli, tick, 1f, 0f, 0f, false, 64.0, false, 0f);
+        }
+        assertEquals(VehicleDefinition.FLIGHT_PROFILE_HELICOPTER, heli.flightProfile());
+        assertEquals(1f, heli.engineTarget(), 1.0E-6);
+        assertTrue(heli.enginePower() > 0.9f, "helicopter must maintain working RPM");
+        assertTrue(heli.y() > 64.5, "collective must lift the helicopter");
+        assertTrue(heli.speedBlocksPerTick() > 0.0, "vertical speed must accumulate");
+
+        double hoverY = heli.y();
+        for (int tick = 40; tick < 60; tick++) {
+            step(heli, tick, 0f, 0f, 0f, false, 64.0, false, 0f);
+        }
+        assertTrue(heli.y() > hoverY,
+                "at full RPM with zero collective gravity is cancelled and upward momentum remains");
+
+        AirPhysicsSolver hover = hoveringHelicopterSolver();
+        for (int tick = 0; tick < 30; tick++) {
+            step(hover, tick, 0f, 0f, 0f, false, 0.0, false, 0f);
+        }
+        assertEquals(100.0, hover.y(), 1.0E-6,
+                "zero vertical velocity at full RPM must hold an exact hover");
+
+        double startZ = heli.z();
+        for (int tick = 60; tick < 140; tick++) {
+            step(heli, tick, 0f, 0f, 1f, false, 64.0, false, 0f);
+        }
+        assertTrue(heli.z() > startZ + 0.2, "full-power forward input must translate forward"
+                + " startZ=" + startZ + " z=" + heli.z() + " power=" + heli.enginePower()
+                + " pressingZ=" + heli.pressingZ() + " speed=" + heli.speedBlocksPerTick());
+    }
+
+    private static AirPhysicsSolver hoveringHelicopterSolver() {
+        AirPhysicsSolver solver = helicopterSolver(10.0f, 0.0f);
+        VehiclePhysicsState base = solver.state();
+        solver.restore(new VehiclePhysicsState(base.x(), 100.0, base.z(), 0.0, 0.0, 0.0,
+                base.yaw(), base.pitch(), base.roll(), 1.0f, 1.0f, base.engineRotation(),
+                base.fuel(), base.maxFuel(), base.health(), base.maxHealth(), false, true, false,
+                base.pressingX(), base.pressingY(), base.pressingZ()));
+        return solver;
+    }
+
+    @Test
+    void helicopterLowPowerBlocksForwardTranslationAndRecoversGroundPitch() {
+        AirPhysicsSolver low = helicopterSolver(200.0f, 0.0f);
+        double startZ = low.z();
+        for (int tick = 0; tick < 3; tick++) {
+            step(low, tick, 0f, 0f, 1f, false, 64.0, false, 0f);
+        }
+        assertTrue(Math.abs(low.z() - startZ) < 0.02,
+                "below 0.8 power horizontal thrust must stay gated");
+
+        AirPhysicsSolver tilted = helicopterSolver(10.0f, 1.0f);
+        step(tilted, 0, 0f, 0f, 0f, false, 64.0, false, 0f);
+        assertTrue(tilted.pitch() <= 0.81f, "grounded helicopter must recover pitch by x0.8");
+    }
+
+    @Test
+    void helicopterConfiguredEngineReactionSpeedChangesSpoolConvergence() {
+        AirPhysicsSolver fast = helicopterSolver(10.0f, 0.0f);
+        AirPhysicsSolver slow = helicopterSolver(200.0f, 0.0f);
+        step(fast, 0, 0f, 0f, 0f, false, 64.0, false, 0f);
+        step(slow, 0, 0f, 0f, 0f, false, 64.0, false, 0f);
+        step(fast, 1, 0f, 0f, 0f, false, 64.0, false, 0f);
+        step(slow, 1, 0f, 0f, 0f, false, 64.0, false, 0f);
+        assertTrue(fast.enginePower() > slow.enginePower() * 2f,
+                "configured reaction speed must drive enginePower convergence");
+    }
+
+    private static AirPhysicsSolver helicopterSolver(float reactionSpeed, float initialPitch) {
+        AirPhysicsSolver solver = new AirPhysicsSolver(HELI_PROPS,
+                VehicleDefinition.FLIGHT_PROFILE_HELICOPTER, MAX_FUEL, 1.5f, true,
+                MAX_HEALTH, 1f, 512.0, 0.0, 64.0, 0.0, 0f, initialPitch, MAX_FUEL,
+                MAX_HEALTH, AfterburnerConfig.DISABLED, 0f, reactionSpeed);
+        if (initialPitch != 0f) {
+            VehiclePhysicsState base = solver.state();
+            solver.restore(new VehiclePhysicsState(base.x(), base.y(), base.z(), base.velocityX(),
+                    base.velocityY(), base.velocityZ(), base.yaw(), initialPitch, base.roll(),
+                    base.enginePower(), base.engineTarget(), base.engineRotation(), base.fuel(),
+                    base.maxFuel(), base.health(), base.maxHealth(), true, base.powered(),
+                    base.afterburnerActive(), base.pressingX(), base.pressingY(),
+                    base.pressingZ()));
+        }
+        return solver;
     }
 
     private static AirPhysicsSolver distanceSolver(VehicleProperties properties, String profile,

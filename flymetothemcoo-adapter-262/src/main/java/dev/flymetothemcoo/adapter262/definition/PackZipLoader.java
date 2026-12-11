@@ -9,7 +9,10 @@ import dev.flymetothemcoo.adapter262.definition.LoadedPack.PackAssetData;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleType;
+import dev.flymetothemcoo.core.actuator.DoorConfig;
+import dev.flymetothemcoo.core.actuator.LightsConfig;
 import dev.flymetothemcoo.core.ia.ModelConfig;
+import dev.flymetothemcoo.core.ia.SoundAssetBinding;
 import dev.flymetothemcoo.core.pack.JsoncStripper;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackManifest;
@@ -17,6 +20,7 @@ import dev.flymetothemcoo.core.pack.PackModelValidator;
 import dev.flymetothemcoo.core.pack.PackReloadPlanner.EntryResult;
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import dev.flymetothemcoo.core.pack.StrictJson;
+import dev.flymetothemcoo.core.render.LightDefinition;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -35,9 +39,10 @@ import java.util.zip.ZipInputStream;
 import org.slf4j.Logger;
 
 /**
- * Loads a 1-pack-1-vehicle {@code .zip} archive with manifest/schema v3 validation, zip-bomb,
+ * Loads a 1-pack-1-vehicle {@code .zip} archive with manifest/schema v3-or-v4 validation, zip-bomb,
  * symlink, executable and path safety checks, JSONC stripping, model/PNG validation, and SHA-256
- * hashing of {@code .bbmodel}, external {@code .png}, and {@code lang/*.json} assets.
+ * hashing of {@code .bbmodel}, external {@code .png}, {@code lang/*.json}, {@code lights/*.json},
+ * and {@code sounds/**}{@code /*.ogg} assets.
  */
 public final class PackZipLoader {
     private static final Set<String> KNOWN_MANIFEST_FIELDS = Set.of(
@@ -174,6 +179,13 @@ public final class PackZipLoader {
                         texBytes));
             }
             assets.addAll(buildLangAssets(definition.id(), lang));
+            try {
+                assets.addAll(buildActuatorAssets(entries, definition, archiveName, logger));
+            } catch (RuntimeException exception) {
+                return EntryResult.failure(sourceKey,
+                        "event=pack.reject reason=actuator_asset_invalid archive=" + archiveName
+                                + " detail=" + safeMessage(exception));
+            }
 
             logger.info("event=pack.load archive={} id={} type={} pack_format={} entries={} assets={}",
                     archiveName, definition.id(), definition.type(),
@@ -331,6 +343,95 @@ public final class PackZipLoader {
         return assets;
     }
 
+    /**
+     * Collects optional {@code lights/*.json} and {@code sounds/.../*.ogg} assets. The sound set is
+     * the union of {@code sound.assets} bindings and door open/close keys so a door cue can never
+     * reference bytes that were not hashed and distributed. Identical bytes are deduplicated by
+     * SHA-256 later in the global manifest.
+     */
+    private static List<PackAssetData> buildActuatorAssets(Map<String, byte[]> entries,
+                                                           VehicleDefinition definition,
+                                                           String archiveName, Logger logger) {
+        List<PackAssetData> assets = new ArrayList<>();
+        LightsConfig lights = definition.actuators().lights();
+        if (lights.enabled() && !lights.definitionFile().isBlank()) {
+            byte[] lightBytes = findEntryBytes(entries, lights.definitionFile(),
+                    "assets/flymetothemcoo/" + lights.definitionFile());
+            if (lightBytes == null || lightBytes.length == 0) {
+                throw new IllegalArgumentException("LIGHTS_MISSING: " + lights.definitionFile());
+            }
+            if (lightBytes.length > PackSecurity.MAX_LIGHTS_BYTES) {
+                throw new IllegalArgumentException("LIGHTS_TOO_LARGE: " + lights.definitionFile());
+            }
+            LightDefinition.Result parsed = LightDefinition.parse(
+                    new String(lightBytes, StandardCharsets.UTF_8));
+            for (String warning : parsed.warnings()) {
+                logger.warn("event=lights.warning archive={} file={} detail={}",
+                        archiveName, lights.definitionFile(), warning);
+            }
+            if (parsed.lights().isEmpty()) {
+                throw new IllegalArgumentException("LIGHTS_INVALID: empty definition set");
+            }
+            String leaf = PackSecurity.sanitizeFileName(lights.definitionFile());
+            assets.add(new PackAssetData(
+                    new PackAssetRef(definition.id(), PackAssetRef.KIND_LIGHTS, leaf,
+                            PackSecurity.sha256Hex(lightBytes), lightBytes.length),
+                    lightBytes));
+        }
+
+        Map<String, String> filesByKey = new LinkedHashMap<>();
+        for (SoundAssetBinding binding : definition.sound().assets()) {
+            filesByKey.put(binding.key(), binding.file());
+        }
+        Set<String> requiredFiles = new LinkedHashSet<>();
+        for (SoundAssetBinding binding : definition.sound().assets()) {
+            requiredFiles.add(binding.file());
+        }
+        for (DoorConfig door : definition.actuators().doors()) {
+            collectDoorSound(door.openSound(), filesByKey, requiredFiles);
+            collectDoorSound(door.closeSound(), filesByKey, requiredFiles);
+        }
+        long totalSoundBytes = 0L;
+        for (String file : requiredFiles) {
+            byte[] soundBytes = findEntryBytes(entries, file,
+                    "assets/flymetothemcoo/" + file);
+            if (soundBytes == null || soundBytes.length == 0) {
+                throw new IllegalArgumentException("SOUND_MISSING: " + file);
+            }
+            PackSecurity.validateOggHeader(soundBytes);
+            totalSoundBytes += soundBytes.length;
+            if (totalSoundBytes > PackSecurity.MAX_PACK_SOUNDS_BYTES) {
+                throw new IllegalArgumentException("SOUND_PACK_TOO_LARGE: " + totalSoundBytes);
+            }
+            String leaf = PackSecurity.sanitizeFileName(file);
+            assets.add(new PackAssetData(
+                    new PackAssetRef(definition.id(), PackAssetRef.KIND_SOUND, leaf,
+                            PackSecurity.sha256Hex(soundBytes), soundBytes.length),
+                    soundBytes));
+        }
+        return assets;
+    }
+
+    private static void collectDoorSound(String key, Map<String, String> filesByKey,
+                                         Set<String> requiredFiles) {
+        if (key == null || key.isBlank()) {
+            return;
+        }
+        String file = filesByKey.get(key);
+        if (file == null && key.startsWith("sounds/") && key.endsWith(".ogg")) {
+            file = PackSecurity.normalizePackAssetPath(key, "sounds/", ".ogg");
+        }
+        if (file != null) {
+            requiredFiles.add(file);
+            return;
+        }
+        // Namespaced vanilla sound events carry no pack bytes and are intentionally allowed.
+        if (key.contains(":")) {
+            return;
+        }
+        throw new IllegalArgumentException("SOUND_INVALID: door sound key has no asset: " + key);
+    }
+
     private static Map<String, byte[]> readZipEntriesSafely(Path zipPath) throws IOException {
         Map<String, byte[]> entries = new LinkedHashMap<>();
         long totalUncompressed = 0L;
@@ -390,6 +491,10 @@ public final class PackZipLoader {
             cap = PackSecurity.MAX_VEHICLE_BYTES;
         } else if (lower.startsWith("lang/") && leaf.endsWith(".json")) {
             cap = PackSecurity.MAX_LANG_BYTES;
+        } else if (lower.startsWith("lights/") && leaf.endsWith(".json")) {
+            cap = PackSecurity.MAX_LIGHTS_BYTES;
+        } else if (leaf.endsWith(".ogg")) {
+            cap = PackSecurity.MAX_SOUND_BYTES;
         } else if (leaf.endsWith(".bbmodel")) {
             cap = PackSecurity.MAX_BBMODEL_BYTES;
         }

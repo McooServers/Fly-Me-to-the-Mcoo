@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.19（2026-12-11）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.20（2026-12-11）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -62,6 +62,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
   - `模拟飞行`：软兼容 [Mcoo-Flight-Simulator](https://github.com/RSDPolarbear/Mcoo-Flight-Simulator)——检测到客户端安装了该 mod 时才对飞行载具展示开关，本平台仅提供开关状态持久化与基础接入接口，具体接管逻辑由模拟飞行 mod 作者实现；
   - `低燃料警报` / `低耐久警报`：按实例持久化。
 - **实例统计与玩家收藏**：实例持久化累计行驶里程、累计消耗燃料、累计维修材料、加注次数、召唤次数、维修次数（供 `统计信息弹窗` 展示）；玩家档案持久化收藏的载具列表（供 `收藏载具弹窗` 展示）。
+- **载具执行器与状态**：载具包可声明舱门（≤ 4）、灯光与可收放起落架；舱门通过准星射线交互（`reach` 1–8 格），灯光/起落架默认快捷键 `L`/`G`。所有动作经 `ActuatorActionPayload` 由服务端裁决，状态按实例持久化 `actuatorFlags`（门/灯光/起落架），客户端仅做视觉插值。
 
 ### FR-03 研发（经验解锁）
 
@@ -119,16 +120,16 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 
 - **能搬尽搬 Immersive Aircraft（D15）**：**整体废弃 PoC 自造的 `VehicleMotion` / `VehicleProfile`**，以侧挂控制器（`VehicleSimulation`）直接移植复用 IA 26.2 成熟实现——物理（`AircraftEntity` / `EngineVehicle` / `VehicleStat`）、动画（`BBAnimationVariables` + mXparser 物理变量表达式，还原不同速度/工况动画而非硬编码切段）、相机与操控（**`MouseFlight` 鼠标转向飞行 + 自由视角**、`VehicleCameraTransform`、`CameraMixin`），避免重复造轮子。
 - 服务端权威模拟；客户端按 ≤ 20 Hz 发送油门、俯仰、偏航、刹车与单调 `seq`；单驾驶员（D3）。
-- **客户端键位与下车**：统一分类 `key.category.flymetothemcoo.controls`，默认 `W/S/A/D` 俯冲/拉升/左转/右转、`Space` 加油门、左 `Shift` 收油门/刹车、`R` 脱离载具、`M` 切换鼠标控制、左 `Alt` 自由视角、`V` 打开机库；全部可在原版控制页或设置页重绑；MouseFlight 默认关闭。`R` 在地面单击下车，空中需二次确认；仅对装 mod 客户端屏蔽原版 `Shift` 下车，纯原版客户端保持原版行为。
+- **客户端键位与下车**：统一分类 `key.category.flymetothemcoo.controls`，默认 `W/S/A/D` 俯冲/拉升/左转/右转、`Space` 加油门、左 `Shift` 收油门/刹车、`R` 脱离载具、`M` 切换鼠标控制、左 `Alt` 自由视角、`V` 打开机库、`L` 切换灯光、`G` 收起/放下起落架；全部可在原版控制页或设置页重绑；MouseFlight 默认关闭。`R` 在地面单击下车，空中需二次确认；仅对装 mod 客户端屏蔽原版 `Shift` 下车，纯原版客户端保持原版行为。
 - **燃料系统**：载具包必须显式声明燃料配置（支持单种或多种物品，默认沿用 26.2 原版熔炉燃料 `FuelValues` 校验有效燃料），容量与 `fuel_system.blocks_per_fuel`（每 1 燃料可飞行格数）由载具包配置；动力飞行时按实际移动距离消耗燃料，加注每 1 个燃料物品 +1（`fuel_value` 可覆盖），在 GUI 中加注（D4）。
 - 燃料耗尽或血量归零时失去动力：飞行载具滑行降落且无法起飞，地面载具滑行停稳。
-- **物理与高度限制**：载具包驱动全量 IA 物理参数（含加速度、能耗、各速度最大俯仰角等，按开发逐步梳理裁剪冗余字段）；**最大飞行高度直接采用绝对 Y 轴高度定义**（D17）。
+- **物理与高度限制**：载具包驱动全量 IA 物理参数（含加速度、能耗、各速度最大俯仰角等，按开发逐步梳理裁剪冗余字段）；`flight_profile` 支持 `AIRPLANE`/`ROTORCRAFT`/`AIRSHIP`/`QUADCOPTER`/`HELICOPTER`，直升机由 `HELICOPTER` 专用升力/偏航/地面姿态恢复方程驱动，`physics.engine_reaction_speed`（0–1000）可调引擎响应；**最大飞行高度直接采用绝对 Y 轴高度定义**（D17）。
 - **自定义相机（必做，D17）**：移植 IA 相机能力，并支持在载具包中单独声明**第一人称驾驶位/相机坐标**与**第三人称相机距离**。
 - **HUD**：使用 Fabric `HudElementRegistry`，固定自上而下五行显示**速度、燃料、耐久、油门、高度**（标签/数值/单位三列按字体实测紧凑列宽左对齐，数值位数变化不跳变），四角任选且可关闭（D10）。
 - **按速度的方块碰撞伤害**：载具包通过 `limits.collision_safe_speed`（格/秒，默认 `5.0`）与 `limits.collision_damage_scale`（默认 `3.0`）配置安全速度与伤害系数；撞击速度不超过安全速度时 **0 伤害**，超过后按 `excess × scale × (1 + excess × 0.08)` 超线性扣除耐久，`0.5 s` 冷却避免贴墙摩擦连续判定。碰撞反馈只使用原版音效与 `ParticleTypes.CRIT`，数值完全由包驱动、代码不得硬编码具体载具。
 - **粒子**：只使用原版粒子，不注册自定义 `ParticleType`（D14）。
 - **包配置尾迹**：`trails` 由载具包声明本地发射点（`x/y/z`）、最低速度 `min_speed`、间隔 `interval`、寿命 `lifetime` 与散布 `spread`；AIR 用于翼尖、GROUND 用于车轮，只生成原版 `ParticleTypes.FIREWORK`，兼容 IA `length`/`size`/`rotate`/`gray` 字段。
-- **引擎音效（IA 套件，客户端本地）**：移植 Immersive Aircraft 的 GPL-3.0 螺旋桨/引擎录音（`propeller*`、`woosh`、`warship`、`engine_start*`），按 `enginePower`/`engineTarget` 以脉冲方式播放，油门越高脉冲越密、音量/音高越强，加力提升；载具包可用可选 `sound` 块选择 `engine`/`engine_start` 预设、`volume`（0–2）与 `pitch`（0.25–2），缺省按 `flight_profile` 选取。**客户端只使用未注册的 `SoundEvent.createVariableRangeEvent` + 本地 `sounds.json`，绝不注册 `SoundEvent`**；未装客户端保持静音。
+- **引擎音效（IA 套件 + 包内动态 OGG，客户端本地）**：移植 Immersive Aircraft 的 GPL-3.0 螺旋桨/引擎录音（`propeller*`、`woosh`、`warship`、`engine_start*`），按 `enginePower`/`engineTarget` 以脉冲方式播放，油门越高脉冲越密、音量/音高越强，加力提升；载具包可用可选 `sound` 块选择 `engine`/`engine_start` 预设、`volume`（0–2）与 `pitch`（0.25–2），并可用 `sound.loop_profile` + `sound.assets` 声明多 RPM 层、内外/远近分层的动态 OGG 循环（`sounds/**/*.ogg`，单文件 ≤1 MiB、单包 ≤8 MiB，客户端按 SHA-256 流式加载），缺省按 `flight_profile` 选取。**客户端只使用未注册的 `SoundEvent.createVariableRangeEvent` + 本地 `sounds.json` / 动态音频流，绝不注册 `SoundEvent`**；未装客户端保持静音。
 - **上下车鞍具音**：管理代理的 Happy Ghast 原版挽具上下车音被抑制，改装客户端播放原版马鞍音（上车 `1.0`、下车 `0.85` 音高）。
 - **真实服务器位置平滑（FR-09 客户端侧）**：`ProxyTelemetryPayload` 携带服务端权威 `(x,y,z)` 与单调 `serverTick`；客户端以 `serverTick` 驱动 `VehiclePoseBuffer` 快照回放缓冲（目标延迟 `3.0` tick、进度死区 `0.5–5.5` tick），并以 MC 26.2 `xo`/`xOld` 双字段锁步写入代理实体，消除 10 Hz 到达抖动导致的转向停顿/突进。在此基础上以每 tick 恒定速度步进并按 20% 折叠预测误差（误差 > 6 格视为传送直接吸附），拦截原版 6.67 Hz 追踪插值并以 20 Hz 写入代理实体，驾驶员与旁观者均无节拍性快慢抖动；服务端不再覆盖骑手 `yRot`，客户端只在载具转向时每 tick 至多应用一次 `deltaYaw` 并移除 ±105° 相机硬钳制。
 - **持续加注日志防刷屏**：按住连发 `ACTION_REFUEL` 时，客户端与服务端的每次加注日志均降级为 `DEBUG`；拒绝、状态切换与异常等关键事件仍保留 `INFO`/`WARN` 结构化日志。
@@ -171,7 +172,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 
 ## 4. 非功能需求
 
-- **NFR-01 性能与带宽**：服务端 100 实例稳态 < 1 ms/tick；客户端模型/纹理按哈希缓存不每帧重建且支持 LOD；输入 ≤ 20 Hz、状态/HUD ≤ 10 Hz、资产仅 join/reload 差量分片下发并限速；单载具上限（模型 ≤ 4 MB、纹理 ≤ 2048×2048、面数 ≤ 2000）。
+- **NFR-01 性能与带宽**：服务端 100 实例稳态 < 1 ms/tick；客户端模型/纹理按哈希缓存不每帧重建且支持 LOD；输入 ≤ 20 Hz、状态/HUD ≤ 10 Hz、资产仅 join/reload 差量分片下发并限速；单载具上限（模型 ≤ 4 MB、纹理 ≤ 2048×2048、面数 ≤ 3000）。
 - **NFR-02 安全**：服务端全权裁决；资产路径严格限定在 `config/flymetothemcoo/`（拒 `..`/绝对路径/符号链接逃逸）；JSON 与模型解析设上限；请求限频、距离/归属校验、requestId 去重与销毁 token 防重放。
 - **NFR-03 可维护性**：MC/Fabric API 严格隔离在 `adapter-262`；**五版本独立演进**（MC 版本、网络协议版本、定义 schema 版本、载具包格式版本、模型格式版本）；纯 Java 核心具备单测覆盖。
 - **NFR-04 可观测性**：关键生命周期、reload、拒绝原因与缓存命中均记结构化日志；单项失败不崩整服/整帧。
@@ -298,3 +299,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-11 | 0.17 | Playtest Round 3：`ProxyTelemetryPayload` 新增权威 `(x,y,z)` 并以 20 Hz 速度积分 + 30% 误差折叠平滑（拦截原版 6.67 Hz 插值、`setOldPosAndRot` 与客户端重力移动）；服务端不再覆盖骑手 `yRot`、移除 ±105° 相机钳制且每 tick 至多应用一次转向；抑制 Happy Ghast 挽具上下车音并播放原版马鞍音；地面高度改为屋顶安全的向下支撑扫描（heightmap 快路径）；载具包 `trails` 映射原版烟花尾迹（AIR/GROUND、IA `length` 兼容）；新增五层节流原版引擎声 |
 | 2026-12-11 | 0.18 | Playtest Round 4：3D 预览改为按模型真实 AABB 中心/包围球自动居中与容器自适应（仓库 520×388、卡片 98×98 共用一套公式，移除卡片右移 hack 与仓库固定 56/1.9 缩放）；`SeatTransform` 共享座位矩阵并让乘客在 `setOldPosAndRot` 恢复上一 tick 座位，消除 20 Hz 相机与载具相对振荡（误差折叠降为 20%）；引擎声改为移植 IA GPL-3.0 音效套件（9 个 `.ogg` + `sounds.json`），载具包可选 `sound` 块（`engine`/`engine_start`/`volume`/`pitch`，缺省按 `flight_profile`），客户端使用未注册 variable-range `SoundEvent`，零同步 registry 污染 |
 | 2026-12-11 | 0.19 | Playtest Round 5/6：`ProxyTelemetryPayload` 新增单调 `serverTick` 并驱动客户端 `VehiclePoseBuffer` 回放（3.0 tick 延迟、0.5–5.5 死区），`xo`/`xOld` 双字段锁步消除 20 Hz 撕裂，持续加注日志双端降为 `DEBUG`；新增顶部居中低燃料/低耐久脉冲告警横幅（琥珀黄/赤红、实时百分比、双告警垂直堆叠、受实例开关控制且关闭角落 HUD 仍显示）与角落 HUD 对应行脉冲高亮；右键非 owner 载具改用 `Component.translatableWithFallback`，装 Mod 端双语本地化、纯原版客户端回退中文可读文本 |
+| 2026-12-11 | 0.20 | Wave 4：新增载具执行器（舱门/灯光/起落架，`L`/`G` 快捷键、服务端 `actuatorFlags` 持久化）、`HELICOPTER` 飞行物理与 `physics.engine_reaction_speed`、包内动态 OGG 循环音效（`sound.loop_profile` + `sound.assets`，零 `SoundEvent` 注册）；`flight_profile` 扩展至五类、单载具面数上限放宽至 3000、协议升级 v4 |

@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.core;
 
+import dev.flymetothemcoo.core.actuator.ActuatorConfig;
 import dev.flymetothemcoo.core.ia.AfterburnerConfig;
 import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
 import dev.flymetothemcoo.core.ia.FlightSimulatorConfig;
@@ -9,6 +10,7 @@ import dev.flymetothemcoo.core.ia.SeatCameraConfig;
 import dev.flymetothemcoo.core.ia.SoundConfig;
 import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
+import dev.flymetothemcoo.core.render.RenderConfig;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -65,7 +67,10 @@ public record VehicleDefinition(
         float collisionSafeSpeed,
         float collisionDamageScale,
         List<TrailEmitterConfig> trails,
-        SoundConfig sound) {
+        SoundConfig sound,
+        ActuatorConfig actuators,
+        RenderConfig render,
+        float engineReactionSpeed) {
 
     /** Default impact speed (blocks/second) at or below which no durability is lost. */
     public static final float DEFAULT_COLLISION_SAFE_SPEED = 5.0f;
@@ -77,10 +82,11 @@ public record VehicleDefinition(
     public static final String FLIGHT_PROFILE_ROTORCRAFT = "ROTORCRAFT";
     public static final String FLIGHT_PROFILE_AIRSHIP = "AIRSHIP";
     public static final String FLIGHT_PROFILE_QUADCOPTER = "QUADCOPTER";
+    public static final String FLIGHT_PROFILE_HELICOPTER = "HELICOPTER";
     public static final String FLIGHT_PROFILE_GROUND_BASIC = "GROUND_BASIC";
     public static final List<String> AIR_FLIGHT_PROFILES = List.of(
             FLIGHT_PROFILE_AIRPLANE, FLIGHT_PROFILE_ROTORCRAFT,
-            FLIGHT_PROFILE_AIRSHIP, FLIGHT_PROFILE_QUADCOPTER);
+            FLIGHT_PROFILE_AIRSHIP, FLIGHT_PROFILE_QUADCOPTER, FLIGHT_PROFILE_HELICOPTER);
 
     /** Reserved performance-summary key carrying {@code display.description_key} to the GUI layer. */
     public static final String DESCRIPTION_KEY_SUMMARY = "__description_key";
@@ -158,7 +164,8 @@ public record VehicleDefinition(
                 hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels,
                 "", "", Map.of(), "", AfterburnerConfig.DISABLED, null, null, List.of(), Map.of(), 0f,
                 0f, DEFAULT_ALLOWED_DIMENSIONS, DEFAULT_COLLISION_SAFE_SPEED,
-                DEFAULT_COLLISION_DAMAGE_SCALE, List.of(), null);
+                DEFAULT_COLLISION_DAMAGE_SCALE, List.of(), null, ActuatorConfig.NONE,
+                RenderConfig.DEFAULT, 0f);
     }
 
     /** Compatibility constructor matching the pre-v3.1 full surface (no distance fuel/dimensions). */
@@ -205,7 +212,62 @@ public record VehicleDefinition(
                 glowColor, hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels, packId,
 description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
                  fuelItems, lang, repairHealthPerBatch, 0f, DEFAULT_ALLOWED_DIMENSIONS,
-                 DEFAULT_COLLISION_SAFE_SPEED, DEFAULT_COLLISION_DAMAGE_SCALE, List.of(), null);
+                 DEFAULT_COLLISION_SAFE_SPEED, DEFAULT_COLLISION_DAMAGE_SCALE, List.of(), null,
+                 ActuatorConfig.NONE, RenderConfig.DEFAULT, 0f);
+    }
+
+    /** Compatibility constructor matching the v3.2 full surface (before actuators/render). */
+    public VehicleDefinition(
+            String id,
+            VehicleType type,
+            String displayName,
+            String modelFile,
+            String textureFile,
+            VehicleProperties iaProperties,
+            boolean fuelEnabled,
+            float fuelCapacity,
+            float fuelConsumption,
+            int researchLevels,
+            List<MaterialRequirement> craftMaterials,
+            List<MaterialRequirement> repairMaterials,
+            float maxHealth,
+            float minDurability,
+            double maxAltitudeY,
+            int maxOwned,
+            int destroyConfirmSeconds,
+            String proxyEntity,
+            boolean proxyBaby,
+            String glowColor,
+            BoundingBoxDescriptor.UnifiedHitbox hitbox,
+            List<BoundingBoxDescriptor> boundingBoxes,
+            SeatCameraConfig seatCamera,
+            String author,
+            String license,
+            List<String> acceptedFuels,
+            String packId,
+            String description,
+            Map<String, String> performanceSummary,
+            String flightProfile,
+            AfterburnerConfig afterburner,
+            FlightSimulatorConfig flightSimulator,
+            ModelConfig model,
+            List<FuelEntry> fuelItems,
+            Map<String, Map<String, String>> lang,
+            float repairHealthPerBatch,
+            float blocksPerFuel,
+            List<String> allowedDimensions,
+            float collisionSafeSpeed,
+            float collisionDamageScale,
+            List<TrailEmitterConfig> trails,
+            SoundConfig sound) {
+        this(id, type, displayName, modelFile, textureFile, iaProperties, fuelEnabled, fuelCapacity,
+                fuelConsumption, researchLevels, craftMaterials, repairMaterials, maxHealth,
+                minDurability, maxAltitudeY, maxOwned, destroyConfirmSeconds, proxyEntity, proxyBaby,
+                glowColor, hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels, packId,
+                description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
+                fuelItems, lang, repairHealthPerBatch, blocksPerFuel, allowedDimensions,
+                collisionSafeSpeed, collisionDamageScale, trails, sound, ActuatorConfig.NONE,
+                RenderConfig.DEFAULT, 0f);
     }
 
     public VehicleDefinition {
@@ -312,6 +374,10 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
             trails = List.copyOf(normalizedTrails);
         }
         sound = sound == null ? SoundConfig.defaultsFor(flightProfile, type) : sound;
+        actuators = actuators == null ? ActuatorConfig.NONE : actuators;
+        render = render == null ? RenderConfig.DEFAULT : render;
+        engineReactionSpeed = Float.isFinite(engineReactionSpeed) && engineReactionSpeed > 0f
+                ? engineReactionSpeed : 0f;
     }
 
     /**

@@ -16,6 +16,7 @@ import dev.flymetothemcoo.core.ProxyModelRegistry;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackSecurity;
+import dev.flymetothemcoo.core.render.LightDefinition;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -62,6 +63,13 @@ public final class ClientModelCache {
     private static final Map<String, Identifier> TEXTURE_SHA_TO_ID = new ConcurrentHashMap<>();
     private static final Map<String, String> TEXTURE_FILE_TO_SHA = new ConcurrentHashMap<>();
     private static final Map<String, byte[]> VERIFIED_DISK_BLOBS = new ConcurrentHashMap<>();
+    private static final Map<String, byte[]> SOUND_BLOBS = new ConcurrentHashMap<>();
+    private static final Map<String, byte[]> LIGHTS_BLOBS = new ConcurrentHashMap<>();
+    /** Parsed light definitions keyed by their content hash; never re-parsed per frame. */
+    private static final Map<String, List<LightDefinition>> LIGHTS_PARSED =
+            new ConcurrentHashMap<>();
+    private static final Map<String, String> DEFINITION_LIGHTS_SHAS = new ConcurrentHashMap<>();
+    private static final Map<String, String> DEFINITION_SOUND_SHAS = new ConcurrentHashMap<>();
 
     private static volatile long version;
     private static volatile String currentServerKey = "";
@@ -95,7 +103,7 @@ public final class ClientModelCache {
         }
         if (!ClientPlayNetworking.canSend(ClientHelloPayload.TYPE)) {
             ClientHandshake.markUnavailableAttempt();
-            LOGGER.info("[modelcache] hello attempt {} unavailable (no v3 channel)",
+            LOGGER.info("[modelcache] hello attempt {} unavailable (no v4 channel)",
                     ClientHandshake.attempts());
             return;
         }
@@ -135,6 +143,8 @@ public final class ClientModelCache {
         Set<String> nextModelFiles = new LinkedHashSet<>();
         Set<String> nextTextureShas = new HashSet<>();
         Set<String> nextLangShas = new HashSet<>();
+        Set<String> nextSoundShas = new HashSet<>();
+        Set<String> nextLightsShas = new HashSet<>();
         for (AssetIndexEntry entry : payload.assets()) {
             nextAllShas.add(entry.sha256());
             if (PackAssetRef.KIND_MODEL.equals(entry.kind())) {
@@ -143,6 +153,10 @@ public final class ClientModelCache {
                 nextTextureShas.add(entry.sha256());
             } else if (PackAssetRef.KIND_LANG.equals(entry.kind())) {
                 nextLangShas.add(entry.sha256());
+            } else if (PackAssetRef.KIND_SOUND.equals(entry.kind())) {
+                nextSoundShas.add(entry.sha256());
+            } else if (PackAssetRef.KIND_LIGHTS.equals(entry.kind())) {
+                nextLightsShas.add(entry.sha256());
             }
         }
         Map<String, DefinitionAssetSummary> nextDefinitions = new LinkedHashMap<>();
@@ -157,11 +171,20 @@ public final class ClientModelCache {
             for (ManifestFileRef lang : summary.langFiles()) {
                 nextLangShas.add(lang.sha256());
             }
+            if (!summary.lightsSha256().isEmpty()) {
+                nextLightsShas.add(summary.lightsSha256());
+            }
+            for (List<String> hashes : summary.soundAssetHashes().values()) {
+                nextSoundShas.addAll(hashes);
+            }
         }
 
         int prunedModels = pruneModels(nextModelFiles);
         int prunedTextures = pruneTextures(client, nextTextureShas);
         ClientPackLangOverlay.retain(nextLangShas);
+        SOUND_BLOBS.keySet().retainAll(nextSoundShas);
+        LIGHTS_BLOBS.keySet().retainAll(nextLightsShas);
+        LIGHTS_PARSED.keySet().retainAll(nextLightsShas);
 
         ACTIVE_ASSETS.clear();
         for (AssetIndexEntry entry : payload.assets()) {
@@ -265,6 +288,8 @@ public final class ClientModelCache {
         DEFINITION_MODEL_SHAS.clear();
         DEFINITION_TEXTURE_FILES.clear();
         DEFINITION_LANG_FILES.clear();
+        DEFINITION_LIGHTS_SHAS.clear();
+        DEFINITION_SOUND_SHAS.clear();
         for (DefinitionAssetSummary summary : definitions.values()) {
             if (summary.modelFile() != null && !summary.modelFile().isBlank()) {
                 DEFINITION_MODEL_FILES.put(summary.id(), summary.modelFile());
@@ -285,6 +310,15 @@ public final class ClientModelCache {
             }
             if (!lang.isEmpty()) {
                 DEFINITION_LANG_FILES.put(summary.id(), lang);
+            }
+            if (!summary.lightsSha256().isEmpty()) {
+                DEFINITION_LIGHTS_SHAS.put(summary.id(), summary.lightsSha256());
+            }
+            for (Map.Entry<String, List<String>> entry : summary.soundAssetHashes().entrySet()) {
+                if (!entry.getValue().isEmpty()) {
+                    DEFINITION_SOUND_SHAS.put(soundKey(summary.id(), entry.getKey()),
+                            entry.getValue().get(0));
+                }
             }
         }
     }
@@ -354,7 +388,71 @@ public final class ClientModelCache {
             // this locale's entry with a different one.
             return applyLang(entry.sha256(), entry.fileName(), data);
         }
+        if (PackAssetRef.KIND_SOUND.equals(entry.kind())) {
+            SOUND_BLOBS.put(entry.sha256(), data);
+            return true;
+        }
+        if (PackAssetRef.KIND_LIGHTS.equals(entry.kind())) {
+            // Same hash is immutable, but a manifest reload may prune and later re-download it.
+            LIGHTS_PARSED.remove(entry.sha256());
+            LIGHTS_BLOBS.put(entry.sha256(), data);
+            return true;
+        }
         return false;
+    }
+
+    /** Cached Ogg bytes for the loop layer controllers (Wave 2 consumes this directly). */
+    public static byte[] soundBlob(String sha256) {
+        return sha256 == null ? null : SOUND_BLOBS.get(sha256);
+    }
+
+    /** Cached lights JSON bytes for the renderer. */
+    public static byte[] lightsBlob(String sha256) {
+        return sha256 == null ? null : LIGHTS_BLOBS.get(sha256);
+    }
+
+    /**
+     * Parsed lights for a content hash. Parsing happens once per downloaded blob; callers get a
+     * safe empty list for missing or malformed content and never re-read JSON on a render frame.
+     */
+    public static List<LightDefinition> lightsFor(String sha256) {
+        if (sha256 == null || sha256.isEmpty()) {
+            return List.of();
+        }
+        List<LightDefinition> cached = LIGHTS_PARSED.get(sha256);
+        if (cached != null) {
+            return cached;
+        }
+        byte[] data = LIGHTS_BLOBS.get(sha256);
+        if (data == null || data.length == 0) {
+            return List.of();
+        }
+        List<LightDefinition> parsed;
+        try {
+            parsed = LightDefinition.parse(new String(data, java.nio.charset.StandardCharsets.UTF_8))
+                    .lights();
+        } catch (RuntimeException exception) {
+            LOGGER.warn("[modelcache] invalid lights JSON sha256={}: {}", sha256,
+                    exception.toString());
+            parsed = List.of();
+        }
+        LIGHTS_PARSED.put(sha256, parsed);
+        return parsed;
+    }
+
+    public static String lightsShaOf(String definitionId) {
+        return definitionId == null ? null : DEFINITION_LIGHTS_SHAS.get(definitionId);
+    }
+
+    public static String soundShaOf(String definitionId, String key) {
+        if (definitionId == null || key == null) {
+            return null;
+        }
+        return DEFINITION_SOUND_SHAS.get(soundKey(definitionId, key));
+    }
+
+    private static String soundKey(String definitionId, String key) {
+        return definitionId + "\u0000" + key;
     }
 
     private static boolean applyModel(String fileName, String sha256, byte[] data) {
@@ -490,6 +588,11 @@ public final class ClientModelCache {
         DEFINITION_MODEL_SHAS.clear();
         DEFINITION_TEXTURE_FILES.clear();
         DEFINITION_LANG_FILES.clear();
+        DEFINITION_LIGHTS_SHAS.clear();
+        DEFINITION_SOUND_SHAS.clear();
+        SOUND_BLOBS.clear();
+        LIGHTS_BLOBS.clear();
+        LIGHTS_PARSED.clear();
         List<Identifier> textures = new ArrayList<>(TEXTURE_SHA_TO_ID.values());
         TEXTURE_SHA_TO_ID.clear();
         TEXTURE_FILE_TO_SHA.clear();

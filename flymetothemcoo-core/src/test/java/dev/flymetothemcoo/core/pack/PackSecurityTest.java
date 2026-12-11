@@ -118,7 +118,49 @@ class PackSecurityTest {
                   "textures": [], "elements": [] }
                 """));
         assertThrows(IllegalArgumentException.class,
-                () -> PackModelValidator.validate(bbmodelJson("4.10", 2001)));
+                () -> PackModelValidator.validate(bbmodelJson("4.10", 3001)));
+        PackModelValidator.Result dense = PackModelValidator.validate(bbmodelJson("4.10", 3000));
+        assertTrue(dense.warnings().isEmpty());
+    }
+
+    @Test
+    void validatesOggMagicAndNewHardLimits() {
+        PackSecurity.validateOggHeader(new byte[] {'O', 'g', 'g', 'S', 0, 0, 0, 0});
+        assertThrows(IllegalArgumentException.class,
+                () -> PackSecurity.validateOggHeader(new byte[] {0, 0, 0, 0}));
+        assertThrows(IllegalArgumentException.class,
+                () -> PackSecurity.validateOggHeader(new byte[3]));
+        assertThrows(IllegalArgumentException.class,
+                () -> PackSecurity.validateOggHeader(null));
+        assertThrows(IllegalArgumentException.class,
+                () -> PackSecurity.validateOggHeader(
+                        new byte[(int) PackSecurity.MAX_SOUND_BYTES + 1]));
+
+        assertEquals(1024L * 1024L, PackSecurity.MAX_SOUND_BYTES);
+        assertEquals(8L * 1024L * 1024L, PackSecurity.MAX_PACK_SOUNDS_BYTES);
+        assertEquals(64L * 1024L, PackSecurity.MAX_LIGHTS_BYTES);
+        assertEquals(64, PackSecurity.MAX_LIGHTS_COUNT);
+        assertEquals(4, PackSecurity.MAX_DOORS);
+        assertEquals(8, PackSecurity.MAX_PROPELLER_BLURS);
+        assertEquals(32, PackSecurity.MAX_TRANSLUCENT_PARTS);
+        assertEquals(64, PackSecurity.MAX_SOUND_ASSETS);
+        assertEquals(128, PackSecurity.MAX_ENTRIES);
+        assertEquals(3000, PackSecurity.MAX_BBMODEL_FACES);
+        assertEquals("lights/vehicle.json",
+                PackSecurity.normalizePackAssetPath("LIGHTS/Vehicle.JSON", "lights/", ".json"));
+        assertThrows(IllegalArgumentException.class,
+                () -> PackSecurity.normalizePackAssetPath("../lights/a.json", "lights/", ".json"));
+    }
+
+    @Test
+    void accepts128ZipEntries(@TempDir Path root) throws Exception {
+        Path zip = root.resolve("entries128.zip");
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        for (int i = 0; i < 128; i++) {
+            entries.put("f" + i + ".txt", new byte[] {1});
+        }
+        writeZip(zip, entries);
+        assertEquals(128, PackSecurity.inspectZipArchive(zip).entries().size());
     }
 
     @Test
@@ -147,7 +189,7 @@ class PackSecurityTest {
 
         Path countZip = root.resolve("count.zip");
         Map<String, byte[]> manyEntries = new LinkedHashMap<>();
-        for (int i = 0; i < 65; i++) {
+        for (int i = 0; i < 129; i++) {
             manyEntries.put("f" + i + ".txt", new byte[] {1});
         }
         writeZip(countZip, manyEntries);

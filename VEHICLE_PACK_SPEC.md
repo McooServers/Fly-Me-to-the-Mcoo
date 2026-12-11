@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.1（2026-12-11，Playtest Round 3 增量）**。本文件是**载具包、schema v3、协议 v3、SavedData v3 与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.2（2026-12-11，Wave 4 增量：协议 v4 / schema v4 / 执行器与动态 OGG 循环音效）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；HiOre 通用能力扩展见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格只冻结契约，不代表当前 PoC 代码已实现全部条款；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -14,8 +14,8 @@
 本规格约束以下五类产物，任何实现不得越过本文件自行发明字段或语义：
 
 1. **载具包 `.zip`**：服主投放在服务端 `config/flymetothemcoo/packs/` 的数据与资产容器；
-2. **载具定义 `vehicle.jsonc`**：schema v3 的完整字段字典（§4）；
-3. **网络协议 v3**：客户端/服务端自定义 payload 的字段、频率与限速（§6）；
+2. **载具定义 `vehicle.jsonc`**：schema v4 的完整字段字典（§4）；
+3. **网络协议 v4**：客户端/服务端自定义 payload 的字段、频率与限速（§6）；
 4. **持久化数据 v3**：世界 `SavedData` 的实例与玩家档案结构（§7）；
 5. **IA 26.2 移植边界**：哪些类直接复用、哪些解耦移植、哪些明确不移植（§8）。
 
@@ -26,8 +26,8 @@
 | 编号 | 版本维度 | PoC 现状 | 平台冻结值 | 声明位置 | 独立性要求 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | V1 | Minecraft / 适配层版本 | `26.2` | **`26.2`** | `gradle.properties` 的 `minecraft_version`、`fabric.mod.json` 的 `depends.minecraft` | 只允许 `adapter-262` 引用 MC/Fabric API；未来跨 MC 版本另建 `adapter-<ver>`，不得在同一适配层混用 |
-| V2 | 网络协议版本 | `2`（`FlyMeToTheMcoo.PROTOCOL_VERSION`） | **`3`** | `ClientHelloPayload.protocolVersion` / `ServerHelloAckPayload.serverProtocolVersion` | 与 schema、包格式、模型格式互不绑定；协议升级不得强制载具包改格式 |
-| V3 | 载具定义 schema 版本 | `2`（兼容 `1`） | **`3`** | `vehicle.jsonc` 的 `schema_version` | schema 升级只影响定义解析与迁移；不得改变已发布协议的字段语义 |
+| V2 | 网络协议版本 | `4`（`FlyMeToTheMcoo.PROTOCOL_VERSION`） | **`4`** | `ClientHelloPayload.protocolVersion` / `ServerHelloAckPayload.serverProtocolVersion` | 与 schema、包格式、模型格式互不绑定；协议升级不得强制载具包改格式；v4 客户端只注册 v2/v3 丢弃接收器，v4 服务端不注册旧标识 |
+| V3 | 载具定义 schema 版本 | `4`（兼容 `1`/`2`/`3`） | **`4`** | `vehicle.jsonc` 的 `schema_version` | schema 升级只影响定义解析与迁移；不得改变已发布协议的字段语义 |
 | V4 | 载具包格式版本 | `0`（无 `manifest.json`，根 `vehicle.jsonc` 兼作清单） | **`1`** | `manifest.json` 的 `pack_format` | 包格式只管目录/清单布局；不得把 schema 或模型版本塞进 `pack_format` |
 | V5 | 模型格式版本 | Blockbench `format_version` `4.9`/`4.10` | **支持 `4.0`–`4.10`，一等支持 `4.9`/`4.10`** | `.bbmodel` 的 `meta.format_version` 与 `meta.model_format` | 模型解析失败只影响该模型渲染，不得使载具定义或协议失效 |
 
@@ -37,13 +37,13 @@
 
 | 场景 | 判定 | 服务端行为 | 客户端行为 | 用户可见提示 | 日志事件 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 服务端协议 v3，客户端协议 v2 | v2 客户端只注册无版本标识，v3 服务端不注册这些标识 | 不建立 v3 会话；不向该连接发送任何 v3 编码 payload；`ServerHelloAckPayload` 仅在 `canSend` 为 true 时发送（v2 客户端通常为 false）；记录一次 `protocol.legacy_client` | 无 v3 握手与载具功能；保留原版游玩与代理实体观察；GUI 入口隐藏 | 一次性显示“客户端载具组件版本过旧，请更新客户端 mod”（仅当客户端有 v3 接收器时） | `event=protocol.reject direction=client_too_old client=2 server=3 player=<name>` |
-| 客户端协议 v3，服务端协议 v2 | v3 客户端发送 `v3/client_hello`；v2 服务端忽略未知标识，不发 `v3/server_hello_ack` | v2 服务端继续按 v2 逻辑运行，但不会向 v3 客户端发送可解码的 v3 会话 | 客户端 Hello 最多重试 10 次（1 Hz）；未收到 Ack → 禁用载具功能；legacy 接收器丢弃 v2 payload，仅记录 `event=protocol.legacy_server` | 一次性显示“服务端载具组件版本过旧，请联系服主更新”；GUI/HUD 不启动 | `event=protocol.reject direction=server_too_old client=3 server=2 player=<name>` |
+| 服务端协议 v4，客户端协议 v2/v3 | v2/v3 客户端只注册无版本标识的旧接收器；v4 服务端不注册这些标识 | 不建立 v4 会话；不向该连接发送任何 v4 编码 payload；记录一次 `protocol.legacy_client` | v4 客户端额外注册**只丢弃**的 v2/v3 接收器，仅记录 `event=protocol.legacy_server payload=<name>`；无 v4 功能时保留原版游玩与代理实体观察 | 一次性显示“客户端载具组件版本过旧，请更新客户端 mod” | `event=protocol.reject direction=client_too_old client=<2|3> server=4 player=<name>` |
+| 客户端协议 v4，服务端协议 v2/v3 | v4 客户端发送 `v4/client_hello`；旧服务端忽略未知标识，不发 `v4/server_hello_ack` | 旧服务端继续按 v2/v3 逻辑运行，但不会向 v4 客户端发送可解码的 v4 会话 | 客户端 Hello 最多重试 10 次（1 Hz）；未收到 Ack → 禁用载具功能，legacy 接收器丢弃旧 payload | 一次性显示“服务端载具组件版本过旧，请联系服主更新”；GUI/HUD 不启动 | `event=protocol.reject direction=server_too_old client=4 server=<2|3> player=<name>` |
 | 未装 mod 原版客户端 | 无握手、无自定义 payload 能力 | 所有 S2C 发送前必须 `ServerPlayNetworking.canSend`；为 false 一律跳过 | 仅看到原版代理实体（幼年快乐恶魂/矿车）及红/黄发光；无 GUI、驾驶、召唤 | 无 | 不产生拒绝刷屏；仅在首次识别时 `event=client.vanilla player=<name>`（限次） |
 | 载具包 `pack_format` 高于平台 | `manifest.pack_format > 1` | 单包隔离：保留该包旧快照（首次则跳过）；不加入 Manifest | 不展示该包定义；已缓存旧资产按 Manifest 裁剪 | 服主侧 `reload` 输出明确错误；玩家侧无感 | `event=pack.reject reason=pack_format_unsupported pack=<file> value=<n> supported=1` |
 | 载具包 `pack_format` 缺失 | 视为 `0`（PoC 旧包） | 以兼容模式尝试解析；成功后以警告标记为 legacy | 正常接收；若迁移字段缺失则提示服主 | 服主侧一次性警告“旧包格式，请迁移到 pack_format=1” | `event=pack.legacy pack=<file> pack_format=0` |
-| `schema_version` 高于平台 | `schema > 3` | 单包隔离，保留旧快照（首次跳过） | 不展示该定义；旧缓存按 Manifest 清理 | 服主侧错误；玩家侧无感 | `event=pack.reject reason=schema_unsupported pack=<file> schema=<n> supported=3` |
-| `schema_version` 为 1/2 | 旧 schema | 在内存中迁移为 v3；弃用字段按 §4.9 忽略并警告 | 无感；仅使用 v3 语义 | 服主侧迁移摘要（每包一次） | `event=pack.migrate pack=<file> from=<n> to=3` |
+| `schema_version` 高于平台 | `schema > 4` | 单包隔离，保留旧快照（首次跳过） | 不展示该定义；旧缓存按 Manifest 清理 | 服主侧错误；玩家侧无感 | `event=pack.reject reason=schema_unsupported pack=<file> schema=<n> supported=4` |
+| `schema_version` 为 1/2/3 | 旧 schema | 在内存中迁移为 v4；弃用字段按 §4.9 忽略并警告 | 无感；仅使用 v4 语义 | 服主侧迁移摘要（每包一次） | `event=pack.migrate pack=<file> from=<n> to=4` |
 | 模型 `format_version` 低于 `4.0` 或高于 `4.10` | 不支持 | 服务端在包校验阶段拒绝该 `.bbmodel`（该包隔离） | 若已缓存旧模型则继续用旧哈希；否则回退原版代理；GUI 预览显示占位 | 服主侧错误；玩家侧限次提示“模型格式不支持” | `event=model.reject reason=format_unsupported file=<name> format=<v>` |
 | 模型 `format_version` 为 `4.0`–`4.8` | 兼容解析 | 允许加载；记录警告 | 尽力渲染；失败回退原版代理/占位 | 服主侧警告 | `event=model.compat file=<name> format=<v>` |
 | MC 版本非 26.2 | Fabric 依赖不满足 | mod 不被加载；服务端/客户端按原版运行 | 无载具功能 | Fabric Loader 自带依赖错误 | 无（mod 未初始化） |
@@ -129,7 +129,7 @@ config/flymetothemcoo/packs/<pack>.zip
 
 | 字段 | 类型 | 必需 | 默认 | 校验与语义 |
 | :--- | :--- | :--- | :--- | :--- |
-| `pack_format` | int | 是 | — | 平台包格式版本；v3 固定为 `1`。缺失视为 legacy `0`；`>1` 整包拒绝 |
+| `pack_format` | int | 是 | — | 平台包格式版本；平台固定为 `1`。缺失视为 legacy `0`；`>1` 整包拒绝 |
 | `pack_id` | string | 是 | — | `^[a-z0-9_.-]+$`，长度 ≤ 64；不得为 `minecraft`/`flymetothemcoo`；决定 ID 命名空间 |
 | `version` | string | 是 | — | 包自身版本，建议语义化 `^\d+\.\d+\.\d+([+-].*)?$`，长度 ≤ 32 |
 | `name` | string | 是 | — | 包显示名，非空，长度 ≤ 64 |
@@ -158,7 +158,7 @@ config/flymetothemcoo/packs/<pack>.zip
 
 ---
 
-## 4. `vehicle.jsonc` Schema v3 完整字段字典
+## 4. `vehicle.jsonc` Schema v4 完整字段字典
 
 ### 4.1 JSONC 预处理规范
 
@@ -176,10 +176,10 @@ config/flymetothemcoo/packs/<pack>.zip
 
 | 字段 | 类型 | 必需 | 默认/范围 | 语义 |
 | :--- | :--- | :--- | :--- | :--- |
-| `schema_version` | int | 是 | `3` | 平台 v3；`1`/`2` 迁移，`>3` 拒绝 |
+| `schema_version` | int | 是 | `4` | 平台 v4；`1`/`2`/`3` 迁移，`>4` 拒绝 |
 | `id` | string | 是 | — | `<pack_id>:<vehicle_id>`，语法见 §2.4 |
 | `type` | string | 是 | — | `AIR` 或 `GROUND`；必须与 manifest 一致 |
-| `flight_profile` | string | 否 | `AIRPLANE` | `AIRPLANE`/`ROTORCRAFT`/`AIRSHIP`/`QUADCOPTER`；仅 `AIR` 有效；替代 IA 子类差异（§8/§9） |
+| `flight_profile` | string | 否 | `AIRPLANE` | `AIRPLANE`/`ROTORCRAFT`/`AIRSHIP`/`QUADCOPTER`/`HELICOPTER`；仅 `AIR` 有效；替代 IA 子类差异（§8/§9） |
 | `display.name` | string | 否 | `id` | 默认显示名；多语言兜底 |
 | `display.name_key` | string | 否 | 空 | i18n 键；必须匹配 `^[a-z0-9_.-]+$` |
 | `display.description` | string | 否 | 空 | 默认简介，长度 ≤ 512 |
@@ -215,9 +215,9 @@ config/flymetothemcoo/packs/<pack>.zip
 
 #### 4.3.2 物理变量动画白名单（对齐 IA `BBAnimationVariables`）
 
-平台注册且每帧写入以下 17 个变量（客户端渲染前）：
+平台注册且每帧写入以下 **29 个变量**（客户端渲染前）：11 个活动变量、6 个保留变量、12 个执行器/操纵杆动态变量。`animation.variables` 只允许下表中的键。
 
-| 变量 | 来源 | v1 状态 |
+| 变量 | 来源 | 状态 |
 | :--- | :--- | :--- |
 | `time` | 世界时间（秒） | 启用 |
 | `engine_rotation` | 引擎累计旋转 | 启用 |
@@ -236,8 +236,16 @@ config/flymetothemcoo/packs/<pack>.zip
 | `balloon_pitch` | 气球俯仰 | 保留，恒 0（气囊不启用） |
 | `balloon_roll` | 气球滚转 | 保留，恒 0 |
 | `chest` | 宝箱开合 | 保留，恒 0 |
+| `door_l` / `door_r` | 左/右门执行器进度 | 动态（0–1，服务端开关状态插值） |
+| `sidedoor_l` / `sidedoor_r` | 侧门/舱门执行器进度 | 动态（0–1） |
+| `landing_gear` | 起落架收放进度 | 动态（0–1） |
+| `gear_hatch` | 起落架舱盖开合进度 | 动态（0–1） |
+| `gear_state` | 起落架当前状态快照 | 动态（0–1，供表达式离散判断） |
+| `lever_stick` / `lever_stick_z` | 驾驶杆横向/纵向位移 | 动态（输入插值） |
+| `stick` / `stick_animation` | 驾驶杆姿态/动画总线 | 动态（输入插值） |
+| `throttle` | 油门杆位移 | 动态（输入插值） |
 
-任何 `animation.variables` 覆盖键不在上表内 → 整包拒绝 `UNKNOWN_ANIMATION_VARIABLE`；覆盖值为有限 float。
+任何 `animation.variables` 覆盖键不在上表内 → 整包拒绝 `UNKNOWN_ANIMATION_VARIABLE`；覆盖值为有限 float。执行器变量每帧由 `ClientActuatorController` 的服务端权威状态与本地插值写入，不来自 `animation.variables` 常量。
 
 ### 4.4 代理实体与统一碰撞箱（D3 / D17 + T3 实测）
 
@@ -246,10 +254,10 @@ config/flymetothemcoo/packs/<pack>.zip
 | 字段 | 类型 | 必需 | 默认 | 约束 |
 | :--- | :--- | :--- | :--- | :--- |
 | `proxy.entity` | string | 否 | AIR `minecraft:happy_ghast`；GROUND `minecraft:minecart` | 只允许与类型匹配的这两种原版实体；其他 ID 整包拒绝 |
-| `proxy.baby` | boolean | 否 | AIR `true`；GROUND 忽略 | AIR 代理是否为幼年快乐恶魂；v3 必须 `true`（设为 `false` → 整包拒绝 `PROXY_BABY_REQUIRED`） |
+| `proxy.baby` | boolean | 否 | AIR `true`；GROUND 忽略 | AIR 代理是否为幼年快乐恶魂；v4 必须 `true`（设为 `false` → 整包拒绝 `PROXY_BABY_REQUIRED`） |
 | `proxy.glow_color` | string | 否 | AIR `red`；GROUND `yellow` | 只允许 `red`/`yellow`，与 D3 一致 |
-| `proxy.max_passengers` | int | 否 | `1` | v3 固定 `1`；`>1` 记录警告并钳制为 1 |
-| `proxy.owner_only` | boolean | 否 | `true` | v3 固定 `true`；`false` 整包拒绝 |
+| `proxy.max_passengers` | int | 否 | `1` | v4 固定 `1`；`>1` 记录警告并钳制为 1 |
+| `proxy.owner_only` | boolean | 否 | `true` | v4 固定 `true`；`false` 整包拒绝 |
 
 **T3 实测工程结论（必须写进实现）**：
 
@@ -410,6 +418,137 @@ unifiedH   = top - bottom
 - 客户端以 `SoundEvent.createVariableRangeEvent` 播放本地 `sounds.json` 中同名 `.ogg`，**绝不注册 `SoundEvent`**；未装客户端不发送该 payload，因而完全静音。
 - 音频资产来自 Immersive Aircraft（GPL-3.0），署名见 `NOTICE`。
 
+#### 4.5.6 执行器（`actuators`，可选）
+
+```jsonc
+"actuators": {
+  "doors": [
+    {
+      "id": "left",
+      "variable": "door_l",
+      "move_ticks": 10,
+      "reach": 3.0,
+      "closed_hitbox": { "center": [0.0, 1.0, 0.0], "half": [0.4, 0.7, 0.2] },
+      "open_hitbox": { "center": [0.1, 1.1, 0.5], "half": [0.5, 0.8, 0.3] },
+      "auto_close_on_mount": false,
+      "auto_close_on_engine_start": true,
+      "open_sound": "doorplaneopen",
+      "close_sound": "doorplaneclose"
+    }
+  ],
+  "lights": {
+    "enabled": true,
+    "default_on": false,
+    "definition_file": "lights/e500.json",
+    "lod_distance": 96.0
+  },
+  "landing_gear": {
+    "enabled": true,
+    "deployed_by_default": true,
+    "gear_variable": "landing_gear",
+    "hatch_variable": "gear_hatch",
+    "move_ticks": 10
+  }
+}
+```
+
+| 字段 | 类型/默认 | 约束 | 语义 |
+| :--- | :--- | :--- | :--- |
+| `doors[]` | array / 空 | ≤ **4** 项；`id` 唯一且匹配 `^[a-z0-9_.-]+$`（≤64） | 每项一扇可交互舱门 |
+| `doors[].variable` | string / 空 | 必须是 §4.3.2 动态变量（如 `door_l`/`door_r`/`sidedoor_l`/`sidedoor_r`） | 驱动骨骼动画变量 |
+| `doors[].move_ticks` | int / `10` | 钳制 `[1,200]`；`0` 取默认 | 开关动画时长 |
+| `doors[].reach` | float / `3.0` | 钳制 `[1,8]` | 服务端射线交互距离 |
+| `doors[].closed_hitbox` / `open_hitbox` | object / 默认包围盒 | `center`/`half` 或 `center_x/y/z`、`half_x/y/z` 三元组 | 命中盒随门状态插值 |
+| `doors[].auto_close_on_mount` | boolean / `false` | — | 上车自动关门 |
+| `doors[].auto_close_on_engine_start` | boolean / `true` | — | 启动引擎自动关门 |
+| `doors[].open_sound` / `close_sound` | string / 空 | ≤128；包资产键或原版音效 ID | 本地播放，不注册 `SoundEvent` |
+| `lights.enabled` | boolean / `false` | — | 是否启用灯光系统 |
+| `lights.default_on` | boolean / `false` | — | 实例默认灯光状态 |
+| `lights.definition_file` | string / 空 | 归一化为 `lights/<安全文件名>.json` | 包内灯光定义（≤64 KiB、≤64 条目） |
+| `lights.lod_distance` | float / `96.0` | ≥ 0 | 远处停止渲染灯光 |
+| `landing_gear.enabled` | boolean / `false` | — | 是否启用可收放起落架 |
+| `landing_gear.deployed_by_default` | boolean / `true` | — | 初始放下 |
+| `landing_gear.gear_variable` / `hatch_variable` | string / `landing_gear`、`gear_hatch` | 必须属于 §4.3.2 白名单 | 驱动起落架/舱盖骨骼 |
+| `landing_gear.move_ticks` | int / `10` | 钳制 `[1,200]` | 收放动画时长 |
+
+- 客户端快捷键：`L` 切换灯光、`G` 切换起落架；舱门由准星射线交互（`reach` 内），全部请求经 `ActuatorActionPayload` 发往服务端裁决。
+- 服务端按实例持久化 `actuatorFlags`（4 位门 + 灯光 + 起落架），重连/重启恢复；客户端只做视觉插值，不写状态。
+- 整个 `actuators` 段可省略；省略时零执行器、零额外 payload 字段。未知键记录 `event=vehicle.unknown_field`，非法值以 `ACTUATORS_INVALID` 隔离整包。
+
+#### 4.5.7 渲染扩展（`render`，可选）
+
+```jsonc
+"render": {
+  "translucent_parts": ["#translucent_window"],
+  "propeller_blurs": [
+    { "blade_bone": "propeller", "blur_bone": "blur_propeller",
+      "blur_start": 0.35, "blur_full": 0.75 }
+  ]
+}
+```
+
+| 字段 | 类型/默认 | 约束 | 语义 |
+| :--- | :--- | :--- | :--- |
+| `translucent_parts` | string[] / 空 | ≤ **32** 项；按骨骼/元素名精确匹配 | 使用 `entityTranslucent` 渲染该部件 |
+| `propeller_blurs` | array / 空 | ≤ **8** 项 | 螺旋桨模糊盘绑定 |
+| `blade_bone` / `blur_bone` | string / 必填 | 非空骨骼名 | 按 RPM/转速插值切换实体桨叶与模糊盘 |
+| `blur_start` / `blur_full` | float / `0.35`、`0.75` | `[0,1]` | 模糊盘开始/完全显现阈值 |
+
+#### 4.5.8 包内动态 OGG 循环音效（`sound.loop_profile` + `sound.assets`，可选）
+
+```jsonc
+"sound": {
+  "engine": "warship",
+  "engine_start": "engine_start_warship",
+  "volume": 0.6,
+  "loop_profile": {
+    "start_key": "pw610f_start",
+    "stop_key": "pw610f_stop",
+    "sputter_key": "pw610f_sputter",
+    "crank_key": "pw610f_crank",
+    "crank_inside_key": "",
+    "distant_start": 24.0,
+    "far_distant_start": 64.0,
+    "max_distance": 140.0,
+    "bands": [
+      { "center": 0.2, "width": 0.3, "pitch_min": 0.9, "pitch_max": 1.2, "volume": 0.8,
+        "exterior": "pw610f_2000_out", "interior": "pw610f_2000_in",
+        "distant": "pw610f_2000_far", "far_distant": "pw610f_2000_more" }
+    ]
+  },
+  "assets": [
+    { "key": "pw610f_2000_out", "file": "sounds/engine/enginepw610f_running_2000.ogg" }
+  ]
+}
+```
+
+| 字段 | 类型/默认 | 约束 | 语义 |
+| :--- | :--- | :--- | :--- |
+| `loop_profile.start_key` / `stop_key` / `sputter_key` / `crank_key` / `crank_inside_key` | string / 空 | 必须存在于 `sound.assets` 的 key | 启动/停止/熄火/启动机内外单次音 |
+| `loop_profile.bands[]` | array / 空 | ≤ **16** 层 | 按 RPM/油门分层的循环层 |
+| `bands[].exterior` / `interior` / `distant` / `far_distant` | string / 空 | 资产 key；缺失层回退 exterior | 外/内/远/更远四距离层 |
+| `bands[].center` / `width` | float / `0.5`、`0.5` | `[0,1]`；`width>0` | 该层生效的 RPM 中心与带宽 |
+| `bands[].pitch_min` / `pitch_max` | float / `1.0`、`1.0` | `[0.01,8]` | 转速音高映射范围 |
+| `bands[].volume` | float / `1.0` | `[0,4]` | 层音量 |
+| `loop_profile.distant_start` / `far_distant_start` / `max_distance` | float / `24`、`64`、`140` | `[0,512]` | 距离层切换与最大可听距离 |
+| `sound.assets[]` | array / 空 | ≤ **64** 项；`key` 匹配 `^[a-z0-9_.-]+$`（≤64）；`file` 位于 `sounds/**/*.ogg` | 客户端动态流式加载的 OGG 资产 |
+
+- OGG 必须为合法 Ogg Vorbis（魔数 `OggS`），**单文件 ≤ 1 MiB、单包合计 ≤ 8 MiB**；超限以 `SOUND_INVALID` 隔离。
+- 客户端按 `AssetIndexEntry.kind=sound` + SHA-256 从服务端差量拉取并写入缓存，播放时流式解码；**零 `SoundEvent` 注册**，未装客户端不接收该 payload。
+- `sound.assets` 的 key 与 `loop_profile` 引用必须闭合；缺失引用回退为空/预设音，不使渲染或物理失败。
+
+#### 4.5.9 引擎响应速度（`physics.engine_reaction_speed`）
+
+```jsonc
+"physics": {
+  "engine_reaction_speed": 72.0
+}
+```
+
+- 合法范围 `[0,1000]`；`<= 0` 保留历史 `acceleration` 推导公式。
+- 读取优先级：`physics.engine_reaction_speed` > `properties.engine_reaction_speed`。
+- 现代 v4 包中 `physics` **仅含该键**时是合法新形态，不得输出 `event=vehicle.deprecated_field field=physics`；若 `physics` 仍含旧版物理键（如 `engineSpeed`/`rollFactor`），继续按 v1/v2 迁移告警并映射到 `properties`。
+
 ### 4.6 座位与自定义相机（D17）
 
 #### 4.6.1 `passengerPositions`（IA 骨架）
@@ -484,7 +623,7 @@ unifiedH   = top - bottom
 - `tag`：以 `#` 开头的标签 ID，如 `#minecraft:planks`；解析时去掉 `#` 后校验。
 - `count`：int，必需，`≥ 1`。
 - 语义（D7 修订）：客户端红/绿实时预览；**所有材料在背包中全部充足**才允许点击“提交材料”；服务端复核后一次性原子扣除全部材料并记录 `submitted`；随后“制造载具”即时生成实例进入 `STORED`。无 CD、无队列、不可取消、不返还。
-- **v3 禁止** `time_seconds`、`queue_size`、`instant`：`instant` 在 v2 迁移中忽略并警告；v3 定义出现 `time_seconds`/`queue_size` → 整包拒绝 `DEPRECATED_SCHEDULING_FIELD`。
+- **v4 禁止** `time_seconds`、`queue_size`、`instant`：`instant` 在 v2 迁移中忽略并警告；v4 定义出现 `time_seconds`/`queue_size` → 整包拒绝 `DEPRECATED_SCHEDULING_FIELD`。
 
 #### 4.7.3 `repair`
 
@@ -530,7 +669,7 @@ unifiedH   = top - bottom
 - `accepted` 两种写法：
   1. **预设** `"vanilla_furnace_fuel"`：展开为 MC 26.2 原版熔炉燃料表；每个有效燃料物品 **+1 燃料**（仍以 `burnDuration > 0` 校验是否为合法熔炉燃料）。
   2. **数组**：每项 `{item|tag, count, fuel_value}`；`count` 默认 `1`，`≥ 1`；`fuel_value` 可选，**缺省 `1.0`**；显式值必须有限且 `> 0`，否则 `FUEL_INVALID: fuel_value must be > 0`。
-- **默认值（D4/FR-05，仅 legacy v2 迁移）**：legacy 包 `accepted` 缺省时等价于 `minecraft:coal` 与 `minecraft:charcoal` 各 `count=1`、`fuel_value=80.0`；服务器应以原版燃料表复核数值。v3 新包必须显式声明 `accepted`，不得依赖缺省。
+- **默认值（D4/FR-05，仅 legacy v2 迁移）**：legacy 包 `accepted` 缺省时等价于 `minecraft:coal` 与 `minecraft:charcoal` 各 `count=1`、`fuel_value=80.0`；服务器应以原版燃料表复核数值。v4 新包必须显式声明 `accepted`，不得依赖缺省。
 - 加注语义：GUI 展示所有可接受燃料条目；玩家点击“加注燃料”时，服务端按声明顺序选择**第一个背包中可用**的条目，消耗该条目的 `count` 个物品，增加 `count × fuel_value` 燃料（钳制到 capacity）。原子操作，全部成功或全部不扣。无“选择某一种燃料再提交”的额外协议层。
 - **动力飞行按距离消耗**：`engineTarget > 0` 时每 tick 按实际移动距离计算
   `burn = lastTickDistanceMoved / blocks_per_fuel × afterburner.fuelMultiplier`，
@@ -564,12 +703,12 @@ unifiedH   = top - bottom
 - **`collision` 别名**：也接受顶层 `"collision": { "safe_speed": 5.0, "damage_scale": 3.0 }`；同时存在时 `limits.collision_*` 优先，未声明的单项各自回退到别名/默认值。负值、NaN/infinity 或非数字 → 整包拒绝 `LIMITS_INVALID`；`0` 合法（`safe_speed=0` 表示任何撞击都会受伤，`damage_scale=0` 表示关闭碰撞伤害）。
 - **碰撞伤害公式**：`excess = impactSpeedMps - safeSpeedMps`；`damage = excess × damageScale × (1 + excess × 0.08)`，严格递增且超线性；服务端按 `0.5 s` 冷却结算，耐久最低收敛到 `min_durability`（此时引擎失效但实例仍可维修/收纳）。撞击速度对水平/垂直阻挡位移按 `格/tick × 20` 换算；碰撞体以统一碰撞箱建立，脚部抬升 `0.15`、四周内缩 `0.05`，逐轴贴近方块滑动。反馈只用原版 `SoundEvents.WOOD_BREAK` 与 `ParticleTypes.CRIT`。
 - **服务端召唤裁决**：`SUMMON` 时当前维度不在 `allowed_dimensions` → `DIMENSION_NOT_ALLOWED`，不生成代理实体、不改变实例状态。
-- **`destroy_confirm_seconds` 已按 D9 移除**：v3 出现该字段 → 警告并忽略；v2 迁移时静默忽略并记录一次 `event=vehicle.deprecated_field field=destroy_confirm_seconds`。v3 定义不得再依赖销毁倒计时或销毁 token。
+- **`destroy_confirm_seconds` 已按 D9 移除**：v4 出现该字段 → 警告并忽略；v2 迁移时静默忽略并记录一次 `event=vehicle.deprecated_field field=destroy_confirm_seconds`。v4 定义不得再依赖销毁倒计时或销毁 token。
 - `limits` 与 `altitude` 分离：最大高度不放 `limits`（§4.5.1）。
 
 ### 4.8 完整可复制 `vehicle.jsonc` 示例
 
-以下示例是**合法 v3**，可作为一个 AIR 载具包的 `vehicle.jsonc` 起手模板；所有注释均为 JSONC，加载前由 `JsoncStripper` 剥离。
+以下示例是**合法 v4**，可作为一个 AIR 载具包的 `vehicle.jsonc` 起手模板；所有注释均为 JSONC，加载前由 `JsoncStripper` 剥离。
 
 ```jsonc
 {
@@ -739,22 +878,22 @@ unifiedH   = top - bottom
 }
 ```
 
-### 4.9 PoC v1/v2 → 平台 v3 迁移与 legacy 处置
+### 4.9 PoC v1/v2/v3 → 平台 v4 迁移与 legacy 处置
 
 #### 4.9.1 legacy 定义目录
 
 - 路径：`config/flymetothemcoo/vehicles/<id>/vehicle.json`（PoC v1/v2 目录形态）。
 - 平台过渡期只读兼容：启动/reload 时仍扫描；与 `.zip` 同 ID 时 **`.zip` 胜出**，legacy 目录跳过并警告。
-- 新功能（afterburner / flight_simulator / camera 扩展 / altitude 等）只能写入 v3 包；legacy 目录不自动改写。
+- 新功能（afterburner / flight_simulator / camera 扩展 / altitude 等）只能写入 v4 包；legacy 目录不自动改写。
 - 删除 legacy 目录并 reload 触发与 zip 相同的 D13 清理。
 - Phase 5 发布前正式移除 legacy 目录支持；移除前必须在 `PLAN.md` 与证据中记录迁移完成。
 
-#### 4.9.2 v2 → v3 字段迁移表
+#### 4.9.2 v2/v3 → v4 字段迁移表
 
-| v2 字段 | v3 处置 | 警告/错误 |
+| v2/v3 字段 | v4 处置 | 警告/错误 |
 | :--- | :--- | :--- |
 | 根 `vehicle.jsonc` 兼作清单（无 manifest） | 视为 `pack_format=0`；从 `id` 前缀推导 `pack_id` | `event=pack.legacy` |
-| `physics` | 映射到 `properties`；两者同时存在时 `properties` 优先 | `event=vehicle.deprecated_field field=physics` |
+| `physics` | 映射到 `properties`；两者同时存在时 `properties` 优先。仅含合法新键 `engine_reaction_speed` 的 v4 `physics` 不迁移、不告警 | 含旧物理键时 `event=vehicle.deprecated_field field=physics` |
 | `model.texture`（单字符串） | 映射到 `model.textures` 单条目 | 警告 |
 | `model.lod`（boolean） | 忽略；使用默认 `lod_distance=48.0` | 警告 |
 | `seats` | 映射到 `passengerPositions` 单布局单座位 | 警告 |
@@ -767,8 +906,8 @@ unifiedH   = top - bottom
 | `schema_version` 缺失 | 视为 `1` 并迁移 | `event=pack.migrate` |
 
 - 迁移失败（字段类型错误、必需字段缺失）→ 单包隔离：保留旧快照（首次加载跳过），不影响其他载具。
-- 迁移成功后在内存中统一为 v3 对象；**不写回**原文件，避免意外破坏服主资产。
-- v3 定义显式出现已废弃字段：除 `destroy_confirm_seconds` 容忍忽略外，`time_seconds`/`queue_size` 一律整包拒绝，防止“看似配置了队列但实际即时”的语义误解。
+- 迁移成功后在内存中统一为 v4 对象；**不写回**原文件，避免意外破坏服主资产。
+- v4 定义显式出现已废弃字段：除 `destroy_confirm_seconds` 容忍忽略外，`time_seconds`/`queue_size` 一律整包拒绝，防止“看似配置了队列但实际即时”的语义误解。
 
 ---
 
@@ -781,12 +920,15 @@ unifiedH   = top - bottom
 | 单个 `.zip` | ≤ **16 MiB** | 以磁盘文件大小计 |
 | 解压后总字节 | ≤ **32 MiB** | 防止 zip bomb |
 | 单条目解压大小 | ≤ **8 MiB** | 与 `registerLarge` 上限一致 |
-| 条目总数 | ≤ **64** | 含目录条目 |
+| 条目总数 | ≤ **128** | 含目录条目；为多音效/多纹理包留出空间 |
 | 路径深度 | ≤ **6** | 以 `/` 分段计 |
 | 单条目压缩比 | ≤ **200:1** | 解压大小/压缩大小；超出拒绝 |
 | `.bbmodel` 文件 | ≤ **4 MiB** | 单独更严；`meta`/`elements`/`outliner` 完整 JSON |
-| `.bbmodel` 面数 | ≤ **2000** | 所有 `elements[].faces` 合计；另限 cube/element 数 ≤ 512、骨骼 ≤ 256 |
+| `.bbmodel` 面数 | ≤ **3000** | 所有 `elements[].faces` 合计；另限 cube/element 数 ≤ 512、骨骼 ≤ 256 |
 | `.png` 纹理 | PNG 魔数 + `IHDR` 合法；宽高 ≤ **2048 × 2048** | 逐文件校验，不依赖扩展名 |
+| `.ogg` 音效 | Ogg Vorbis 魔数；单文件 ≤ **1 MiB**、单包合计 ≤ **8 MiB** | 逐文件校验；`sound.assets` ≤ 64 个 key |
+| `lights/*.json` | ≤ **64 KiB**、≤ **64** 个灯光条目 | 仅在 `actuators.lights.enabled=true` 时校验 |
+| 执行器门 | ≤ **4** 扇 | `PackSecurity.MAX_DOORS`；超出 `ACTUATORS_INVALID` |
 | `manifest.json(c)` | ≤ **64 KiB** | UTF-8 |
 | `vehicle.json(c)` | ≤ **512 KiB** | UTF-8 |
 | `lang/*.json` | 每文件 ≤ **64 KiB** | UTF-8 |
@@ -794,7 +936,7 @@ unifiedH   = top - bottom
 | 模型坐标绝对值 | ≤ **4096** | 防止极端浮点/NaN 破坏渲染 |
 | 纹理/模型路径 | 单段安全文件名 `^[a-z0-9_.-]+$`，≤ 128 字符 | 不允许子目录穿越 |
 
-> 面数上限依据真实 IA 26.2 官方模型：`warship` 241 个 elements / **1519 个 faces**，`bamboo_hopper` 51/306，`cargo_airship` 15/313，`biplane` 5/101。`2000` 面能容纳全部官方载具，同时拒绝异常超大模型；Phase 5 若要支持更复杂模型，必须走规格修订而非静默放宽。
+> 面数上限依据真实模型：IA 26.2 官方 `warship` 241 个 elements / **1519 个 faces**，`bamboo_hopper` 51/306，`cargo_airship` 15/313，`biplane` 5/101；民用航空 26.2 的五款机型最大 **2491 面**（Vulcanair，修复前 quad 2475 + 三角面 16）。`3000` 面可容纳两者并拒绝异常超大模型；若要支持更复杂模型，必须走规格修订而非静默放宽。
 
 ### 5.2 路径与归档安全
 
@@ -854,41 +996,42 @@ reload 请求
 
 ---
 
-## 6. 网络协议 v3 完整规范（Iron Rule 1, 2, 6, 11）
+## 6. 网络协议 v4 完整规范（Iron Rule 1, 2, 6, 11）
 
 ### 6.1 通用约束
 
-- 所有自定义通信只使用 Fabric `CustomPacketPayload` + `PayloadTypeRegistry`；协议标识 `flymetothemcoo:<name>`。
-- **版本化标识**：v3 全部 payload 的实际 registry 标识统一为 **`flymetothemcoo:v3/<短名>`**（例如 `flymetothemcoo:v3/client_hello`）；严禁复用 v2 的无版本标识，避免同名不同 codec 的跨版本解码崩溃。v3 客户端额外注册**只丢弃**的 legacy 接收器处理 v2 已知标识（仅记录 `event=protocol.legacy_server payload=<name>`，不执行任何 v2 逻辑）；v3 服务端不注册任何 v2 标识。
+- 所有自定义通信只使用 Fabric `CustomPacketPayload` + `PayloadTypeRegistry`；协议标识 `flymetothemcoo:v4/<短名>`。
+- **版本化标识**：v4 全部 payload 的实际 registry 标识统一为 **`flymetothemcoo:v4/<短名>`**（例如 `flymetothemcoo:v4/client_hello`）；严禁复用 v2/v3 的无版本或旧版本标识，避免同名不同 codec 的跨版本解码崩溃。v4 客户端额外注册**只丢弃**的 legacy 接收器处理 v2/v3 已知标识（仅记录 `event=protocol.legacy_server payload=<name>`，不执行任何旧逻辑）；v4 服务端不注册任何 v2/v3 标识。
 - **所有 S2C 发送前必须 `ServerPlayNetworking.canSend(player, TYPE)`**；未装客户端不发送任何载具 payload。
 - 所有 C2S 在服务端主线程处理；服务端重新校验归属、距离、状态、`seq`、`requestId` 与频率，绝不信任客户端状态。
 - 协议字段使用 `RegistryFriendlyByteBuf` + `StreamCodec`；字符串必须设置最大长度；集合必须设置数量上限；字节数组必须限制大小。
-- 协议版本 v3 与 schema v3、pack_format v1、model format 无耦合；任何一项独立升级都不得要求其他项同步升级。
+- 协议版本 v4 与 schema v4、pack_format v1、model format 无耦合；任何一项独立升级都不得要求其他项同步升级。
 
 ### 6.2 Payload 总表
 
-| 方向 | Identifier（短名；实际为 `flymetothemcoo:v3/<短名>`） | Payload | 频率/预算 | 核心字段 | 编码要点 |
+| 方向 | Identifier（短名；实际为 `flymetothemcoo:v4/<短名>`） | Payload | 频率/预算 | 核心字段 | 编码要点 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| C2S | `flymetothemcoo:client_hello` | `ClientHelloPayload` | 入服一次；未收到 Ack 时最多 1 Hz 重试 10 次 | `protocolVersion`、`knownAssetHashes`、`capabilities` | `protocolVersion` ≤ 16 字符；哈希 ≤ 512 个、每个 64 hex；capabilities 位集 |
-| S2C | `flymetothemcoo:server_hello_ack` | `ServerHelloAckPayload` | 每次 Hello 一次 | `serverProtocolVersion`、`accepted`、`reason`、`serverCacheKey`、`features` | 拒绝后不得再发任何载具 S2C |
-| S2C | `flymetothemcoo:manifest` | `ManifestPayload` | join/reload/手动同步；每玩家 ≤ 1 次/5 s | `manifestVersion`、`serverCacheKey`、`definitions[]`、`assets[]` | 原始 ≤ 512 KiB；assets 按 SHA-256 去重 |
-| S2C | `flymetothemcoo:asset_data` | `AssetDataPayload` | 仅差量；每玩家 ≤ 2 资产/tick、≤ 256 KiB/tick；全服 ≤ 1 MiB/tick | `sha256`、`kind`、`fileName`、`data` | `registerLarge` 上限 8 MiB；无 `definitionId`（共享资产只传一次） |
-| C2S | `flymetothemcoo:sync_request` | `SyncRequestPayload` | 手动按钮，≤ 1 次/5 s | `requestId` | 触发 Manifest 重发与缺失资产重新排队 |
-| S2C | `flymetothemcoo:proxy_config` | `ProxyConfigPayload` | tracking 建立/重绑时一次 | `entityId`、`definitionId`、`modelSha256`、`hitbox`、座位/相机、`yawSpeed`/`pitchSpeed`、类型、toggles 能力、`trails[]`（≤ 16）、`sound`（engine/engine_start/volume/pitch） | 仅追踪者与 owner；`canSend`；trails 每项 7 字段（3×float + minSpeed + interval + lifetime + spread）；sound 两个预设键 + 2×float |
-| S2C | `flymetothemcoo:proxy_remove` | `ProxyRemovePayload` | 移除/收纳/删除时 | `entityId`、`reason` | reason ∈ `STORE`/`D13`/`TRACKING`/`DESPAWN` |
-| S2C | `flymetothemcoo:proxy_telemetry` | `ProxyTelemetryPayload` | ≤ 10 Hz（每 tracking viewer） | `entityId`、`serverTick`（VarInt，单调服务端 tick 戳）、**权威 `x/y/z`（3×double）**、yaw/pitch/roll、enginePower/engineTarget、pressingXYZ、velocityXYZ、onGround、flags | 当前实测 77 B payload / 111 B raw（≤ 112 B 预算），仍严格保持 10 Hz；`serverTick` 用于客户端快照环回放平滑；无 viewer 不构建 |
-| C2S | `flymetothemcoo:control` | `ControlPayload` | ≤ 20 Hz；服务端上限 25 包/s | `seq`、`throttle`、`steer`、`pitch`、`brake` | 轴值 ∈ `[-1,1]`；`seq` 单调；4 tick 无输入自动 idle |
-| S2C | `flymetothemcoo:hud` | `HudPayload` | ≤ 10 Hz（仅驾驶员） | `speed`、`fuel/maxFuel`、`health/maxHealth`、`powered`、`flags` | flags：低燃料/低耐久/加力/模拟飞行接管 |
-| C2S | `flymetothemcoo:gui_request` | `GuiRequestPayload` | GUI 事件；令牌桶 8 burst / 5 Hz 补充 | `requestId`、`action`、`defId`、`instanceId`、`toggle`、`value` | 无 `DESTROY`；`requestId` 30 s 去重 |
-| S2C | `flymetothemcoo:gui_state` | `GuiStatePayload` | 由请求/状态变化触发 | `requestId`、`experienceLevel`、`resultCode`、`messageKey`、`definitions[]`、`instances[]`、`unlockedDefIds`、`submittedCraftDefIds`、`favoriteDefIds` | 只发玩家本人可见数据 |
+| C2S | `v4/client_hello` | `ClientHelloPayload` | 入服一次；未收到 Ack 时最多 1 Hz 重试 10 次 | `protocolVersion`、`knownAssetHashes`、`capabilities` | `protocolVersion` ≤ 16 字符；哈希 ≤ **2048** 个、每个 64 hex；capabilities 位集 |
+| S2C | `v4/server_hello_ack` | `ServerHelloAckPayload` | 每次 Hello 一次 | `serverProtocolVersion`、`accepted`、`reason`、`serverCacheKey`、`features` | 拒绝后不得再发任何载具 S2C |
+| S2C | `v4/manifest` | `ManifestPayload` | join/reload/手动同步；每玩家 ≤ 1 次/5 s | `manifestVersion`、`serverCacheKey`、`definitions[]`、`assets[]` | 原始 ≤ 512 KiB；assets 按 SHA-256 去重 |
+| S2C | `v4/asset_data` | `AssetDataPayload` | 仅差量；每玩家 ≤ 2 资产/tick、≤ 256 KiB/tick；全服 ≤ 1 MiB/tick | `sha256`、`kind`、`fileName`、`data` | `registerLarge` 上限 8 MiB；无 `definitionId`（共享资产只传一次） |
+| C2S | `v4/sync_request` | `SyncRequestPayload` | 手动按钮，≤ 1 次/5 s | `requestId` | 触发 Manifest 重发与缺失资产重新排队 |
+| S2C | `v4/proxy_config` | `ProxyConfigPayload` | tracking 建立/重绑时一次 | `entityId`、`definitionId`、模型/碰撞箱/座位/相机、类型、toggles、`trails[]`（≤16）、`sound`（engine/engine_start/volume/pitch）、`actuators`（门/灯光/起落架）、`render`（半透明/模糊盘）、`loopProfile`、`soundAssetSha256` | 仅追踪者与 owner；`canSend`；执行器与渲染段按包配置裁剪，音效资产只传 key→SHA-256 |
+| S2C | `v4/proxy_remove` | `ProxyRemovePayload` | 移除/收纳/删除时 | `entityId`、`reason` | reason ∈ `STORE`/`D13`/`TRACKING`/`DESPAWN` |
+| S2C | `v4/proxy_telemetry` | `ProxyTelemetryPayload` | ≤ 10 Hz（每 tracking viewer） | `entityId`、`serverTick`、权威 `x/y/z`、yaw/pitch/roll、enginePower/engineTarget、pressingXYZ、velocityXYZ、onGround、flags、`actuatorFlags` | 在 112 B 预算内保持 10 Hz；`actuatorFlags` 为 VarInt，仅门/灯光/起落架状态 |
+| C2S | `v4/control` | `ControlPayload` | ≤ 20 Hz；服务端上限 25 包/s | `seq`、`throttle`、`steer`、`pitch`、`brake` | 轴值 ∈ `[-1,1]`；`seq` 单调；4 tick 无输入自动 idle |
+| C2S | `v4/actuator_action` | `ActuatorActionPayload` | 事件驱动；每玩家 ≤ 4 次/s | `entityId`、`action`、`targetIndex`、`requestId` | action ∈ 开门/全关/灯光/起落架；服务端校验归属、射线距离、requestId 去重 |
+| S2C | `v4/hud` | `HudPayload` | ≤ 10 Hz（仅驾驶员） | `speed`、`fuel/maxFuel`、`health/maxHealth`、`powered`、`flags` | flags：低燃料/低耐久/加力/模拟飞行接管/灯光/起落架 |
+| C2S | `v4/gui_request` | `GuiRequestPayload` | GUI 事件；令牌桶 8 burst / 5 Hz 补充 | `requestId`、`action`、`defId`、`instanceId`、`toggle`、`value` | 无 `DESTROY`；`requestId` 30 s 去重 |
+| S2C | `v4/gui_state` | `GuiStatePayload` | 由请求/状态变化触发 | `requestId`、`experienceLevel`、`resultCode`、`messageKey`、`definitions[]`、`instances[]`、`unlockedDefIds`、`submittedCraftDefIds`、`favoriteDefIds` | 只发玩家本人可见数据；实例含 `actuatorFlags` |
 
 ### 6.3 握手与协商
 
 `ClientHelloPayload`：
 
 ```text
-protocolVersion : string (v3 = "3")
-knownAssetHashes : list<string(sha256), max 512>
+protocolVersion : string (v4 = "4")
+knownAssetHashes : list<string(sha256), max 2048>
 capabilities : bitset
   bit0 hasHiOre
   bit1 hasMcooFlightSim
@@ -899,14 +1042,15 @@ capabilities : bitset
 `ServerHelloAckPayload`：
 
 ```text
-serverProtocolVersion : string ("3")
+serverProtocolVersion : string ("4")
 accepted : boolean
 reason : enum { OK, PROTOCOL_MISMATCH, SERVER_DISABLED, SERVER_FULL }
 serverCacheKey : string (16 hex，当前世界/服务器的缓存命名空间)
-features : bitset { ASSET_SYNC, GUI_OPS, AFTERBURNER, FLIGHT_SIM_HOOK, GROUND_PHYSICS }
+features : bitset { ASSET_SYNC, GUI_OPS, AFTERBURNER, FLIGHT_SIM_HOOK, GROUND_PHYSICS, ACTUATORS }
 ```
 
-- 服务端只接受 `protocolVersion == "3"`；不匹配立即 `accepted=false, reason=PROTOCOL_MISMATCH`，并在该连接生命周期内禁用所有载具 S2C。
+- 服务端只接受 `protocolVersion == "4"`；不匹配立即 `accepted=false, reason=PROTOCOL_MISMATCH`，并在该连接生命周期内禁用所有载具 S2C。
+- v4 客户端额外注册 v2/v3 的**只丢弃**接收器，收到旧服务端 payload 时仅记录 `event=protocol.legacy_server payload=<name>`；v4 服务端不注册任何 v2/v3 标识。
 - 客户端收到 `accepted=false` 后停止发送 `GuiRequestPayload`/`ControlPayload`/`SyncRequestPayload`，仅保留原版游玩；GUI 显示 `messageKey=flymetothemcoo.protocol.mismatch`。
 - 未装 mod 客户端根本不发送 Hello；服务端不为它们创建会话状态，也不发任何载具 payload。
 
@@ -931,7 +1075,10 @@ DefinitionSummary {
   flightSimulator { supported },
   researchLevels,
   craftMaterials[], repairMaterials[], healthPerBatch,
-  maxHealth, minDurability, maxOwned
+  maxHealth, minDurability, maxOwned,
+  actuators { doors[], lights, landingGear },
+  render { translucentParts[], propellerBlurs[] },
+  sound { engine, engineStart, volume, pitch, loopProfile, assets { key → sha256 } }
 }
 ```
 
@@ -941,7 +1088,7 @@ DefinitionSummary {
 AssetIndexEntry { sha256, kind, fileName, sizeBytes }
 ```
 
-- `kind` ∈ `model`、`texture`、`lang`。
+- `kind` ∈ `model`、`texture`、`lang`、`sound`、`lights`。
 - 同一 `sha256` 无论被多少个定义引用，只出现一次；`AssetDataPayload` 也只发送一次。客户端按 SHA-256 落盘/缓存，从而把 T5 观测到的“同一纹理被两个定义各发一遍”降为一次传输。
 - 定义只保存资产哈希列表，不保存 `definitionId → fileName` 的重复副本；文件名仅作为缓存与日志展示。
 - `ManifestPayload` 原始大小 ≤ 512 KiB；超出则服务端拒绝 reload 并在日志给出 `manifest_too_large`，不得截断字段发送。
@@ -952,7 +1099,7 @@ AssetIndexEntry { sha256, kind, fileName, sizeBytes }
 
 ```text
 sha256 : string(64 hex)
-kind : enum { MODEL, TEXTURE, LANG }
+kind : enum { MODEL, TEXTURE, LANG, SOUND, LIGHTS }
 fileName : string(≤128, 安全文件名)
 data : byte[]
 ```
@@ -1015,6 +1162,7 @@ DIMENSION_NOT_ALLOWED
 | :--- | :--- | :--- |
 | `ControlPayload` | ≤ 20 Hz 名义；服务端滑动窗口 ≤ 25 包/s | 丢弃超额包；记录 `event=net.rate_control`（每玩家每 5 s 最多一条） |
 | `GuiRequestPayload` | 令牌桶容量 8、补充 5/s | 返回 `RATE_LIMITED`，不执行任何状态变更 |
+| `ActuatorActionPayload` | ≤ 4 次/s；`requestId` 去重 | 丢弃超额包；不改变门/灯光/起落架状态 |
 | `requestId` 去重 | 每玩家最近 256 个 requestId / 30 s 窗口 | 重复 → `REPLAY_REJECTED`，返回缓存结果或忽略 |
 | `SyncRequestPayload` | ≤ 1 次/5 s | 超限 `RATE_LIMITED` |
 | Manifest | 每玩家 ≤ 1 次/5 s（reload 广播除外，但仍逐玩家排队） | 合并为一次待发送 |
@@ -1067,6 +1215,7 @@ root {
 | `state` | string | 是 | `STORED` | `STORED`/`ACTIVE`/`ACTIVE_DISABLED`；`DESTROYED` 已移除 |
 | `lastUsedAt` | long | 否 | `0` | 最后使用时间（epoch ms）；用于 ACTIVE 冲突裁决与排序 |
 | `toggles` | compound | 否 | 全 false | `afterburner`/`flightSimulator`/`lowFuelAlert`/`lowHealthAlert`，byte boolean |
+| `actuatorFlags` | int | 否 | `0` | 执行器状态位：bit0–3 四扇门、bit4 灯光、bit5 起落架；加载时按定义裁剪未知位 |
 | `stats` | compound | 否 | 全 0 | 见 §7.2.1 |
 
 - `SUMMONING`/`STORING` 是**内存中的过渡态**，不作为持久化状态落盘：进入过渡前先写目标稳定态（`STORED` 或 `ACTIVE`），避免崩溃后卡在中间态。
@@ -1199,7 +1348,7 @@ root {
 | `WeaponRegistry` / `WeaponRendererRegistry` / `combat/*` / `ProjectileUtilMixin` | 武器不在 v1 范围，且依赖自定义实体/物品 | 无 |
 | `AircraftStats` / `CUSTOM_STAT` | registry 污染（铁律一） | `VehicleInstance.stats` 持久化字段 |
 | `screen/VehicleScreenHandler` / `MenuType` | 会注册菜单类型；GUI 全走 HiOre | HiOre 8 屏 GUI（`GUI_DESIGN_MAPPING.md`） |
-| `network/NetworkManager` / IA 自定义网络 | 与平台协议 v3 冲突 | 平台 `VehicleProtocol` + `VehicleNetworking` |
+| `network/NetworkManager` / IA 自定义网络 | 与平台协议 v4 冲突 | 平台 `VehicleProtocol` + `VehicleNetworking` |
 | IA 自定义 `ParticleType` / 粒子 / 尾迹渲染 | D14 仅原版粒子；注册 `ParticleType` 属铁律一禁止 | 平台 `VehicleTrailController` 使用原版 `ParticleTypes.FIREWORK`，发射点来自 `trails` |
 | IA 自定义 HUD/仪表盘（`client/OverlayRenderer`、`hud/*`） | D10 仅轻量三值 HUD，HiOre/Fabric 承载 | 平台 `VehicleHud`（速度/燃料/耐久） |
 
@@ -1278,11 +1427,11 @@ public interface FlightSimControlProvider {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.0`（2026-12-10） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
-| 网络协议 | `3` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2 |
-| 定义 schema | `3` | `vehicle.jsonc` 解析、迁移、废弃字段规则 |
+| 本规格版本 | `v1.2`（2026-12-11） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
+| 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |
-| SavedData | `3` | `schema_version=3`；实例 toggles/stats、玩家收藏/提交集合 |
+| SavedData | `3` | `schema_version=3`；实例 toggles/stats/actuatorFlags、玩家收藏/提交集合 |
 | IA 基线 | 26.2（`.research/ia-262-src/ImmersiveAircraft-26.2`） | 类映射表与真实字段一致 |
 | 许可 | 平台 GPL-3.0-only；包数据独立许可 | manifest `author`/`license` 强校验 |
 
@@ -1293,7 +1442,7 @@ public interface FlightSimControlProvider {
 - [ ] 解析 `manifest.json(c)` + `vehicle.jsonc`（JSONC、重复键、未知键、大小/深度上限）。
 - [ ] `<pack_id>:<vehicle_id>` 命名空间、保留命名空间、重复 ID 字典序判定。
 - [ ] zip 安全：16 MiB/32 MiB/8 MiB/64 条目/深度 6/压缩比 200:1/符号链接/路径穿越/可执行内容。
-- [ ] `.bbmodel` ≤ 4 MiB、面数 ≤ 2000、`meta`/`resolution`/`textures`/`elements`/`outliner` 校验；外置 PNG 魔数/IHDR ≤ 2048。
+- [ ] `.bbmodel` ≤ 4 MiB、面数 ≤ 3000、`meta`/`resolution`/`textures`/`elements`/`outliner` 校验；外置 PNG 魔数/IHDR ≤ 2048。
 - [ ] 单包隔离 + 单包原子快照 + 失败保留旧快照 + 首次失败跳过。
 - [ ] D13：下机 → `ProxyRemovePayload` → 实例/制造/解锁/收藏清理 → 清缓存，零返还。
 - [ ] Manifest 资产索引按 SHA-256 去重；`AssetDataPayload` 无定义绑定，只发唯一内容。

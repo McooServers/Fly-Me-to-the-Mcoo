@@ -53,6 +53,10 @@ public final class VehicleRuntimeRegistry {
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.DismountPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleDismount(context.player())));
+        ServerPlayNetworking.registerGlobalReceiver(
+                dev.flymetothemcoo.adapter262.VehicleNetworking.ActuatorActionPayload.TYPE,
+                (payload, context) -> context.server().execute(() ->
+                        ActuatorRequestHandler.handle(context.player(), payload)));
 
         EntityTrackingEvents.START_TRACKING.register((trackedEntity, player) -> {
             VehicleRuntime runtime = find(trackedEntity);

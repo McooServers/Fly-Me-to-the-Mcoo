@@ -4,30 +4,39 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.joml.Vector3f;
 import org.mariuszgromada.math.mxparser.Expression;
 
 /**
- * Phase 3B contracts: the full 17-variable IA animation registry (11 active + 6 reserved),
- * mXparser evaluation with reserved variables held at zero, and data-driven LOD selection.
+ * Phase 3B/Wave-2 contracts: the full 29-variable animation registry (11 active + 6 reserved +
+ * 12 actuator), mXparser safety, and data-driven LOD selection.
  */
 class AnimationVariablesLodTest {
     @Test
-    void registersExactlyTheSeventeenIaVariables() {
-        assertEquals(17, BBAnimationVariables.ACTIVE_VARIABLES.size()
-                + BBAnimationVariables.RESERVED_VARIABLES.size());
+    void registersExactlyTheTwentyNineAnimationVariables() {
+        assertEquals(29, BBAnimationVariables.ACTIVE_VARIABLES.size()
+                + BBAnimationVariables.RESERVED_VARIABLES.size()
+                + BBAnimationVariables.DYNAMIC_VARIABLES.size());
         assertEquals(11, BBAnimationVariables.ACTIVE_VARIABLES.size());
         assertEquals(6, BBAnimationVariables.RESERVED_VARIABLES.size());
+        assertEquals(12, BBAnimationVariables.DYNAMIC_VARIABLES.size());
 
         Set<String> all = new HashSet<>(BBAnimationVariables.ACTIVE_VARIABLES);
         all.addAll(BBAnimationVariables.RESERVED_VARIABLES);
-        assertEquals(17, all.size(), "variable names must be unique");
+        all.addAll(BBAnimationVariables.DYNAMIC_VARIABLES);
+        assertEquals(29, all.size(), "variable names must be unique");
         for (String name : all) {
             assertTrue(BBAnimationVariables.isRegistered(name), "missing variable " + name);
         }
+        assertEquals(List.of("door_l", "door_r", "sidedoor_l", "sidedoor_r", "landing_gear",
+                "gear_hatch", "gear_state", "lever_stick", "lever_stick_z", "stick",
+                "stick_animation", "throttle"), BBAnimationVariables.DYNAMIC_VARIABLES);
         assertEquals(List.of("turret_yaw", "turret_pitch", "turret_cooldown",
                 "balloon_pitch", "balloon_roll", "chest"),
                 BBAnimationVariables.RESERVED_VARIABLES);
@@ -50,6 +59,22 @@ class AnimationVariablesLodTest {
         for (String name : BBAnimationVariables.RESERVED_VARIABLES) {
             assertEquals(0f, BBAnimationVariables.get(name), 1.0E-6f, name);
         }
+    }
+
+    @Test
+    void dynamicActuatorVariablesAreClearedEveryFrame() {
+        for (String name : BBAnimationVariables.DYNAMIC_VARIABLES) {
+            BBAnimationVariables.set(name, 3.25f);
+            assertEquals(3.25f, BBAnimationVariables.get(name), 1.0E-6f, name);
+        }
+        BBAnimationVariables.resetAllDynamic();
+        for (String name : BBAnimationVariables.DYNAMIC_VARIABLES) {
+            assertEquals(0f, BBAnimationVariables.get(name), 1.0E-6f, name);
+        }
+        // Telemetry variables are deliberately untouched.
+        BBAnimationVariables.set("time", 42f);
+        BBAnimationVariables.resetAllDynamic();
+        assertEquals(42f, BBAnimationVariables.get("time"), 1.0E-6f);
     }
 
     @Test
@@ -83,6 +108,23 @@ class AnimationVariablesLodTest {
     }
 
     @Test
+    void unknownOrNonFiniteKeyframeExpressionsFallBackToZero() {
+        BBKeyframe unknown = new BBKeyframe(keyframe("variable.unknown_widget + 5"));
+        assertVectorFinite(unknown.evaluate());
+        assertEquals(0f, unknown.evaluate().x, 1.0E-6f);
+
+        BBKeyframe division = new BBKeyframe(keyframe("1 / 0"));
+        assertVectorFinite(division.evaluate());
+
+        BBKeyframe squareRoot = new BBKeyframe(keyframe("sqrt(-1)"));
+        assertVectorFinite(squareRoot.evaluate());
+
+        BBKeyframe valid = new BBKeyframe(keyframe("variable.time + 2"));
+        BBAnimationVariables.set("time", 3f);
+        assertEquals(5f, valid.evaluate().x, 1.0E-4f);
+    }
+
+    @Test
     void lodSwitchesAtTheSyncedThresholdAndFallsBackWithoutLod1() {
         LodSelection near = LodSelection.select(19.5f * 19.5f, 20.0f, true);
         assertTrue(near.renderLod0());
@@ -106,6 +148,19 @@ class AnimationVariablesLodTest {
 
         assertTrue(LodSelection.of(true, true).renderLod0());
         assertTrue(LodSelection.of(false, false).renderLod0());
+    }
+
+    private static JsonObject keyframe(String xExpression) {
+        return JsonParser.parseString("""
+                {"channel":"rotation","time":0,
+                 "data_points":[{"x":"%s","y":"0","z":"0"}]}
+                """.formatted(xExpression)).getAsJsonObject();
+    }
+
+    private static void assertVectorFinite(Vector3f vector) {
+        assertTrue(Float.isFinite(vector.x), "x must be finite");
+        assertTrue(Float.isFinite(vector.y), "y must be finite");
+        assertTrue(Float.isFinite(vector.z), "z must be finite");
     }
 
     private static void assertFinite(double value, String label) {

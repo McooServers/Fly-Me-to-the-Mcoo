@@ -1,9 +1,13 @@
 package dev.flymetothemcoo.adapter262.server;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ActuatorSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
+import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
+import dev.flymetothemcoo.adapter262.definition.LoadedPack.PackAssetData;
 import dev.flymetothemcoo.adapter262.proxy.EntityProxyAccess;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.VehicleDefinition;
@@ -11,14 +15,22 @@ import dev.flymetothemcoo.core.VehicleInput;
 import dev.flymetothemcoo.core.VehicleInstance;
 import dev.flymetothemcoo.core.VehicleState;
 import dev.flymetothemcoo.core.VehicleType;
+import dev.flymetothemcoo.core.actuator.ActuatorFlags;
+import dev.flymetothemcoo.core.actuator.DoorConfig;
 import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
+import dev.flymetothemcoo.core.ia.SoundAssetBinding;
 import dev.flymetothemcoo.core.ia.VehicleStat;
+import dev.flymetothemcoo.core.pack.PackAssetRef;
+import dev.flymetothemcoo.core.pack.PackSecurity;
 import dev.flymetothemcoo.core.physics.GroundScan;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolver;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolverRegistry;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -77,6 +89,9 @@ public final class VehicleRuntime {
         this.definition = definition;
         this.owner = instance.owner();
         instance.applyToggleCapabilities(definition);
+        if (instance.applyActuatorConfiguration(definition.actuators())) {
+            dirty = true;
+        }
         this.solver = VehiclePhysicsSolverRegistry.defaults().create(definition, instance);
     }
 
@@ -197,7 +212,163 @@ public final class VehicleRuntime {
                 definition.sound().engineSound(),
                 definition.sound().engineStartSound(),
                 definition.sound().volume(),
-                definition.sound().pitch());
+                definition.sound().pitch(),
+                ActuatorSync.from(definition.actuators(), lightsSha256()),
+                RenderSync.from(definition.render()),
+                definition.sound().loopProfile(),
+                soundAssetSha256());
+    }
+
+    private String lightsSha256() {
+        for (PackAssetData asset : DefinitionManager.allAssets()) {
+            if (asset.ref().definitionId().equals(definition.id())
+                    && PackAssetRef.KIND_LIGHTS.equals(asset.ref().kind())) {
+                return asset.ref().sha256();
+            }
+        }
+        return "";
+    }
+
+    private Map<String, String> soundAssetSha256() {
+        Map<String, String> byLeaf = new HashMap<>();
+        for (PackAssetData asset : DefinitionManager.allAssets()) {
+            if (asset.ref().definitionId().equals(definition.id())
+                    && PackAssetRef.KIND_SOUND.equals(asset.ref().kind())) {
+                byLeaf.put(asset.ref().fileName(), asset.ref().sha256());
+            }
+        }
+        Map<String, String> result = new LinkedHashMap<>();
+        for (SoundAssetBinding binding : definition.sound().assets()) {
+            String sha = byLeaf.get(PackSecurity.sanitizeFileName(binding.file()));
+            if (sha != null) {
+                result.put(binding.key(), sha);
+            }
+        }
+        for (DoorConfig door : definition.actuators().doors()) {
+            putDirectDoorSound(result, byLeaf, door.openSound());
+            putDirectDoorSound(result, byLeaf, door.closeSound());
+        }
+        return result;
+    }
+
+    private static void putDirectDoorSound(Map<String, String> result,
+                                           Map<String, String> byLeaf, String key) {
+        if (key == null || key.isBlank() || !key.startsWith("sounds/") || !key.endsWith(".ogg")) {
+            return;
+        }
+        String sha = byLeaf.get(PackSecurity.sanitizeFileName(key));
+        if (sha != null) {
+            result.put(key, sha);
+        }
+    }
+
+    int actuatorFlags() {
+        return instance.actuatorFlags();
+    }
+
+    boolean isRidingPilot(ServerPlayer player) {
+        return player != null && player.getVehicle() == proxy;
+    }
+
+    DoorConfig door(int index) {
+        return definition.actuators().door(index);
+    }
+
+    boolean isDoorOpen(int index) {
+        return instance.isDoorOpen(index);
+    }
+
+    boolean setDoorOpen(int index, boolean open) {
+        if (index < 0 || index >= definition.actuators().doorCount()) {
+            return false;
+        }
+        if (instance.isDoorOpen(index) == open) {
+            return false;
+        }
+        instance.setDoorOpen(index, open);
+        dirty = true;
+        return true;
+    }
+
+    boolean toggleDoor(int index) {
+        return setDoorOpen(index, !instance.isDoorOpen(index));
+    }
+
+    int closeAllDoors() {
+        int before = instance.actuatorFlags();
+        instance.closeAllDoors();
+        if (instance.actuatorFlags() != before) {
+            dirty = true;
+            return before & ActuatorFlags.DOOR_MASK;
+        }
+        return 0;
+    }
+
+    boolean lightsOn() {
+        return instance.lightsOn();
+    }
+
+    boolean setLightsOn(boolean on) {
+        if (!definition.actuators().lights().enabled() || instance.lightsOn() == on) {
+            return false;
+        }
+        instance.setLightsOn(on);
+        dirty = true;
+        return true;
+    }
+
+    boolean toggleLights() {
+        return setLightsOn(!instance.lightsOn());
+    }
+
+    boolean gearDeployed() {
+        return instance.gearDeployed();
+    }
+
+    boolean setGearDeployed(boolean deployed) {
+        if (!definition.actuators().landingGear().enabled()
+                || instance.gearDeployed() == deployed) {
+            return false;
+        }
+        instance.setGearDeployed(deployed);
+        dirty = true;
+        return true;
+    }
+
+    boolean toggleGear() {
+        return setGearDeployed(!instance.gearDeployed());
+    }
+
+    /** Closes every door whose pack config requested it when the owner mounts. */
+    int autoCloseDoorsOnMount() {
+        int changed = 0;
+        for (int i = 0; i < definition.actuators().doorCount(); i++) {
+            DoorConfig door = definition.actuators().door(i);
+            if (door.autoCloseOnMount() && instance.isDoorOpen(i)) {
+                instance.setDoorOpen(i, false);
+                changed++;
+            }
+        }
+        if (changed > 0) {
+            dirty = true;
+        }
+        return changed;
+    }
+
+    /** Closes every door whose pack config requested it on the engine-off -> running edge. */
+    int autoCloseDoorsOnEngineStart() {
+        int changed = 0;
+        for (int i = 0; i < definition.actuators().doorCount(); i++) {
+            DoorConfig door = definition.actuators().door(i);
+            if (door.autoCloseOnEngineStart() && instance.isDoorOpen(i)) {
+                instance.setDoorOpen(i, false);
+                changed++;
+            }
+        }
+        if (changed > 0) {
+            dirty = true;
+        }
+        return changed;
     }
 
     ProxyTelemetryPayload buildTelemetryPayload() {
@@ -226,7 +397,8 @@ public final class VehicleRuntime {
                 solver.afterburnerActive(),
                 lowFuelAlert(),
                 lowHealthAlert(),
-                flightSimulatorActive());
+                flightSimulatorActive(),
+                instance.actuatorFlags());
     }
 
     boolean isRemoved() {
@@ -272,7 +444,11 @@ public final class VehicleRuntime {
         double previousZ = solver.z();
         double previousVy = solver.vy();
         boolean wasOnGround = solver.onGround();
+        boolean engineWasOff = solver.enginePower() < 0.05f;
         solver.step(physicsInput);
+        if (engineWasOff && solver.enginePower() >= 0.05f) {
+            autoCloseDoorsOnEngineStart();
+        }
         resolveBlockCollision(level, previousX, previousY, previousZ, previousVy, wasOnGround);
         if (collisionDamageCooldownTicks > 0) {
             collisionDamageCooldownTicks--;

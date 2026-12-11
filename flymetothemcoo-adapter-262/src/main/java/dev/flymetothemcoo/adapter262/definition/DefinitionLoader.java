@@ -9,18 +9,28 @@ import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.MaterialRequirement;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleType;
+import dev.flymetothemcoo.core.actuator.ActuatorConfig;
+import dev.flymetothemcoo.core.actuator.DoorConfig;
+import dev.flymetothemcoo.core.actuator.DoorHitbox;
+import dev.flymetothemcoo.core.actuator.LandingGearConfig;
+import dev.flymetothemcoo.core.actuator.LightsConfig;
 import dev.flymetothemcoo.core.ia.AfterburnerConfig;
 import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
 import dev.flymetothemcoo.core.ia.FlightSimulatorConfig;
 import dev.flymetothemcoo.core.ia.FuelEntry;
+import dev.flymetothemcoo.core.ia.LoopSoundProfile;
 import dev.flymetothemcoo.core.ia.ModelConfig;
+import dev.flymetothemcoo.core.ia.RpmBand;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
+import dev.flymetothemcoo.core.ia.SoundAssetBinding;
 import dev.flymetothemcoo.core.ia.SoundConfig;
 import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.ia.VehicleStat;
 import dev.flymetothemcoo.core.pack.JsoncStripper;
 import dev.flymetothemcoo.core.pack.PackSecurity;
+import dev.flymetothemcoo.core.render.PropellerBlurConfig;
+import dev.flymetothemcoo.core.render.RenderConfig;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -29,6 +39,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -42,16 +53,25 @@ public final class DefinitionLoader {
             "schema_version", "id", "type", "flight_profile", "display", "model", "animation",
             "proxy", "hitbox", "bounding_boxes", "boundingBoxes", "passengerPositions", "seats",
             "camera", "properties", "physics", "altitude", "afterburner", "flight_simulator",
-            "trails", "sound", "inventorySlots", "weaponMounts", "upgrades", "research", "craft",
-            "repair", "fuel_system", "limits", "allowed_dimensions", "collision", "author",
-            "license", "destroy_confirm_seconds", "time_seconds", "queue_size");
+            "trails", "sound", "actuators", "render", "inventorySlots", "weaponMounts", "upgrades",
+            "research", "craft", "repair", "fuel_system", "limits", "allowed_dimensions",
+            "collision", "author", "license", "destroy_confirm_seconds", "time_seconds",
+            "queue_size");
     private static final Set<String> KNOWN_ANIMATION_VARIABLES = Set.of(
             "time", "engine_rotation", "pressing_interpolated_x", "pressing_interpolated_y",
             "pressing_interpolated_z", "yaw", "pitch", "roll", "velocity_x", "velocity_y",
             "velocity_z", "turret_yaw", "turret_pitch", "turret_cooldown", "balloon_pitch",
-            "balloon_roll", "chest");
+            "balloon_roll", "chest", "door_l", "door_r", "sidedoor_l", "sidedoor_r",
+            "landing_gear", "gear_hatch", "gear_state", "lever_stick", "lever_stick_z",
+            "stick", "stick_animation", "throttle");
     private static final Set<String> KNOWN_DISPLAY_KEYS = Set.of(
             "name", "name_key", "description", "description_key", "performance_summary");
+    /**
+     * Fields that are legal inside the modern {@code physics} block. A {@code physics} object that
+     * only carries these keys is the v4 shape, not the legacy v1/v2 physics-properties block, so
+     * it must not emit a migration warning.
+     */
+    private static final Set<String> MODERN_PHYSICS_KEYS = Set.of("engine_reaction_speed");
 
     private DefinitionLoader() {
     }
@@ -99,14 +119,14 @@ public final class DefinitionLoader {
                                                      ParseOptions options, Logger logger) {
         UnknownKeys unknownKeys = new UnknownKeys();
         int schema = optInt(root, "schema_version", 1);
-        boolean v3 = schema >= FlyMeToTheMcoo.SCHEMA_VERSION;
+        boolean v3 = schema >= FlyMeToTheMcoo.MODERN_SCHEMA_VERSION;
         if (schema > FlyMeToTheMcoo.SCHEMA_VERSION) {
             throw new IllegalArgumentException("SCHEMA_UNSUPPORTED: " + schema
                     + " supported=" + FlyMeToTheMcoo.SCHEMA_VERSION);
         }
-        if (schema < FlyMeToTheMcoo.SCHEMA_VERSION) {
+        if (schema < FlyMeToTheMcoo.MODERN_SCHEMA_VERSION) {
             logger.warn("event=pack.migrate source={} from={} to={}", sourceLabel, schema,
-                    FlyMeToTheMcoo.SCHEMA_VERSION);
+                    FlyMeToTheMcoo.MODERN_SCHEMA_VERSION);
         }
         if (root.has("time_seconds") || root.has("queue_size")) {
             if (v3) {
@@ -221,6 +241,9 @@ public final class DefinitionLoader {
         FuelReadResult fuel = readFuel(root, v3, options.strictPack(), sourceLabel, logger);
         List<TrailEmitterConfig> trails = readTrails(root, type);
         SoundConfig sound = readSound(root, flightProfile, type, unknownKeys);
+        ActuatorConfig actuators = readActuators(root, unknownKeys);
+        RenderConfig render = readRender(root, unknownKeys);
+        float engineReactionSpeed = readEngineReactionSpeed(root);
 
         int maxOwned = 1;
         float maxHealth = 100f;
@@ -305,7 +328,7 @@ public final class DefinitionLoader {
                 packId, description, performanceSummary, flightProfile, afterburner, flightSimulator,
                 modelResult.modelConfig(), fuel.entries(), options.lang(), repair.healthPerBatch(),
                 fuel.blocksPerFuel(), allowedDimensions, collisionSafeSpeed, collisionDamageScale,
-                trails, sound);
+                trails, sound, actuators, render, engineReactionSpeed);
     }
 
     /**
@@ -467,14 +490,17 @@ public final class DefinitionLoader {
     private static VehicleProperties readProperties(JsonObject root, int schema, String sourceLabel,
                                                     UnknownKeys unknownKeys, Logger logger) {
         JsonObject props = null;
+        boolean physicsHasLegacyFields = hasLegacyPhysicsFields(root);
         if (root.has("properties") && root.get("properties").isJsonObject()) {
             props = root.getAsJsonObject("properties");
-            if (root.has("physics")) {
+            if (physicsHasLegacyFields) {
                 logDeprecated(sourceLabel, "physics", logger);
             }
         } else if (root.has("physics") && root.get("physics").isJsonObject()) {
             props = root.getAsJsonObject("physics");
-            logDeprecated(sourceLabel, "physics", logger);
+            if (physicsHasLegacyFields) {
+                logDeprecated(sourceLabel, "physics", logger);
+            }
         }
         if (props == null) {
             return new VehicleProperties(Map.of());
@@ -482,6 +508,9 @@ public final class DefinitionLoader {
         Map<String, Float> overrides = new LinkedHashMap<>();
         for (Map.Entry<String, JsonElement> entry : props.entrySet()) {
             JsonElement value = entry.getValue();
+            if ("engine_reaction_speed".equals(entry.getKey())) {
+                continue;
+            }
             if (!value.isJsonPrimitive() || !((JsonPrimitive) value).isNumber()) {
                 unknownKeys.add("properties." + entry.getKey());
                 continue;
@@ -498,10 +527,27 @@ public final class DefinitionLoader {
                 unknownKeys.add("properties." + entry.getKey());
             }
         }
-        if (schema < 3 && root.has("properties") && root.has("physics")) {
+        if (schema < 3 && root.has("properties") && physicsHasLegacyFields) {
             logger.warn("event=vehicle.deprecated_field source={} field=physics (properties wins)", sourceLabel);
         }
         return new VehicleProperties(Map.of()).withOverrides(overrides);
+    }
+
+    /**
+     * True only when {@code physics} still carries legacy physics-property keys (for example
+     * {@code engineSpeed}/{@code rollFactor}) that were migrated to {@code properties}. A modern
+     * {@code physics} block that only declares {@code engine_reaction_speed} is not deprecated.
+     */
+    private static boolean hasLegacyPhysicsFields(JsonObject root) {
+        if (!root.has("physics") || !root.get("physics").isJsonObject()) {
+            return false;
+        }
+        for (String key : root.getAsJsonObject("physics").keySet()) {
+            if (!MODERN_PHYSICS_KEYS.contains(key)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static double readAltitude(JsonObject root, String sourceLabel, Logger logger) {
@@ -1027,7 +1073,8 @@ public final class DefinitionLoader {
         }
         JsonObject object = element.getAsJsonObject();
         for (String key : object.keySet()) {
-            if (!Set.of("engine", "engine_start", "volume", "pitch").contains(key)) {
+            if (!Set.of("engine", "engine_start", "volume", "pitch",
+                    "loop_profile", "assets").contains(key)) {
                 unknownKeys.add("sound." + key);
             }
         }
@@ -1035,7 +1082,331 @@ public final class DefinitionLoader {
         String engineStart = readSoundPreset(object, "engine_start", defaults.engineStartSound());
         float volume = readSoundNumber(object, "volume", defaults.volume(), 0f, 2f);
         float pitch = readSoundNumber(object, "pitch", defaults.pitch(), 0.25f, 2f);
-        return new SoundConfig(engine, engineStart, volume, pitch);
+        LoopSoundProfile loopProfile = readLoopProfile(object);
+        List<SoundAssetBinding> assets = readSoundAssets(object);
+        return new SoundConfig(engine, engineStart, volume, pitch, loopProfile, assets);
+    }
+
+    private static LoopSoundProfile readLoopProfile(JsonObject sound) {
+        JsonElement element = sound.get("loop_profile");
+        if (element == null || element.isJsonNull()) {
+            return LoopSoundProfile.NONE;
+        }
+        JsonObject object = requireObject(element, "sound.loop_profile");
+        try {
+            JsonElement bandsElement = object.get("bands");
+            List<RpmBand> bands = new ArrayList<>();
+            if (bandsElement != null && !bandsElement.isJsonNull()) {
+                JsonArray array = requireArray(bandsElement, "sound.loop_profile.bands");
+                if (array.size() > LoopSoundProfile.MAX_BANDS) {
+                    throw new IllegalArgumentException("too many bands: " + array.size());
+                }
+                for (int i = 0; i < array.size(); i++) {
+                    bands.add(readRpmBand(requireObject(array.get(i),
+                            "sound.loop_profile.bands[" + i + "]")));
+                }
+            }
+            return new LoopSoundProfile(
+                    optString(object, "start_key", ""),
+                    optString(object, "stop_key", ""),
+                    optString(object, "sputter_key", ""),
+                    optString(object, "crank_key", ""),
+                    optString(object, "crank_inside_key", ""),
+                    bands,
+                    optFloat(object, "distant_start", LoopSoundProfile.DEFAULT_DISTANT_START),
+                    optFloat(object, "far_distant_start",
+                            LoopSoundProfile.DEFAULT_FAR_DISTANT_START),
+                    optFloat(object, "max_distance", LoopSoundProfile.DEFAULT_MAX_DISTANCE));
+        } catch (IllegalArgumentException exception) {
+            throw soundInvalid(exception);
+        }
+    }
+
+    private static RpmBand readRpmBand(JsonObject object) {
+        return new RpmBand(
+                firstString(object, "exterior", "exterior_key"),
+                firstString(object, "interior", "interior_key"),
+                firstString(object, "distant", "distant_key"),
+                firstString(object, "far_distant", "far_distant_key"),
+                optFloat(object, "center", RpmBand.DEFAULT_CENTER),
+                optFloat(object, "width", RpmBand.DEFAULT_WIDTH),
+                optFloat(object, "pitch_min", RpmBand.DEFAULT_PITCH_MIN),
+                optFloat(object, "pitch_max", RpmBand.DEFAULT_PITCH_MAX),
+                optFloat(object, "volume", RpmBand.DEFAULT_VOLUME));
+    }
+
+    private static List<SoundAssetBinding> readSoundAssets(JsonObject sound) {
+        JsonElement element = sound.get("assets");
+        if (element == null || element.isJsonNull()) {
+            return List.of();
+        }
+        JsonArray array = requireArray(element, "sound.assets");
+        if (array.size() > PackSecurity.MAX_SOUND_ASSETS) {
+            throw new IllegalArgumentException("SOUND_INVALID: too many sound assets: "
+                    + array.size() + " > " + PackSecurity.MAX_SOUND_ASSETS);
+        }
+        List<SoundAssetBinding> assets = new ArrayList<>(array.size());
+        Set<String> keys = new LinkedHashSet<>();
+        for (int i = 0; i < array.size(); i++) {
+            JsonObject object = requireObject(array.get(i), "sound.assets[" + i + "]");
+            try {
+                SoundAssetBinding binding = new SoundAssetBinding(
+                        requireString(object, "key"), requireString(object, "file"));
+                if (!keys.add(binding.key())) {
+                    throw new IllegalArgumentException("SOUND_INVALID: duplicate asset key: "
+                            + binding.key());
+                }
+                assets.add(binding);
+            } catch (IllegalArgumentException exception) {
+                throw soundInvalid(exception);
+            }
+        }
+        return List.copyOf(assets);
+    }
+
+    private static ActuatorConfig readActuators(JsonObject root, UnknownKeys unknownKeys) {
+        JsonElement element = root.get("actuators");
+        if (element == null || element.isJsonNull()) {
+            return ActuatorConfig.NONE;
+        }
+        JsonObject object = requireObject(element, "actuators");
+        for (String key : object.keySet()) {
+            if (!Set.of("doors", "lights", "landing_gear", "landingGear").contains(key)) {
+                unknownKeys.add("actuators." + key);
+            }
+        }
+        try {
+            List<DoorConfig> doors = readDoors(object.get("doors"));
+            LightsConfig lights = readLights(object.get("lights"));
+            LandingGearConfig gear = readLandingGear(firstPresent(object,
+                    "landing_gear", "landingGear"));
+            for (DoorConfig door : doors) {
+                if (!KNOWN_ANIMATION_VARIABLES.contains(door.variable())) {
+                    throw new IllegalArgumentException("UNKNOWN_ANIMATION_VARIABLE: "
+                            + door.variable());
+                }
+            }
+            if (!KNOWN_ANIMATION_VARIABLES.contains(gear.gearVariable())
+                    || !KNOWN_ANIMATION_VARIABLES.contains(gear.hatchVariable())) {
+                throw new IllegalArgumentException("UNKNOWN_ANIMATION_VARIABLE: landing gear");
+            }
+            return new ActuatorConfig(doors, lights, gear);
+        } catch (IllegalArgumentException exception) {
+            throw actuatorInvalid(exception);
+        }
+    }
+
+    private static List<DoorConfig> readDoors(JsonElement element) {
+        if (element == null || element.isJsonNull()) {
+            return List.of();
+        }
+        JsonArray array = requireArray(element, "actuators.doors");
+        if (array.size() > PackSecurity.MAX_DOORS) {
+            throw new IllegalArgumentException("too many doors: " + array.size() + " > "
+                    + PackSecurity.MAX_DOORS);
+        }
+        List<DoorConfig> doors = new ArrayList<>(array.size());
+        Set<String> ids = new LinkedHashSet<>();
+        for (int i = 0; i < array.size(); i++) {
+            JsonObject object = requireObject(array.get(i), "actuators.doors[" + i + "]");
+            DoorConfig door = new DoorConfig(
+                    requireString(object, "id"),
+                    optString(object, "variable", ""),
+                    optInt(object, "move_ticks", 0),
+                    optFloat(object, "reach", DoorConfig.DEFAULT_REACH),
+                    readDoorHitbox(firstPresent(object, "closed_hitbox", "closedHitbox")),
+                    readDoorHitbox(firstPresent(object, "open_hitbox", "openHitbox")),
+                    optBool(object, "auto_close_on_mount", false),
+                    optBool(object, "auto_close_on_engine_start", true),
+                    optString(object, "open_sound", ""),
+                    optString(object, "close_sound", ""));
+            if (!ids.add(door.id())) {
+                throw new IllegalArgumentException("duplicate door id: " + door.id());
+            }
+            doors.add(door);
+        }
+        return List.copyOf(doors);
+    }
+
+    private static DoorHitbox readDoorHitbox(JsonElement element) {
+        if (element == null || element.isJsonNull()) {
+            return DoorHitbox.DEFAULT;
+        }
+        JsonObject object = requireObject(element, "door hitbox");
+        float[] center = readTriplet(object.get("center"), 0f, 0f, 0f);
+        float[] half = readTriplet(object.get("half"), 0.5f, 0.5f, 0.5f);
+        center[0] = optFloat(object, "center_x", center[0]);
+        center[1] = optFloat(object, "center_y", center[1]);
+        center[2] = optFloat(object, "center_z", center[2]);
+        half[0] = optFloat(object, "half_x", half[0]);
+        half[1] = optFloat(object, "half_y", half[1]);
+        half[2] = optFloat(object, "half_z", half[2]);
+        return DoorHitbox.of(center, half);
+    }
+
+    private static LightsConfig readLights(JsonElement element) {
+        if (element == null || element.isJsonNull()) {
+            return LightsConfig.disabled();
+        }
+        JsonObject object = requireObject(element, "actuators.lights");
+        return new LightsConfig(
+                optBool(object, "enabled", false),
+                optBool(object, "default_on", false),
+                optString(object, "definition_file", ""),
+                optFloat(object, "lod_distance", LightsConfig.DEFAULT_LOD_DISTANCE));
+    }
+
+    private static LandingGearConfig readLandingGear(JsonElement element) {
+        if (element == null || element.isJsonNull()) {
+            return LandingGearConfig.disabled();
+        }
+        JsonObject object = requireObject(element, "actuators.landing_gear");
+        return new LandingGearConfig(
+                optBool(object, "enabled", false),
+                optBool(object, "deployed_by_default", true),
+                optString(object, "gear_variable", ""),
+                optString(object, "hatch_variable", ""),
+                optInt(object, "move_ticks", 0));
+    }
+
+    private static RenderConfig readRender(JsonObject root, UnknownKeys unknownKeys) {
+        JsonElement element = root.get("render");
+        if (element == null || element.isJsonNull()) {
+            return RenderConfig.DEFAULT;
+        }
+        JsonObject object = requireObject(element, "render");
+        for (String key : object.keySet()) {
+            if (!Set.of("translucent_parts", "translucentParts", "propeller_blurs",
+                    "propellerBlurs").contains(key)) {
+                unknownKeys.add("render." + key);
+            }
+        }
+        try {
+            List<String> translucent = readStringArray(firstPresent(object,
+                    "translucent_parts", "translucentParts"), PackSecurity.MAX_TRANSLUCENT_PARTS,
+                    "render.translucent_parts");
+            List<PropellerBlurConfig> blurs = new ArrayList<>();
+            JsonElement blursElement = firstPresent(object, "propeller_blurs", "propellerBlurs");
+            if (blursElement != null && !blursElement.isJsonNull()) {
+                JsonArray array = requireArray(blursElement, "render.propeller_blurs");
+                if (array.size() > PackSecurity.MAX_PROPELLER_BLURS) {
+                    throw new IllegalArgumentException("too many propeller blurs: " + array.size());
+                }
+                for (int i = 0; i < array.size(); i++) {
+                    JsonObject blur = requireObject(array.get(i), "render.propeller_blurs[" + i + "]");
+                    blurs.add(new PropellerBlurConfig(
+                            requireString(blur, "blade_bone"),
+                            requireString(blur, "blur_bone"),
+                            optFloat(blur, "blur_start", PropellerBlurConfig.DEFAULT_BLUR_START),
+                            optFloat(blur, "blur_full", PropellerBlurConfig.DEFAULT_BLUR_FULL)));
+                }
+            }
+            return new RenderConfig(translucent, blurs);
+        } catch (IllegalArgumentException exception) {
+            throw renderInvalid(exception);
+        }
+    }
+
+    private static List<String> readStringArray(JsonElement element, int limit, String field) {
+        if (element == null || element.isJsonNull()) {
+            return List.of();
+        }
+        JsonArray array = requireArray(element, field);
+        if (array.size() > limit) {
+            throw new IllegalArgumentException(field + " exceeds " + limit);
+        }
+        List<String> result = new ArrayList<>(array.size());
+        for (int i = 0; i < array.size(); i++) {
+            JsonElement entry = array.get(i);
+            if (!entry.isJsonPrimitive() || !entry.getAsJsonPrimitive().isString()) {
+                throw new IllegalArgumentException(field + " entries must be strings");
+            }
+            result.add(entry.getAsString());
+        }
+        return result;
+    }
+
+    private static float[] readTriplet(JsonElement element, float fallbackX, float fallbackY,
+                                       float fallbackZ) {
+        if (element == null || element.isJsonNull()) {
+            return new float[] {fallbackX, fallbackY, fallbackZ};
+        }
+        JsonArray array = requireArray(element, "triplet");
+        if (array.size() != 3) {
+            throw new IllegalArgumentException("triplet must have 3 values");
+        }
+        float[] result = new float[3];
+        for (int i = 0; i < 3; i++) {
+            JsonElement entry = array.get(i);
+            if (!entry.isJsonPrimitive() || !((JsonPrimitive) entry).isNumber()) {
+                throw new IllegalArgumentException("triplet must contain numbers");
+            }
+            result[i] = entry.getAsFloat();
+        }
+        return result;
+    }
+
+    private static String firstString(JsonObject object, String key, String alias) {
+        String value = optString(object, key, "");
+        return value.isEmpty() ? optString(object, alias, "") : value;
+    }
+
+    private static JsonElement firstPresent(JsonObject object, String... keys) {
+        for (String key : keys) {
+            JsonElement element = object.get(key);
+            if (element != null && !element.isJsonNull()) {
+                return element;
+            }
+        }
+        return null;
+    }
+
+    private static IllegalArgumentException soundInvalid(IllegalArgumentException cause) {
+        if (cause.getMessage() != null && cause.getMessage().startsWith("SOUND_INVALID:")) {
+            return cause;
+        }
+        return new IllegalArgumentException("SOUND_INVALID: " + cause.getMessage(), cause);
+    }
+
+    private static IllegalArgumentException actuatorInvalid(IllegalArgumentException cause) {
+        String message = cause.getMessage() == null ? "" : cause.getMessage();
+        if (message.startsWith("ACTUATORS_INVALID:")) {
+            return cause;
+        }
+        return new IllegalArgumentException("ACTUATORS_INVALID: " + message, cause);
+    }
+
+    private static IllegalArgumentException renderInvalid(IllegalArgumentException cause) {
+        String message = cause.getMessage() == null ? "" : cause.getMessage();
+        if (message.startsWith("RENDER_INVALID:")) {
+            return cause;
+        }
+        return new IllegalArgumentException("RENDER_INVALID: " + message, cause);
+    }
+
+    /**
+     * Reads the optional pack-controlled engine spool response. {@code <= 0} keeps the historical
+     * {@code acceleration}-derived formula in {@code AirPhysicsSolver}.
+     */
+    private static float readEngineReactionSpeed(JsonObject root) {
+        JsonElement element = null;
+        if (root.has("physics") && root.get("physics").isJsonObject()) {
+            element = root.getAsJsonObject("physics").get("engine_reaction_speed");
+        }
+        if ((element == null || element.isJsonNull())
+                && root.has("properties") && root.get("properties").isJsonObject()) {
+            element = root.getAsJsonObject("properties").get("engine_reaction_speed");
+        }
+        if (element == null || element.isJsonNull()) {
+            return 0f;
+        }
+        Number number = number(element, "engine_reaction_speed");
+        float value = number.floatValue();
+        if (!Float.isFinite(value) || value < 0f || value > 1000f) {
+            throw new IllegalArgumentException(
+                    "PHYSICS_INVALID: engine_reaction_speed must be within [0, 1000]");
+        }
+        return value;
     }
 
     private static String readSoundPreset(JsonObject object, String key, String fallback) {
@@ -1206,6 +1577,13 @@ public final class DefinitionLoader {
             throw new IllegalArgumentException("JSON_TYPE_INVALID: " + what + " must be an object");
         }
         return element.getAsJsonObject();
+    }
+
+    private static JsonArray requireArray(JsonElement element, String what) {
+        if (element == null || !element.isJsonArray()) {
+            throw new IllegalArgumentException("JSON_TYPE_INVALID: " + what + " must be an array");
+        }
+        return element.getAsJsonArray();
     }
 
     private static JsonObject requireObject(JsonObject obj, String key, String what) {

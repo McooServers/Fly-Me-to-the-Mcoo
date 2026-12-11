@@ -47,6 +47,20 @@ class AssetTransferSchedulerTest {
     }
 
     @Test
+    void sharedOggAcrossDefinitionsIsIndexedOnce() {
+        byte[] ogg = new byte[] {'O', 'g', 'g', 'S', 42, 1, 2, 3};
+        PackSecurity.validateOggHeader(ogg);
+        String sharedSha = PackSecurity.sha256Hex(ogg);
+        List<PackAssetRef> refs = List.of(
+                new PackAssetRef("p:alpha", PackAssetRef.KIND_SOUND, "loop.ogg", sharedSha, ogg.length),
+                new PackAssetRef("p:beta", PackAssetRef.KIND_SOUND, "loop_alias.ogg", sharedSha,
+                        ogg.length));
+        List<AssetIndexEntry> index = GlobalAssetIndex.build(refs);
+        assertEquals(1, index.size(), "shared Ogg bytes must be listed once");
+        assertEquals(PackAssetRef.KIND_SOUND, index.get(0).kind());
+    }
+
+    @Test
     void perPlayerBudgetAllowsTwoAssetsAndSingleOversizedHead() {
         AssetTransferScheduler scheduler = new AssetTransferScheduler();
         List<AssetIndexEntry> small = List.of(

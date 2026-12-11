@@ -188,6 +188,7 @@ public final class VehicleStore extends SavedData {
         tag.putFloat("pitch", instance.pitch());
         tag.putString("state", instance.state().name());
         tag.putLong("lastUsedAt", instance.lastUsedAt());
+        tag.putInt("actuatorFlags", instance.actuatorFlags());
 
         CompoundTag toggles = new CompoundTag();
         toggles.putBoolean("afterburner", instance.toggles().afterburner());
@@ -228,7 +229,9 @@ public final class VehicleStore extends SavedData {
                         statsTag.getIntOr("summonCount", 0),
                         statsTag.getIntOr("repairCount", 0));
             }
-            return new VehicleInstance(
+            int actuatorFlags = tag.getIntOr("actuatorFlags", Integer.MIN_VALUE);
+            boolean hasActuatorFlags = actuatorFlags != Integer.MIN_VALUE;
+            VehicleInstance instance = new VehicleInstance(
                     UUID.fromString(tag.getStringOr("id", "")),
                     tag.getStringOr("def", ""),
                     UUID.fromString(tag.getStringOr("owner", "")),
@@ -243,7 +246,16 @@ public final class VehicleStore extends SavedData {
                     parseState(tag.getStringOr("state", "STORED")),
                     toggles,
                     stats,
-                    Math.max(0L, tag.getLongOr("lastUsedAt", 0L)));
+                    Math.max(0L, tag.getLongOr("lastUsedAt", 0L)),
+                    hasActuatorFlags ? actuatorFlags : 0);
+            if (!hasActuatorFlags) {
+                return new VehicleInstance(instance.instanceId(), instance.definitionId(),
+                        instance.owner(), instance.health(), instance.fuel(), instance.dimension(),
+                        instance.x(), instance.y(), instance.z(), instance.yaw(), instance.pitch(),
+                        instance.state(), instance.toggles(), instance.stats(),
+                        instance.lastUsedAt());
+            }
+            return instance;
         } catch (IllegalArgumentException exception) {
             return null;
         }

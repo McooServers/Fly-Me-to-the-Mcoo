@@ -33,7 +33,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Authoritative v3 handshake and content-addressed asset sync coordinator.
+ * Authoritative v4 handshake and content-addressed asset sync coordinator.
  *
  * <p>All S2C traffic is gated by {@link ServerPlayNetworking#canSend}; vanilla clients never send a
  * {@link ClientHelloPayload} and never receive a vehicle payload. Transfers are scheduled by
@@ -44,7 +44,8 @@ public final class PackSyncManager {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/packsync");
     private static final int SERVER_FEATURES = VehicleProtocol.FEATURE_ASSET_SYNC
             | VehicleProtocol.FEATURE_GUI_OPS
-            | VehicleProtocol.FEATURE_AFTERBURNER;
+            | VehicleProtocol.FEATURE_AFTERBURNER
+            | VehicleProtocol.FEATURE_ACTUATORS;
 
     private static final Map<UUID, Session> SESSIONS = new ConcurrentHashMap<>();
     private static final AssetTransferScheduler SCHEDULER = new AssetTransferScheduler();
@@ -86,7 +87,7 @@ public final class PackSyncManager {
             SCHEDULER.removePlayer(id.toString());
         });
         ServerTickEvents.END_SERVER_TICK.register(PackSyncManager::tick);
-        LOGGER.info("Protocol v3 handshake + SHA-256 content-addressed sync registered "
+        LOGGER.info("Protocol v4 handshake + SHA-256 content-addressed sync registered "
                 + "(2 assets/256 KiB per player, 1 MiB global round-robin, canSend-isolated).");
     }
 
