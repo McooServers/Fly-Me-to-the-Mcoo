@@ -295,6 +295,12 @@ public final class VehicleRuntimeRegistry {
             return;
         }
         player.stopRiding();
+        // The side-step dismount must never inherit the vehicle's upward motion; otherwise the
+        // client still feels a bounce even though the returned point is at the hull bottom.
+        net.minecraft.world.phys.Vec3 movement = player.getDeltaMovement();
+        if (movement.y > 0.0) {
+            player.setDeltaMovement(movement.x, 0.0, movement.z);
+        }
     }
 
     private static void handleInput(ServerPlayer player, VehicleNetworking.ControlPayload payload) {

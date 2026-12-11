@@ -35,6 +35,12 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private static final float AIRSHIP_ENGINE_REACTION_SPEED = 50.0f;
     private static final float MIN_ACCELERATION = 0.05f;
     private static final float TICKS_PER_SECOND = 20.0f;
+
+    /** Platform-wide authoritative air-speed ceiling (m/s) shared by every {@code AIR} profile. */
+    public static final double MAX_AIR_SPEED_MPS = 55.0;
+    /** The same ceiling expressed in blocks per tick ({@code 2.75}), used before integration. */
+    public static final double MAX_AIR_SPEED_BLOCKS_PER_TICK =
+            MAX_AIR_SPEED_MPS / TICKS_PER_SECOND;
     private static final float WATER_ENGINE_DERATE = 0.1f;
     private static final float WATER_GRAVITY_SCALE = 0.25f;
     private static final float LAVA_GRAVITY_SCALE = 0.125f;
@@ -49,6 +55,18 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private static final float DEFAULT_INPUT_STEPS = 10.0f;
     private static final float HELICOPTER_HORIZONTAL_POWER_THRESHOLD = 0.8f;
     private static final float HELICOPTER_GROUND_PITCH_RECOVERY = 0.8f;
+    /** Horizontal speed (m/s) at which the helicopter reaches its full speed-linked attitude. */
+    private static final float HELICOPTER_ATTITUDE_SPEED_MPS = 26.0f;
+    private static final float HELICOPTER_HOVER_PITCH_DEGREES = 24.0f;
+    private static final float HELICOPTER_SPEED_PITCH_BONUS_DEGREES = 21.0f;
+    private static final float HELICOPTER_MIN_ROLL_DEGREES = 22.0f;
+    private static final float HELICOPTER_SPEED_ROLL_BONUS_DEGREES = 24.0f;
+    private static final float HELICOPTER_MAX_ATTITUDE_DEGREES = 48.0f;
+    private static final float HELICOPTER_PITCH_FOLLOW = 0.20f;
+    private static final float HELICOPTER_PITCH_RETURN = 0.12f;
+    private static final float HELICOPTER_ROLL_FOLLOW = 0.22f;
+    /** Coasting retention floor: keeps high-speed momentum when no forward/back input is held. */
+    private static final float HELICOPTER_AIR_RETENTION = 0.968f;
     private static final float DEGREES_TO_RADIANS = (float) (Math.PI / 180.0);
     /**
      * Maximum change of the configured ground-taxi forward speed per tick
@@ -236,10 +254,18 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         prevRoll = roll;
         if (onGround) {
             roll *= 0.9f;
+        } else if (isHelicopter()) {
+            // Speed-linked bank: a slow hover stays restrained, while a fast run leans hard into
+            // the turn. The sign remains exactly -pressingX (positive steer banks left).
+            float maxHeliRoll = Math.max(properties.get(VehicleStat.ROLL_FACTOR)
+                    * helicopterTiltResponse, HELICOPTER_MIN_ROLL_DEGREES)
+                    + HELICOPTER_SPEED_ROLL_BONUS_DEGREES * speedRatio();
+            maxHeliRoll = (float) clamp(maxHeliRoll, 0.0, HELICOPTER_MAX_ATTITUDE_DEGREES);
+            float targetRoll = -pressingX.getSmooth() * maxHeliRoll * (1.0f - inWaterLevel);
+            roll += (targetRoll - roll) * HELICOPTER_ROLL_FOLLOW;
         } else {
-            float rollResponse = isHelicopter() ? helicopterTiltResponse : 1f;
             roll = -pressingX.getSmooth() * properties.get(VehicleStat.ROLL_FACTOR)
-                    * rollResponse * (1.0f - inWaterLevel);
+                    * (1.0f - inWaterLevel);
         }
         if (!Double.isFinite(velocityX) || !Double.isFinite(velocityY)
                 || !Double.isFinite(velocityZ)) {
@@ -285,6 +311,15 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         double previousZ = z;
         if (y > maxAltitudeY - 1.0 && velocityY > 0.0) {
             velocityY *= Math.max(0.0, maxAltitudeY - y);
+        }
+        // Platform-wide hard ceiling: no dive, boost or wind may push any AIR profile past
+        // 55 m/s, which keeps server chunk streaming ahead of the vehicle.
+        double currentSpeed = speedBlocksPerTick();
+        if (currentSpeed > MAX_AIR_SPEED_BLOCKS_PER_TICK) {
+            double capScale = MAX_AIR_SPEED_BLOCKS_PER_TICK / currentSpeed;
+            velocityX *= capScale;
+            velocityY *= capScale;
+            velocityZ *= capScale;
         }
         x += velocityX;
         y += velocityY;
@@ -451,9 +486,17 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 
         float horizontalDecay = properties.get(VehicleStat.HORIZONTAL_DECAY);
         float verticalDecay = properties.get(VehicleStat.VERTICAL_DECAY);
-        velocityX = velocityX * decay * horizontalDecay;
+        float effectiveHorizontalRetention = decay * horizontalDecay;
+        if (isHelicopter() && !onGround && !inWater && !inLava && lastRawPitch == 0f) {
+            // Coasting on the rotor: keep a large slice of horizontal momentum when the pilot
+            // releases the longitudinal stick. While W/S is held the normal drag equilibrium keeps
+            // the configured cruise/boost speed stable.
+            effectiveHorizontalRetention = Math.max(effectiveHorizontalRetention,
+                    HELICOPTER_AIR_RETENTION);
+        }
+        velocityX = velocityX * effectiveHorizontalRetention;
         velocityY = velocityY * decay * verticalDecay + gravity;
-        velocityZ = velocityZ * decay * horizontalDecay;
+        velocityZ = velocityZ * effectiveHorizontalRetention;
 
         float rotationFactor = decay * properties.get(VehicleStat.ROTATION_DECAY);
         pressingX.decay(0f, 1f - rotationFactor);
@@ -470,13 +513,20 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 
         // Common AircraftEntity controller (AIRPLANE / AIRSHIP / ROTORCRAFT).
         yaw = wrapDegrees(yaw - properties.get(VehicleStat.YAW_SPEED) * pressingX.getSmooth());
-        if (!onGround) {
-            float pitchResponse = isHelicopter() ? helicopterTiltResponse : 1f;
-            pitch = clamp(pitch + properties.get(VehicleStat.PITCH_SPEED)
-                            * pressingZ.getSmooth() * pitchResponse,
-                    -MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+        if (isHelicopter()) {
+            // Helicopters own their pitch response: the stabilizer must not pin the nose at the
+            // old ~10 degree plateau, and the target itself grows with horizontal speed.
+            if (!onGround) {
+                updateHelicopterAttitude();
+            }
+        } else {
+            if (!onGround) {
+                pitch = clamp(pitch + properties.get(VehicleStat.PITCH_SPEED)
+                                * pressingZ.getSmooth(),
+                        -MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+            }
+            pitch *= 1.0f - properties.getAdditive(VehicleStat.STABILIZER);
         }
-        pitch *= 1.0f - properties.getAdditive(VehicleStat.STABILIZER);
 
         if (isAirplane()) {
             updateAirplaneController(throttleInput, pitchInput, brake, powered, effectivePower,
@@ -510,7 +560,9 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         computeForwardDirection();
         float engineSpeed = properties.get(VehicleStat.ENGINE_SPEED) * speedMultiplier;
         float thrust = (float) (Math.pow(effectivePower, 2.0) * engineSpeed * ENGINE_THRUST_SCALE);
-        float maxSpeed = engineSpeed * ENGINE_SPEED_TO_MAX_SPEED;
+        // Taper thrust against the platform ceiling instead of hitting a hard wall at 55 m/s.
+        float maxSpeed = Math.min(engineSpeed * ENGINE_SPEED_TO_MAX_SPEED,
+                (float) MAX_AIR_SPEED_MPS);
         if (maxSpeed > 0f) {
             double forwardSpeed = Math.max(0.0, velocityX * forwardX + velocityY * forwardY
                     + velocityZ * forwardZ) * TICKS_PER_SECOND;
@@ -588,6 +640,23 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     }
 
     /**
+     * Helicopter attitude: the nose follows the pilot's longitudinal input, but the maximum
+     * deflection opens up with horizontal speed (restrained hover, aggressive high-speed run).
+     * A first-order follow keeps the hull heavy instead of snapping between extremes.
+     */
+    private void updateHelicopterAttitude() {
+        float maxHeliPitch = (HELICOPTER_HOVER_PITCH_DEGREES
+                + HELICOPTER_SPEED_PITCH_BONUS_DEGREES * speedRatio()) * helicopterTiltResponse;
+        maxHeliPitch = clamp(maxHeliPitch, HELICOPTER_HOVER_PITCH_DEGREES,
+                HELICOPTER_MAX_ATTITUDE_DEGREES);
+        float targetPitch = pressingZ.getSmooth() * maxHeliPitch;
+        float follow = pressingZ.getSmooth() == 0f
+                ? HELICOPTER_PITCH_RETURN : HELICOPTER_PITCH_FOLLOW;
+        pitch = clamp(pitch + (targetPitch - pitch) * follow,
+                -MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+    }
+
+    /**
      * Helicopter profile: the rotor maintains working RPM whenever a pilot is in control, vertical
      * thrust follows the collective along the body top axis, and horizontal translation unlocks
      * only at high power so the hover remains stable and controllable.
@@ -617,15 +686,25 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                 // not creep forward on the ground even at working RPM.
                 applyGroundTaxi(pitchInput);
             } else {
+                // The tilted rotor disc pushes along the flight path: thrust follows both the
+                // longitudinal stick and the current nose-up/down attitude. The sign always comes
+                // from pressingZ, so W accelerates forward and S brakes/reverses.
+                float pitchCooperation = 0.7f + 0.3f * Math.abs(
+                        (float) Math.sin(pitch * DEGREES_TO_RADIANS));
                 float forwardThrust = (float) (Math.pow(effectivePower, 2.0)
                         * properties.get(VehicleStat.ENGINE_SPEED))
-                        * pressingZ.getSmooth() * speedMultiplier * helicopterForwardBoost;
+                        * pressingZ.getSmooth() * speedMultiplier * helicopterForwardBoost
+                        * pitchCooperation;
                 velocityX += forwardX * forwardThrust;
                 velocityZ += forwardZ * forwardThrust;
                 if (helicopterStrafeSpeed > 0f && pressingX.getSmooth() != 0f) {
                     computeRightDirection();
+                    // Banking into the turn loads the rotor disc, so strafe authority grows with
+                    // the current roll instead of feeling like a flat lateral slide.
+                    float bankAuthority = 0.75f + 0.25f
+                            * Math.min(1f, Math.abs(roll) / HELICOPTER_MAX_ATTITUDE_DEGREES);
                     float strafeThrust = helicopterStrafeSpeed * pressingX.getSmooth()
-                            * effectivePower * speedMultiplier;
+                            * effectivePower * speedMultiplier * bankAuthority;
                     velocityX += rightX * strafeThrust;
                     velocityZ += rightZ * strafeThrust;
                 }
@@ -793,6 +872,13 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 @Override
     public double speedBlocksPerTick() {
         return Math.sqrt(velocityX * velocityX + velocityY * velocityY + velocityZ * velocityZ);
+    }
+
+    /** Normalised horizontal airspeed used by the helicopter's speed-linked attitude curve. */
+    private float speedRatio() {
+        double horizontalSpeedMps = Math.sqrt(velocityX * velocityX + velocityZ * velocityZ)
+                * TICKS_PER_SECOND;
+        return (float) clamp(horizontalSpeedMps / HELICOPTER_ATTITUDE_SPEED_MPS, 0.0, 1.0);
     }
 
     @Override

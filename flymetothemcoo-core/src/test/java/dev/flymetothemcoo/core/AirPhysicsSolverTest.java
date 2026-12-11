@@ -42,6 +42,34 @@ class AirPhysicsSolverTest {
             "wind", 0.0f,
             "verticalDecay", 1.0f));
 
+    private static final VehicleProperties HELI_FEEL_PROPS = HELI_PROPS.withOverrides(Map.of(
+            "friction", 0.0f,
+            "horizontalDecay", 1.0f,
+            "verticalDecay", 1.0f,
+            "verticalSpeed", 0.0f,
+            "engineSpeed", 0.0f,
+            "rollFactor", 25.0f,
+            "helicopterTiltResponse", 1.35f,
+            "stabilizer", 0.3f));
+
+    private static final VehicleProperties HELI_DRAG_PROPS = HELI_PROPS.withOverrides(Map.of(
+            "friction", 0.015f,
+            "horizontalDecay", 0.9f,
+            "verticalDecay", 1.0f,
+            "engineSpeed", 0.0f,
+            "rollFactor", 25.0f,
+            "helicopterTiltResponse", 1.35f,
+            "stabilizer", 0.3f));
+
+    private static final VehicleProperties HIGH_SPEED_PROPS = HELI_PROPS.withOverrides(Map.of(
+            "friction", 0.0f,
+            "horizontalDecay", 1.0f,
+            "verticalDecay", 1.0f,
+            "engineSpeed", 0.25f,
+            "lift", 0.2f,
+            "rollFactor", 30.0f,
+            "stabilizer", 0.0f));
+
     @Test
     void officialIaBambooHopperAndBiplaneTakeOffAndLand() {
         VehicleProperties[] variants = {
@@ -447,6 +475,118 @@ class AirPhysicsSolverTest {
         step(slow, 1, 0f, 0f, 0f, false, 64.0, false, 0f);
         assertTrue(fast.enginePower() > slow.enginePower() * 2f,
                 "configured reaction speed must drive enginePower convergence");
+    }
+
+    @Test
+    void helicopterSpeedLinkedPitchOpensUpWithSpeedAndBrakesSymmetric() {
+        AirPhysicsSolver hover = helicopterFeelSolver(0.0, 0.0f, false);
+        for (int tick = 0; tick < 60; tick++) {
+            step(hover, tick, 1f, 0f, 1f, false, 0.0, false, 0f);
+        }
+        assertTrue(hover.pitch() >= 20f && hover.pitch() <= 36f,
+                "hovering helicopter must keep a restrained nose-down angle, got " + hover.pitch());
+
+        AirPhysicsSolver fast = helicopterFeelSolver(26.0, 0.0f, false);
+        for (int tick = 0; tick < 30; tick++) {
+            step(fast, tick, 1f, 0f, 1f, false, 0.0, false, 0f);
+        }
+        assertTrue(fast.pitch() >= 35f && fast.pitch() <= 48.5f,
+                "fast helicopter W input must dive into 35-45 deg, got " + fast.pitch());
+        assertTrue(fast.pitch() > hover.pitch() + 10f,
+                "speed must visibly release the pitch envelope");
+
+        AirPhysicsSolver brake = helicopterFeelSolver(40.0, -1.0f, false);
+        for (int tick = 0; tick < 20; tick++) {
+            step(brake, tick, 1f, 0f, -1f, false, 0.0, false, 0f);
+        }
+        assertTrue(brake.pitch() <= -30f && brake.pitch() >= -48.5f,
+                "fast helicopter S input must pull the nose into -30..-45 deg, got "
+                        + brake.pitch());
+    }
+
+    @Test
+    void helicopterSpeedLinkedRollBanksHarderAtSpeedAndRecoversOnGround() {
+        AirPhysicsSolver slow = helicopterFeelSolver(0.0, 0.0f, false);
+        AirPhysicsSolver fast = helicopterFeelSolver(26.0, 0.0f, false);
+        for (int tick = 0; tick < 50; tick++) {
+            step(slow, tick, 1f, 1f, 0f, false, 0.0, false, 0f);
+            step(fast, tick, 1f, 1f, 0f, false, 0.0, false, 0f);
+        }
+        assertTrue(fast.roll() < -35f, "high-speed turn must bank hard, got " + fast.roll());
+        assertTrue(Math.abs(fast.roll()) > Math.abs(slow.roll()) + 5f,
+                "roll authority must grow with speed: slow=" + slow.roll()
+                        + " fast=" + fast.roll());
+        assertTrue(Math.abs(fast.roll()) <= 48.5f,
+                "roll must stay inside the 48 degree envelope, got " + fast.roll());
+        assertTrue(slow.roll() < 0f && fast.roll() < 0f,
+                "positive steer must keep the original negative-roll sign");
+
+        AirPhysicsSolver grounded = helicopterFeelSolver(0.0, -30.0f, true);
+        for (int tick = 0; tick < 5; tick++) {
+            step(grounded, tick, 0f, 0f, 0f, false, 100.0, false, 0f);
+        }
+        assertTrue(Math.abs(grounded.roll()) < 30f,
+                "grounded helicopter roll must recover smoothly, got " + grounded.roll());
+    }
+
+    @Test
+    void helicopterCoastingKeepsMostHorizontalMomentum() {
+        AirPhysicsSolver solver = new AirPhysicsSolver(HELI_DRAG_PROPS,
+                VehicleDefinition.FLIGHT_PROFILE_HELICOPTER, MAX_FUEL, 1.5f, true,
+                MAX_HEALTH, 1f, 512.0, 0.0, 100.0, 0.0, 0f, 0f, MAX_FUEL, MAX_HEALTH,
+                AfterburnerConfig.DISABLED, 0f, 10f);
+        VehiclePhysicsState base = solver.state();
+        solver.restore(new VehiclePhysicsState(base.x(), 100.0, base.z(), 0.0, 0.0, 2.0,
+                base.yaw(), base.pitch(), base.roll(), 1.0f, 1.0f, base.engineRotation(),
+                base.fuel(), base.maxFuel(), base.health(), base.maxHealth(), false, true, false,
+                base.pressingX(), base.pressingY(), base.pressingZ()));
+        double initial = solver.speedBlocksPerTick();
+        for (int tick = 0; tick < 20; tick++) {
+            step(solver, tick, 0f, 0f, 0f, false, 0.0, false, 0f);
+        }
+        assertFalse(solver.onGround(), "coasting test must stay airborne");
+        assertTrue(solver.speedBlocksPerTick() > initial * 0.45,
+                "releasing the stick must keep visible forward momentum, initial=" + initial
+                        + " now=" + solver.speedBlocksPerTick());
+    }
+
+    @Test
+    void airSpeedNeverExceedsFiftyFiveMetersPerSecondForEveryProfile() {
+        assertEquals(55.0, AirPhysicsSolver.MAX_AIR_SPEED_MPS, 1.0E-12);
+        assertEquals(2.75, AirPhysicsSolver.MAX_AIR_SPEED_BLOCKS_PER_TICK, 1.0E-12);
+        AfterburnerConfig hugeBoost = new AfterburnerConfig(true, 8.0f, 2.0f, 0.0f);
+        for (String profile : VehicleDefinition.AIR_FLIGHT_PROFILES) {
+            AirPhysicsSolver solver = new AirPhysicsSolver(HIGH_SPEED_PROPS, profile, MAX_FUEL,
+                    1.5f, true, MAX_HEALTH, 1f, 512.0, 0.0, 200.0, 0.0, 0f, 0f, MAX_FUEL,
+                    MAX_HEALTH, hugeBoost, 0f, 10f);
+            VehiclePhysicsState base = solver.state();
+            solver.restore(new VehiclePhysicsState(base.x(), 200.0, base.z(), 3.0, -2.0, 3.0,
+                    base.yaw(), base.pitch(), base.roll(), 1.0f, 1.0f, base.engineRotation(),
+                    base.fuel(), base.maxFuel(), base.health(), base.maxHealth(), false, true, true,
+                    base.pressingX(), base.pressingY(), base.pressingZ()));
+            for (int tick = 0; tick < 200; tick++) {
+                step(solver, tick, 1f, 0.4f, -0.6f, false, 0.0, true, 0f);
+                assertTrue(solver.speedMetersPerSecond()
+                                <= AirPhysicsSolver.MAX_AIR_SPEED_MPS + 1.0E-4,
+                        profile + " exceeded the hard air-speed ceiling at tick " + tick
+                                + ": " + solver.speedMetersPerSecond());
+            }
+        }
+    }
+
+    private static AirPhysicsSolver helicopterFeelSolver(double horizontalMps, float initialRoll,
+                                                        boolean onGround) {
+        AirPhysicsSolver solver = new AirPhysicsSolver(HELI_FEEL_PROPS,
+                VehicleDefinition.FLIGHT_PROFILE_HELICOPTER, MAX_FUEL, 1.5f, true,
+                MAX_HEALTH, 1f, 512.0, 0.0, 100.0, 0.0, 0f, 0f, MAX_FUEL, MAX_HEALTH,
+                AfterburnerConfig.DISABLED, 0f, 10f);
+        VehiclePhysicsState base = solver.state();
+        solver.restore(new VehiclePhysicsState(base.x(), 100.0, base.z(), 0.0, 0.0,
+                horizontalMps / 20.0, base.yaw(), base.pitch(), initialRoll, 1.0f, 1.0f,
+                base.engineRotation(), base.fuel(), base.maxFuel(), base.health(),
+                base.maxHealth(), onGround, true, false, base.pressingX(), base.pressingY(),
+                base.pressingZ()));
+        return solver;
     }
 
     private static AirPhysicsSolver helicopterSolver(float reactionSpeed, float initialPitch) {

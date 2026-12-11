@@ -9,6 +9,7 @@
     "EntityRenderDistanceMixin",
     "HappyGhastSoundMixin",
     "LivingEntityDimensionsMixin",
+    "LivingEntityDismountMixin",
     "LivingEntitySpearMixin",
     "PlayerMixin"
   ],

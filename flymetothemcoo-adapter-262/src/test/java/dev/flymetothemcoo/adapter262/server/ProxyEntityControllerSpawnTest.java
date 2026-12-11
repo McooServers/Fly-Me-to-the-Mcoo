@@ -47,4 +47,15 @@ class ProxyEntityControllerSpawnTest {
         assertTrue(oldBuggy.y < 64.0);
         assertTrue(ProxyEntityController.spawnPositionFor(0.0, 64.0, 0.0, 0.0f).y > 64.0);
     }
+
+    @Test
+    void summonYawAlwaysMatchesTheWrappedPlayerLookDirection() {
+        assertEquals(0.0f, ProxyEntityController.summonYaw(0.0f), 0.0f);
+        assertEquals(90.0f, ProxyEntityController.summonYaw(90.0f), 0.0f);
+        assertEquals(-90.0f, ProxyEntityController.summonYaw(-90.0f), 0.0f);
+        assertEquals(-180.0f, ProxyEntityController.summonYaw(180.0f), 0.0f);
+        assertEquals(90.0f, ProxyEntityController.summonYaw(450.0f), 0.0f);
+        assertEquals(-90.0f, ProxyEntityController.summonYaw(270.0f), 0.0f);
+        assertEquals(175.0f, ProxyEntityController.summonYaw(535.0f), 0.0f);
+    }
 }

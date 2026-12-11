@@ -37,6 +37,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -221,6 +222,10 @@ public static void register() {
 
         instance.setDimension(level.dimension().identifier().toString());
         instance.setPosition(position.x, position.y, position.z);
+        // Every summon faces the owner's current horizontal look direction. This must overwrite
+        // both a brand-new instance's 0 yaw and any stale yaw persisted by a previous storage.
+        float summonYaw = summonYaw(player.getYRot());
+        instance.setRotation(summonYaw, 0.0f);
         instance.setState(InstanceState.ACTIVE);
 
         Entity proxy = createProxy(level, definition);
@@ -228,6 +233,12 @@ public static void register() {
             return null;
         }
         proxy.setPos(position.x, position.y, position.z);
+        proxy.setYRot(summonYaw);
+        proxy.yRotO = summonYaw;
+        proxy.setXRot(0.0f);
+        proxy.xRotO = 0.0f;
+        proxy.setYHeadRot(summonYaw);
+        proxy.setYBodyRot(summonYaw);
         proxy.addTag(ProxyTags.instanceTag(instance.instanceId()));
         proxy.addTag(ProxyTags.ownerTag(player.getUUID()));
         store.put(instance);
@@ -266,6 +277,14 @@ public static void register() {
     /** Shared summon position: two blocks in front of the player, one above the feet. */
     public static Vec3 spawnPosition(ServerPlayer player) {
         return spawnPositionFor(player.getX(), player.getY(), player.getZ(), player.getYRot());
+    }
+
+    /**
+     * Normalises the owner's horizontal look direction into the {@code [-180, 180)} yaw range used
+     * by both the persisted instance and the proxy entity.
+     */
+    static float summonYaw(float playerYRot) {
+        return Mth.wrapDegrees(playerYRot);
     }
 
     /**
