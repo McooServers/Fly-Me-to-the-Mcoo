@@ -49,7 +49,7 @@ final class WarehouseTabBuilder {
         preview.setChromeVisible(false);
         preview.setInteractive(true);
         preview.setAutoRotate(ClientSettings.get().previewAutoRotate());
-        preview.setZoom(1.9f);
+        preview.setZoom(1.0f);
         preview.setView(-35f, 20f);
         Identifier modelId = def == null ? null : GuiItemHelper.modelId(def.id());
         if (modelId != null) {
@@ -57,7 +57,7 @@ final class WarehouseTabBuilder {
         }
         preview.setPlaceholderText(new LiteralText(
                 GarageTexts.tr("flymetothemcoo.gui.warehouse.empty", "前往右上角「全部载具」解锁或制造载具")));
-        place(preview, 7f, 6f, 550f, 398f);
+        place(preview, 10f, 10f, 520f, 388f);
         page.addChild(preview);
 
         addFloating(11f, GarageTexture.ACTION_ALL_VEHICLES, true, screen::openAllVehicles);

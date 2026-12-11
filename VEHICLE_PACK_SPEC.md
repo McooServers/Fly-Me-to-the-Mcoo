@@ -385,6 +385,31 @@ unifiedH   = top - bottom
 - GROUND 载具仅在 `onGround` 时生成轮迹；AIR 载具不需要接地判定。
 - 非对象条目、`x/y/z` 非有限数值、负 `min_speed`/`spread` 或超过 16 项一律以 `TRAILS_INVALID` 拒绝整个包，保证原子切换。
 
+#### 4.5.5 引擎音效（`sound`，客户端本地）
+
+```jsonc
+"sound": {
+  "engine": "propeller",
+  "engine_start": "engine_start",
+  "volume": 0.35,
+  "pitch": 1.0
+}
+```
+
+| 字段 | 类型/默认 | 约束 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `engine` | string / 按 `flight_profile` | 预设键或 `""` | 循环脉冲音色；空串静音 |
+| `engine_start` | string / 按 `flight_profile` | 预设键或 `""` | 启动提示音；空串不播放 |
+| `volume` | number / 按 profile | `[0, 2]` | 基础音量倍率 |
+| `pitch` | number / 按 profile | `[0.25, 2.0]` | 基础音高倍率 |
+
+允许预设键：`propeller`、`propeller_bamboo_hopper`、`propeller_small`、`propeller_tiny`、`woosh`、`warship`、`engine_start`、`engine_start_bamboo_hopper`、`engine_start_warship`。
+
+- 缺省映射：`AIRPLANE` → `propeller` + `engine_start`；`AIRSHIP` → `propeller_small` + `engine_start`；`ROTORCRAFT` → `woosh` + `woosh`；`QUADCOPTER` → `propeller_tiny` + `engine_start`；`GROUND_BASIC` → `propeller_small` + `engine_start`（`volume=0.30`、`pitch=0.85`）。其余飞行 profile 默认 `0.35` / `1.0`。
+- 非法预设、非有限数值或越界 `volume`/`pitch` 以 `SOUND_INVALID` 拒绝整个包；多出的子键仅记录 `event=vehicle.unknown_field`。
+- 客户端以 `SoundEvent.createVariableRangeEvent` 播放本地 `sounds.json` 中同名 `.ogg`，**绝不注册 `SoundEvent`**；未装客户端不发送该 payload，因而完全静音。
+- 音频资产来自 Immersive Aircraft（GPL-3.0），署名见 `NOTICE`。
+
 ### 4.6 座位与自定义相机（D17）
 
 #### 4.6.1 `passengerPositions`（IA 骨架）
@@ -661,6 +686,14 @@ unifiedH   = top - bottom
     "supported": true
   },
 
+  // ===== 引擎音效（可选；缺省按 flight_profile 选择，"" 表示静音） =====
+  "sound": {
+    "engine": "propeller",
+    "engine_start": "engine_start",
+    "volume": 0.35,
+    "pitch": 1.0
+  },
+
   // ===== IA 前向兼容字段（v1 解析容忍、不启用） =====
   "trails": [],
   "inventorySlots": [],
@@ -841,7 +874,7 @@ reload 请求
 | S2C | `flymetothemcoo:manifest` | `ManifestPayload` | join/reload/手动同步；每玩家 ≤ 1 次/5 s | `manifestVersion`、`serverCacheKey`、`definitions[]`、`assets[]` | 原始 ≤ 512 KiB；assets 按 SHA-256 去重 |
 | S2C | `flymetothemcoo:asset_data` | `AssetDataPayload` | 仅差量；每玩家 ≤ 2 资产/tick、≤ 256 KiB/tick；全服 ≤ 1 MiB/tick | `sha256`、`kind`、`fileName`、`data` | `registerLarge` 上限 8 MiB；无 `definitionId`（共享资产只传一次） |
 | C2S | `flymetothemcoo:sync_request` | `SyncRequestPayload` | 手动按钮，≤ 1 次/5 s | `requestId` | 触发 Manifest 重发与缺失资产重新排队 |
-| S2C | `flymetothemcoo:proxy_config` | `ProxyConfigPayload` | tracking 建立/重绑时一次 | `entityId`、`definitionId`、`modelSha256`、`hitbox`、座位/相机、`yawSpeed`/`pitchSpeed`、类型、toggles 能力、`trails[]`（≤ 16） | 仅追踪者与 owner；`canSend`；trails 每项 7 字段（3×float + minSpeed + interval + lifetime + spread） |
+| S2C | `flymetothemcoo:proxy_config` | `ProxyConfigPayload` | tracking 建立/重绑时一次 | `entityId`、`definitionId`、`modelSha256`、`hitbox`、座位/相机、`yawSpeed`/`pitchSpeed`、类型、toggles 能力、`trails[]`（≤ 16）、`sound`（engine/engine_start/volume/pitch） | 仅追踪者与 owner；`canSend`；trails 每项 7 字段（3×float + minSpeed + interval + lifetime + spread）；sound 两个预设键 + 2×float |
 | S2C | `flymetothemcoo:proxy_remove` | `ProxyRemovePayload` | 移除/收纳/删除时 | `entityId`、`reason` | reason ∈ `STORE`/`D13`/`TRACKING`/`DESPAWN` |
 | S2C | `flymetothemcoo:proxy_telemetry` | `ProxyTelemetryPayload` | ≤ 10 Hz（每 tracking viewer） | `entityId`、**权威 `x/y/z`（3×double）**、yaw/pitch/roll、enginePower/engineTarget、pressingXYZ、velocityXYZ、onGround、flags | 74 B payload 基线；无 viewer 不构建 |
 | C2S | `flymetothemcoo:control` | `ControlPayload` | ≤ 20 Hz；服务端上限 25 包/s | `seq`、`throttle`、`steer`、`pitch`、`brake` | 轴值 ∈ `[-1,1]`；`seq` 单调；4 tick 无输入自动 idle |
@@ -1086,16 +1119,16 @@ root {
 | 策略 | 含义 |
 | :--- | :--- |
 | **直接复用** | 逻辑/算法与 IA 26.2 保持一致，仅改包名与必要的空引用适配；行为可通过 IA 原始数值复现 |
-| **解耦移植** | 保留核心算法与结构，剥离 IA 的自定义 `EntityType`/物品/武器/升级/网络/音效/粒子依赖，改为平台数据与 payload 驱动 |
+| **解耦移植** | 保留核心算法与结构，剥离 IA 的自定义 `EntityType`/物品/武器/升级/网络/粒子依赖；音效改为客户端未注册 `SoundEvent` + 包配置预设，改为平台数据与 payload 驱动 |
 | **不移植** | 与铁律一/铁律十四或平台 GUI/经济模型冲突，明确排除；不得以“未来可能需要”为由偷偷注册 |
 
 ### 8.2 物理与实体
 
 | IA 26.2 源类 | 职责 | 处置策略 | FlyMe 目标模块与类 | 解耦改造要点 |
 | :--- | :--- | :--- | :--- | :--- |
-| `entity/VehicleEntity` | 载具基类、乘客/座位、伤害、同步数据 | 解耦移植 | `core/ia/VehicleSimulation` + `adapter-262/server/VehicleRuntime`、`ProxyEntityController` | 去掉自定义 `EntityType`、`EntityDataAccessor`、物品/NBT/音效；位置与旋转只由服务端 `ProxyEntityController` 写入代理实体 |
+| `entity/VehicleEntity` | 载具基类、乘客/座位、伤害、同步数据 | 解耦移植 | `core/ia/VehicleSimulation` + `adapter-262/server/VehicleRuntime`、`ProxyEntityController` | 去掉自定义 `EntityType`、`EntityDataAccessor`、物品/NBT；音效改由客户端预设播放；位置与旋转只由服务端 `ProxyEntityController` 写入代理实体 |
 | `entity/InventoryVehicleEntity` | 库存、摩擦力、重力、伤害 | 解耦移植 | `core/ia/VehicleSimulation` | 删除库存/升级/武器槽；保留 `applyFriction`、重力、ground/water/lava 摩擦与伤害系数 |
-| `entity/EngineVehicle` | 引擎、油门、燃料、螺旋桨、警告 | 解耦移植 | `core/ia/VehicleSimulation` | 燃料从 IA 的 boiler 槽数组改为平台标量 `fuel`（§4.7.4）；删除音效、HUD/警告、creative 特判 |
+| `entity/EngineVehicle` | 引擎、油门、燃料、螺旋桨、警告 | 解耦移植 | `core/ia/VehicleSimulation` | 燃料从 IA 的 boiler 槽数组改为平台标量 `fuel`（§4.7.4）；音效改由客户端 `sound` 预设复刻 IA 脉冲节奏；删除 HUD/警告、creative 特判 |
 | `entity/AircraftEntity` | 滑翔、升力、风、滚转、尾迹钩子 | 解耦移植 | `core/ia/VehicleSimulation` | 保留 glide/lift/wind/roll 公式；尾迹渲染改为平台原版粒子策略（D14），不移植 IA 自定义粒子 |
 | `entity/AirplaneEntity` | 固定翼推力/最大速度/刹车 | 解耦移植 | `core/ia/VehicleSimulation` | 保留 `engineSpeed × 500` 最大速度、`pow(enginePower,2)` 推力、地面 0.75 推力系数 |
 | `entity/Rotorcraft` | 旋翼水平推进与偏航 | 解耦移植 | `VehicleSimulation` + `flight_profile=ROTORCRAFT` | 以 `flight_profile` + `verticalSpeed` 数据选择，不创建子类 |
@@ -1162,7 +1195,7 @@ root {
 | `Entities` / 自定义 `EntityType` | 会污染客户端 registry 同步 | 原版 `minecraft:happy_ghast` / `minecraft:minecart` 代理 |
 | `Items` / `item/*`（`AircraftItem`、`VehicleItem`、`WeaponItem` 等） | 注册物品，破坏原版客户端兼容 | 载具由 GUI 定义/实例驱动，不进入物品栏 |
 | 合成表 / `DataLoaders` | 依赖自定义物品与注册表 | 平台研发/制造材料由包声明，服务端 GUI 扣料 |
-| `Sounds` / 自定义 `SoundEvent` | 注册表污染；D14 仅原版粒子/音效暂不扩展 | 原版音效或不播放 |
+| `Sounds` / 自定义 `SoundEvent` | 注册 `SoundEvent` 属铁律一禁止 | 客户端 `SoundEvent.createVariableRangeEvent`（不注册）+ 本地 `sounds.json`；音频来自 IA GPL-3.0 套件，包配置 `sound` |
 | `WeaponRegistry` / `WeaponRendererRegistry` / `combat/*` / `ProjectileUtilMixin` | 武器不在 v1 范围，且依赖自定义实体/物品 | 无 |
 | `AircraftStats` / `CUSTOM_STAT` | registry 污染（铁律一） | `VehicleInstance.stats` 持久化字段 |
 | `screen/VehicleScreenHandler` / `MenuType` | 会注册菜单类型；GUI 全走 HiOre | HiOre 8 屏 GUI（`GUI_DESIGN_MAPPING.md`） |

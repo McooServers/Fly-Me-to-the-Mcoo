@@ -193,7 +193,11 @@ public final class VehicleRuntime {
                 instance.instanceId().toString(),
                 flightSimulatorSupported,
                 instance.toggles().flightSimulator() && flightSimulatorSupported,
-                definition.trails());
+                definition.trails(),
+                definition.sound().engineSound(),
+                definition.sound().engineStartSound(),
+                definition.sound().volume(),
+                definition.sound().pitch());
     }
 
     ProxyTelemetryPayload buildTelemetryPayload() {

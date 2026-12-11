@@ -11,13 +11,13 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-11
-- **当前版本**：`26.27.38+26.2`（唯一事实源：`gradle.properties`；基线 `26.20.7+26.2` + Playtest Round 1/2 共 20 项修复 + Round 2 7 项修复 + 3 项新功能 + Round 3 3 项修复/2 项新功能 [真实服务器位置平滑与地面相机、Happy Ghast 鞍具音替换、屋顶传送修复、包配置烟花尾迹、五层节流引擎声]；HiOre 依赖 **`26.53.62+26.2`**）
-- **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Playtest Round 3 真实服务器平滑与表现力改进已完成，下一阶段 Phase 6 待启动
+- **当前版本**：`26.27.41+26.2`（唯一事实源：`gradle.properties`；基线 `26.20.7+26.2` + Playtest Round 1/2/3 + Round 4 3 项修复/1 项表现力移植 [3D 预览自动居中自适应、20 Hz 座位相机锁步消抖、IA 原版引擎音效套件]；HiOre 依赖 **`26.53.62+26.2`**）
+- **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Playtest Round 4 预览/相机/音效修复已完成，下一阶段 Phase 6 待启动
 - **定位策略**：Stage 0、Phase 1–4 与 **Phase 5**（平台 jar 零内置第三方模型、仅加载 `packs/*.zip`、剥离历史开发探针、100 实例 tick 与 100 客户端冷加入压测、四端发布矩阵与 GPL/LGPL 合规审计）均已通过单测与实机验收，证据见 `docs/evidence/Phase5-release-verification.md`。
 - **双线并行边界**：
-  - **FlyMe 侧（当前主线）**：Phase 5 已收口，正式发布 jar 为 `flymetothemcoo-26.27.38+26.2-standalone.jar`；Playtest Round 2（选择记忆、收纳一致性、HUD 列宽/耐久、按速度碰撞伤害、连发加注、双向键位）与 Round 3（20 Hz 权威位置平滑、地面相机去抖、鞍具音替换、屋顶/桥/洞穴防传送、包配置烟花尾迹、五层节流引擎声）已完成，下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
+  - **FlyMe 侧（当前主线）**：Phase 5 已收口，正式发布 jar 为 `flymetothemcoo-26.27.41+26.2-standalone.jar`；Playtest Round 2（选择记忆、收纳一致性、HUD 列宽/耐久、按速度碰撞伤害、连发加注、双向键位）、Round 3（20 Hz 权威位置平滑、地面相机去抖、鞍具音替换、屋顶/桥/洞穴防传送、包配置烟花尾迹、五层节流引擎声）与 Round 4（3D 预览按真实包围球自动居中/自适应、乘客上一 tick 座位锁步消除 20 Hz 相机抖动、IA GPL 引擎音效套件与 `sound` 包配置）已完成，下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
   - **HiOre 侧（已完成发版）**：HiOre `26.53.62+26.2` 已发版并接入，在 E1–E6（`OreBox`/`FitPolicy.CONTAIN`/`OreModal` 多层自定义弹窗/`OreItemSlot` 单数与 ARGB 着色/`OreIconButton`+外部纹理/`HiOreScreenRegistry`+`OreModSwitcherDrawer`）基础上修复被动 `POINTER_MOVE` 悬停同步、`OreInteractive` 首帧禁用闪烁并新增每场景 `preferredGuiScale(int)`。
-- **同步状态**：Round 3 变更已在本地工作区完成并通过四项 Gradle 门禁；按本轮任务约束未执行 commit/push，推送待后续恢复。
+- **同步状态**：Round 4 变更已在本地工作区完成并通过四项 Gradle 门禁；按本轮任务约束未执行 commit/push，推送待后续恢复。
 
 ---
 

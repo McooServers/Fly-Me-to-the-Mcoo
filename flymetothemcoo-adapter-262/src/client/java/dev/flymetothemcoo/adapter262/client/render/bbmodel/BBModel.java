@@ -34,6 +34,12 @@ public final class BBModel {
     public final float maxY;
     public final float maxZ;
     public final float scale;
+    /** Geometry centre in model (block) units; previews rotate around this point. */
+    private final float centerX;
+    private final float centerY;
+    private final float centerZ;
+    /** Max distance from the centre to any rendered vertex, clamped to a safe minimum. */
+    private final float boundingRadius;
     /** True when the outliner contains a real {@code lod1} bone; drives graceful LOD fallback. */
     public final boolean hasLod1Bone;
 
@@ -115,6 +121,10 @@ public final class BBModel {
             this.maxY = 0.0f;
             this.maxZ = 0.0f;
             this.scale = 1.0f;
+            this.centerX = 0.0f;
+            this.centerY = 0.0f;
+            this.centerZ = 0.0f;
+            this.boundingRadius = 0.5f;
         } else {
             this.minX = x0;
             this.minY = y0;
@@ -125,8 +135,49 @@ public final class BBModel {
             float width = Math.max(0.001f, x1 - x0);
             float depth = Math.max(0.001f, z1 - z0);
             this.scale = 2.5f / Math.max(width, depth);
+            this.centerX = (x0 + x1) * 0.5f;
+            this.centerY = (y0 + y1) * 0.5f;
+            this.centerZ = (z0 + z1) * 0.5f;
+            this.boundingRadius = computeBoundingRadius(centerX, centerY, centerZ);
         }
         this.hasLod1Bone = hasBoneNamed(root, "lod1");
+    }
+
+    /**
+     * Computes the largest distance from {@code (centerX, centerY, centerZ)} to any rendered
+     * vertex. Calling this once per parsed model keeps per-frame preview scaling allocation-free.
+     */
+    private float computeBoundingRadius(float centerX, float centerY, float centerZ) {
+        float radiusSq = 0.0f;
+        for (BBObject object : objects.values()) {
+            if (object instanceof BBFaceContainer container) {
+                for (BBFace face : container.getFaces()) {
+                    for (BBFace.BBVertex vertex : face.vertices) {
+                        float dx = vertex.x - centerX;
+                        float dy = vertex.y - centerY;
+                        float dz = vertex.z - centerZ;
+                        radiusSq = Math.max(radiusSq, dx * dx + dy * dy + dz * dz);
+                    }
+                }
+            }
+        }
+        return Math.max(0.5f, (float) Math.sqrt(radiusSq));
+    }
+
+    public float centerX() {
+        return centerX;
+    }
+
+    public float centerY() {
+        return centerY;
+    }
+
+    public float centerZ() {
+        return centerZ;
+    }
+
+    public float boundingRadius() {
+        return boundingRadius;
     }
 
     private static boolean hasBoneNamed(List<BBObject> objects, String name) {

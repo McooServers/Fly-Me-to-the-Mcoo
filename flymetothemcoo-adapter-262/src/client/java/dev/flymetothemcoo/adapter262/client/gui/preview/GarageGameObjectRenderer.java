@@ -22,9 +22,6 @@ import org.joml.Vector2f;
  * previews stay inside scrolled containers and are clipped by the active scissor rectangle.</p>
  */
 public final class GarageGameObjectRenderer implements IGameObjectRenderer {
-    private static final float CARD_MODEL_SCALE = 44f;
-    private static final float LARGE_MODEL_SCALE = 56f;
-
     private GuiGraphicsExtractor extractor;
     private float partialTick;
 
@@ -75,14 +72,10 @@ public final class GarageGameObjectRenderer implements IGameObjectRenderer {
             return;
         }
         Matrix3x2fStack pose = extractor.pose();
-        // The large warehouse preview needs a small upward correction; card previews must keep
-        // their exact 98×98 frame so the correction is limited to wide previews.
-        boolean large = rect.width() >= 300f;
-        float yShift = large ? -30f : 0f;
-        float modelScale = large ? LARGE_MODEL_SCALE : CARD_MODEL_SCALE;
-        Vector2f topLeft = pose.transformPosition(rect.x(), rect.y() + yShift, new Vector2f());
-        Vector2f bottomRight = pose.transformPosition(rect.right(), rect.bottom() + yShift,
-                new Vector2f());
+        // The live pose already contains the scroll translation and HiOre scale. Map the logical
+        // preview rect into vanilla GUI-scaled pixels and let ModelPreviewState auto-fit the model.
+        Vector2f topLeft = pose.transformPosition(rect.x(), rect.y(), new Vector2f());
+        Vector2f bottomRight = pose.transformPosition(rect.right(), rect.bottom(), new Vector2f());
         int x0 = Math.round(Math.min(topLeft.x, bottomRight.x));
         int y0 = Math.round(Math.min(topLeft.y, bottomRight.y));
         int x1 = Math.round(Math.max(topLeft.x, bottomRight.x));
@@ -92,7 +85,7 @@ public final class GarageGameObjectRenderer implements IGameObjectRenderer {
         }
         ScreenRectangle scissor = GuiRenderStateAccess.scissorArea(extractor);
         state.addPicturesInPictureState(new ModelPreviewState(modelHandle, x0, y0, x1, y1,
-                modelScale, scissor, yaw, pitch, zoom, partialTick));
+                scissor, yaw, pitch, zoom, partialTick));
     }
 
     /** Preview handle for a distributed or classpath model id; ready only when it parsed. */

@@ -38,7 +38,7 @@ public final class ClientProxyStateRegistry {
     /** Error below this many blocks converges smoothly; above it is treated as a teleport. */
     private static final double POSITION_SNAP_DISTANCE_SQ = 36.0;
     /** Per-tick fraction of the remaining error folded in on top of the constant-velocity step. */
-    private static final double POSITION_CORRECTION = 0.30;
+    private static final double POSITION_CORRECTION = 0.20;
     private static final Map<Integer, ClientProxyState> STATES = new ConcurrentHashMap<>();
     private static final ProxyModelRegistry MODEL_REGISTRY = new ProxyModelRegistry();
 
@@ -161,6 +161,10 @@ public final class ClientProxyStateRegistry {
     private static void onConfig(Minecraft client, ProxyConfigPayload payload) {
         ClientProxyState state = STATES.computeIfAbsent(payload.entityId(), id -> new ClientProxyState());
         state.config = payload;
+        state.prevEnginePower = 0f;
+        state.engineSpinUpStrength = 0f;
+        state.engineSoundTimer = 0f;
+        state.wasEngineActive = false;
         MODEL_REGISTRY.bind(payload.entityId(), payload.definitionId(), payload.modelFile());
         if (client.level != null) {
             Entity entity = client.level.getEntity(payload.entityId());
@@ -420,6 +424,14 @@ public final class ClientProxyStateRegistry {
 
         public float enginePower;
         public float engineTarget;
+        /** Previous-tick smoothed power; drives the authentic spin-up volume swell. */
+        public float prevEnginePower;
+        /** Decaying turbo-spin swell; increases only while power rises. */
+        public float engineSpinUpStrength;
+        /** Accumulator that turns throttle into IA's pleasant 4-5 pulse-per-second rhythm. */
+        public float engineSoundTimer;
+        /** True after the startup cue fired; reset once the target drops back to idle. */
+        public boolean wasEngineActive;
         public float targetPressingX;
         public float targetPressingY;
         public float targetPressingZ;

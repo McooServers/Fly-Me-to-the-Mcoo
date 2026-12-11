@@ -24,14 +24,6 @@ final class VehicleCardWidget extends GarageWidget {
     private static final int FRAME_BORDER = 0xFF141415;
     private static final int NAME_BAR = 0xFF3C3D3E;
     private static final int HOVER = 0x33FFFFFF;
-    /** Model zoom tuned on 1600×900 / guiScale=2 so the widest demo model keeps an 8px gutter. */
-    private static final float MODEL_ZOOM = 0.65f;
-    /**
-     * The PIP perspective makes the rotated silhouette lean left of the AABB centre; shifting the
-     * preview window recentres it without changing the authored 3/4 view. The window narrows by the
-     * same amount so the right edge stays inside the 1px frame.
-     */
-    private static final float MODEL_SHIFT_X = 4f;
 
     private final String defId;
     private final String name;
@@ -108,9 +100,9 @@ final class VehicleCardWidget extends GarageWidget {
         float y = bounds().y();
         rect(ctx, x, y, CARD_WIDTH, 100f, FRAME_FILL);
         outline(ctx, x, y, CARD_WIDTH, 100f, 1f, FRAME_BORDER);
-        previewRect.set(x + 1f + 4f, y + 1f, 94f, 98f);
+        previewRect.set(x + 1f, y + 1f, 98f, 98f);
         if (model != null && model.isReady()) {
-            context.gameObjectRenderer().submitModel(model, previewRect, yaw, 18f, 0.65f, false);
+            context.gameObjectRenderer().submitModel(model, previewRect, yaw, 18f, 1.0f, false);
         } else {
             textCentered(ctx, "?", x + CARD_WIDTH * 0.5f, y + 40f, TypeRole.TITLE, 0xFF5A5B5C);
         }

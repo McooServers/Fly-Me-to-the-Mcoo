@@ -5,9 +5,14 @@ import net.minecraft.client.renderer.state.gui.pip.PictureInPictureRenderState;
 
 /**
  * Immutable PIP state carrying one BlockBench preview. Coordinates are vanilla GUI-space pixels;
- * the widget already multiplied its logical rect by {@code OreGuiScale.renderScale()}.
+ * the widget already multiplied its logical rect by {@code OreGuiScale.renderScale()}. The fit
+ * scale is derived from the model's true bounding radius so any authored model fills the same
+ * share of any container without hardcoded per-vehicle scales.
  */
 final class ModelPreviewState implements PictureInPictureRenderState {
+    /** Share of the smaller PIP dimension occupied by the model's bounding diameter. */
+    private static final float FIT_FRACTION = 0.72f;
+
     private final BbModelPreviewHandle handle;
     private final int x0;
     private final int y0;
@@ -21,7 +26,7 @@ final class ModelPreviewState implements PictureInPictureRenderState {
     private final float zoom;
     private final float partialTick;
 
-    ModelPreviewState(BbModelPreviewHandle handle, int x0, int y0, int x1, int y1, float scale,
+    ModelPreviewState(BbModelPreviewHandle handle, int x0, int y0, int x1, int y1,
                       ScreenRectangle scissorArea, float yaw, float pitch, float zoom,
                       float partialTick) {
         this.handle = handle;
@@ -29,7 +34,9 @@ final class ModelPreviewState implements PictureInPictureRenderState {
         this.y0 = y0;
         this.x1 = x1;
         this.y1 = y1;
-        this.scale = scale;
+        float boxMin = Math.min(x1 - x0, y1 - y0);
+        float radius = Math.max(0.5f, handle.model().boundingRadius());
+        this.scale = Math.max(0.01f, boxMin * (FIT_FRACTION * 0.5f) / radius);
         this.scissorArea = scissorArea;
         this.bounds = PictureInPictureRenderState.getBounds(x0, y0, x1, y1, scissorArea);
         this.yaw = yaw;

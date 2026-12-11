@@ -13,8 +13,6 @@ import net.minecraft.client.renderer.state.gui.GuiRenderState;
  * state. The actual geometry stays in this adapter and never enters HiOre.
  */
 public final class FlyMeModelPreviewRenderer implements IModelPreviewRenderer {
-    private static final float MODEL_SCALE = 44f;
-
     @Override
     public void submit(IModelPreviewHandle handle, GuiGraphicsExtractor extractor, Rect2f rect,
                        float yaw, float pitch, float zoom, boolean orthographic,
@@ -36,6 +34,6 @@ public final class FlyMeModelPreviewRenderer implements IModelPreviewRenderer {
         }
         ScreenRectangle scissor = GuiRenderStateAccess.scissorArea(extractor);
         state.addPicturesInPictureState(new ModelPreviewState(modelHandle, x0, y0, x1, y1,
-                MODEL_SCALE * renderScale, scissor, yaw, pitch, zoom, partialTick));
+                scissor, yaw, pitch, zoom, partialTick));
     }
 }

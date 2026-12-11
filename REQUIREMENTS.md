@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.17（2026-12-11）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.18（2026-12-11）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -21,7 +21,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 阶段 | 范围定位 | 明确不做 |
 | :--- | :--- | :--- |
 | **前期技术验证（PoC，即将收尾）** | 以内置 `bamboo_hopper` / `biplane` 验证核心技术链路（零 registry 污染、代理实体与统一碰撞箱映射、26.2 `.bbmodel` 世界/PIP 渲染、IA 物理/动画/相机移植、磁盘 zip 资产差量与热加载、双端打包隔离） | 不在原型代码上过度打磨所有业务细节（如完整 OP 管理命令、精细防刷限频等，留待平台期按新架构统一实现） |
-| **平台化正式一期** | **1 包 1 载具 `.zip`**（`packs/*.zip`）加载与第三方命名空间（详规待 `VEHICLE_PACK_SPEC.md` 落档）、通用代理多模型动态渲染与统一碰撞箱、完整 IA 物理/动画/相机移植、含外置纹理的真差量分发、8 屏机库 GUI（含维护/解锁/统计/收藏弹窗与 HiOre 全局 Mod 切换器）与独立示例载具包 | 平台本体不内置第三方模型；不做玩家 GUI 上传载具包、主动销毁载具（D9 修订）、武器、物品/合成表、多人乘客位、共享/转让/交易、自定义粒子/音效、跨服携带（D12 已作废）、多 MC 版本单包兼容、地面载具完整操控（预留类型与解析器入口） |
+| **平台化正式一期** | **1 包 1 载具 `.zip`**（`packs/*.zip`）加载与第三方命名空间（详规待 `VEHICLE_PACK_SPEC.md` 落档）、通用代理多模型动态渲染与统一碰撞箱、完整 IA 物理/动画/相机移植、含外置纹理的真差量分发、8 屏机库 GUI（含维护/解锁/统计/收藏弹窗与 HiOre 全局 Mod 切换器）与独立示例载具包 | 平台本体不内置第三方模型；不做玩家 GUI 上传载具包、主动销毁载具（D9 修订）、武器、物品/合成表、多人乘客位、共享/转让/交易、需注册同步 registry 的自定义粒子/音效、跨服携带（D12 已作废）、多 MC 版本单包兼容、地面载具完整操控（预留类型与解析器入口） |
 
 ---
 
@@ -127,9 +127,9 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 - **按速度的方块碰撞伤害**：载具包通过 `limits.collision_safe_speed`（格/秒，默认 `5.0`）与 `limits.collision_damage_scale`（默认 `3.0`）配置安全速度与伤害系数；撞击速度不超过安全速度时 **0 伤害**，超过后按 `excess × scale × (1 + excess × 0.08)` 超线性扣除耐久，`0.5 s` 冷却避免贴墙摩擦连续判定。碰撞反馈只使用原版音效与 `ParticleTypes.CRIT`，数值完全由包驱动、代码不得硬编码具体载具。
 - **粒子**：只使用原版粒子，不注册自定义 `ParticleType`（D14）。
 - **包配置尾迹**：`trails` 由载具包声明本地发射点（`x/y/z`）、最低速度 `min_speed`、间隔 `interval`、寿命 `lifetime` 与散布 `spread`；AIR 用于翼尖、GROUND 用于车轮，只生成原版 `ParticleTypes.FIREWORK`，兼容 IA `length`/`size`/`rotate`/`gray` 字段。
-- **五层原版引擎声**：随 `enginePower`/`engineTarget` 平滑变化的 5 层原版循环音效（矿车行驶/矿车内部/鞘翅飞行/旋风人空中/高炉火焰），加力时音量与音高提升，32 格线性衰减；不注册任何 `SoundEvent`。
+- **引擎音效（IA 套件，客户端本地）**：移植 Immersive Aircraft 的 GPL-3.0 螺旋桨/引擎录音（`propeller*`、`woosh`、`warship`、`engine_start*`），按 `enginePower`/`engineTarget` 以脉冲方式播放，油门越高脉冲越密、音量/音高越强，加力提升；载具包可用可选 `sound` 块选择 `engine`/`engine_start` 预设、`volume`（0–2）与 `pitch`（0.25–2），缺省按 `flight_profile` 选取。**客户端只使用未注册的 `SoundEvent.createVariableRangeEvent` + 本地 `sounds.json`，绝不注册 `SoundEvent`**；未装客户端保持静音。
 - **上下车鞍具音**：管理代理的 Happy Ghast 原版挽具上下车音被抑制，改装客户端播放原版马鞍音（上车 `1.0`、下车 `0.85` 音高）。
-- **真实服务器位置平滑（FR-09 客户端侧）**：`ProxyTelemetryPayload` 携带服务端权威 `(x,y,z)`；客户端以每 tick 恒定速度步进并按 30% 折叠预测误差（误差 > 6 格视为传送直接吸附），拦截原版 6.67 Hz 追踪插值并以 20 Hz 写入代理实体，驾驶员与旁观者均无节拍性快慢抖动；服务端不再覆盖骑手 `yRot`，客户端只在载具转向时每 tick 至多应用一次 `deltaYaw` 并移除 ±105° 相机硬钳制。
+- **真实服务器位置平滑（FR-09 客户端侧）**：`ProxyTelemetryPayload` 携带服务端权威 `(x,y,z)`；客户端以每 tick 恒定速度步进并按 20% 折叠预测误差（误差 > 6 格视为传送直接吸附），拦截原版 6.67 Hz 追踪插值并以 20 Hz 写入代理实体，驾驶员与旁观者均无节拍性快慢抖动；服务端不再覆盖骑手 `yRot`，客户端只在载具转向时每 tick 至多应用一次 `deltaYaw` 并移除 ±105° 相机硬钳制。
 
 ### FR-09 跨客户端可见性、代理实体与统一碰撞箱
 
@@ -268,7 +268,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | D11 | 资产位置与分发 | **已确认** | 服务端 `config/flymetothemcoo/` 为唯一事实源，服务端差量分发，客户端只缓存 |
 | D12 | 部署形态 | **已作废** | **单一生存服部署，不做跨服（原 Velocity 跨服与 G7 已取消）** |
 | D13 | 删除定义处理 | **已确认** | reload 后立即从 GUI 与世界删除对应实例、代理实体与制造槽，不返还材料 |
-| D14 | 粒子与音效 | **已确认** | 只使用原版粒子与原版音效，不注册自定义 `ParticleType`/`SoundEvent`；尾迹用 `ParticleTypes.FIREWORK`、引擎声用 5 层原版循环音效 |
+| D14 | 粒子与音效 | **已确认** | 只使用原版粒子；音效使用 IA GPL-3.0 录音并通过客户端未注册 `SoundEvent` + 本地 `sounds.json` 播放。不注册任何 `ParticleType`/`SoundEvent`；尾迹用 `ParticleTypes.FIREWORK` |
 | D15 | Immersive Aircraft 复用原则 | **已确认** | **能搬尽搬、禁止重复造轮子**：物理、mXparser 物理变量动画、相机、碰撞箱、渲染均直接移植复用 IA 26.2，仅解耦自定义实体注册/物品/武器/粒子/网络层 |
 | D16 | 载具包形态与分发治理 | **已确认** | **1 包 1 载具 `.zip`**（`packs/*.zip`），仅服主服务端手动投放、禁止玩家 GUI 上传；平台不内置第三方模型；包必声明 `license`/`author`/类型/经验/材料/燃料；客户端缓存仅来自当前服务器；五版本各自独立；zip 安全校验 + 单包隔离 |
 | D17 | 统一碰撞箱、高度与相机 | **已确认** | 载具包碰撞箱直接映射到原版代理实体（防原版客户端误放方块卡载具掉血并省算力）；最大飞行高度用绝对 Y 轴；必做相机系统，支持载具包自定义第一人称驾驶位/相机坐标与第三人称相机距离 |
@@ -293,3 +293,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-10 | 0.15 | Playtest Round 1/2 与 HiOre `26.53.62+26.2` 接入收口：新增载具包 `limits.allowed_dimensions`（缺省仅主世界）与服务端召唤维度裁决 `DIMENSION_NOT_ALLOWED`；燃料重整为 1 物品 = +1 燃料、`fuel_system.blocks_per_fuel` 按距离消耗、维护弹窗展示真实配置容量 |
 | 2026-12-11 | 0.16 | Playtest Round 2：新增选择/召唤记忆与设置页双向键位（10 个 `KeyMapping`、2×5 `OreKeybind`、ESC 取消捕获）；维护弹窗按住连发加注与专用 refuel 令牌桶；HUD 改为字体实测紧凑列宽并将“血量”统一为“耐久”；接入包驱动按速度碰撞伤害（`collision_safe_speed` / `collision_damage_scale`、超线性公式、0.5s 冷却、原版音效粒子）；收纳/召唤跨维度清理全部重复代理、块未加载不误判 STORED、复活僵尸代理一律清除 |
 | 2026-12-11 | 0.17 | Playtest Round 3：`ProxyTelemetryPayload` 新增权威 `(x,y,z)` 并以 20 Hz 速度积分 + 30% 误差折叠平滑（拦截原版 6.67 Hz 插值、`setOldPosAndRot` 与客户端重力移动）；服务端不再覆盖骑手 `yRot`、移除 ±105° 相机钳制且每 tick 至多应用一次转向；抑制 Happy Ghast 挽具上下车音并播放原版马鞍音；地面高度改为屋顶安全的向下支撑扫描（heightmap 快路径）；载具包 `trails` 映射原版烟花尾迹（AIR/GROUND、IA `length` 兼容）；新增五层节流原版引擎声 |
+| 2026-12-11 | 0.18 | Playtest Round 4：3D 预览改为按模型真实 AABB 中心/包围球自动居中与容器自适应（仓库 520×388、卡片 98×98 共用一套公式，移除卡片右移 hack 与仓库固定 56/1.9 缩放）；`SeatTransform` 共享座位矩阵并让乘客在 `setOldPosAndRot` 恢复上一 tick 座位，消除 20 Hz 相机与载具相对振荡（误差折叠降为 20%）；引擎声改为移植 IA GPL-3.0 音效套件（9 个 `.ogg` + `sounds.json`），载具包可选 `sound` 块（`engine`/`engine_start`/`volume`/`pitch`，缺省按 `flight_profile`），客户端使用未注册 variable-range `SoundEvent`，零同步 registry 污染 |

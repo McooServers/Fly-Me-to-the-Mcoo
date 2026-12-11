@@ -1,0 +1,74 @@
+{
+  "propeller": {
+    "sounds": [
+      {
+        "name": "flymetothemcoo:propeller",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "propeller_bamboo_hopper": {
+    "sounds": [
+      {
+        "name": "flymetothemcoo:propeller_bamboo_hopper",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "propeller_small": {
+    "sounds": [
+      {
+        "name": "flymetothemcoo:propeller_small",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "propeller_tiny": {
+    "sounds": [
+      {
+        "name": "flymetothemcoo:propeller_tiny",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "woosh": {
+    "sounds": [
+      {
+        "name": "flymetothemcoo:woosh",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "warship": {
+    "sounds": [
+      {
+        "name": "flymetothemcoo:warship",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "engine_start": {
+    "sounds": [
+      {
+        "name": "flymetothemcoo:engine_start",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "engine_start_bamboo_hopper": {
+    "sounds": [
+      {
+        "name": "flymetothemcoo:engine_start_bamboo_hopper",
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "engine_start_warship": {
+    "sounds": [
+      {
+        "name": "flymetothemcoo:engine_start_warship",
+        "attenuation_distance": 24
+      }
+    ]
+  }
+}

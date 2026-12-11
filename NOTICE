@@ -21,9 +21,12 @@ Third-party notices:
   Copyright (C) Luke100000
   Licensed under GPL-3.0.
   Flight physics, animation, camera and .bbmodel rendering code in this project
-  are derived from ImmersiveAircraft. The release jar does not bundle any
-  ImmersiveAircraft vehicle models or textures; vehicle models are supplied by
-  server-side vehicle packs. The corresponding source is provided with this project.
+  are derived from ImmersiveAircraft. Engine audio assets
+  (propeller*.ogg, woosh.ogg, warship.ogg, engine_start*.ogg) are also derived
+  from ImmersiveAircraft and are redistributed under GPL-3.0. The release jar
+  does not bundle any ImmersiveAircraft vehicle models or textures; vehicle
+  models are supplied by server-side vehicle packs. The corresponding source
+  is provided with this project.
 
 - HiOre
   Licensed under LGPL-3.0-only.

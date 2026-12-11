@@ -34,6 +34,10 @@ public final class ModelPreviewPipRenderer extends PictureInPictureRenderer<Mode
         poseStack.mulPose(Axis.XP.rotationDegrees(state.pitch()));
         poseStack.mulPose(Axis.YP.rotationDegrees(state.yaw()));
         poseStack.scale(state.zoom(), state.zoom(), state.zoom());
+        // The authored geometry keeps its BlockBench origin; move the true AABB centre onto the
+        // rotation pivot so pitch/yaw orbit the model centre regardless of pack asymmetry.
+        poseStack.translate(-state.handle().model().centerX(), -state.handle().model().centerY(),
+                -state.handle().model().centerZ());
 
         float time = minecraft.level != null
                 ? minecraft.level.getGameTime() + state.partialTick()

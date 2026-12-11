@@ -8,7 +8,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本：**26.27.38+26.2**
+当前版本：**26.27.41+26.2**
 
 ---
 
@@ -28,7 +28,8 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
   销毁**，耐久见底只会停机，可维修恢复。
 - **包配置烟花尾迹**：`trails` 可给 AIR 翼尖或 GROUND 车轮配置原版烟花粒子发射点，速度达标才
   喷射，长度与散布均由载具包决定。
-- **节流引擎声**：五层原版音效随油门平滑增减，加力时更响、更尖，32 格内可听。
+- **节流引擎声**：移植 Immersive Aircraft 的螺旋桨/引擎录音，油门越高脉冲越密、音高与音量随
+  动力上扬；载具包可用 `sound` 块选择音色或静音。仅装 Mod 的客户端可听，不注册任何同步音效。
 - **HiOre 机库 GUI**：仓库、设置、关于三大页面，以及「全部载具」列表、解锁、维护、统计等弹窗；
   支持跨 Mod 抽屉、载具记忆、原版控制页与机库设置页双向改键。
 - **Sodium / Iris 兼容**：世界与 GUI 渲染走 26.2 标准渲染管线，支持远距离 LOD 降级。
@@ -51,7 +52,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 安装
 
-发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.27.38+26.2.jar`。请以 Releases 页面
+发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.27.41+26.2.jar`。请以 Releases 页面
 实际提供的文件名为准。
 
 ### 服务端

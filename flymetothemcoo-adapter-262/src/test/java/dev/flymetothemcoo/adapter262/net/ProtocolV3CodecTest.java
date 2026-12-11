@@ -316,7 +316,8 @@ class ProtocolV3CodecTest {
                         1.25f, 20f, 0.7f, 0.4f, 7f, true, 1.5f, 0.1f, true,
                         "01234567-89ab-cdef-0123-456789abcdef", true, true,
                         List.of(new TrailEmitterConfig(1.5f, -0.25f, 2f, 4f, 1, 20, 0.04f),
-                                new TrailEmitterConfig(-1.5f, 0.25f, 2f, 2f, 2, 40, 0.1f))));
+                                new TrailEmitterConfig(-1.5f, 0.25f, 2f, 2f, 2, 40, 0.1f)),
+                        "propeller_bamboo_hopper", "engine_start_bamboo_hopper", 0.42f, 0.9f));
         assertEquals("p:flyer", config.definitionId());
         assertEquals("01234567-89ab-cdef-0123-456789abcdef", config.instanceId());
         assertTrue(config.airplane());
@@ -340,6 +341,25 @@ class ProtocolV3CodecTest {
         assertEquals(0.04f, config.trails().get(0).spread(), 0.001f);
         assertEquals(40, config.trails().get(1).lifetime());
         assertEquals(0.1f, config.trails().get(1).spread(), 0.001f);
+        assertEquals("propeller_bamboo_hopper", config.engineSound());
+        assertEquals("engine_start_bamboo_hopper", config.engineStartSound());
+        assertEquals(0.42f, config.soundVolume(), 0.001f);
+        assertEquals(0.9f, config.soundPitch(), 0.001f);
+    }
+
+    @Test
+    void proxyConfigWithoutSoundFieldsStaysCompatibleAndSilent() {
+        ProxyConfigPayload config = roundTrip(ProxyConfigPayload.CODEC,
+                new ProxyConfigPayload(42, "p:legacy", "legacy.bbmodel", 2f, 1f, 0f, 0.5f, 0f,
+                        0f, 0.2f, 0.1f, 5f, 3.5f, 3.5f, 1.25f, 20f, 0.7f, 0.4f, 7f,
+                        true, 1.5f, 0.1f, true,
+                        "01234567-89ab-cdef-0123-456789abcdef", true, true,
+                        List.of()));
+
+        assertEquals("", config.engineSound());
+        assertEquals("", config.engineStartSound());
+        assertEquals(0.35f, config.soundVolume(), 0.001f);
+        assertEquals(1.0f, config.soundPitch(), 0.001f);
     }
 
     private static <T extends CustomPacketPayload> T roundTrip(

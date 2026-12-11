@@ -146,14 +146,27 @@ public final class VehicleNetworking {
             String instanceId,
             boolean flightSimulatorSupported,
             boolean flightSimulatorToggle,
-            List<TrailEmitterConfig> trails) implements CustomPacketPayload {
+            List<TrailEmitterConfig> trails,
+            String engineSound,
+            String engineStartSound,
+            float soundVolume,
+            float soundPitch) implements CustomPacketPayload {
         public ProxyConfigPayload {
             trails = trails == null || trails.isEmpty()
                     ? List.of() : List.copyOf(trails.subList(0,
                     Math.min(trails.size(), TrailEmitterConfig.MAX_TRAILS)));
+            engineSound = engineSound == null ? "" : engineSound.trim();
+            engineStartSound = engineStartSound == null ? "" : engineStartSound.trim();
+            soundVolume = Float.isFinite(soundVolume)
+                    ? Math.max(0f, Math.min(2f, soundVolume)) : 0.35f;
+            soundPitch = Float.isFinite(soundPitch)
+                    ? Math.max(0.25f, Math.min(2f, soundPitch)) : 1.0f;
         }
 
-        /** Compatibility constructor for call sites predating pack-configurable trails. */
+        /**
+         * Compatibility constructor for call sites predating pack-configurable engine audio.
+         * Legacy call sites stay silent; the server always supplies the pack's sound block.
+         */
         public ProxyConfigPayload(int entityId, String definitionId, String modelFile,
                                   float hitboxWidth, float hitboxHeight, float seatX, float seatY,
                                   float seatZ, float camOffsetX, float camOffsetY, float camOffsetZ,
@@ -163,13 +176,14 @@ public final class VehicleNetworking {
                                   boolean mouseFlightEnabled, float mouseFlightSensitivity,
                                   float mouseFlightDeadzone, boolean airplane, String instanceId,
                                   boolean flightSimulatorSupported,
-                                  boolean flightSimulatorToggle) {
+                                  boolean flightSimulatorToggle,
+                                  List<TrailEmitterConfig> trails) {
             this(entityId, definitionId, modelFile, hitboxWidth, hitboxHeight, seatX, seatY,
                     seatZ, camOffsetX, camOffsetY, camOffsetZ, thirdPersonDistance, yawSpeed,
                     pitchSpeed, modelScale, lodDistance, eyeHeight, thirdPersonYOffset,
                     thirdPersonPitchOffset, mouseFlightEnabled, mouseFlightSensitivity,
                     mouseFlightDeadzone, airplane, instanceId, flightSimulatorSupported,
-                    flightSimulatorToggle, List.of());
+                    flightSimulatorToggle, trails, "", "", 0.35f, 1.0f);
         }
 
         public static final Type<ProxyConfigPayload> TYPE = new Type<>(
@@ -214,6 +228,10 @@ public final class VehicleNetworking {
                                 buffer.writeVarInt(emitter.lifetime());
                                 buffer.writeFloat(emitter.spread());
                             }
+                            buffer.writeUtf(p.engineSound == null ? "" : p.engineSound);
+                            buffer.writeUtf(p.engineStartSound == null ? "" : p.engineStartSound);
+                            buffer.writeFloat(p.soundVolume);
+                            buffer.writeFloat(p.soundPitch);
                         },
                         buffer -> {
                             int entityId = buffer.readVarInt();
@@ -252,6 +270,10 @@ public final class VehicleNetworking {
                                         buffer.readVarInt(), buffer.readVarInt(),
                                         buffer.readFloat()));
                             }
+                            String engineSound = buffer.readUtf();
+                            String engineStartSound = buffer.readUtf();
+                            float soundVolume = buffer.readFloat();
+                            float soundPitch = buffer.readFloat();
                             return new ProxyConfigPayload(entityId, definitionId, modelFile,
                                     hitboxWidth, hitboxHeight, seatX, seatY, seatZ, camOffsetX,
                                     camOffsetY, camOffsetZ, thirdPersonDistance, yawSpeed,
@@ -259,7 +281,8 @@ public final class VehicleNetworking {
                                     thirdPersonYOffset, thirdPersonPitchOffset,
                                     mouseFlightEnabled, mouseFlightSensitivity,
                                     mouseFlightDeadzone, airplane, instanceId,
-                                    flightSimulatorSupported, flightSimulatorToggle, trails);
+                                    flightSimulatorSupported, flightSimulatorToggle, trails,
+                                    engineSound, engineStartSound, soundVolume, soundPitch);
                         });
 
         @Override

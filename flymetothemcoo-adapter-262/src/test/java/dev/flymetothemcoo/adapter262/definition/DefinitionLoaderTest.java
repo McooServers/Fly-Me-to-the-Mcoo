@@ -256,6 +256,114 @@ class DefinitionLoaderTest {
         assertTrailsInvalid(many.toString());
     }
 
+    @Test
+    void soundDefaultsFollowFlightProfileWithoutVehicleIds() {
+        VehicleDefinition airplane = parse("""
+                {"id":"test:sound_airplane","type":"AIR","flight_profile":"AIRPLANE"}
+                """);
+        assertEquals("propeller", airplane.sound().engineSound());
+        assertEquals("engine_start", airplane.sound().engineStartSound());
+        assertEquals(0.35f, airplane.sound().volume(), 0.001f);
+        assertEquals(1.0f, airplane.sound().pitch(), 0.001f);
+        assertFalse(airplane.sound().silent());
+
+        VehicleDefinition airship = parse("""
+                {"id":"test:sound_airship","type":"AIR","flight_profile":"AIRSHIP"}
+                """);
+        assertEquals("propeller_small", airship.sound().engineSound());
+        assertEquals("engine_start", airship.sound().engineStartSound());
+
+        VehicleDefinition rotorcraft = parse("""
+                {"id":"test:sound_rotor","type":"AIR","flight_profile":"ROTORCRAFT"}
+                """);
+        assertEquals("woosh", rotorcraft.sound().engineSound());
+        assertEquals("woosh", rotorcraft.sound().engineStartSound());
+
+        VehicleDefinition quadcopter = parse("""
+                {"id":"test:sound_quad","type":"AIR","flight_profile":"QUADCOPTER"}
+                """);
+        assertEquals("propeller_tiny", quadcopter.sound().engineSound());
+        assertEquals("engine_start", quadcopter.sound().engineStartSound());
+
+        VehicleDefinition ground = parse("""
+                {"id":"test:sound_ground","type":"GROUND"}
+                """);
+        assertEquals("propeller_small", ground.sound().engineSound());
+        assertEquals("engine_start", ground.sound().engineStartSound());
+        assertEquals(0.30f, ground.sound().volume(), 0.001f);
+        assertEquals(0.85f, ground.sound().pitch(), 0.001f);
+    }
+
+    @Test
+    void soundBlockOverridesPresetsRangesAndSupportsSilence() {
+        VehicleDefinition custom = parse("""
+                {"id":"test:sound_custom","type":"AIR","sound":{
+                  "engine":"warship","engine_start":"","volume":2.0,"pitch":0.25}}
+                """);
+        assertEquals("warship", custom.sound().engineSound());
+        assertEquals("", custom.sound().engineStartSound());
+        assertEquals(2.0f, custom.sound().volume(), 0.001f);
+        assertEquals(0.25f, custom.sound().pitch(), 0.001f);
+        assertFalse(custom.sound().silent());
+
+        VehicleDefinition silent = parse("""
+                {"id":"test:sound_silent","type":"AIR","sound":{
+                  "engine":"","engine_start":""}}
+                """);
+        assertTrue(silent.sound().silent());
+
+        VehicleDefinition partial = parse("""
+                {"id":"test:sound_partial","type":"AIR","sound":{"engine":""}}
+                """);
+        assertEquals("engine_start", partial.sound().engineStartSound());
+        assertEquals(0.35f, partial.sound().volume(), 0.001f);
+
+        VehicleDefinition uppercase = parse("""
+                {"id":"test:sound_case","type":"AIR","sound":{"engine":"PROPELLER_TINY"}}
+                """);
+        assertEquals("propeller_tiny", uppercase.sound().engineSound());
+    }
+
+    @Test
+    void invalidSoundValuesAreRejectedWithSoundInvalid() {
+        assertSoundInvalid("""
+                {"id":"test:sound_preset","sound":{"engine":"jet_turbine"}}
+                """);
+        assertSoundInvalid("""
+                {"id":"test:sound_start","sound":{"engine_start":"not_a_preset"}}
+                """);
+        assertSoundInvalid("""
+                {"id":"test:sound_volume_high","sound":{"volume":2.5}}
+                """);
+        assertSoundInvalid("""
+                {"id":"test:sound_volume_negative","sound":{"volume":-0.1}}
+                """);
+        assertSoundInvalid("""
+                {"id":"test:sound_pitch_low","sound":{"pitch":0.1}}
+                """);
+        assertSoundInvalid("""
+                {"id":"test:sound_pitch_high","sound":{"pitch":2.1}}
+                """);
+        assertSoundInvalid("""
+                {"id":"test:sound_string","sound":{"engine":5}}
+                """);
+        assertSoundInvalid("""
+                {"id":"test:sound_nan","sound":{"pitch":"1.0"}}
+                """);
+        assertSoundInvalid("""
+                {"id":"test:sound_not_object","sound":5}
+                """);
+        assertSoundInvalid("""
+                {"id":"test:sound_array","sound":[]}
+                """);
+    }
+
+    private static void assertSoundInvalid(String json) {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> parse(json));
+        assertTrue(error.getMessage().startsWith("SOUND_INVALID:"), error.getMessage());
+    }
+
     private static void assertTrailsInvalid(String json) {
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> parse(json));

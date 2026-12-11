@@ -24,6 +24,11 @@ public final class BBModelRenderer {
     private BBModelRenderer() {
     }
 
+    /**
+     * Renders at the authored BlockBench 1:1 block scale. Callers own the camera transform and
+     * must centre the geometry with {@link BBModel#centerX()} etc. before rendering; the GUI PIP
+     * preview feeds its container-derived fit scale through the vanilla PIP state.
+     */
     public static void renderModel(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
                                    int light, float time, boolean near) {
         renderModel(model, matrixStack, buffer, light, time, near,
@@ -45,12 +50,7 @@ public final class BBModelRenderer {
         BBAnimationVariables.resetReserved();
 
         LodSelection selection = LodSelection.of(near, model.hasLod1Bone);
-        matrixStack.pushPose();
-        matrixStack.scale(model.scale, model.scale, model.scale);
-        matrixStack.translate(-(model.minX + model.maxX) * 0.5f, -(model.minY + model.maxY) * 0.5f,
-                -(model.minZ + model.maxZ) * 0.5f);
         renderRoot(model, matrixStack, buffer, light, time, selection, context, parts);
-        matrixStack.popPose();
     }
 
     /**

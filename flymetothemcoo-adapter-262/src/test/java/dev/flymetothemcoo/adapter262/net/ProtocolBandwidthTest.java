@@ -55,7 +55,8 @@ class ProtocolBandwidthTest {
                 ProxyConfigPayload.CODEC, new ProxyConfigPayload(123, "flymetothemcoo:bamboo_hopper",
                         "bamboo_hopper.bbmodel", 3.0f, 1.5f, 0f, 0.625f, 0.9375f, 0f, 0.25f, 0.35f,
                         6.0f, 3.5f, 3.5f, 1.0f, 48.0f, 1.275f, 0f, 0f, true, 1.0f, 0.05f, true,
-                        "01234567-89ab-cdef-0123-456789abcdef", true, true));
+                        "01234567-89ab-cdef-0123-456789abcdef", true, true, List.of(),
+                        "propeller", "engine_start", 0.35f, 1.0f));
         PayloadWireMetrics.Sizes remove = PayloadWireMetrics.measure(
                 ProxyRemovePayload.CODEC, new ProxyRemovePayload(123, ProxyRemovePayload.REASON_D13));
 
@@ -85,7 +86,8 @@ class ProtocolBandwidthTest {
                         "flymetothemcoo:trail_hopper", "trail_hopper.bbmodel", 3.0f, 1.5f,
                         0f, 0.625f, 0.9375f, 0f, 0.25f, 0.35f, 6.0f, 3.5f, 3.5f, 1.0f,
                         48.0f, 1.275f, 0f, 0f, true, 1.0f, 0.05f, true,
-                        "01234567-89ab-cdef-0123-456789abcdef", true, true, trails));
+                        "01234567-89ab-cdef-0123-456789abcdef", true, true, trails,
+                        "propeller_small", "engine_start", 0.35f, 1.0f));
         print(config, "ProxyConfigPayload(16 trails)");
         // One-shot tracking packet: 16 emitters add 16 x 22 B on top of the ~197 B baseline.
         assertTrue(config.rawWireBytes() <= 768, "max-trail config must stay a one-shot packet");

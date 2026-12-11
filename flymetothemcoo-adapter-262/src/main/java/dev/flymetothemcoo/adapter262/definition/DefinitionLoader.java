@@ -15,6 +15,7 @@ import dev.flymetothemcoo.core.ia.FlightSimulatorConfig;
 import dev.flymetothemcoo.core.ia.FuelEntry;
 import dev.flymetothemcoo.core.ia.ModelConfig;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
+import dev.flymetothemcoo.core.ia.SoundConfig;
 import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.ia.VehicleStat;
@@ -41,9 +42,9 @@ public final class DefinitionLoader {
             "schema_version", "id", "type", "flight_profile", "display", "model", "animation",
             "proxy", "hitbox", "bounding_boxes", "boundingBoxes", "passengerPositions", "seats",
             "camera", "properties", "physics", "altitude", "afterburner", "flight_simulator",
-            "trails", "inventorySlots", "weaponMounts", "upgrades", "research", "craft", "repair",
-            "fuel_system", "limits", "allowed_dimensions", "collision", "author", "license",
-            "destroy_confirm_seconds", "time_seconds", "queue_size");
+            "trails", "sound", "inventorySlots", "weaponMounts", "upgrades", "research", "craft",
+            "repair", "fuel_system", "limits", "allowed_dimensions", "collision", "author",
+            "license", "destroy_confirm_seconds", "time_seconds", "queue_size");
     private static final Set<String> KNOWN_ANIMATION_VARIABLES = Set.of(
             "time", "engine_rotation", "pressing_interpolated_x", "pressing_interpolated_y",
             "pressing_interpolated_z", "yaw", "pitch", "roll", "velocity_x", "velocity_y",
@@ -219,6 +220,7 @@ public final class DefinitionLoader {
 
         FuelReadResult fuel = readFuel(root, v3, options.strictPack(), sourceLabel, logger);
         List<TrailEmitterConfig> trails = readTrails(root, type);
+        SoundConfig sound = readSound(root, flightProfile, type, unknownKeys);
 
         int maxOwned = 1;
         float maxHealth = 100f;
@@ -303,7 +305,7 @@ public final class DefinitionLoader {
                 packId, description, performanceSummary, flightProfile, afterburner, flightSimulator,
                 modelResult.modelConfig(), fuel.entries(), options.lang(), repair.healthPerBatch(),
                 fuel.blocksPerFuel(), allowedDimensions, collisionSafeSpeed, collisionDamageScale,
-                trails);
+                trails, sound);
     }
 
     /**
@@ -1006,6 +1008,70 @@ public final class DefinitionLoader {
             trails.add(new TrailEmitterConfig(x, y, z, minSpeed, interval, lifetime, spread));
         }
         return List.copyOf(trails);
+    }
+
+    /**
+     * Reads the optional {@code sound} block. Omitted fields inherit the {@code flight_profile}
+     * default; an empty preset string disables that cue. Invalid presets/ranges reject the whole
+     * pack before any snapshot swap.
+     */
+    private static SoundConfig readSound(JsonObject root, String flightProfile, VehicleType type,
+                                         UnknownKeys unknownKeys) {
+        SoundConfig defaults = SoundConfig.defaultsFor(flightProfile, type);
+        JsonElement element = root.get("sound");
+        if (element == null || element.isJsonNull()) {
+            return defaults;
+        }
+        if (!element.isJsonObject()) {
+            throw new IllegalArgumentException("SOUND_INVALID: sound must be an object");
+        }
+        JsonObject object = element.getAsJsonObject();
+        for (String key : object.keySet()) {
+            if (!Set.of("engine", "engine_start", "volume", "pitch").contains(key)) {
+                unknownKeys.add("sound." + key);
+            }
+        }
+        String engine = readSoundPreset(object, "engine", defaults.engineSound());
+        String engineStart = readSoundPreset(object, "engine_start", defaults.engineStartSound());
+        float volume = readSoundNumber(object, "volume", defaults.volume(), 0f, 2f);
+        float pitch = readSoundNumber(object, "pitch", defaults.pitch(), 0.25f, 2f);
+        return new SoundConfig(engine, engineStart, volume, pitch);
+    }
+
+    private static String readSoundPreset(JsonObject object, String key, String fallback) {
+        JsonElement element = object.get(key);
+        if (element == null || element.isJsonNull()) {
+            return fallback;
+        }
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()) {
+            throw new IllegalArgumentException("SOUND_INVALID: " + key + " must be a preset string");
+        }
+        String value = element.getAsString().trim();
+        if (value.isEmpty()) {
+            return "";
+        }
+        if (!SoundConfig.isAllowedPreset(value)) {
+            throw new IllegalArgumentException("SOUND_INVALID: " + key
+                    + " must be one of " + SoundConfig.PRESETS + " or empty, got: " + value);
+        }
+        return value;
+    }
+
+    private static float readSoundNumber(JsonObject object, String key, float fallback,
+                                         float minimum, float maximum) {
+        JsonElement element = object.get(key);
+        if (element == null || element.isJsonNull()) {
+            return fallback;
+        }
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            throw new IllegalArgumentException("SOUND_INVALID: " + key + " must be a finite number");
+        }
+        float value = element.getAsFloat();
+        if (!Float.isFinite(value) || value < minimum || value > maximum) {
+            throw new IllegalArgumentException("SOUND_INVALID: " + key + " must be within ["
+                    + minimum + ", " + maximum + "]");
+        }
+        return value;
     }
 
     private static float readTrailNumber(JsonObject object, String key, float fallback) {

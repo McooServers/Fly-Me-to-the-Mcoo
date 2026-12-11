@@ -1,15 +1,13 @@
 package dev.flymetothemcoo.adapter262.mixin;
 
-import com.mojang.math.Axis;
 import dev.flymetothemcoo.adapter262.proxy.EntityProxyAccess;
 import dev.flymetothemcoo.adapter262.proxy.ProxyClientHooks;
+import dev.flymetothemcoo.core.ia.SeatTransform;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Matrix4f;
-import org.joml.Vector4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -146,28 +144,21 @@ public abstract class EntityDimensionsMixin implements EntityProxyAccess {
         float pitch = this.flyme$hasAttitude ? this.flyme$flightPitch : self.getXRot();
         float roll = this.flyme$hasAttitude ? this.flyme$flightRoll : 0.0f;
 
-        Matrix4f transform = new Matrix4f();
-        transform.translate((float) self.getX(), (float) self.getY(), (float) self.getZ());
-        transform.rotate(Axis.YP.rotationDegrees(-yaw));
-        transform.rotate(Axis.XP.rotationDegrees(pitch));
-        transform.rotate(Axis.ZP.rotationDegrees(roll));
-
         Vec3 attachment = passenger.getVehicleAttachmentPoint(self);
-        float rx = this.flyme$seatX - (float) attachment.x;
-        float ry = this.flyme$seatY - (float) attachment.y;
-        float rz = this.flyme$seatZ - (float) attachment.z;
-
-        Vector4f worldPos = transform.transform(new Vector4f(rx, ry, rz, 1.0f));
+        SeatTransform.SeatPosition worldPos = SeatTransform.compute(
+                self.getX(), self.getY(), self.getZ(), yaw, pitch, roll,
+                this.flyme$seatX, this.flyme$seatY, this.flyme$seatZ,
+                attachment.x, attachment.y, attachment.z);
 
         if (!self.level().isClientSide()) {
             // Server authority positions the rider only. Never overwrite the player's yRot here:
             // that fights the client's mouse look across network RTT and causes rubber-banding.
-            positionUpdater.accept(passenger, worldPos.x, worldPos.y, worldPos.z);
+            positionUpdater.accept(passenger, worldPos.x(), worldPos.y(), worldPos.z());
             ci.cancel();
             return;
         }
 
-        passenger.setPos(worldPos.x, worldPos.y, worldPos.z);
+        passenger.setPos(worldPos.x(), worldPos.y(), worldPos.z());
 
         boolean suppressed = ProxyClientHooks.isSeatYawSuppressed(self, passenger);
         if (!suppressed) {
@@ -189,7 +180,7 @@ public abstract class EntityDimensionsMixin implements EntityProxyAccess {
         passenger.setYBodyRot(yaw);
         passenger.setYHeadRot(yaw + Mth.clamp(relativeYaw, -85.0f, 85.0f));
 
-        positionUpdater.accept(passenger, worldPos.x, worldPos.y, worldPos.z);
+        positionUpdater.accept(passenger, worldPos.x(), worldPos.y(), worldPos.z());
         ci.cancel();
     }
 }

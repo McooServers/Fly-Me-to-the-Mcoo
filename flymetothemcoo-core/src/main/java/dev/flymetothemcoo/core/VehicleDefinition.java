@@ -6,6 +6,7 @@ import dev.flymetothemcoo.core.ia.FlightSimulatorConfig;
 import dev.flymetothemcoo.core.ia.FuelEntry;
 import dev.flymetothemcoo.core.ia.ModelConfig;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
+import dev.flymetothemcoo.core.ia.SoundConfig;
 import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
 import java.util.ArrayList;
@@ -63,7 +64,8 @@ public record VehicleDefinition(
         List<String> allowedDimensions,
         float collisionSafeSpeed,
         float collisionDamageScale,
-        List<TrailEmitterConfig> trails) {
+        List<TrailEmitterConfig> trails,
+        SoundConfig sound) {
 
     /** Default impact speed (blocks/second) at or below which no durability is lost. */
     public static final float DEFAULT_COLLISION_SAFE_SPEED = 5.0f;
@@ -156,7 +158,7 @@ public record VehicleDefinition(
                 hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels,
                 "", "", Map.of(), "", AfterburnerConfig.DISABLED, null, null, List.of(), Map.of(), 0f,
                 0f, DEFAULT_ALLOWED_DIMENSIONS, DEFAULT_COLLISION_SAFE_SPEED,
-                DEFAULT_COLLISION_DAMAGE_SCALE, List.of());
+                DEFAULT_COLLISION_DAMAGE_SCALE, List.of(), null);
     }
 
     /** Compatibility constructor matching the pre-v3.1 full surface (no distance fuel/dimensions). */
@@ -201,9 +203,9 @@ public record VehicleDefinition(
                 fuelConsumption, researchLevels, craftMaterials, repairMaterials, maxHealth,
                 minDurability, maxAltitudeY, maxOwned, destroyConfirmSeconds, proxyEntity, proxyBaby,
                 glowColor, hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels, packId,
-                description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
-                fuelItems, lang, repairHealthPerBatch, 0f, DEFAULT_ALLOWED_DIMENSIONS,
-                DEFAULT_COLLISION_SAFE_SPEED, DEFAULT_COLLISION_DAMAGE_SCALE, List.of());
+description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
+                 fuelItems, lang, repairHealthPerBatch, 0f, DEFAULT_ALLOWED_DIMENSIONS,
+                 DEFAULT_COLLISION_SAFE_SPEED, DEFAULT_COLLISION_DAMAGE_SCALE, List.of(), null);
     }
 
     public VehicleDefinition {
@@ -309,6 +311,7 @@ public record VehicleDefinition(
             }
             trails = List.copyOf(normalizedTrails);
         }
+        sound = sound == null ? SoundConfig.defaultsFor(flightProfile, type) : sound;
     }
 
     /**
