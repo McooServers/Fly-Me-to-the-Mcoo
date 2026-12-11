@@ -33,7 +33,6 @@ import net.minecraft.util.valueproviders.ConstantFloat;
 public final class DynamicOggSoundInstance extends AbstractSoundInstance
         implements TickableSoundInstance {
     private final byte[] ogg;
-    private final boolean looping;
     private final Sound customSound;
     private final WeighedSoundEvents resolved;
     private boolean stopped;
@@ -55,7 +54,9 @@ public final class DynamicOggSoundInstance extends AbstractSoundInstance
         this.customSound = new Sound(identifier, ConstantFloat.of(1f), ConstantFloat.of(1f), 1,
                 Sound.Type.FILE, true, false,
                 Math.max(1, attenuationDistance));
-        this.resolved = new WeighedSoundEvents(identifier, "");
+        this.sound = this.customSound;
+        this.resolved = new WeighedSoundEvents(identifier, null);
+        this.resolved.addSound(this.customSound);
     }
 
     @Override
@@ -65,6 +66,7 @@ public final class DynamicOggSoundInstance extends AbstractSoundInstance
 
     @Override
     public WeighedSoundEvents resolve(SoundManager soundManager) {
+        this.sound = customSound;
         return resolved;
     }
 

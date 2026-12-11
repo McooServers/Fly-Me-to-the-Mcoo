@@ -58,8 +58,16 @@ public final class DynamicOggSoundEngine {
         DynamicOggSoundInstance instance = new DynamicOggSoundInstance(identifier, bytes, loop,
                 x, y, z, volume, pitch, attenuationDistance);
         ACTIVE.add(instance);
-        client.getSoundManager().play(instance);
-        return instance;
+        try {
+            client.getSoundManager().play(instance);
+            return instance;
+        } catch (Throwable failure) {
+            instance.stopInstance();
+            ACTIVE.remove(instance);
+            LOGGER.warn("event=audio.dynamic_play_failed sha256={} loop={} msg={}",
+                    sha256, loop, failure.toString());
+            return null;
+        }
     }
 
     public static void tick(Minecraft client) {

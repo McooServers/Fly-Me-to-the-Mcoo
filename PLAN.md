@@ -11,11 +11,11 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-11
-- **当前版本**：`26.31.54+26.2`（唯一事实源：`gradle.properties`；基线 `26.30.48+26.2` + Playtest Round 7 [地面滑行速度配置化、12 区块可视距离、精细线性鼠标转向、长矛防下马、材料栏 10 格防遮挡、弹窗防穿透、设置页布局调换、7 包数值与命名收口]；HiOre 依赖 **`26.53.62+26.2`**）
+- **当前版本**：`26.31.55+26.2`（唯一事实源：`gradle.properties`；基线 `26.30.48+26.2` + Playtest Round 7 [地面滑行速度配置化、12 区块可视距离、精细线性鼠标转向、长矛防下马、材料栏 10 格防遮挡、弹窗防穿透、设置页布局调换、7 包数值与命名收口] + 动态 OGG 音频实例 NPE 热修；HiOre 依赖 **`26.53.62+26.2`**）
 - **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Wave 4 民用航空适配与 Playtest Round 7 九项修复已完成，下一阶段 Phase 6 待启动
 - **定位策略**：Stage 0、Phase 1–4 与 **Phase 5**（平台 jar 零内置第三方模型、仅加载 `packs/*.zip`、剥离历史开发探针、100 实例 tick 与 100 客户端冷加入压测、四端发布矩阵与 GPL/LGPL 合规审计）均已通过单测与实机验收，证据见 `docs/evidence/Phase5-release-verification.md`。
 - **双线并行边界**：
-  - **FlyMe 侧（当前主线）**：Phase 5 已收口，最新通过门禁的发布 jar 为 `flymetothemcoo-26.31.54+26.2-standalone.jar`；Playtest Round 1–7 与 Wave 4 民用航空批次（5 款 CA 私有包、`HELICOPTER` 物理、舱门/灯光/起落架执行器、动态 OGG 循环音效、Animator 名称回退与三角面渲染修复、Round 7 平台/UI/7 包收口）已完成，主仓文档与 GitHub Wiki 已同步至 `26.31.54+26.2`（待总控统一提交推送），下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
+  - **FlyMe 侧（当前主线）**：Phase 5 已收口，最新通过门禁的发布 jar 为 `flymetothemcoo-26.31.55+26.2-standalone.jar`；Playtest Round 1–7 与 Wave 4 民用航空批次（5 款 CA 私有包、`HELICOPTER` 物理、舱门/灯光/起落架执行器、动态 OGG 循环音效、Animator 名称回退与三角面渲染修复、Round 7 平台/UI/7 包收口及动态音效实例初始化热修）已完成，主仓文档已同步至 `26.31.55+26.2`，下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
   - **HiOre 侧（已完成发版）**：HiOre `26.53.62+26.2` 已发版并接入，在 E1–E6（`OreBox`/`FitPolicy.CONTAIN`/`OreModal` 多层自定义弹窗/`OreItemSlot` 单数与 ARGB 着色/`OreIconButton`+外部纹理/`HiOreScreenRegistry`+`OreModSwitcherDrawer`）基础上修复被动 `POINTER_MOVE` 悬停同步、`OreInteractive` 首帧禁用闪烁并新增每场景 `preferredGuiScale(int)`。
 - **同步状态**：Round 7 变更已完成并通过全部 Gradle 门禁与专用服 7 包 0 WARN 加载验证，证据见 `docs/evidence/civilian-aviation-adaptation.md`。
 
@@ -92,3 +92,4 @@
 | 2026-12-11 | 完成 **Playtest Round 6 告警与提示汉化**（版本 `26.27.46+26.2`）：`VehicleHud` 新增顶部居中脉冲告警横幅（低燃料琥珀、低耐久赤红，双触发垂直堆叠，关闭角落 HUD 仍显示），燃料/耐久行同步脉冲亮色；新增 `hud.flymetothemcoo.alert.low_fuel` / `low_health` 与 `flymetothemcoo.hint.not_owner` 双语键，右键他人载具改用 `Component.translatableWithFallback` 保证纯原版客户端回退中文；新增 `VehicleHudAlertTest`（告警条目/百分比边界/脉冲范围/双语键 JSON 校验） |
 | 2026-12-11 | 完成 **Wave 4 — Civilian Aviation 适配收口与渲染暗坑修复**（版本 `26.30.48+26.2`）：协议升级 v4（`ActuatorActionPayload`、`ProxyTelemetryPayload.actuatorFlags`、`ProxyConfigPayload` 执行器/渲染/循环音效、`AssetKind.SOUND/LIGHTS`、`MAX_HELLO_HASHES=2048`、v2/v3 丢弃接收器）；新增 `HELICOPTER` 物理与 `physics.engine_reaction_speed`、舱门/灯光/起落架执行器及 `L`/`G` 快捷键、包内动态 OGG 循环音效；修复 BlockBench animator UUID 漂移时按 `animator.name` 回退匹配、`BBMesh` 三角面退化四边形与 >4 面扇形三角化、`physics.engine_reaction_speed` 误报 `deprecated_field`；通过全量单测、`verifyReleaseJar`、`docsCheck` 与专用服 7 包 0 WARN 启动（`docs/evidence/civilian-aviation-adaptation.md`） |
 | 2026-12-11 | 完成 **Playtest Round 7 — 9 项实机反馈与 UI 阻塞修复**（版本 `26.31.54+26.2`）：新增 `physics.ground_taxi_speed`（m/s，7 包 3.0/4.5/0.0 精确稳态）、代理实体 12 区块（192 格）服务端追踪与客户端渲染、`MouseSteering` 默认 0.005 死区线性微调、长矛 `stabAttack` 强制下马拦截、材料单行 10 格与 `MAX_CRAFT/REPAIR_MATERIALS=10`、卡片 `PressGate` + 弹窗关闭 2 tick 防穿透、设置页左列操作+模型/右列 12 键位、7 包去括号涂装与加力 2×/油耗 ≥2×；通过 139+151 单测、`verifyReleaseJar`、`docsCheck` 与专用服 7 包 0 error/0 deprecated_field 短跑（`docs/evidence/civilian-aviation-adaptation.md` §7） |
+| 2026-12-11 | 完成 **动态 OGG 音频实例初始化热修**（版本 `26.31.55+26.2`）：修复 `DynamicOggSoundInstance` 覆写 `resolve()`/`getSound()` 但未给父类 `AbstractSoundInstance.sound` 赋值导致召唤带循环音效载具时 `AbstractSoundInstance.getVolume()` 触发 NPE 崩溃，同时修复空字幕 `""` → `null`、消除同名 `looping` 遮蔽，并在 `DynamicOggSoundEngine.play` 增加故障隔离 `try/catch` |
