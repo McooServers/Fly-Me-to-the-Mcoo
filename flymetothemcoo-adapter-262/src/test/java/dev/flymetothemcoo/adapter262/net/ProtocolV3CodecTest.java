@@ -25,6 +25,7 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ServerHelloAckPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.SyncRequestPayload;
 import dev.flymetothemcoo.core.ResultCode;
+import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
 import dev.flymetothemcoo.core.pack.CooldownGate;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
@@ -298,9 +299,12 @@ class ProtocolV3CodecTest {
         assertEquals(128f, hud.altitude(), 0.001f);
 
         ProxyTelemetryPayload telemetry = roundTrip(ProxyTelemetryPayload.CODEC,
-                new ProxyTelemetryPayload(42, 90f, -5f, 12f, 0.8f, 1f, 0.1f, -0.2f, 0.3f,
+                new ProxyTelemetryPayload(42, 128.25, 64.5, -88.75, 90f, -5f, 12f, 0.8f, 1f, 0.1f, -0.2f, 0.3f,
                         0.4f, -0.1f, 0.2f, false, true, true, false, true));
         assertEquals(42, telemetry.entityId());
+        assertEquals(128.25, telemetry.x(), 1.0E-9);
+        assertEquals(64.5, telemetry.y(), 1.0E-9);
+        assertEquals(-88.75, telemetry.z(), 1.0E-9);
         assertTrue(telemetry.afterburner());
         assertTrue(telemetry.lowFuelAlert());
         assertFalse(telemetry.lowHealthAlert());
@@ -310,7 +314,9 @@ class ProtocolV3CodecTest {
                 new ProxyConfigPayload(42, "p:flyer", "flyer.bbmodel", 2f, 1f, 0f, 0.5f, 0f,
                         0f, 0.2f, 0.1f, 5f, 3.5f, 3.5f,
                         1.25f, 20f, 0.7f, 0.4f, 7f, true, 1.5f, 0.1f, true,
-                        "01234567-89ab-cdef-0123-456789abcdef", true, true));
+                        "01234567-89ab-cdef-0123-456789abcdef", true, true,
+                        List.of(new TrailEmitterConfig(1.5f, -0.25f, 2f, 4f, 1, 20, 0.04f),
+                                new TrailEmitterConfig(-1.5f, 0.25f, 2f, 2f, 2, 40, 0.1f))));
         assertEquals("p:flyer", config.definitionId());
         assertEquals("01234567-89ab-cdef-0123-456789abcdef", config.instanceId());
         assertTrue(config.airplane());
@@ -324,6 +330,16 @@ class ProtocolV3CodecTest {
         assertTrue(config.mouseFlightEnabled());
         assertEquals(1.5f, config.mouseFlightSensitivity());
         assertEquals(0.1f, config.mouseFlightDeadzone());
+        assertEquals(2, config.trails().size());
+        assertEquals(1.5f, config.trails().get(0).x(), 0.001f);
+        assertEquals(-0.25f, config.trails().get(0).y(), 0.001f);
+        assertEquals(2f, config.trails().get(0).z(), 0.001f);
+        assertEquals(4f, config.trails().get(0).minSpeed(), 0.001f);
+        assertEquals(1, config.trails().get(0).interval());
+        assertEquals(20, config.trails().get(0).lifetime());
+        assertEquals(0.04f, config.trails().get(0).spread(), 0.001f);
+        assertEquals(40, config.trails().get(1).lifetime());
+        assertEquals(0.1f, config.trails().get(1).spread(), 0.001f);
     }
 
     private static <T extends CustomPacketPayload> T roundTrip(

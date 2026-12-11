@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.0（2026-12-10，Phase 1 规格冻结）**。本文件是**载具包、schema v3、协议 v3、SavedData v3 与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.1（2026-12-11，Playtest Round 3 增量）**。本文件是**载具包、schema v3、协议 v3、SavedData v3 与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；HiOre 通用能力扩展见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格只冻结契约，不代表当前 PoC 代码已实现全部条款；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -363,13 +363,27 @@ unifiedH   = top - bottom
 
 | 字段 | IA 结构 | v1 处置 |
 | :--- | :--- | :--- |
-| `trails` | `TrailDescriptor[]`：`x,y,z,size,rotate,gray,length` | 解析并保留；v1 不生成自定义尾迹，仅允许后续映射到**原版粒子**（D14） |
+| `trails` | `TrailDescriptor[]`：`x,y,z,size,rotate,gray,length` | 解析为不可变 `TrailEmitterConfig` 并同步到装 mod 客户端，生成**原版** `ParticleTypes.FIREWORK` 尾迹（AIR 翼尖 / GROUND 车轮）；`size`/`rotate`/`gray` 忽略，`length` 作为 `lifetime` 回退 |
 | `inventorySlots` | IA `VehicleInventoryDescription` 槽位数组 | 解析容忍；v1 不创建库存/武器槽 |
 | `weaponMounts` | IA 武器挂点数组 | 解析容忍；v1 不安装武器 |
 | `upgrades` | IA 升级槽数据 | 解析容忍；v1 不启用升级 |
 
 - 这些字段的结构错误**不得**使载具物理或渲染失败：只记录 `event=vehicle.compat_field_invalid field=<name>` 并跳过该字段。
 - 数组条目上限：`trails` ≤ 16、`inventorySlots` ≤ 64、`weaponMounts` ≤ 64、`upgrades` ≤ 32（防 DoS）。
+
+`trails` 正式字段（每项均按载具本地坐标，渲染时经平滑 `yaw/pitch/roll` 矩阵变换）：
+
+| 字段 | 类型/默认 | 约束 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `x`,`y`,`z` | number / 必填 | 有限数值 | 本地发射点偏移（格） |
+| `min_speed` | number / AIR `4.0`、GROUND `2.0` | ≥ 0（格/秒） | 达到该速度才喷射 |
+| `interval` | int / `1` | 钳制 `[1,20]` 客户端 tick | 喷射间隔 |
+| `lifetime` | int / `20` | 钳制 `[2,100]` tick | 决定视觉尾迹长度 |
+| `spread` | number / `0.04` | 钳制 `[0,1]` 格 | 随机散布半径 |
+| `length`（IA 兼容） | number / 仅当无 `lifetime` | 钳制 `length/2` 到 `[2,100]` | IA 旧尾迹寿命回退 |
+
+- GROUND 载具仅在 `onGround` 时生成轮迹；AIR 载具不需要接地判定。
+- 非对象条目、`x/y/z` 非有限数值、负 `min_speed`/`spread` 或超过 16 项一律以 `TRAILS_INVALID` 拒绝整个包，保证原子切换。
 
 ### 4.6 座位与自定义相机（D17）
 
@@ -827,9 +841,9 @@ reload 请求
 | S2C | `flymetothemcoo:manifest` | `ManifestPayload` | join/reload/手动同步；每玩家 ≤ 1 次/5 s | `manifestVersion`、`serverCacheKey`、`definitions[]`、`assets[]` | 原始 ≤ 512 KiB；assets 按 SHA-256 去重 |
 | S2C | `flymetothemcoo:asset_data` | `AssetDataPayload` | 仅差量；每玩家 ≤ 2 资产/tick、≤ 256 KiB/tick；全服 ≤ 1 MiB/tick | `sha256`、`kind`、`fileName`、`data` | `registerLarge` 上限 8 MiB；无 `definitionId`（共享资产只传一次） |
 | C2S | `flymetothemcoo:sync_request` | `SyncRequestPayload` | 手动按钮，≤ 1 次/5 s | `requestId` | 触发 Manifest 重发与缺失资产重新排队 |
-| S2C | `flymetothemcoo:proxy_config` | `ProxyConfigPayload` | tracking 建立/重绑时一次 | `entityId`、`definitionId`、`modelSha256`、`hitbox`、座位/相机、`yawSpeed`/`pitchSpeed`、类型、toggles 能力 | 仅追踪者与 owner；`canSend` |
+| S2C | `flymetothemcoo:proxy_config` | `ProxyConfigPayload` | tracking 建立/重绑时一次 | `entityId`、`definitionId`、`modelSha256`、`hitbox`、座位/相机、`yawSpeed`/`pitchSpeed`、类型、toggles 能力、`trails[]`（≤ 16） | 仅追踪者与 owner；`canSend`；trails 每项 7 字段（3×float + minSpeed + interval + lifetime + spread） |
 | S2C | `flymetothemcoo:proxy_remove` | `ProxyRemovePayload` | 移除/收纳/删除时 | `entityId`、`reason` | reason ∈ `STORE`/`D13`/`TRACKING`/`DESPAWN` |
-| S2C | `flymetothemcoo:proxy_telemetry` | `ProxyTelemetryPayload` | ≤ 10 Hz（每 tracking viewer） | `entityId`、yaw/pitch/roll、enginePower/engineTarget、pressingXYZ、velocityXYZ、onGround、flags | 46 B payload 基线；无 viewer 不构建 |
+| S2C | `flymetothemcoo:proxy_telemetry` | `ProxyTelemetryPayload` | ≤ 10 Hz（每 tracking viewer） | `entityId`、**权威 `x/y/z`（3×double）**、yaw/pitch/roll、enginePower/engineTarget、pressingXYZ、velocityXYZ、onGround、flags | 74 B payload 基线；无 viewer 不构建 |
 | C2S | `flymetothemcoo:control` | `ControlPayload` | ≤ 20 Hz；服务端上限 25 包/s | `seq`、`throttle`、`steer`、`pitch`、`brake` | 轴值 ∈ `[-1,1]`；`seq` 单调；4 tick 无输入自动 idle |
 | S2C | `flymetothemcoo:hud` | `HudPayload` | ≤ 10 Hz（仅驾驶员） | `speed`、`fuel/maxFuel`、`health/maxHealth`、`powered`、`flags` | flags：低燃料/低耐久/加力/模拟飞行接管 |
 | C2S | `flymetothemcoo:gui_request` | `GuiRequestPayload` | GUI 事件；令牌桶 8 burst / 5 Hz 补充 | `requestId`、`action`、`defId`、`instanceId`、`toggle`、`value` | 无 `DESTROY`；`requestId` 30 s 去重 |
@@ -976,7 +990,7 @@ DIMENSION_NOT_ALLOWED
 | 单 payload | `registerLarge` ≤ 8 MiB；Manifest ≤ 512 KiB；字符串/集合按 §6.2 | 服务端拒绝构造/发送并记错误 |
 
 - 全服 1 MiB/tick 预算直接回应 T5 §7.4 的“100 客户端同时冷加入”风险；T5 已实测单客户端冷加入 8 资产 317,213 B、4 tick、峰值 108,040 B/tick，单玩家预算足够，新增全局上限防止多玩家叠加打满出口带宽。
-- 稳态预算（T5 实测，100 驾驶员）：C2S `ControlPayload` 约 **0.74 KB/s/人**，S2C `HudPayload + ProxyTelemetryPayload` 约 **1.14 KB/s/人**；新增字段必须保持同量级，不得把大对象塞进 10/20 Hz 通道。
+- 稳态预算（T5 实测，100 驾驶员）：C2S `ControlPayload` 约 **0.74 KB/s/人**，S2C `HudPayload + ProxyTelemetryPayload` 约 **1.6 KB/s/人**（含新增 3×double 权威坐标后约 +0.24 KB/s）；新增字段必须保持同量级，不得把大对象塞进 10/20 Hz 通道。
 - 距离/归属：`GuiRequestPayload` 的实例操作校验 `owner == player`；`SUMMON` 额外校验玩家所在维度、脚下方块、目标空间与距离（≤ 16 格，可配置）；`ControlPayload` 只接受当前骑乘该代理的 owner。
 - `ProxyTelemetryPayload` 只发给 tracking viewer；无 viewer 时不构造对象（T5 热路径优化）。
 
@@ -1103,7 +1117,7 @@ root {
 | `entity/misc/VehicleProperties` | 基础值 + 升级倍率 | 解耦移植 | `core/ia/VehicleProperties` | 删除 `getTotalUpgrade`/升级倍率；`get`/`getAdditive` 语义保持（平台无升级，倍率恒 1） |
 | `entity/misc/BoundingBoxDescriptor` | 碰撞箱描述与编解码 | 直接复用 | `core/ia/BoundingBoxDescriptor` | 增加 `UnifiedHitbox` 包络/钳制；编解码不再走 IA 网络，改由 Manifest/ProxyConfig 承载 |
 | `entity/misc/PassengerPositionDescriptor` | 座位/相机偏移 | 解耦移植 | `core/ia/SeatCameraConfig` | v1 只取索引 0 座位；`yaw/pitch/roll` 角度保留；`posture` 保留字段 |
-| `entity/misc/TrailDescriptor` | 尾迹描述 | 解析容忍 | `core/VehicleDefinition.trails` | v1 不生成自定义尾迹；后续仅映射原版粒子（D14） |
+| `entity/misc/TrailDescriptor` | 尾迹描述 | 解耦移植 | `core/ia/TrailEmitterConfig` / `VehicleDefinition.trails` | 映射原版 `ParticleTypes.FIREWORK`（D14）；AIR 翼尖与 GROUND 车轮共用；IA `length` 兼容 |
 | `entity/misc/WeaponMount` | 武器挂点矩阵 | 不移植 | 无 | 武器禁用；字段仅在定义中容忍 |
 | `entity/inventory/VehicleInventoryDescription` | 库存/武器/升级槽 | 不移植 | 无 | 平台不提供容器 GUI；字段容忍但忽略 |
 | `AircraftStats` | 自定义 `CUSTOM_STAT` 注册 | 不移植 | `VehicleInstance.stats`（SavedData） | 铁律一：禁止注册 `CUSTOM_STAT`；统计改为实例字段 |
@@ -1153,7 +1167,7 @@ root {
 | `AircraftStats` / `CUSTOM_STAT` | registry 污染（铁律一） | `VehicleInstance.stats` 持久化字段 |
 | `screen/VehicleScreenHandler` / `MenuType` | 会注册菜单类型；GUI 全走 HiOre | HiOre 8 屏 GUI（`GUI_DESIGN_MAPPING.md`） |
 | `network/NetworkManager` / IA 自定义网络 | 与平台协议 v3 冲突 | 平台 `VehicleProtocol` + `VehicleNetworking` |
-| IA 自定义 `ParticleType` / 粒子 / 尾迹渲染 | D14 仅原版粒子；注册 `ParticleType` 属铁律一禁止 | v1 不生成尾迹；后续仅映射原版粒子 |
+| IA 自定义 `ParticleType` / 粒子 / 尾迹渲染 | D14 仅原版粒子；注册 `ParticleType` 属铁律一禁止 | 平台 `VehicleTrailController` 使用原版 `ParticleTypes.FIREWORK`，发射点来自 `trails` |
 | IA 自定义 HUD/仪表盘（`client/OverlayRenderer`、`hud/*`） | D10 仅轻量三值 HUD，HiOre/Fabric 承载 | 平台 `VehicleHud`（速度/燃料/耐久） |
 
 ---

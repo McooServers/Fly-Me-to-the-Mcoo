@@ -32,6 +32,13 @@ public final class ClientProxyStateRegistry {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/proxy_state");
     /** Server telemetry is 10 Hz (every 2 ticks); interpolate each update over exactly two ticks. */
     private static final int TELEMETRY_INTERP_STEPS = 2;
+    /** Velocity dead-reckoning is capped so packet loss can never fly far away. */
+    private static final int POSITION_LEAD_CAP = 4;
+    private static final int POSITION_TELEMETRY_TICK_CAP = 6;
+    /** Error below this many blocks converges smoothly; above it is treated as a teleport. */
+    private static final double POSITION_SNAP_DISTANCE_SQ = 36.0;
+    /** Per-tick fraction of the remaining error folded in on top of the constant-velocity step. */
+    private static final double POSITION_CORRECTION = 0.30;
     private static final Map<Integer, ClientProxyState> STATES = new ConcurrentHashMap<>();
     private static final ProxyModelRegistry MODEL_REGISTRY = new ProxyModelRegistry();
 
@@ -45,12 +52,16 @@ public final class ClientProxyStateRegistry {
                 (payload, context) -> context.client().execute(() -> onTelemetry(context.client(), payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyRemovePayload.TYPE,
                 (payload, context) -> context.client().execute(() -> remove(payload.entityId())));
-        ClientTickEvents.END_CLIENT_TICK.register(ClientProxyStateRegistry::tickClient);
+        ClientTickEvents.START_CLIENT_TICK.register(ClientProxyStateRegistry::tickClient);
+        ClientTickEvents.END_CLIENT_TICK.register(ClientProxyStateRegistry::tickEffects);
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             STATES.clear();
             MODEL_REGISTRY.clear();
             ClientModelCache.clear(client);
             BBModelLoader.clearMissing();
+            VehicleEngineSoundController.stopAll(client);
+            VehicleTrailController.clear();
+            VehicleMountSoundController.reset();
         });
     }
 
@@ -60,6 +71,15 @@ public final class ClientProxyStateRegistry {
 
     public static boolean isManagedProxy(Entity entity) {
         return entity != null && STATES.containsKey(entity.getId());
+    }
+
+    /** True once a managed proxy received its first authoritative position telemetry. */
+    public static boolean isPositionManaged(Entity entity) {
+        if (entity == null) {
+            return false;
+        }
+        ClientProxyState state = STATES.get(entity.getId());
+        return state != null && state.posInitialized;
     }
 
     public static Optional<Identifier> resolveModelId(Entity entity) {
@@ -145,6 +165,16 @@ public final class ClientProxyStateRegistry {
         state.vx = payload.vx();
         state.vy = payload.vy();
         state.vz = payload.vz();
+        state.serverX = payload.x();
+        state.serverY = payload.y();
+        state.serverZ = payload.z();
+        state.ticksSinceTelemetry = 0;
+        if (!state.posInitialized) {
+            state.posX = state.prevPosX = state.serverX;
+            state.posY = state.prevPosY = state.serverY;
+            state.posZ = state.prevPosZ = state.serverZ;
+            state.posInitialized = true;
+        }
         state.onGround = payload.onGround();
         state.afterburner = payload.afterburner();
         state.lowFuelAlert = payload.lowFuelAlert();
@@ -227,18 +257,97 @@ public final class ClientProxyStateRegistry {
             state.prevRoll = state.roll;
 
             if (state.hasTelemetry) {
+                advancePosition(state);
                 advanceAttitudeInterpolation(state);
                 state.engineRotation.update((state.engineRotation.getValue() + state.enginePower) % 1000.0f);
                 state.pressingInterpolatedX.update(state.targetPressingX);
                 state.pressingInterpolatedY.update(state.targetPressingY);
                 state.pressingInterpolatedZ.update(state.targetPressingZ);
-                // The only writer of the entity attitude: never race un-smoothed raw telemetry in.
+                // The only writer of the entity pose: never race un-smoothed raw telemetry in.
+                // Position is written before ClientLevel ticks entities, so positionRider and the
+                // camera see the smoothed pose for this tick.
+                if (state.posInitialized) {
+                    entity.xo = state.prevPosX;
+                    entity.yo = state.prevPosY;
+                    entity.zo = state.prevPosZ;
+                    entity.setPos(state.posX, state.posY, state.posZ);
+                    entity.setDeltaMovement(0.0, 0.0, 0.0);
+                    entity.setNoGravity(true);
+                    if (entity.getInterpolation() != null
+                            && entity.getInterpolation().hasActiveInterpolation()) {
+                        // Vanilla tracks HappyGhast at 6.67 Hz; its 3-tick lerp would fight the
+                        // authoritative 20 Hz smoothed position and re-introduce the stutter.
+                        entity.getInterpolation().cancel();
+                    }
+                }
+                entity.yRotO = state.prevYaw;
+                entity.setYRot(state.yaw);
+                entity.xRotO = state.prevPitch;
+                entity.setXRot(state.pitch);
                 ((EntityProxyAccess) entity).flyme$setFlightAttitude(state.yaw, state.pitch, state.roll);
             } else {
                 state.yaw = entity.getYRot();
                 state.pitch = entity.getXRot();
             }
         }
+    }
+
+    /**
+     * Constant-velocity position advance with gentle error convergence.
+     *
+     * <p>The previous approach had no position smoothing at all: vanilla's 3-tick HappyGhast
+     * tracker + packet jitter produced a rhythmic fast-slow pulse for both the pilot and
+     * spectators. Each tick now steps by the authoritative velocity and folds in only a fraction
+     * of the prediction error, so per-tick displacement is uniform instead of sawtoothing.</p>
+     */
+    static void advancePosition(ClientProxyState state) {
+        state.prevPosX = state.posX;
+        state.prevPosY = state.posY;
+        state.prevPosZ = state.posZ;
+        if (!state.posInitialized) {
+            return;
+        }
+        if (state.ticksSinceTelemetry < POSITION_TELEMETRY_TICK_CAP) {
+            state.ticksSinceTelemetry++;
+        }
+        int lead = Math.min(state.ticksSinceTelemetry, POSITION_LEAD_CAP);
+        double expectedX = state.serverX + state.vx * lead;
+        double expectedY = state.serverY + state.vy * lead;
+        double expectedZ = state.serverZ + state.vz * lead;
+        double nextX = state.posX + state.vx;
+        double nextY = state.posY + state.vy;
+        double nextZ = state.posZ + state.vz;
+        double errorX = expectedX - nextX;
+        double errorY = expectedY - nextY;
+        double errorZ = expectedZ - nextZ;
+        if (errorX * errorX + errorY * errorY + errorZ * errorZ > POSITION_SNAP_DISTANCE_SQ) {
+            // Teleport / dimension transition: snap instead of rubber-banding across the world.
+            state.posX = expectedX;
+            state.posY = expectedY;
+            state.posZ = expectedZ;
+        } else {
+            state.posX = nextX + errorX * POSITION_CORRECTION;
+            state.posY = nextY + errorY * POSITION_CORRECTION;
+            state.posZ = nextZ + errorZ * POSITION_CORRECTION;
+        }
+    }
+
+    /** Particle trails, engine audio and saddle transitions; runs after entity ticks. */
+    private static void tickEffects(Minecraft client) {
+        if (client.level == null) {
+            VehicleEngineSoundController.stopAll(client);
+            VehicleTrailController.clear();
+            VehicleMountSoundController.reset();
+            return;
+        }
+        VehicleTrailController.tick(client, STATES);
+        VehicleEngineSoundController.tick(client, STATES);
+        VehicleMountSoundController.tick(client);
+    }
+
+    /** Package-private live view for the client effect controllers; never mutated by them. */
+    static Map<Integer, ClientProxyState> activeStates() {
+        return STATES;
     }
 
     private static void applyConfigToEntity(Entity entity, ProxyConfigPayload config) {
@@ -248,6 +357,7 @@ public final class ClientProxyStateRegistry {
         access.flyme$setSeatOffset(config.seatX(), config.seatY(), config.seatZ());
         entity.refreshDimensions();
         entity.blocksBuilding = true;
+        entity.setNoGravity(true);
     }
 
     public static final class ClientProxyState {
@@ -257,6 +367,21 @@ public final class ClientProxyStateRegistry {
         public int missingTicks;
         /** Last logged LOD side; null until the first render. */
         public Boolean lastLodFar;
+
+        /** Set true on the first telemetry packet; before that vanilla tracking is untouched. */
+        public boolean posInitialized;
+        public double posX;
+        public double posY;
+        public double posZ;
+        public double prevPosX;
+        public double prevPosY;
+        public double prevPosZ;
+        /** Latest authoritative server position from {@code ProxyTelemetryPayload}. */
+        public double serverX;
+        public double serverY;
+        public double serverZ;
+        /** Ticks since the last telemetry packet, capped for bounded dead-reckoning. */
+        public int ticksSinceTelemetry;
 
         public float yaw;
         public float prevYaw;
@@ -303,6 +428,18 @@ public final class ClientProxyStateRegistry {
 
         public float roll(float partialTicks) {
             return Mth.lerp(partialTicks, prevRoll, roll);
+        }
+
+        public double posX(float partialTicks) {
+            return Mth.lerp(partialTicks, prevPosX, posX);
+        }
+
+        public double posY(float partialTicks) {
+            return Mth.lerp(partialTicks, prevPosY, posY);
+        }
+
+        public double posZ(float partialTicks) {
+            return Mth.lerp(partialTicks, prevPosZ, posZ);
         }
     }
 }

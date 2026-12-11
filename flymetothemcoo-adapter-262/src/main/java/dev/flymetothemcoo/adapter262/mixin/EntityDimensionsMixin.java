@@ -53,6 +53,9 @@ public abstract class EntityDimensionsMixin implements EntityProxyAccess {
     @Unique
     private float flyme$flightRoll;
 
+    @Unique
+    private int flyme$lastSeatYawTick = Integer.MIN_VALUE;
+
     @Override
     public void flyme$setCustomDimensions(float width, float height, float eyeHeight) {
         this.flyme$customDimensions = EntityDimensions.fixed(width, height).withEyeHeight(eyeHeight);
@@ -155,36 +158,38 @@ public abstract class EntityDimensionsMixin implements EntityProxyAccess {
         float rz = this.flyme$seatZ - (float) attachment.z;
 
         Vector4f worldPos = transform.transform(new Vector4f(rx, ry, rz, 1.0f));
+
+        if (!self.level().isClientSide()) {
+            // Server authority positions the rider only. Never overwrite the player's yRot here:
+            // that fights the client's mouse look across network RTT and causes rubber-banding.
+            positionUpdater.accept(passenger, worldPos.x, worldPos.y, worldPos.z);
+            ci.cancel();
+            return;
+        }
+
         passenger.setPos(worldPos.x, worldPos.y, worldPos.z);
 
-        if (!ProxyClientHooks.isSeatYawSuppressed(self, passenger)) {
+        boolean suppressed = ProxyClientHooks.isSeatYawSuppressed(self, passenger);
+        if (!suppressed) {
             float deltaYaw = this.flyme$hasAttitude
                     ? Mth.wrapDegrees(this.flyme$flightYaw - this.flyme$flightPrevYaw)
                     : Mth.wrapDegrees(self.getYRot() - self.yRotO);
-            passenger.setYRot(passenger.getYRot() + deltaYaw);
-            passenger.setYHeadRot(passenger.getYHeadRot() + deltaYaw);
+            // Apply the vehicle turn at most once per tick; some vanilla paths call
+            // positionRider multiple times and would otherwise double-rotate the camera.
+            if (Math.abs(deltaYaw) > 1.0E-4f && self.tickCount != this.flyme$lastSeatYawTick) {
+                this.flyme$lastSeatYawTick = self.tickCount;
+                passenger.yRotO += deltaYaw;
+                passenger.setYRot(passenger.getYRot() + deltaYaw);
+            }
         }
-        flyme$copyEntityData(self, passenger, yaw);
+
+        // Body follows the hull; head/camera yaw is only visual and is softly clamped so the
+        // seated player stays inside the cockpit without ever snapping passenger.yRot.
+        float relativeYaw = Mth.wrapDegrees(passenger.getYRot() - yaw);
+        passenger.setYBodyRot(yaw);
+        passenger.setYHeadRot(yaw + Mth.clamp(relativeYaw, -85.0f, 85.0f));
 
         positionUpdater.accept(passenger, worldPos.x, worldPos.y, worldPos.z);
         ci.cancel();
-    }
-
-    /**
-     * IA {@code VehicleEntity#copyEntityData}: the rider's body follows the smoothed vehicle yaw,
-     * while the relative head yaw is clamped so the player model stays seated inside the hull.
-     */
-    private static void flyme$copyEntityData(Entity self, Entity passenger, float vehicleYaw) {
-        float relativeYaw = Mth.wrapDegrees(passenger.getYRot() - vehicleYaw);
-        passenger.setYBodyRot(vehicleYaw);
-        if (ProxyClientHooks.isSeatYawSuppressed(self, passenger)) {
-            float headYaw = Mth.clamp(relativeYaw, -85.0f, 85.0f);
-            passenger.setYHeadRot(vehicleYaw + headYaw);
-            return;
-        }
-        float clamped = Mth.clamp(relativeYaw, -105.0f, 105.0f);
-        passenger.yRotO += clamped - relativeYaw;
-        passenger.setYRot(passenger.getYRot() + clamped - relativeYaw);
-        passenger.setYHeadRot(passenger.getYRot());
     }
 }

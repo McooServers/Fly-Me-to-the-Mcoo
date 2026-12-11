@@ -13,6 +13,7 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ClientHelloPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefinitionAssetSummary;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestFileRef;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
+import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
 import dev.flymetothemcoo.core.pack.GlobalAssetIndex;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
@@ -46,7 +47,8 @@ class ProtocolBandwidthTest {
                 HudPayload.CODEC, new HudPayload(12.34f, 88.8f, 120f, 94.2f, 120f, true, false,
                         false, false, true, 0.75f, 128f));
         PayloadWireMetrics.Sizes telemetry = PayloadWireMetrics.measure(
-                ProxyTelemetryPayload.CODEC, new ProxyTelemetryPayload(123, 45.5f, -12.25f, -18.75f,
+                ProxyTelemetryPayload.CODEC,
+                new ProxyTelemetryPayload(123, 128.25, 64.5, -88.75, 45.5f, -12.25f, -18.75f,
                         0.82f, 0.9f, 0.3f, 0.9f, -0.2f, 0.12f, -0.03f, 0.45f, false, true,
                         false, false, true));
         PayloadWireMetrics.Sizes config = PayloadWireMetrics.measure(
@@ -65,9 +67,28 @@ class ProtocolBandwidthTest {
 
         assertTrue(control.rawWireBytes() <= 48, "control payload must stay tiny");
         assertTrue(hud.rawWireBytes() <= 64, "HUD payload must stay tiny");
-        assertTrue(telemetry.rawWireBytes() <= 88, "telemetry payload must stay small");
+        // +24 bytes of authoritative position (3 doubles) still leaves the 10 Hz telemetry
+        // packet far below the Iron Rule 11 budget (112 B at 10 Hz = 1.1 KB/s per viewer).
+        assertTrue(telemetry.rawWireBytes() <= 112, "telemetry payload must stay small");
         assertTrue(config.rawWireBytes() <= 256, "proxy config is a one-shot tracking packet");
         assertTrue(remove.rawWireBytes() <= 40, "remove payload must stay tiny");
+    }
+
+    @Test
+    void proxyConfigWithMaximumTrailsStaysOneShotSized() {
+        List<TrailEmitterConfig> trails = new ArrayList<>(16);
+        for (int i = 0; i < 16; i++) {
+            trails.add(new TrailEmitterConfig(i * 0.1f, 0.0f, 0.0f, 4.0f, 1, 20, 0.04f));
+        }
+        PayloadWireMetrics.Sizes config = PayloadWireMetrics.measure(
+                ProxyConfigPayload.CODEC, new ProxyConfigPayload(123,
+                        "flymetothemcoo:trail_hopper", "trail_hopper.bbmodel", 3.0f, 1.5f,
+                        0f, 0.625f, 0.9375f, 0f, 0.25f, 0.35f, 6.0f, 3.5f, 3.5f, 1.0f,
+                        48.0f, 1.275f, 0f, 0f, true, 1.0f, 0.05f, true,
+                        "01234567-89ab-cdef-0123-456789abcdef", true, true, trails));
+        print(config, "ProxyConfigPayload(16 trails)");
+        // One-shot tracking packet: 16 emitters add 16 x 22 B on top of the ~197 B baseline.
+        assertTrue(config.rawWireBytes() <= 768, "max-trail config must stay a one-shot packet");
     }
 
     @Test
@@ -149,7 +170,8 @@ class ProtocolBandwidthTest {
                 HudPayload.CODEC, new HudPayload(12.34f, 88.8f, 120f, 94.2f, 120f, true, false,
                         false, false, true, 0.75f, 128f));
         PayloadWireMetrics.Sizes telemetry = PayloadWireMetrics.measure(
-                ProxyTelemetryPayload.CODEC, new ProxyTelemetryPayload(123, 45.5f, -12.25f, -18.75f,
+                ProxyTelemetryPayload.CODEC,
+                new ProxyTelemetryPayload(123, 128.25, 64.5, -88.75, 45.5f, -12.25f, -18.75f,
                         0.82f, 0.9f, 0.3f, 0.9f, -0.2f, 0.12f, -0.03f, 0.45f, false, true,
                         false, false, true));
 

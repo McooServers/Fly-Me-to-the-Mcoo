@@ -14,6 +14,7 @@ import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
 import dev.flymetothemcoo.core.ia.VehicleStat;
+import dev.flymetothemcoo.core.physics.GroundScan;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolver;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolverRegistry;
@@ -21,6 +22,8 @@ import java.util.Collection;
 import java.util.UUID;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -29,6 +32,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -61,6 +65,11 @@ public final class VehicleRuntime {
     private int debugTicks;
     private int collisionDamageCooldownTicks;
     private boolean dirty;
+    private final BlockPos.MutableBlockPos terrainScanPos = new BlockPos.MutableBlockPos();
+    private final GroundScan.SurfaceProbe terrainProbe = this::probeTerrainSurface;
+    private int terrainScanX;
+    private int terrainScanZ;
+    private ServerLevel terrainScanLevel;
 
     VehicleRuntime(Entity proxy, VehicleInstance instance, VehicleDefinition definition) {
         this.proxy = proxy;
@@ -183,12 +192,16 @@ public final class VehicleRuntime {
                 definition.type() == VehicleType.AIR,
                 instance.instanceId().toString(),
                 flightSimulatorSupported,
-                instance.toggles().flightSimulator() && flightSimulatorSupported);
+                instance.toggles().flightSimulator() && flightSimulatorSupported,
+                definition.trails());
     }
 
     ProxyTelemetryPayload buildTelemetryPayload() {
         return new ProxyTelemetryPayload(
                 proxy.getId(),
+                solver.x(),
+                solver.y(),
+                solver.z(),
                 solver.yaw(),
                 solver.pitch(),
                 solver.roll(),
@@ -329,7 +342,29 @@ public final class VehicleRuntime {
         if (!level.hasChunk(blockX >> 4, blockZ >> 4)) {
             return level.getMinY();
         }
-        return level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, blockX, blockZ);
+        int columnTop = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                blockX, blockZ);
+        // Roofs, bridges and cave ceilings above the vehicle must never be treated as ground.
+        // The heightmap fast path keeps the common open-sky case O(1); only a column with
+        // overhead blocks pays for the exact downward scan.
+        terrainScanX = blockX;
+        terrainScanZ = blockZ;
+        terrainScanLevel = level;
+        return GroundScan.findSupportTop(solver.y(), level.getMinY(), columnTop, terrainProbe);
+    }
+
+    /** Reusable probe: no per-tick lambda allocation for the overhead-block scan. */
+    private double probeTerrainSurface(int blockY) {
+        terrainScanPos.set(terrainScanX, blockY, terrainScanZ);
+        BlockState state = terrainScanLevel.getBlockState(terrainScanPos);
+        if (state.isAir()) {
+            return Double.NaN;
+        }
+        var shape = state.getCollisionShape(terrainScanLevel, terrainScanPos);
+        if (shape.isEmpty()) {
+            return Double.NaN;
+        }
+        return blockY + shape.max(Direction.Axis.Y);
     }
 
     /**

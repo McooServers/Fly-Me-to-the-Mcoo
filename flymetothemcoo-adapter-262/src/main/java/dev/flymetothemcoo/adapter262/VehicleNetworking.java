@@ -2,6 +2,9 @@ package dev.flymetothemcoo.adapter262;
 
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
+import java.util.ArrayList;
+import java.util.List;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -142,7 +145,33 @@ public final class VehicleNetworking {
             boolean airplane,
             String instanceId,
             boolean flightSimulatorSupported,
-            boolean flightSimulatorToggle) implements CustomPacketPayload {
+            boolean flightSimulatorToggle,
+            List<TrailEmitterConfig> trails) implements CustomPacketPayload {
+        public ProxyConfigPayload {
+            trails = trails == null || trails.isEmpty()
+                    ? List.of() : List.copyOf(trails.subList(0,
+                    Math.min(trails.size(), TrailEmitterConfig.MAX_TRAILS)));
+        }
+
+        /** Compatibility constructor for call sites predating pack-configurable trails. */
+        public ProxyConfigPayload(int entityId, String definitionId, String modelFile,
+                                  float hitboxWidth, float hitboxHeight, float seatX, float seatY,
+                                  float seatZ, float camOffsetX, float camOffsetY, float camOffsetZ,
+                                  float thirdPersonDistance, float yawSpeed, float pitchSpeed,
+                                  float modelScale, float lodDistance, float eyeHeight,
+                                  float thirdPersonYOffset, float thirdPersonPitchOffset,
+                                  boolean mouseFlightEnabled, float mouseFlightSensitivity,
+                                  float mouseFlightDeadzone, boolean airplane, String instanceId,
+                                  boolean flightSimulatorSupported,
+                                  boolean flightSimulatorToggle) {
+            this(entityId, definitionId, modelFile, hitboxWidth, hitboxHeight, seatX, seatY,
+                    seatZ, camOffsetX, camOffsetY, camOffsetZ, thirdPersonDistance, yawSpeed,
+                    pitchSpeed, modelScale, lodDistance, eyeHeight, thirdPersonYOffset,
+                    thirdPersonPitchOffset, mouseFlightEnabled, mouseFlightSensitivity,
+                    mouseFlightDeadzone, airplane, instanceId, flightSimulatorSupported,
+                    flightSimulatorToggle, List.of());
+        }
+
         public static final Type<ProxyConfigPayload> TYPE = new Type<>(
                 VehicleProtocol.v3("proxy_config"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ProxyConfigPayload> CODEC =
@@ -174,34 +203,64 @@ public final class VehicleNetworking {
                             buffer.writeUtf(p.instanceId == null ? "" : p.instanceId, 36);
                             buffer.writeBoolean(p.flightSimulatorSupported);
                             buffer.writeBoolean(p.flightSimulatorToggle);
+                            List<TrailEmitterConfig> trails = p.trails();
+                            buffer.writeVarInt(trails.size());
+                            for (TrailEmitterConfig emitter : trails) {
+                                buffer.writeFloat(emitter.x());
+                                buffer.writeFloat(emitter.y());
+                                buffer.writeFloat(emitter.z());
+                                buffer.writeFloat(emitter.minSpeed());
+                                buffer.writeVarInt(emitter.interval());
+                                buffer.writeVarInt(emitter.lifetime());
+                                buffer.writeFloat(emitter.spread());
+                            }
                         },
-                        buffer -> new ProxyConfigPayload(
-                                buffer.readVarInt(),
-                                buffer.readUtf(),
-                                buffer.readUtf(),
-                                buffer.readFloat(),
-                                buffer.readFloat(),
-                                buffer.readFloat(),
-                                buffer.readFloat(),
-                                buffer.readFloat(),
-                                buffer.readFloat(),
-                                buffer.readFloat(),
-                                buffer.readFloat(),
-                                buffer.readFloat(),
-                                buffer.readFloat(),
-                                buffer.readFloat(),
-                                buffer.readFloat(),
-                                buffer.readFloat(),
-                                buffer.readFloat(),
-                                buffer.readFloat(),
-                                buffer.readFloat(),
-                                buffer.readBoolean(),
-                                buffer.readFloat(),
-                                buffer.readFloat(),
-                                buffer.readBoolean(),
-                                buffer.readUtf(36),
-                                buffer.readBoolean(),
-                                buffer.readBoolean()));
+                        buffer -> {
+                            int entityId = buffer.readVarInt();
+                            String definitionId = buffer.readUtf();
+                            String modelFile = buffer.readUtf();
+                            float hitboxWidth = buffer.readFloat();
+                            float hitboxHeight = buffer.readFloat();
+                            float seatX = buffer.readFloat();
+                            float seatY = buffer.readFloat();
+                            float seatZ = buffer.readFloat();
+                            float camOffsetX = buffer.readFloat();
+                            float camOffsetY = buffer.readFloat();
+                            float camOffsetZ = buffer.readFloat();
+                            float thirdPersonDistance = buffer.readFloat();
+                            float yawSpeed = buffer.readFloat();
+                            float pitchSpeed = buffer.readFloat();
+                            float modelScale = buffer.readFloat();
+                            float lodDistance = buffer.readFloat();
+                            float eyeHeight = buffer.readFloat();
+                            float thirdPersonYOffset = buffer.readFloat();
+                            float thirdPersonPitchOffset = buffer.readFloat();
+                            boolean mouseFlightEnabled = buffer.readBoolean();
+                            float mouseFlightSensitivity = buffer.readFloat();
+                            float mouseFlightDeadzone = buffer.readFloat();
+                            boolean airplane = buffer.readBoolean();
+                            String instanceId = buffer.readUtf(36);
+                            boolean flightSimulatorSupported = buffer.readBoolean();
+                            boolean flightSimulatorToggle = buffer.readBoolean();
+                            int trailCount = Math.min(TrailEmitterConfig.MAX_TRAILS,
+                                    Math.max(0, buffer.readVarInt()));
+                            List<TrailEmitterConfig> trails = new ArrayList<>(trailCount);
+                            for (int i = 0; i < trailCount; i++) {
+                                trails.add(new TrailEmitterConfig(
+                                        buffer.readFloat(), buffer.readFloat(),
+                                        buffer.readFloat(), buffer.readFloat(),
+                                        buffer.readVarInt(), buffer.readVarInt(),
+                                        buffer.readFloat()));
+                            }
+                            return new ProxyConfigPayload(entityId, definitionId, modelFile,
+                                    hitboxWidth, hitboxHeight, seatX, seatY, seatZ, camOffsetX,
+                                    camOffsetY, camOffsetZ, thirdPersonDistance, yawSpeed,
+                                    pitchSpeed, modelScale, lodDistance, eyeHeight,
+                                    thirdPersonYOffset, thirdPersonPitchOffset,
+                                    mouseFlightEnabled, mouseFlightSensitivity,
+                                    mouseFlightDeadzone, airplane, instanceId,
+                                    flightSimulatorSupported, flightSimulatorToggle, trails);
+                        });
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
@@ -237,6 +296,9 @@ public final class VehicleNetworking {
 
     public record ProxyTelemetryPayload(
             int entityId,
+            double x,
+            double y,
+            double z,
             float yaw,
             float pitch,
             float roll,
@@ -259,6 +321,9 @@ public final class VehicleNetworking {
                 StreamCodec.of(
                         (buffer, p) -> {
                             buffer.writeVarInt(p.entityId);
+                            buffer.writeDouble(p.x);
+                            buffer.writeDouble(p.y);
+                            buffer.writeDouble(p.z);
                             buffer.writeFloat(p.yaw);
                             buffer.writeFloat(p.pitch);
                             buffer.writeFloat(p.roll);
@@ -278,6 +343,9 @@ public final class VehicleNetworking {
                         },
                         buffer -> new ProxyTelemetryPayload(
                                 buffer.readVarInt(),
+                                buffer.readDouble(),
+                                buffer.readDouble(),
+                                buffer.readDouble(),
                                 buffer.readFloat(),
                                 buffer.readFloat(),
                                 buffer.readFloat(),

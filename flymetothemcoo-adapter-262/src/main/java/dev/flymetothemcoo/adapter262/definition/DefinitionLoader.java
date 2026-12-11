@@ -15,6 +15,7 @@ import dev.flymetothemcoo.core.ia.FlightSimulatorConfig;
 import dev.flymetothemcoo.core.ia.FuelEntry;
 import dev.flymetothemcoo.core.ia.ModelConfig;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
+import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.ia.VehicleStat;
 import dev.flymetothemcoo.core.pack.JsoncStripper;
@@ -217,6 +218,7 @@ public final class DefinitionLoader {
         RepairReadResult repair = readRepair(root, schema, options.strictPack(), sourceLabel, logger);
 
         FuelReadResult fuel = readFuel(root, v3, options.strictPack(), sourceLabel, logger);
+        List<TrailEmitterConfig> trails = readTrails(root, type);
 
         int maxOwned = 1;
         float maxHealth = 100f;
@@ -300,7 +302,8 @@ public final class DefinitionLoader {
                 bounding.hitbox(), bounding.boxes(), seatCamera, author, license, fuel.acceptedFuels(),
                 packId, description, performanceSummary, flightProfile, afterburner, flightSimulator,
                 modelResult.modelConfig(), fuel.entries(), options.lang(), repair.healthPerBatch(),
-                fuel.blocksPerFuel(), allowedDimensions, collisionSafeSpeed, collisionDamageScale);
+                fuel.blocksPerFuel(), allowedDimensions, collisionSafeSpeed, collisionDamageScale,
+                trails);
     }
 
     /**
@@ -941,8 +944,105 @@ public final class DefinitionLoader {
                                   List<String> acceptedFuels) {
     }
 
+    /**
+     * Reads the optional {@code trails} array. Each entry is a local firework emitter. The IA
+     * visual keys {@code size}/{@code rotate}/{@code gray} are ignored and IA's {@code length} is
+     * accepted as a lifetime fallback ({@code length / 2}, clamped 2..100 ticks).
+     */
+    private static List<TrailEmitterConfig> readTrails(JsonObject root, VehicleType type) {
+        if (!root.has("trails") || root.get("trails").isJsonNull()) {
+            return List.of();
+        }
+        JsonElement element = root.get("trails");
+        if (!element.isJsonArray()) {
+            throw new IllegalArgumentException("TRAILS_INVALID: trails must be an array");
+        }
+        JsonArray array = element.getAsJsonArray();
+        if (array.size() > TrailEmitterConfig.MAX_TRAILS) {
+            throw new IllegalArgumentException("TRAILS_INVALID: at most "
+                    + TrailEmitterConfig.MAX_TRAILS + " trail emitters are allowed");
+        }
+        List<TrailEmitterConfig> trails = new ArrayList<>(array.size());
+        for (JsonElement entry : array) {
+            if (entry == null || !entry.isJsonObject()) {
+                throw new IllegalArgumentException(
+                        "TRAILS_INVALID: each trail emitter must be an object");
+            }
+            JsonObject object = entry.getAsJsonObject();
+            float x = readTrailNumber(object, "x", Float.NaN);
+            float y = readTrailNumber(object, "y", Float.NaN);
+            float z = readTrailNumber(object, "z", Float.NaN);
+            if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z)) {
+                throw new IllegalArgumentException(
+                        "TRAILS_INVALID: x, y and z must be finite numbers");
+            }
+            float minSpeed = readTrailNumber(object, "min_speed",
+                    TrailEmitterConfig.defaultMinSpeed(type == VehicleType.AIR));
+            if (minSpeed < 0f) {
+                throw new IllegalArgumentException(
+                        "TRAILS_INVALID: min_speed must be >= 0");
+            }
+            int interval = readTrailInt(object, "interval", TrailEmitterConfig.DEFAULT_INTERVAL);
+            int lifetime;
+            if (object.has("lifetime")) {
+                lifetime = readTrailInt(object, "lifetime", TrailEmitterConfig.DEFAULT_LIFETIME);
+                if (lifetime < 0) {
+                    throw new IllegalArgumentException("TRAILS_INVALID: lifetime must be >= 0");
+                }
+            } else if (object.has("length")) {
+                int length = readTrailInt(object, "length", TrailEmitterConfig.DEFAULT_LIFETIME * 2);
+                if (length < 0) {
+                    throw new IllegalArgumentException("TRAILS_INVALID: length must be >= 0");
+                }
+                lifetime = Math.max(TrailEmitterConfig.MIN_LIFETIME,
+                        Math.min(TrailEmitterConfig.MAX_LIFETIME, length / 2));
+            } else {
+                lifetime = TrailEmitterConfig.DEFAULT_LIFETIME;
+            }
+            float spread = readTrailNumber(object, "spread", TrailEmitterConfig.DEFAULT_SPREAD);
+            if (spread < 0f) {
+                throw new IllegalArgumentException("TRAILS_INVALID: spread must be >= 0");
+            }
+            trails.add(new TrailEmitterConfig(x, y, z, minSpeed, interval, lifetime, spread));
+        }
+        return List.copyOf(trails);
+    }
+
+    private static float readTrailNumber(JsonObject object, String key, float fallback) {
+        JsonElement element = object.get(key);
+        if (element == null) {
+            return fallback;
+        }
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            throw new IllegalArgumentException(
+                    "TRAILS_INVALID: " + key + " must be a finite number");
+        }
+        float value = element.getAsFloat();
+        if (!Float.isFinite(value)) {
+            throw new IllegalArgumentException(
+                    "TRAILS_INVALID: " + key + " must be a finite number");
+        }
+        return value;
+    }
+
+    private static int readTrailInt(JsonObject object, String key, int fallback) {
+        JsonElement element = object.get(key);
+        if (element == null) {
+            return fallback;
+        }
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            throw new IllegalArgumentException(
+                    "TRAILS_INVALID: " + key + " must be a finite number");
+        }
+        float value = element.getAsFloat();
+        if (!Float.isFinite(value)) {
+            throw new IllegalArgumentException(
+                    "TRAILS_INVALID: " + key + " must be a finite number");
+        }
+        return Math.round(value);
+    }
+
     private static void validateCompatibilityArrays(JsonObject root, String sourceLabel, Logger logger) {
-        validateCompatibilityArray(root, "trails", 16, sourceLabel, logger);
         validateCompatibilityArray(root, "inventorySlots", 64, sourceLabel, logger);
         validateCompatibilityArray(root, "weaponMounts", 64, sourceLabel, logger);
         validateCompatibilityArray(root, "upgrades", 32, sourceLabel, logger);

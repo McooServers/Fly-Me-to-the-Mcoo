@@ -6,6 +6,7 @@ import dev.flymetothemcoo.core.ia.FlightSimulatorConfig;
 import dev.flymetothemcoo.core.ia.FuelEntry;
 import dev.flymetothemcoo.core.ia.ModelConfig;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
+import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -61,7 +62,8 @@ public record VehicleDefinition(
         float blocksPerFuel,
         List<String> allowedDimensions,
         float collisionSafeSpeed,
-        float collisionDamageScale) {
+        float collisionDamageScale,
+        List<TrailEmitterConfig> trails) {
 
     /** Default impact speed (blocks/second) at or below which no durability is lost. */
     public static final float DEFAULT_COLLISION_SAFE_SPEED = 5.0f;
@@ -154,7 +156,7 @@ public record VehicleDefinition(
                 hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels,
                 "", "", Map.of(), "", AfterburnerConfig.DISABLED, null, null, List.of(), Map.of(), 0f,
                 0f, DEFAULT_ALLOWED_DIMENSIONS, DEFAULT_COLLISION_SAFE_SPEED,
-                DEFAULT_COLLISION_DAMAGE_SCALE);
+                DEFAULT_COLLISION_DAMAGE_SCALE, List.of());
     }
 
     /** Compatibility constructor matching the pre-v3.1 full surface (no distance fuel/dimensions). */
@@ -201,7 +203,7 @@ public record VehicleDefinition(
                 glowColor, hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels, packId,
                 description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
                 fuelItems, lang, repairHealthPerBatch, 0f, DEFAULT_ALLOWED_DIMENSIONS,
-                DEFAULT_COLLISION_SAFE_SPEED, DEFAULT_COLLISION_DAMAGE_SCALE);
+                DEFAULT_COLLISION_SAFE_SPEED, DEFAULT_COLLISION_DAMAGE_SCALE, List.of());
     }
 
     public VehicleDefinition {
@@ -295,6 +297,18 @@ public record VehicleDefinition(
                 ? collisionSafeSpeed : DEFAULT_COLLISION_SAFE_SPEED;
         collisionDamageScale = Float.isFinite(collisionDamageScale) && collisionDamageScale >= 0f
                 ? collisionDamageScale : DEFAULT_COLLISION_DAMAGE_SCALE;
+        if (trails == null || trails.isEmpty()) {
+            trails = List.of();
+        } else {
+            List<TrailEmitterConfig> normalizedTrails = new ArrayList<>(
+                    Math.min(trails.size(), TrailEmitterConfig.MAX_TRAILS));
+            for (TrailEmitterConfig emitter : trails) {
+                if (emitter != null && normalizedTrails.size() < TrailEmitterConfig.MAX_TRAILS) {
+                    normalizedTrails.add(emitter);
+                }
+            }
+            trails = List.copyOf(normalizedTrails);
+        }
     }
 
     /**

@@ -178,6 +178,90 @@ class DefinitionLoaderTest {
                 """);
     }
 
+    @Test
+    void trailsParseWithTypeDefaultsAndClamps() {
+        VehicleDefinition air = parse("""
+                {"id":"test:trail_air","type":"AIR","trails":[{"x":1.5,"y":-0.5,"z":-2.0}]}
+                """);
+        assertEquals(1, air.trails().size());
+        var emitter = air.trails().get(0);
+        assertEquals(1.5f, emitter.x(), 0.001f);
+        assertEquals(-0.5f, emitter.y(), 0.001f);
+        assertEquals(-2.0f, emitter.z(), 0.001f);
+        assertEquals(4.0f, emitter.minSpeed(), 0.001f);
+        assertEquals(1, emitter.interval());
+        assertEquals(20, emitter.lifetime());
+        assertEquals(0.04f, emitter.spread(), 0.001f);
+
+        VehicleDefinition ground = parse("""
+                {"id":"test:trail_ground","type":"GROUND","trails":[
+                  {"x":0,"y":0,"z":0,"min_speed":3.5,"interval":99,"lifetime":500,"spread":2.0}
+                ]}
+                """);
+        var clamped = ground.trails().get(0);
+        assertEquals(3.5f, clamped.minSpeed(), 0.001f);
+        assertEquals(20, clamped.interval());
+        assertEquals(100, clamped.lifetime());
+        assertEquals(1.0f, clamped.spread(), 0.001f);
+
+        VehicleDefinition groundDefault = parse("""
+                {"id":"test:trail_ground_default","type":"GROUND",
+                 "trails":[{"x":0,"y":0,"z":0}]}
+                """);
+        assertEquals(2.0f, groundDefault.trails().get(0).minSpeed(), 0.001f);
+    }
+
+    @Test
+    void trailsAcceptIaLengthAndIgnoreHarmlessVisualKeys() {
+        VehicleDefinition definition = parse("""
+                {"id":"test:trail_ia","type":"AIR","trails":[
+                  {"x":1,"y":2,"z":3,"length":40,"size":0.5,"rotate":true,"gray":false}
+                ]}
+                """);
+        assertEquals(1, definition.trails().size());
+        assertEquals(20, definition.trails().get(0).lifetime());
+    }
+
+    @Test
+    void invalidTrailsAreRejectedWithTrailsInvalid() {
+        assertTrailsInvalid("""
+                {"id":"test:trails_object","trails":{}}
+                """);
+        assertTrailsInvalid("""
+                {"id":"test:trails_entry","trails":[1]}
+                """);
+        assertTrailsInvalid("""
+                {"id":"test:trails_x","trails":[{"x":"one","y":0,"z":0}]}
+                """);
+        assertTrailsInvalid("""
+                {"id":"test:trails_missing","trails":[{"y":0,"z":0}]}
+                """);
+        assertTrailsInvalid("""
+                {"id":"test:trails_neg","trails":[{"x":0,"y":0,"z":0,"min_speed":-1}]}
+                """);
+        assertTrailsInvalid("""
+                {"id":"test:trails_spread","trails":[{"x":0,"y":0,"z":0,"spread":-0.1}]}
+                """);
+        assertTrailsInvalid("""
+                {"id":"test:trails_lifetime","trails":[{"x":0,"y":0,"z":0,"lifetime":-1}]}
+                """);
+        StringBuilder many = new StringBuilder("{\"id\":\"test:trails_many\",\"trails\":[");
+        for (int i = 0; i < 17; i++) {
+            if (i > 0) {
+                many.append(',');
+            }
+            many.append("{\"x\":0,\"y\":0,\"z\":0}");
+        }
+        many.append("]}");
+        assertTrailsInvalid(many.toString());
+    }
+
+    private static void assertTrailsInvalid(String json) {
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> parse(json));
+        assertTrue(error.getMessage().startsWith("TRAILS_INVALID:"), error.getMessage());
+    }
+
     private static String strictPackJson() {
         return """
                 {
