@@ -4,6 +4,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ActuatorSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
@@ -21,6 +22,7 @@ import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
 import dev.flymetothemcoo.core.ia.SoundAssetBinding;
 import dev.flymetothemcoo.core.ia.VehicleStat;
+import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import dev.flymetothemcoo.core.physics.GroundScan;
@@ -217,6 +219,25 @@ public final class VehicleRuntime {
                 RenderSync.from(definition.render()),
                 definition.sound().loopProfile(),
                 soundAssetSha256());
+    }
+
+    /**
+     * Read-only physics parameters for the public {@code FlyMeApi} query bridge. Kept out of
+     * {@code ProxyConfigPayload} on purpose so existing v4 clients that decode that frame exactly
+     * do not see trailing bytes.
+     */
+    ProxyFlightParamsPayload buildFlightParamsPayload() {
+        VehicleProperties properties = definition.iaProperties();
+        return new ProxyFlightParamsPayload(
+                proxy.getId(),
+                definition.flightProfile(),
+                properties.get(VehicleStat.ENGINE_SPEED),
+                properties.get(VehicleStat.YAW_SPEED),
+                properties.get(VehicleStat.PITCH_SPEED),
+                properties.get(VehicleStat.LIFT),
+                properties.get(VehicleStat.GLIDE_FACTOR),
+                properties.get(VehicleStat.ROLL_FACTOR),
+                properties.get(VehicleStat.MASS));
     }
 
     private String lightsSha256() {

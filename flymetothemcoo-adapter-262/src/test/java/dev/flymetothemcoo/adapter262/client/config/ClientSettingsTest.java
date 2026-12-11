@@ -47,6 +47,26 @@ class ClientSettingsTest {
     }
 
     @Test
+    void cameraAttitudeSyncDefaultsTrueAndRoundTrips() {
+        ClientSettings defaults = ClientSettings.fromJsonForTest("{}");
+        assertTrue(defaults.cameraAttitudeSync(), "missing key must default to true");
+
+        ClientSettings disabled = ClientSettings.fromJsonForTest(
+                "{\"cameraAttitudeSync\":false}");
+        assertFalse(disabled.cameraAttitudeSync());
+        assertFalse(ClientSettings.fromJsonForTest(disabled.toJsonForTest())
+                .cameraAttitudeSync(), "false must survive serialization");
+
+        ClientSettings enabled = ClientSettings.fromJsonForTest(
+                "{\"cameraAttitudeSync\":true}");
+        assertTrue(enabled.cameraAttitudeSync());
+        assertTrue(ClientSettings.fromJsonForTest(enabled.toJsonForTest())
+                .cameraAttitudeSync());
+        assertTrue(ClientSettings.blankForTest().cameraAttitudeSync(),
+                "in-memory defaults must enable attitude sync");
+    }
+
+    @Test
     void corruptJsonAndUnknownCornerFallBackToDefaults() {
         ClientSettings corrupt = ClientSettings.fromJsonForTest("{not-json");
         assertTrue(corrupt.hudEnabled());

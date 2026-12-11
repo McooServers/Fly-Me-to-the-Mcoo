@@ -20,7 +20,12 @@ import dev.flymetothemcoo.adapter262.client.render.VehicleLightRenderer;
 import dev.flymetothemcoo.adapter262.client.state.ClientAudioReloadListener;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.proxy.ProxyClientHooks;
+import dev.flymetothemcoo.api.FlyMeApi;
+import dev.flymetothemcoo.api.VehicleAttitude;
+import dev.flymetothemcoo.api.VehicleFlightParams;
+import dev.flymetothemcoo.api.internal.ClientQueryBackend;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import java.util.Optional;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
@@ -75,6 +80,7 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
                         && MouseFlight.isEnabledFor(proxy));
 
         ClientProxyStateRegistry.register();
+        FlyMeApi.bindClientQueryBackend(new ClientQueryBridge());
         ClientPlayNetworking.registerGlobalReceiver(VehicleNetworking.HudPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> {
                     T5TrafficProbe.onHudReceived();
@@ -144,5 +150,31 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         LOGGER.info("[mouseflight] enabled={} targetYaw={} targetPitch={}",
                 MouseFlight.isEnabled(), MouseFlight.targetYaw(), MouseFlight.targetPitch());
         return 1;
+    }
+
+    /**
+     * Bridges the public, Minecraft-free {@link FlyMeApi} read-only queries to the client mirror.
+     * The registry clears its tracked states on disconnect, so queries naturally become empty.
+     */
+    private static final class ClientQueryBridge implements ClientQueryBackend {
+        @Override
+        public Optional<VehicleAttitude> currentVehicleAttitude() {
+            return ClientProxyStateRegistry.currentVehicleAttitude();
+        }
+
+        @Override
+        public Optional<VehicleAttitude> vehicleAttitude(String instanceId) {
+            return ClientProxyStateRegistry.vehicleAttitude(instanceId);
+        }
+
+        @Override
+        public Optional<VehicleFlightParams> currentVehicleFlightParams() {
+            return ClientProxyStateRegistry.currentVehicleFlightParams();
+        }
+
+        @Override
+        public Optional<VehicleFlightParams> vehicleFlightParams(String instanceId) {
+            return ClientProxyStateRegistry.vehicleFlightParams(instanceId);
+        }
     }
 }

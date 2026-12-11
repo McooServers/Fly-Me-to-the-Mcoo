@@ -32,6 +32,7 @@ public final class ClientSettings {
     private VehicleHudState.Corner hudCorner = VehicleHudState.Corner.TOP_RIGHT;
     private boolean alertSoundEnabled = true;
     private boolean firstPersonModelVisible = true;
+    private boolean cameraAttitudeSync = true;
     private boolean mouseFlightDefault = false;
     private boolean previewAutoRotate = false;
     private float mouseFlightSensitivity = 1.0f;
@@ -91,6 +92,7 @@ public final class ClientSettings {
         json.addProperty("hudCorner", hudCorner.name());
         json.addProperty("alertSoundEnabled", alertSoundEnabled);
         json.addProperty("firstPersonModelVisible", firstPersonModelVisible);
+        json.addProperty("cameraAttitudeSync", cameraAttitudeSync);
         json.addProperty("mouseFlightDefault", mouseFlightDefault);
         json.addProperty("previewAutoRotate", previewAutoRotate);
         json.addProperty("mouseFlightSensitivity", mouseFlightSensitivity);
@@ -129,6 +131,7 @@ public final class ClientSettings {
         alertSoundEnabled = optBoolean(json, "alertSoundEnabled", alertSoundEnabled);
         firstPersonModelVisible = optBoolean(json, "firstPersonModelVisible",
                 firstPersonModelVisible);
+        cameraAttitudeSync = optBoolean(json, "cameraAttitudeSync", cameraAttitudeSync);
         mouseFlightDefault = optBoolean(json, "mouseFlightDefault", mouseFlightDefault);
         previewAutoRotate = optBoolean(json, "previewAutoRotate", previewAutoRotate);
         mouseFlightSensitivity = clamp(optFloat(json, "mouseFlightSensitivity",
@@ -214,6 +217,20 @@ public final class ClientSettings {
 
     public void setFirstPersonModelVisible(boolean value) {
         firstPersonModelVisible = value;
+        save();
+    }
+
+    /**
+     * Whether the first-person camera mirrors the real vehicle roll/pitch. Defaults to true;
+     * disabling it keeps the cockpit offset but leaves the camera horizon level, and external
+     * HUDs can no longer read roll from the camera matrix.
+     */
+    public boolean cameraAttitudeSync() {
+        return cameraAttitudeSync;
+    }
+
+    public void setCameraAttitudeSync(boolean value) {
+        cameraAttitudeSync = value;
         save();
     }
 

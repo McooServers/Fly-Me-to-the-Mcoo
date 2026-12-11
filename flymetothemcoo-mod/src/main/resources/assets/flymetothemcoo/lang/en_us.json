@@ -97,6 +97,7 @@
   "flymetothemcoo.gui.settings.group_b": "Experience",
   "flymetothemcoo.gui.settings.alert_sound": "Low fuel/durability alert sound",
   "flymetothemcoo.gui.settings.first_person_model": "Show vehicle model in first person",
+  "flymetothemcoo.gui.settings.camera_attitude_sync": "Vehicle Camera Attitude Sync",
   "flymetothemcoo.gui.settings.group_c": "Controls",
   "flymetothemcoo.gui.settings.keybinds": "Key Bindings",
   "flymetothemcoo.gui.settings.reset_keys": "Reset Default Keys",

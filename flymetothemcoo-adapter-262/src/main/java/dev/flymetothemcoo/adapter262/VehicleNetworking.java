@@ -42,6 +42,8 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.clientboundPlay().register(ProxyConfigPayload.TYPE, ProxyConfigPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyTelemetryPayload.TYPE, ProxyTelemetryPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyRemovePayload.TYPE, ProxyRemovePayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ProxyFlightParamsPayload.TYPE,
+                ProxyFlightParamsPayload.CODEC);
     }
 
     /** Door/light/gear action request; every field is validated server-side. */
@@ -514,6 +516,75 @@ public final class VehicleNetworking {
                                     engineSound, engineStartSound, soundVolume, soundPitch,
                                     actuators, render, loopProfile, soundAssets);
                         });
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * Read-only flight parameters synchronized once per proxy config/toggle broadcast. Kept in a
+     * separate payload instead of appending bytes to {@code proxy_config}: older v4 clients decode
+     * the existing config frame strictly, so any trailing field there would disconnect them.
+     * Every float is normalized to {@code 0f} when non-finite; the profile is capped at 32 chars.
+     */
+    public record ProxyFlightParamsPayload(
+            int entityId,
+            String flightProfile,
+            float engineSpeed,
+            float yawSpeed,
+            float pitchSpeed,
+            float lift,
+            float glideFactor,
+            float rollFactor,
+            float mass) implements CustomPacketPayload {
+        public static final int MAX_PROFILE_LENGTH = 32;
+
+        public ProxyFlightParamsPayload {
+            flightProfile = normalizeProfile(flightProfile);
+            engineSpeed = finiteOrZero(engineSpeed);
+            yawSpeed = finiteOrZero(yawSpeed);
+            pitchSpeed = finiteOrZero(pitchSpeed);
+            lift = finiteOrZero(lift);
+            glideFactor = finiteOrZero(glideFactor);
+            rollFactor = finiteOrZero(rollFactor);
+            mass = finiteOrZero(mass);
+        }
+
+        public static final Type<ProxyFlightParamsPayload> TYPE = new Type<>(
+                VehicleProtocol.v4("proxy_flight_params"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ProxyFlightParamsPayload> CODEC =
+                StreamCodec.of(
+                        (buffer, payload) -> {
+                            buffer.writeVarInt(payload.entityId);
+                            buffer.writeUtf(payload.flightProfile, MAX_PROFILE_LENGTH);
+                            buffer.writeFloat(payload.engineSpeed);
+                            buffer.writeFloat(payload.yawSpeed);
+                            buffer.writeFloat(payload.pitchSpeed);
+                            buffer.writeFloat(payload.lift);
+                            buffer.writeFloat(payload.glideFactor);
+                            buffer.writeFloat(payload.rollFactor);
+                            buffer.writeFloat(payload.mass);
+                        },
+                        buffer -> new ProxyFlightParamsPayload(buffer.readVarInt(),
+                                buffer.readUtf(MAX_PROFILE_LENGTH),
+                                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                                buffer.readFloat()));
+
+        private static String normalizeProfile(String value) {
+            if (value == null) {
+                return "";
+            }
+            String trimmed = value.trim();
+            return trimmed.length() <= MAX_PROFILE_LENGTH
+                    ? trimmed : trimmed.substring(0, MAX_PROFILE_LENGTH);
+        }
+
+        private static float finiteOrZero(float value) {
+            return Float.isFinite(value) ? value : 0f;
+        }
 
         @Override
         public Type<? extends CustomPacketPayload> type() {

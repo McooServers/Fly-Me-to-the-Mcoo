@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262.server;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
@@ -101,6 +102,9 @@ public final class VehicleRuntimeRegistry {
     private static void sendConfigAndTelemetry(ServerPlayer player, VehicleRuntime runtime) {
         if (ServerPlayNetworking.canSend(player, ProxyConfigPayload.TYPE)) {
             ServerPlayNetworking.send(player, runtime.buildConfigPayload());
+        }
+        if (ServerPlayNetworking.canSend(player, ProxyFlightParamsPayload.TYPE)) {
+            ServerPlayNetworking.send(player, runtime.buildFlightParamsPayload());
         }
         if (ServerPlayNetworking.canSend(player, ProxyTelemetryPayload.TYPE)) {
             ServerPlayNetworking.send(player, runtime.buildTelemetryPayload());

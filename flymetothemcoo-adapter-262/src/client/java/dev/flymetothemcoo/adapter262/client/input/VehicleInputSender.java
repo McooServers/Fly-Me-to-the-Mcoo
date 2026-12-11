@@ -66,7 +66,7 @@ public final class VehicleInputSender {
         if (!autoDrive) {
             ClientProxyState proxyState = ClientProxyStateRegistry.get(vehicle);
             ProxyConfigPayload config = proxyState == null ? null : proxyState.config;
-            if (config != null && McooFlightSimCompat.isActive(McooFlightSimCompat.isInstalled(),
+            if (config != null && McooFlightSimCompat.isActive(McooFlightSimCompat.isAvailable(),
                     config.airplane(), config.flightSimulatorSupported(),
                     config.flightSimulatorToggle())) {
                 FlightSimContext context = buildContext(minecraft, vehicle, config, proxyState);

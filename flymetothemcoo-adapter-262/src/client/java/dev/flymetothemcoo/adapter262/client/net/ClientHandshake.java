@@ -69,8 +69,8 @@ public final class ClientHandshake {
         if (HiOreSupport.isAvailable()) {
             caps |= VehicleProtocol.CAPABILITY_HAS_HIORE | VehicleProtocol.CAPABILITY_HAS_GUI;
         }
-        // Mcoo Flight Simulator's Fabric mod id is centralised in McooFlightSimCompat (spec §9.2).
-        if (McooFlightSimCompat.isInstalled()) {
+        // Any registered flight-sim provider now activates the capability, not only one mod id.
+        if (McooFlightSimCompat.isAvailable()) {
             caps |= VehicleProtocol.CAPABILITY_HAS_FLIGHT_SIM;
         }
         return caps;

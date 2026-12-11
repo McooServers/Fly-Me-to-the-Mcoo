@@ -11,5 +11,6 @@ pluginManagement {
 
 rootProject.name = 'flymetothemcoo'
 include 'flymetothemcoo-core'
+include 'flymetothemcoo-api'
 include 'flymetothemcoo-adapter-262'
 include 'flymetothemcoo-mod'

@@ -1,7 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.camera;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.math.Axis;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import net.minecraft.world.entity.Entity;
@@ -12,11 +11,23 @@ import org.joml.Vector3f;
 /**
  * First-person camera attitude and configurable seat camera offset transform ported from
  * ImmersiveAircraft 26.2 {@code VehicleCameraTransform} (GPL-3.0).
+ *
+ * <p>Two camera pipelines are supported:</p>
+ * <ul>
+ *   <li><b>Synced</b> ({@code attitudeSynced == true}): {@link net.minecraft.client.Camera} already
+ *       carries the vehicle view rotation, so this method must not rotate again. It only conjugates
+ *       the cockpit offset with the synced view, keeping the final matrix identical to the legacy
+ *       IA-derived pipeline.</li>
+ *   <li><b>Level</b> ({@code attitudeSynced == false}): used when the client setting is off or
+ *       MouseFlight is active. The cockpit offset is preserved but no roll/pitch is written to the
+ *       camera or the pose stack, giving a level horizon.</li>
+ * </ul>
  */
 public final class VehicleCameraTransform {
     private VehicleCameraTransform() {
     }
 
+    /** Level-view entry point: preserves the cockpit offset without any roll/pitch rotation. */
     public static void apply(
             PoseStack poseStack,
             float partialTicks,
@@ -24,15 +35,33 @@ public final class VehicleCameraTransform {
             Entity proxy,
             float cameraXRot,
             float cameraYRot) {
+        apply(poseStack, partialTicks, entity, proxy, cameraXRot, cameraYRot, false);
+    }
+
+    /**
+     * Applies the cockpit offset, choosing the same view basis the {@link net.minecraft.client.Camera}
+     * uses for the frame.
+     *
+     * @param attitudeSynced true when {@code Camera.rotation} already contains the vehicle attitude
+     *                       and applying roll/pitch here would double-rotate the world
+     */
+    public static void apply(
+            PoseStack poseStack,
+            float partialTicks,
+            Entity entity,
+            Entity proxy,
+            float cameraXRot,
+            float cameraYRot,
+            boolean attitudeSynced) {
         ClientProxyState state = ClientProxyStateRegistry.get(proxy);
         float yaw = state != null ? state.yaw(partialTicks) : proxy.getViewYRot(partialTicks);
         float pitch = state != null ? state.pitch(partialTicks) : proxy.getViewXRot(partialTicks);
         float roll = state != null ? state.roll(partialTicks) : 0.0f;
 
-        if (!MouseFlight.isEnabledFor(proxy)) {
-            poseStack.mulPose(Axis.ZP.rotationDegrees(roll));
-            poseStack.mulPose(Axis.XP.rotationDegrees(pitch));
-        }
+        Quaternionf baseView = CameraAttitudeMath.baseViewRotation(cameraXRot, cameraYRot);
+        Quaternionf view = attitudeSynced
+                ? CameraAttitudeMath.syncedViewRotation(baseView, pitch, roll)
+                : baseView;
 
         float eye = entity.getEyeHeight();
         Vector3f offset = new Vector3f(0.0f, eye, 0.0f);
@@ -43,16 +72,11 @@ public final class VehicleCameraTransform {
                     state.config.camOffsetZ());
         }
 
-        Quaternionf quaternion = Axis.XP.rotationDegrees(0.0f);
-        quaternion.mul(Axis.YP.rotationDegrees(-yaw));
-        quaternion.mul(Axis.XP.rotationDegrees(pitch));
-        quaternion.mul(Axis.ZP.rotationDegrees(roll));
+        Quaternionf quaternion = CameraAttitudeMath.vehicleOrientation(yaw, pitch, roll);
         offset.negate().rotate(quaternion);
 
-        poseStack.mulPose(Axis.XP.rotationDegrees(cameraXRot));
-        poseStack.mulPose(Axis.YP.rotationDegrees(cameraYRot + 180.0f));
+        poseStack.mulPose(view);
         poseStack.translate(offset.x(), offset.y() + eye, offset.z());
-        poseStack.mulPose(Axis.YP.rotationDegrees(-cameraYRot - 180.0f));
-        poseStack.mulPose(Axis.XP.rotationDegrees(-cameraXRot));
+        poseStack.mulPose(view.conjugate());
     }
 }

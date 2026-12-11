@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.client.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.flymetothemcoo.adapter262.client.camera.CameraAttitudeMath;
 import dev.flymetothemcoo.adapter262.client.camera.CameraFovAccess;
 import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
 import dev.flymetothemcoo.adapter262.client.camera.VehicleCameraTransform;
@@ -14,8 +15,11 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -26,6 +30,24 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(Camera.class)
 public abstract class CameraMixin implements CameraFovAccess {
+    @Shadow
+    private Quaternionf rotation;
+
+    @Shadow
+    private Vector3f forwards;
+
+    @Shadow
+    private Vector3f up;
+
+    @Shadow
+    private Vector3f left;
+
+    @Shadow
+    private int matrixPropertiesDirty;
+
+    @Unique
+    private boolean flyme$attitudeApplied;
+
     @Shadow
     protected abstract float calculateFov(float tickDelta);
 
@@ -112,6 +134,51 @@ public abstract class CameraMixin implements CameraFovAccess {
                 setRotation(yRot(), xRot() + MouseFlight.getCameraPitchOffset((Camera) (Object) this, tickDelta));
             }
         }
+        flyme$syncVehicleAttitude(tickDelta);
+    }
+
+    /**
+     * Writes the real vehicle roll/pitch into the vanilla camera rotation. The view rotation is
+     * left-multiplied by the same {@code Rz(roll) * Rx(pitch)} the legacy pose stack used, so the
+     * world projection (and therefore Frustum) is unchanged while external HUD mods can read the
+     * attitude from {@code Camera.getViewRotationMatrix(...)}. Never runs in third person, during
+     * MouseFlight, or when the client setting is disabled.
+     */
+    @Unique
+    private void flyme$syncVehicleAttitude(float partialTick) {
+        if (entity == null) {
+            return;
+        }
+        Entity rootVehicle = entity.getRootVehicle();
+        boolean synced = CameraAttitudeMath.shouldSync(
+                isDetached(),
+                entity instanceof Player player && player.isLocalPlayer(),
+                ClientProxyStateRegistry.isManagedProxy(rootVehicle),
+                ClientSettings.get().cameraAttitudeSync(),
+                MouseFlight.isEnabledFor(rootVehicle));
+        if (!synced) {
+            if (flyme$attitudeApplied) {
+                flyme$attitudeApplied = false;
+                // Rebuild the vanilla rotation from the untouched Euler fields (no residual roll).
+                setRotation(yRot(), xRot());
+            }
+            return;
+        }
+        ClientProxyState state = ClientProxyStateRegistry.get(rootVehicle);
+        if (state == null || !state.hasTelemetry) {
+            if (flyme$attitudeApplied) {
+                flyme$attitudeApplied = false;
+                setRotation(yRot(), xRot());
+            }
+            return;
+        }
+        Quaternionf baseRotation = CameraAttitudeMath.baseCameraRotation(xRot(), yRot());
+        Quaternionf syncedRotation = CameraAttitudeMath.syncedCameraRotation(
+                baseRotation, state.pitch(partialTick), state.roll(partialTick));
+        rotation.set(syncedRotation);
+        CameraAttitudeMath.updateDirections(rotation, forwards, up, left);
+        matrixPropertiesDirty |= 3;
+        flyme$attitudeApplied = true;
     }
 
     @Inject(method = "update", at = @At("TAIL"))
@@ -125,8 +192,17 @@ public abstract class CameraMixin implements CameraFovAccess {
         }
 
         float partialTicks = getCameraEntityPartialTicks(deltaTracker);
+        ClientProxyState state = ClientProxyStateRegistry.get(rootVehicle);
+        boolean attitudeSynced = state != null && state.hasTelemetry
+                && CameraAttitudeMath.shouldSync(
+                        false,
+                        entity instanceof Player player && player.isLocalPlayer(),
+                        ClientProxyStateRegistry.isManagedProxy(rootVehicle),
+                        ClientSettings.get().cameraAttitudeSync(),
+                        MouseFlight.isEnabledFor(rootVehicle));
         PoseStack poseStack = new PoseStack();
-        VehicleCameraTransform.apply(poseStack, partialTicks, entity, rootVehicle, xRot(), yRot());
+        VehicleCameraTransform.apply(poseStack, partialTicks, entity, rootVehicle, xRot(), yRot(),
+                attitudeSynced);
 
         Matrix4f projection = createProjectionMatrixForCulling().mul(poseStack.last().pose());
         cullFrustum = new Frustum(getViewRotationMatrix(new Matrix4f()), projection);

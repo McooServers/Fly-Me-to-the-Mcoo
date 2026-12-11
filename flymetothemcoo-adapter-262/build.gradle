@@ -40,6 +40,8 @@ dependencies {
     api project(':flymetothemcoo-core')
     // Loom adds the project jar to META-INF/jars and fabric.mod.json's "jars" array.
     include project(':flymetothemcoo-core')
+    api project(':flymetothemcoo-api')
+    include project(':flymetothemcoo-api')
 
     testImplementation "org.junit.jupiter:junit-jupiter:5.14.4"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.14.4"
@@ -95,6 +97,7 @@ tasks.register('verifyReleaseJar') {
                 'NOTICE',
                 'fabric.mod.json',
                 "META-INF/jars/flymetothemcoo-core-" + project.version + ".jar",
+                "META-INF/jars/flymetothemcoo-api-" + project.version + ".jar",
                 'META-INF/jars/MathParser.org-mXparser-5.2.1.jar',
                 'assets/flymetothemcoo/lang/en_us.json',
                 'assets/flymetothemcoo/lang/zh_cn.json',
@@ -162,8 +165,8 @@ tasks.register('verifyReleaseJar') {
                     }
                 }
                 def nestedJars = names.findAll { it.startsWith('META-INF/jars/') && it.endsWith('.jar') }
-                if (nestedJars.size() != 2) {
-                    problems.add("expected exactly 2 nested jars, found ${nestedJars.size()}: ${nestedJars}")
+                if (nestedJars.size() != 3) {
+                    problems.add("expected exactly 3 nested jars, found ${nestedJars.size()}: ${nestedJars}")
                 }
                 nestedJars.each { nestedName ->
                     new java.util.zip.ZipInputStream(zip.getInputStream(zip.getEntry(nestedName)))

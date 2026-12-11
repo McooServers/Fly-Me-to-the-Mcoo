@@ -148,9 +148,13 @@ final class SettingsTabBuilder {
                 "第一人称显示载具模型"), LEFT_X, 220f,
                 ClientSettings.get().firstPersonModelVisible(),
                 ClientSettings.get()::setFirstPersonModelVisible);
-        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_d", "反馈"), LEFT_X, 254f);
+        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.camera_attitude_sync",
+                "载具视角姿态同步"), LEFT_X, 248f,
+                ClientSettings.get().cameraAttitudeSync(),
+                ClientSettings.get()::setCameraAttitudeSync);
+        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_d", "反馈"), LEFT_X, 282f);
         toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.feedback", "显示操作结果提示"),
-                LEFT_X, 278f, ClientSettings.get().actionFeedbackVisible(),
+                LEFT_X, 306f, ClientSettings.get().actionFeedbackVisible(),
                 ClientSettings.get()::setActionFeedbackVisible);
 
         // Column B --------------------------------------------------------------------------

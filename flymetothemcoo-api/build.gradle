@@ -1,0 +1,72 @@
+description = 'Public, Minecraft-free integration API for Fly Me to the Mcoo (GPL-3.0-only).'
+
+dependencies {
+    testImplementation "org.junit.jupiter:junit-jupiter:5.14.4"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.14.4"
+}
+
+// The API is a standalone lightweight artifact: it must remain pure Java and carry the
+// project's license files at its own root, even when nested inside the main mod jar.
+tasks.withType(Jar).configureEach {
+    from(rootProject.file('LICENSE'))
+    from(rootProject.file('NOTICE'))
+}
+
+tasks.register('verifyApiJar') {
+    group = 'verification'
+    description = 'Audits the public API jar: size, licenses, facade class and zero MC/Fabric/HiOre leakage.'
+    dependsOn tasks.named('jar')
+    def apiJar = tasks.named('jar').flatMap { it.archiveFile }
+    inputs.file(apiJar)
+    doLast {
+        def jarFile = apiJar.get().asFile
+        def problems = []
+        def required = ['LICENSE', 'NOTICE', 'dev/flymetothemcoo/api/FlyMeApi.class']
+        def forbiddenPrefixes = ['net/minecraft/', 'net/fabricmc/', 'dev/hiore/', 'org/slf4j/',
+                                 'com/google/']
+        def forbiddenReferences = ['net/minecraft/', 'net/fabricmc/', 'dev/hiore/', 'org/slf4j/',
+                                   'com/google/']
+        if (!jarFile.isFile()) {
+            problems.add("missing API jar: ${jarFile}")
+        } else {
+            if (jarFile.length() >= 200L * 1024L) {
+                problems.add("API jar must stay below 200 KiB, found ${jarFile.length()} bytes")
+            }
+            new java.util.zip.ZipFile(jarFile).withCloseable { zip ->
+                def names = zip.entries().collect { it.name }
+                required.each { name ->
+                    if (!names.contains(name)) {
+                        problems.add("missing: ${name}")
+                    }
+                }
+                names.each { name ->
+                    def lower = name.toLowerCase(java.util.Locale.ROOT)
+                    forbiddenPrefixes.each { prefix ->
+                        if (lower.startsWith(prefix)) {
+                            problems.add("forbidden API entry: ${name}")
+                        }
+                    }
+                }
+                zip.entries().each { entry ->
+                    if (!entry.name.endsWith('.class')) {
+                        return
+                    }
+                    def bytes = zip.getInputStream(entry).readAllBytes()
+                    def text = new String(bytes, java.nio.charset.StandardCharsets.ISO_8859_1)
+                    forbiddenReferences.each { reference ->
+                        if (text.contains(reference)) {
+                            problems.add("forbidden class reference in ${entry.name}: ${reference}")
+                        }
+                    }
+                }
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw new GradleException('verifyApiJar FAILED:\n  - ' + problems.join('\n  - '))
+        }
+        logger.lifecycle("verifyApiJar OK: ${jarFile.name} (${jarFile.length()} bytes, pure Java, "
+                + "licenses bundled)")
+    }
+}
+
+check.dependsOn verifyApiJar

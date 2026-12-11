@@ -1,0 +1,242 @@
+package dev.flymetothemcoo.api;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.flymetothemcoo.api.internal.ClientQueryBackend;
+import dev.flymetothemcoo.api.internal.ProviderEntry;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** Pure-Java contract tests for the standalone public API facade and DTOs. */
+class FlyMeApiTest {
+    @BeforeEach
+    @AfterEach
+    void resetFacade() {
+        FlyMeApi.clearFlightSimProviders();
+        FlyMeApi.bindClientQueryBackend(null);
+    }
+
+    @Test
+    void versionIsStableAndFrozen() {
+        assertEquals("1.0", FlyMeApi.API_VERSION);
+        assertEquals(FlyMeApi.API_VERSION, FlyMeApi.apiVersion());
+    }
+
+    @Test
+    void providerRegistrationIsOrderedDeduplicatedAndRemovable() {
+        List<String> calls = new ArrayList<>();
+        FlightSimControlProvider first = (context, sink) -> {
+            calls.add("first");
+            return true;
+        };
+        FlightSimControlProvider second = (context, sink) -> {
+            calls.add("second");
+            return true;
+        };
+        assertFalse(FlyMeApi.registerFlightSimProvider(null));
+        assertTrue(FlyMeApi.registerFlightSimProvider(first,
+                ProviderMetadata.of("alpha", "Alpha Flight", "1.2.3")));
+        assertFalse(FlyMeApi.registerFlightSimProvider(first),
+                "the same provider instance must not register twice");
+        assertTrue(FlyMeApi.registerFlightSimProvider(second));
+        assertEquals(2, FlyMeApi.registeredFlightSimProviderCount());
+        assertTrue(FlyMeApi.hasRegisteredFlightSimProvider());
+
+        List<ProviderEntry> snapshot = FlyMeApi.flightSimProviderSnapshot();
+        assertEquals(2, snapshot.size());
+        assertSame(first, snapshot.get(0).provider());
+        assertEquals("alpha", snapshot.get(0).metadata().modId());
+        assertSame(second, snapshot.get(1).provider());
+        assertEquals(ProviderMetadata.empty(), snapshot.get(1).metadata());
+
+        assertTrue(FlyMeApi.unregisterFlightSimProvider(first));
+        assertFalse(FlyMeApi.unregisterFlightSimProvider(first));
+        assertFalse(FlyMeApi.unregisterFlightSimProvider(null));
+        assertEquals(1, FlyMeApi.registeredFlightSimProviderCount());
+        assertSame(second, FlyMeApi.flightSimProviderSnapshot().get(0).provider());
+
+        assertTrue(FlyMeApi.unregisterFlightSimProvider(second));
+        assertFalse(FlyMeApi.hasRegisteredFlightSimProvider());
+        assertEquals(0, FlyMeApi.registeredFlightSimProviderCount());
+    }
+
+    @Test
+    void queriesReturnEmptyWithoutABoundBackend() {
+        assertTrue(FlyMeApi.currentVehicleAttitude().isEmpty());
+        assertTrue(FlyMeApi.vehicleAttitude("instance").isEmpty());
+        assertTrue(FlyMeApi.currentVehicleFlightParams().isEmpty());
+        assertTrue(FlyMeApi.vehicleFlightParams("instance").isEmpty());
+        assertTrue(FlyMeApi.vehicleAttitude(null).isEmpty());
+        assertTrue(FlyMeApi.vehicleFlightParams("  ").isEmpty());
+    }
+
+    @Test
+    void queriesDelegateToBoundBackendAndIsolateFailures() {
+        VehicleAttitude attitude = attitude("instance-a", 12.5f);
+        VehicleFlightParams params = params("instance-a", 64.0, 4.0);
+        FlyMeApi.bindClientQueryBackend(new FakeBackend(attitude, params));
+
+        assertEquals(Optional.of(attitude), FlyMeApi.currentVehicleAttitude());
+        assertEquals(Optional.of(attitude), FlyMeApi.vehicleAttitude("instance-a"));
+        assertEquals(Optional.of(params), FlyMeApi.currentVehicleFlightParams());
+        assertEquals(Optional.of(params), FlyMeApi.vehicleFlightParams("instance-a"));
+
+        FlyMeApi.bindClientQueryBackend(new ThrowingBackend());
+        assertTrue(FlyMeApi.currentVehicleAttitude().isEmpty());
+        assertTrue(FlyMeApi.vehicleAttitude("instance-a").isEmpty());
+        assertTrue(FlyMeApi.currentVehicleFlightParams().isEmpty());
+        assertTrue(FlyMeApi.vehicleFlightParams("instance-a").isEmpty());
+
+        FlyMeApi.bindClientQueryBackend(null);
+        assertTrue(FlyMeApi.currentVehicleAttitude().isEmpty());
+    }
+
+    @Test
+    void providerMetadataNormalizesAndComparesByValue() {
+        ProviderMetadata metadata = ProviderMetadata.of("  alpha  ", " Alpha Flight ", " 1.2.3 ");
+        assertEquals("alpha", metadata.modId());
+        assertEquals("Alpha Flight", metadata.name());
+        assertEquals("1.2.3", metadata.version());
+        assertEquals(metadata, ProviderMetadata.of("alpha", "Alpha Flight", "1.2.3"));
+        assertEquals(metadata.hashCode(), ProviderMetadata.of("alpha", "Alpha Flight", "1.2.3")
+                .hashCode());
+        assertNotEquals(metadata, ProviderMetadata.of("beta", "Alpha Flight", "1.2.3"));
+        assertTrue(metadata.toString().contains("alpha"));
+        assertTrue(metadata.toString().contains("Alpha Flight"));
+        assertTrue(metadata.toString().contains("1.2.3"));
+
+        String longText = "x".repeat(ProviderMetadata.MAX_TEXT_LENGTH + 20);
+        ProviderMetadata capped = ProviderMetadata.of(longText, longText, longText);
+        assertEquals(ProviderMetadata.MAX_TEXT_LENGTH, capped.modId().length());
+        assertEquals(ProviderMetadata.MAX_TEXT_LENGTH, capped.name().length());
+        assertEquals(ProviderMetadata.MAX_TEXT_LENGTH, capped.version().length());
+        assertEquals(ProviderMetadata.empty(), ProviderMetadata.of(null, " ", null));
+        assertSame(ProviderMetadata.empty(), ProviderMetadata.of(null, null, null));
+    }
+
+    @Test
+    void attitudeIsAnImmutableValueSnapshot() {
+        VehicleAttitude first = attitude("instance-a", 17.5f);
+        VehicleAttitude same = attitude("instance-a", 17.5f);
+        VehicleAttitude other = attitude("instance-b", 17.5f);
+        assertEquals(first, same);
+        assertEquals(first.hashCode(), same.hashCode());
+        assertNotEquals(first, other);
+        assertEquals("instance-a", first.instanceId());
+        assertEquals("pack:plane", first.definitionId());
+        assertEquals("AIRPLANE", first.flightProfile());
+        assertEquals(10.0, first.x());
+        assertEquals(64.0, first.y());
+        assertEquals(-3.0, first.z());
+        assertEquals(0.1, first.velocityX());
+        assertEquals(0.02, first.velocityY());
+        assertEquals(-0.3, first.velocityZ());
+        assertEquals(90.0f, first.yaw());
+        assertEquals(5.0f, first.pitch());
+        assertEquals(17.5f, first.roll());
+        assertTrue(first.onGround());
+        assertTrue(first.hasPilot());
+        assertTrue(first.localPlayerPiloting());
+        assertEquals(0.5f, first.partialTick());
+        assertTrue(first.toString().contains("instance-a"));
+
+        VehicleAttitude nulls = new VehicleAttitude(null, null, null, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, false, false, false, 0);
+        assertEquals("", nulls.instanceId());
+        assertEquals("", nulls.definitionId());
+        assertEquals("", nulls.flightProfile());
+    }
+
+    @Test
+    void flightParamsIsAnImmutableValueSnapshotAndKeepsNaNSemantics() {
+        VehicleFlightParams first = params("instance-a", Double.NaN, Double.NaN);
+        VehicleFlightParams same = params("instance-a", Double.NaN, Double.NaN);
+        VehicleFlightParams knownGround = params("instance-a", 60.0, 4.0);
+        assertEquals(first, same);
+        assertEquals(first.hashCode(), same.hashCode());
+        assertNotEquals(first, knownGround);
+        assertEquals("instance-a", first.instanceId());
+        assertEquals("pack:plane", first.definitionId());
+        assertEquals("AIRPLANE", first.flightProfile());
+        assertEquals(0.025f, first.engineSpeed());
+        assertEquals(3.5f, first.yawSpeed());
+        assertEquals(4.0f, first.pitchSpeed());
+        assertEquals(0.18f, first.lift());
+        assertEquals(0.075f, first.glideFactor());
+        assertEquals(30.0f, first.rollFactor());
+        assertEquals(2.0f, first.mass());
+        assertTrue(Double.isNaN(first.groundY()));
+        assertTrue(Double.isNaN(first.agl()));
+        assertEquals(60.0, knownGround.groundY());
+        assertEquals(4.0, knownGround.agl());
+        assertTrue(knownGround.toString().contains("agl=4.0"));
+    }
+
+    private static VehicleAttitude attitude(String instanceId, float roll) {
+        return new VehicleAttitude(instanceId, "pack:plane", "AIRPLANE",
+                10.0, 64.0, -3.0, 0.1, 0.02, -0.3, 90.0f, 5.0f, roll,
+                true, true, true, 0.5f);
+    }
+
+    private static VehicleFlightParams params(String instanceId, double groundY, double agl) {
+        return new VehicleFlightParams(instanceId, "pack:plane", "AIRPLANE",
+                0.025f, 3.5f, 4.0f, 0.18f, 0.075f, 30.0f, 2.0f, groundY, agl);
+    }
+
+    
+
+    private record FakeBackend(VehicleAttitude attitude, VehicleFlightParams params)
+            implements ClientQueryBackend {
+        @Override
+        public Optional<VehicleAttitude> currentVehicleAttitude() {
+            return Optional.of(attitude);
+        }
+
+        @Override
+        public Optional<VehicleAttitude> vehicleAttitude(String instanceId) {
+            return "instance-a".equals(instanceId)
+                    ? Optional.of(attitude) : Optional.empty();
+        }
+
+        @Override
+        public Optional<VehicleFlightParams> currentVehicleFlightParams() {
+            return Optional.of(params);
+        }
+
+        @Override
+        public Optional<VehicleFlightParams> vehicleFlightParams(String instanceId) {
+            return "instance-a".equals(instanceId)
+                    ? Optional.of(params) : Optional.empty();
+        }
+    }
+
+    private static final class ThrowingBackend implements ClientQueryBackend {
+        @Override
+        public Optional<VehicleAttitude> currentVehicleAttitude() {
+            throw new IllegalStateException("boom");
+        }
+
+        @Override
+        public Optional<VehicleAttitude> vehicleAttitude(String instanceId) {
+            throw new IllegalStateException("boom");
+        }
+
+        @Override
+        public Optional<VehicleFlightParams> currentVehicleFlightParams() {
+            throw new IllegalStateException("boom");
+        }
+
+        @Override
+        public Optional<VehicleFlightParams> vehicleFlightParams(String instanceId) {
+            throw new IllegalStateException("boom");
+        }
+    }
+}

@@ -5,6 +5,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.DoorSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.GearSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.PropellerBlurSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
@@ -26,6 +27,8 @@ import dev.flymetothemcoo.core.ia.InterpolatedFloat;
 import dev.flymetothemcoo.core.net.VehiclePoseBuffer;
 import dev.flymetothemcoo.core.render.PropellerBlurConfig;
 import dev.flymetothemcoo.core.render.RenderConfig;
+import dev.flymetothemcoo.api.VehicleAttitude;
+import dev.flymetothemcoo.api.VehicleFlightParams;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -36,6 +39,8 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -50,6 +55,12 @@ public final class ClientProxyStateRegistry {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/proxy_state");
     private static final Map<Integer, ClientProxyState> STATES = new ConcurrentHashMap<>();
     private static final ProxyModelRegistry MODEL_REGISTRY = new ProxyModelRegistry();
+    /** Bounded downward terrain probe budget for read-only flight-parameter queries. */
+    private static final int MAX_GROUND_SCAN_BLOCKS = 256;
+    private static final double GROUND_CONTACT_MARGIN = 0.25;
+    /** Reused per calling thread; API queries may run on the client thread or a HUD thread. */
+    private static final ThreadLocal<BlockPos.MutableBlockPos> GROUND_CURSOR =
+            ThreadLocal.withInitial(BlockPos.MutableBlockPos::new);
     /** Detect dimension/world swaps so loop audio never survives into the next level. */
     private static net.minecraft.world.level.Level lastLevel;
 
@@ -61,6 +72,8 @@ public final class ClientProxyStateRegistry {
                 (payload, context) -> context.client().execute(() -> onConfig(context.client(), payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyTelemetryPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onTelemetry(context.client(), payload)));
+        ClientPlayNetworking.registerGlobalReceiver(ProxyFlightParamsPayload.TYPE,
+                (payload, context) -> context.client().execute(() -> onFlightParams(payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyRemovePayload.TYPE,
                 (payload, context) -> context.client().execute(() -> remove(payload.entityId())));
         ClientTickEvents.START_CLIENT_TICK.register(ClientProxyStateRegistry::tickClient);
@@ -145,6 +158,176 @@ public final class ClientProxyStateRegistry {
     }
 
     /**
+     * Read-only API bridge: attitude of the vehicle currently ridden by the local player.
+     *
+     * <p>Must normally be called on the Minecraft client thread. Returns empty when the player is
+     * not riding a managed proxy or before the first authoritative telemetry sample.</p>
+     */
+    public static Optional<VehicleAttitude> currentVehicleAttitude() {
+        Minecraft client = Minecraft.getInstance();
+        if (client.player == null || client.level == null) {
+            return Optional.empty();
+        }
+        Entity vehicle = client.player.getRootVehicle();
+        ClientProxyState state = get(vehicle);
+        if (state == null || state.config == null || !state.hasTelemetry || vehicle.isRemoved()) {
+            return Optional.empty();
+        }
+        return Optional.of(attitudeOf(client, vehicle, state, partialTick(client)));
+    }
+
+    /**
+     * Read-only API bridge: interpolated attitude of a tracked instance.
+     *
+     * @param instanceId server-issued instance UUID string
+     */
+    public static Optional<VehicleAttitude> vehicleAttitude(String instanceId) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null || instanceId == null || instanceId.isBlank()) {
+            return Optional.empty();
+        }
+        float partialTick = partialTick(client);
+        for (Map.Entry<Integer, ClientProxyState> entry : STATES.entrySet()) {
+            ClientProxyState state = entry.getValue();
+            if (!state.hasTelemetry || state.config == null
+                    || !instanceId.equals(state.config.instanceId())) {
+                continue;
+            }
+            Entity vehicle = client.level.getEntity(entry.getKey());
+            if (vehicle != null && !vehicle.isRemoved()) {
+                return Optional.of(attitudeOf(client, vehicle, state, partialTick));
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Read-only API bridge: flight parameters of the vehicle currently ridden by the local player.
+     * Terrain is probed locally from the interpolated position (bounded to 256 blocks downward).
+     */
+    public static Optional<VehicleFlightParams> currentVehicleFlightParams() {
+        Minecraft client = Minecraft.getInstance();
+        if (client.player == null || client.level == null) {
+            return Optional.empty();
+        }
+        Entity vehicle = client.player.getRootVehicle();
+        ClientProxyState state = get(vehicle);
+        if (state == null || state.config == null || !state.hasTelemetry || vehicle.isRemoved()) {
+            return Optional.empty();
+        }
+        return flightParamsOf(client, state, partialTick(client));
+    }
+
+    /**
+     * Read-only API bridge: flight parameters of a tracked instance.
+     *
+     * @param instanceId server-issued instance UUID string
+     */
+    public static Optional<VehicleFlightParams> vehicleFlightParams(String instanceId) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null || instanceId == null || instanceId.isBlank()) {
+            return Optional.empty();
+        }
+        for (Map.Entry<Integer, ClientProxyState> entry : STATES.entrySet()) {
+            ClientProxyState state = entry.getValue();
+            if (!state.hasTelemetry || state.config == null
+                    || !instanceId.equals(state.config.instanceId())) {
+                continue;
+            }
+            Entity vehicle = client.level.getEntity(entry.getKey());
+            if (vehicle != null && !vehicle.isRemoved()) {
+                return flightParamsOf(client, state, partialTick(client));
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static float partialTick(Minecraft client) {
+        return client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+    }
+
+    private static VehicleAttitude attitudeOf(Minecraft client, Entity vehicle,
+                                              ClientProxyState state, float partialTick) {
+        ProxyConfigPayload config = state.config;
+        Entity firstPassenger = vehicle.getFirstPassenger();
+        return new VehicleAttitude(
+                config.instanceId(),
+                config.definitionId(),
+                flightProfileOf(state),
+                state.posX(partialTick),
+                state.posY(partialTick),
+                state.posZ(partialTick),
+                state.vx,
+                state.vy,
+                state.vz,
+                state.yaw(partialTick),
+                state.pitch(partialTick),
+                state.roll(partialTick),
+                state.onGround,
+                firstPassenger != null,
+                firstPassenger != null && firstPassenger == client.player,
+                partialTick);
+    }
+
+    private static Optional<VehicleFlightParams> flightParamsOf(Minecraft client,
+                                                                 ClientProxyState state,
+                                                                 float partialTick) {
+        ProxyFlightParamsPayload params = state.flightParams;
+        if (params == null) {
+            return Optional.empty();
+        }
+        double y = state.posY(partialTick);
+        double groundY = scanGroundY(client,
+                state.posX(partialTick), y, state.posZ(partialTick));
+        double agl = Double.isFinite(groundY) ? y - groundY : Double.NaN;
+        return Optional.of(new VehicleFlightParams(
+                state.config.instanceId(),
+                state.config.definitionId(),
+                params.flightProfile(),
+                params.engineSpeed(),
+                params.yawSpeed(),
+                params.pitchSpeed(),
+                params.lift(),
+                params.glideFactor(),
+                params.rollFactor(),
+                params.mass(),
+                groundY,
+                agl));
+    }
+
+    private static String flightProfileOf(ClientProxyState state) {
+        return state.flightParams == null ? "" : state.flightParams.flightProfile();
+    }
+
+    /**
+     * Finds the highest collision top at or below {@code y} (with a small contact margin), using a
+     * reusable mutable cursor and a hard 256-block budget. Returns NaN when the box is unknown.
+     */
+    private static double scanGroundY(Minecraft client, double x, double y, double z) {
+        if (client.level == null
+                || !Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+            return Double.NaN;
+        }
+        int blockX = (int) Math.floor(x);
+        int blockZ = (int) Math.floor(z);
+        int startY = (int) Math.floor(y);
+        int lowestY = Math.max(client.level.getMinY(), startY - MAX_GROUND_SCAN_BLOCKS + 1);
+        BlockPos.MutableBlockPos cursor = GROUND_CURSOR.get();
+        for (int blockY = startY; blockY >= lowestY; blockY--) {
+            cursor.set(blockX, blockY, blockZ);
+            var shape = client.level.getBlockState(cursor)
+                    .getCollisionShape(client.level, cursor);
+            if (!shape.isEmpty()) {
+                double top = blockY + shape.max(Direction.Axis.Y);
+                if (top <= y + GROUND_CONTACT_MARGIN) {
+                    return top;
+                }
+            }
+        }
+        return Double.NaN;
+    }
+
+    /**
      * Logs near→far / far→near LOD transitions once per change (never per frame). Called by the
      * world renderer with the pack's synced {@code lod_distance}.
      */
@@ -224,6 +407,12 @@ public final class ClientProxyStateRegistry {
             noteDoorDirectionChanges(state, previousFlags);
         }
         state.hasTelemetry = true;
+    }
+
+    private static void onFlightParams(ProxyFlightParamsPayload payload) {
+        ClientProxyState state = STATES.computeIfAbsent(payload.entityId(),
+                id -> new ClientProxyState());
+        state.flightParams = payload;
     }
 
     /**
@@ -495,6 +684,8 @@ public final class ClientProxyStateRegistry {
         public boolean lowHealthAlert;
         public boolean flightSimulator;
         public int actuatorFlags;
+        /** Read-only flight parameters synchronized by {@code proxy_flight_params}. */
+        public ProxyFlightParamsPayload flightParams;
         /** Parsed actuator/render declarations; rebuilt only when a new config payload arrives. */
         public ActuatorConfig actuatorConfig = ActuatorConfig.NONE;
         public RenderConfig renderConfig = RenderConfig.DEFAULT;

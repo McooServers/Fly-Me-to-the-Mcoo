@@ -4,9 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.flymetothemcoo.api.FlyMeApi;
 import dev.flymetothemcoo.api.FlightSimContext;
 import dev.flymetothemcoo.api.FlightSimControlProvider;
+import dev.flymetothemcoo.api.ProviderMetadata;
 import dev.flymetothemcoo.api.VehicleInputSink;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -14,6 +18,67 @@ class McooFlightSimCompatTest {
     @AfterEach
     void cleanup() {
         McooFlightSimCompat.clearProviders();
+        McooFlightSimCompat.resetErrorThrottleForTest();
+    }
+
+    @Test
+    void anyRegisteredProviderMakesTheFeatureAvailable() {
+        assertEquals(McooFlightSimCompat.isInstalled(), McooFlightSimCompat.isAvailable(),
+                "without providers availability must match the legacy mod probe");
+        FlightSimControlProvider provider = (context, sink) -> false;
+        assertTrue(McooFlightSimCompat.registerProvider(provider));
+        assertTrue(McooFlightSimCompat.isAvailable(),
+                "a provider from any mod id, not only elytra_flight_simulator, must activate "
+                        + "the warehouse toggle and input takeover");
+        assertTrue(McooFlightSimCompat.unregisterProvider(provider));
+    }
+
+    @Test
+    void multipleProvidersFallBackInRegistrationOrder() {
+        List<Integer> calls = new ArrayList<>();
+        McooFlightSimCompat.registerProvider((context, out) -> {
+            calls.add(1);
+            return false;
+        });
+        McooFlightSimCompat.registerProvider((context, out) -> {
+            calls.add(2);
+            out.set(0.25f, -0.5f, 0.75f, true);
+            return true;
+        });
+        McooFlightSimCompat.registerProvider((context, out) -> {
+            calls.add(3);
+            return true;
+        });
+        RecordingSink sink = new RecordingSink();
+        assertTrue(McooFlightSimCompat.sampleIfActive(context(), sink));
+        assertEquals(List.of(1, 2), calls, "the first claiming provider wins and later ones skip");
+        assertEquals(0.25f, sink.throttle);
+        assertEquals(-0.5f, sink.steer);
+        assertEquals(0.75f, sink.pitch);
+        assertTrue(sink.brake);
+    }
+
+    @Test
+    void providerErrorsAreRateLimitLoggedWithMetadata() {
+        McooFlightSimCompat.resetErrorThrottleForTest();
+        assertTrue(FlyMeApi.registerFlightSimProvider((context, out) -> {
+            throw new IllegalStateException("boom");
+        }, ProviderMetadata.of("some_flight_mod", "Some Flight Mod", "2.0.0")));
+        McooFlightSimCompat.registerProvider((context, out) -> {
+            out.set(0.5f, 0.5f, 0.5f, false);
+            return true;
+        });
+
+        RecordingSink first = new RecordingSink();
+        assertTrue(McooFlightSimCompat.sampleIfActive(context(), first));
+        assertEquals(0.5f, first.throttle);
+        assertEquals(1, McooFlightSimCompat.providerErrorLogCountForTest(),
+                "metadata-bearing provider error must emit one structured record");
+
+        RecordingSink second = new RecordingSink();
+        assertTrue(McooFlightSimCompat.sampleIfActive(context(), second));
+        assertEquals(1, McooFlightSimCompat.providerErrorLogCountForTest(),
+                "subsequent errors inside the 5 s window must not spam the log");
     }
 
     @Test

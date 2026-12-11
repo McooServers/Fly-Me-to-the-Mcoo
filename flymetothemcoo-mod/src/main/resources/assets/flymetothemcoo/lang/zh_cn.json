@@ -97,6 +97,7 @@
   "flymetothemcoo.gui.settings.group_b": "体验",
   "flymetothemcoo.gui.settings.alert_sound": "低燃料/低耐久告警音效",
   "flymetothemcoo.gui.settings.first_person_model": "第一人称显示载具模型",
+  "flymetothemcoo.gui.settings.camera_attitude_sync": "载具视角姿态同步",
   "flymetothemcoo.gui.settings.group_c": "操作",
   "flymetothemcoo.gui.settings.keybinds": "按键绑定",
   "flymetothemcoo.gui.settings.reset_keys": "恢复默认按键",

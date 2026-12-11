@@ -1,0 +1,201 @@
+package dev.flymetothemcoo.api;
+
+import dev.flymetothemcoo.api.internal.ClientQueryBackend;
+import dev.flymetothemcoo.api.internal.ProviderEntry;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/**
+ * Public, Minecraft-independent facade for integrating with Fly Me to the Mcoo.
+ *
+ * <p>This class is the stable entry point for companion mods such as flight simulators, HUDs and
+ * instrument panels. It has no Minecraft, Fabric, Gson or logging dependency and is shipped as a
+ * separate lightweight {@code flymetothemcoo-api} jar. All methods are safe to call from the
+ * client thread; provider registration and unregistration are thread-safe.</p>
+ *
+ * <h2>Control providers</h2>
+ * <p>A mod implements {@link FlightSimControlProvider}, registers it once during client
+ * initialization, and receives a read-only {@link FlightSimContext} every client tick while its
+ * per-instance toggle is active. It may only write axes through {@link VehicleInputSink}; the
+ * platform clamps them and the server remains authoritative. If no provider claims a tick, the
+ * platform's native keyboard/MouseFlight input is used.</p>
+ *
+ * <h2>Read-only queries</h2>
+ * <p>{@link #currentVehicleAttitude()} and friends expose the client's interpolated attitude and
+ * flight parameters. They return {@link Optional#empty()} when no managed vehicle is active, or
+ * when the platform bridge is unavailable (dedicated server, not initialized, disconnected).</p>
+ *
+ * <h2>Threading and lifecycle</h2>
+ * <p>Registration is intended for client initialization and is idempotent per provider instance.
+ * Query methods may be called from the Minecraft client thread; the platform bridge is bound on
+ * client initialization and stays valid for the whole game session. After a disconnect the
+ * platform clears its tracked vehicles, so queries naturally become empty.</p>
+ */
+public final class FlyMeApi {
+    /** Current API contract version. */
+    public static final String API_VERSION = "1.0";
+
+    private static final CopyOnWriteArrayList<ProviderEntry> PROVIDERS =
+            new CopyOnWriteArrayList<>();
+    private static volatile ClientQueryBackend clientQueryBackend;
+
+    private FlyMeApi() {
+    }
+
+    /** @return the current API contract version, {@value #API_VERSION}. */
+    public static String apiVersion() {
+        return API_VERSION;
+    }
+
+    /**
+     * Registers a provider without diagnostics metadata.
+     *
+     * @param provider provider instance
+     * @return true when newly registered; false for {@code null} or a duplicate instance
+     */
+    public static boolean registerFlightSimProvider(FlightSimControlProvider provider) {
+        return registerFlightSimProvider(provider, ProviderMetadata.empty());
+    }
+
+    /**
+     * Registers a provider with optional diagnostics metadata.
+     *
+     * <p>Registration order is preserved and decides fallback order when several providers are
+     * active. Registering the same provider instance twice is a no-op.</p>
+     *
+     * @param provider provider instance
+     * @param metadata diagnostics metadata; {@code null} is normalized to
+     *                 {@link ProviderMetadata#empty()}
+     * @return true when newly registered; false for {@code null} or a duplicate instance
+     */
+    public static synchronized boolean registerFlightSimProvider(
+            FlightSimControlProvider provider, ProviderMetadata metadata) {
+        if (provider == null) {
+            return false;
+        }
+        for (ProviderEntry entry : PROVIDERS) {
+            if (entry.provider() == provider) {
+                return false;
+            }
+        }
+        return PROVIDERS.add(new ProviderEntry(provider, metadata));
+    }
+
+    /**
+     * Removes a previously registered provider instance.
+     *
+     * @param provider provider instance
+     * @return true when the instance was registered and has been removed
+     */
+    public static synchronized boolean unregisterFlightSimProvider(
+            FlightSimControlProvider provider) {
+        if (provider == null) {
+            return false;
+        }
+        for (ProviderEntry entry : PROVIDERS) {
+            if (entry.provider() == provider) {
+                return PROVIDERS.remove(entry);
+            }
+        }
+        return false;
+    }
+
+    /** @return true when at least one control provider is registered. */
+    public static boolean hasRegisteredFlightSimProvider() {
+        return !PROVIDERS.isEmpty();
+    }
+
+    /** @return the number of registered control providers. */
+    public static int registeredFlightSimProviderCount() {
+        return PROVIDERS.size();
+    }
+
+    /**
+     * Returns a registration-order snapshot for the platform compatibility bridge.
+     *
+     * <p><strong>Internal platform hook, not part of the public modder API.</strong></p>
+     *
+     * @return immutable snapshot in registration order
+     */
+    public static List<ProviderEntry> flightSimProviderSnapshot() {
+        return List.copyOf(PROVIDERS);
+    }
+
+    /**
+     * Binds the platform query bridge.
+     *
+     * <p><strong>Internal platform hook, not part of the public modder API.</strong></p>
+     *
+     * @param backend bridge implementation, or {@code null} to unbind
+     */
+    public static void bindClientQueryBackend(ClientQueryBackend backend) {
+        clientQueryBackend = backend;
+    }
+
+    /**
+     * Removes every control provider.
+     *
+     * <p><strong>Internal platform hook, not part of the public modder API.</strong> Used by the
+     * compatibility bridge's test seam only; normal mods unregister their own instance.</p>
+     */
+    public static synchronized void clearFlightSimProviders() {
+        PROVIDERS.clear();
+    }
+
+    /** @return the local client player's attitude, or empty when unavailable. */
+    public static Optional<VehicleAttitude> currentVehicleAttitude() {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null) {
+            return Optional.empty();
+        }
+        try {
+            return nonNull(backend.currentVehicleAttitude());
+        } catch (RuntimeException exception) {
+            return Optional.empty();
+        }
+    }
+
+    /** @return the tracked attitude for {@code instanceId}, or empty when unavailable. */
+    public static Optional<VehicleAttitude> vehicleAttitude(String instanceId) {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null || instanceId == null || instanceId.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            return nonNull(backend.vehicleAttitude(instanceId));
+        } catch (RuntimeException exception) {
+            return Optional.empty();
+        }
+    }
+
+    /** @return the local client player's flight parameters, or empty when unavailable. */
+    public static Optional<VehicleFlightParams> currentVehicleFlightParams() {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null) {
+            return Optional.empty();
+        }
+        try {
+            return nonNull(backend.currentVehicleFlightParams());
+        } catch (RuntimeException exception) {
+            return Optional.empty();
+        }
+    }
+
+    /** @return the tracked flight parameters for {@code instanceId}, or empty when unavailable. */
+    public static Optional<VehicleFlightParams> vehicleFlightParams(String instanceId) {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null || instanceId == null || instanceId.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            return nonNull(backend.vehicleFlightParams(instanceId));
+        } catch (RuntimeException exception) {
+            return Optional.empty();
+        }
+    }
+
+    private static <T> Optional<T> nonNull(Optional<T> value) {
+        return value == null ? Optional.empty() : value;
+    }
+}
