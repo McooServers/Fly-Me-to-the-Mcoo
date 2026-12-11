@@ -100,6 +100,59 @@ class DefinitionLoaderTest {
     }
 
     @Test
+    void collisionLimitsParseDefaultsAliasAndRejectInvalidValues() {
+        VehicleDefinition defaults = parse("{\"id\":\"test:collision_defaults\"}");
+        assertEquals(VehicleDefinition.DEFAULT_COLLISION_SAFE_SPEED,
+                defaults.collisionSafeSpeed(), 0.0001f);
+        assertEquals(VehicleDefinition.DEFAULT_COLLISION_DAMAGE_SCALE,
+                defaults.collisionDamageScale(), 0.0001f);
+
+        VehicleDefinition limits = parse("""
+                {"id":"test:collision_limits","limits":{
+                 "collision_safe_speed":7.0,"collision_damage_scale":2.5}}
+                """);
+        assertEquals(7.0f, limits.collisionSafeSpeed(), 0.0001f);
+        assertEquals(2.5f, limits.collisionDamageScale(), 0.0001f);
+
+        VehicleDefinition alias = parse("""
+                {"id":"test:collision_alias","collision":{"safe_speed":6.0,"damage_scale":4.0}}
+                """);
+        assertEquals(6.0f, alias.collisionSafeSpeed(), 0.0001f);
+        assertEquals(4.0f, alias.collisionDamageScale(), 0.0001f);
+
+        // limits.* wins over the alias section when both are present.
+        VehicleDefinition mixed = parse("""
+                {"id":"test:collision_mixed","limits":{"collision_safe_speed":9.0},
+                 "collision":{"safe_speed":1.0,"damage_scale":5.0}}
+                """);
+        assertEquals(9.0f, mixed.collisionSafeSpeed(), 0.0001f);
+        assertEquals(5.0f, mixed.collisionDamageScale(), 0.0001f);
+
+        VehicleDefinition zero = parse("""
+                {"id":"test:collision_zero","limits":{
+                 "collision_safe_speed":0,"collision_damage_scale":0}}
+                """);
+        assertEquals(0f, zero.collisionSafeSpeed(), 0.0001f);
+        assertEquals(0f, zero.collisionDamageScale(), 0.0001f);
+
+        assertLimitsInvalid("""
+                {"id":"test:collision_negative_speed","limits":{"collision_safe_speed":-1}}
+                """);
+        assertLimitsInvalid("""
+                {"id":"test:collision_negative_scale","limits":{"collision_damage_scale":-0.5}}
+                """);
+        assertLimitsInvalid("""
+                {"id":"test:collision_string","limits":{"collision_safe_speed":"fast"}}
+                """);
+        assertLimitsInvalid("""
+                {"id":"test:collision_alias_negative","collision":{"safe_speed":-3}}
+                """);
+        assertLimitsInvalid("""
+                {"id":"test:collision_alias_not_object","collision":5}
+                """);
+    }
+
+    @Test
     void invalidBlocksPerFuelIsRejected() {
         assertFuelInvalid("""
                 {"id":"test:zero","fuel_system":{"enabled":true,"blocks_per_fuel":0}}

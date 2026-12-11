@@ -59,7 +59,15 @@ public record VehicleDefinition(
         Map<String, Map<String, String>> lang,
         float repairHealthPerBatch,
         float blocksPerFuel,
-        List<String> allowedDimensions) {
+        List<String> allowedDimensions,
+        float collisionSafeSpeed,
+        float collisionDamageScale) {
+
+    /** Default impact speed (blocks/second) at or below which no durability is lost. */
+    public static final float DEFAULT_COLLISION_SAFE_SPEED = 5.0f;
+
+    /** Default durability damage per excess block/second of impact speed. */
+    public static final float DEFAULT_COLLISION_DAMAGE_SCALE = 3.0f;
 
     public static final String FLIGHT_PROFILE_AIRPLANE = "AIRPLANE";
     public static final String FLIGHT_PROFILE_ROTORCRAFT = "ROTORCRAFT";
@@ -145,7 +153,8 @@ public record VehicleDefinition(
                 maxAltitudeY, maxOwned, destroyConfirmSeconds, proxyEntity, proxyBaby, glowColor,
                 hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels,
                 "", "", Map.of(), "", AfterburnerConfig.DISABLED, null, null, List.of(), Map.of(), 0f,
-                0f, DEFAULT_ALLOWED_DIMENSIONS);
+                0f, DEFAULT_ALLOWED_DIMENSIONS, DEFAULT_COLLISION_SAFE_SPEED,
+                DEFAULT_COLLISION_DAMAGE_SCALE);
     }
 
     /** Compatibility constructor matching the pre-v3.1 full surface (no distance fuel/dimensions). */
@@ -191,7 +200,8 @@ public record VehicleDefinition(
                 minDurability, maxAltitudeY, maxOwned, destroyConfirmSeconds, proxyEntity, proxyBaby,
                 glowColor, hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels, packId,
                 description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
-                fuelItems, lang, repairHealthPerBatch, 0f, DEFAULT_ALLOWED_DIMENSIONS);
+                fuelItems, lang, repairHealthPerBatch, 0f, DEFAULT_ALLOWED_DIMENSIONS,
+                DEFAULT_COLLISION_SAFE_SPEED, DEFAULT_COLLISION_DAMAGE_SCALE);
     }
 
     public VehicleDefinition {
@@ -281,6 +291,35 @@ public record VehicleDefinition(
         allowedDimensions = normalizedDimensions.isEmpty()
                 ? DEFAULT_ALLOWED_DIMENSIONS
                 : List.copyOf(normalizedDimensions);
+        collisionSafeSpeed = Float.isFinite(collisionSafeSpeed) && collisionSafeSpeed >= 0f
+                ? collisionSafeSpeed : DEFAULT_COLLISION_SAFE_SPEED;
+        collisionDamageScale = Float.isFinite(collisionDamageScale) && collisionDamageScale >= 0f
+                ? collisionDamageScale : DEFAULT_COLLISION_DAMAGE_SCALE;
+    }
+
+    /**
+     * Pure, allocation-free impact damage curve shared by both physics solvers and unit tests.
+     *
+     * <p>Impacts at or below {@code safeSpeedMps} never damage the hull. Above the threshold the
+     * damage grows strictly monotonically and super-linearly, so a high-speed crash hurts far more
+     * than a light scrape. Invalid or disabled inputs (non-finite speed, non-positive scale) return
+     * zero instead of propagating NaN into health.</p>
+     *
+     * @param impactSpeedMps measured impact speed in blocks per second
+     * @param safeSpeedMps    pack-configured safe impact speed in blocks per second
+     * @param damageScale     durability lost per excess block/second
+     * @return damage to subtract from durability; {@code 0f} when no damage applies
+     */
+    public static float computeCollisionDamage(double impactSpeedMps, float safeSpeedMps,
+                                               float damageScale) {
+        if (!Double.isFinite(impactSpeedMps) || !Float.isFinite(safeSpeedMps)
+                || !Float.isFinite(damageScale) || damageScale <= 0f
+                || impactSpeedMps <= safeSpeedMps) {
+            return 0f;
+        }
+        double excess = impactSpeedMps - safeSpeedMps;
+        double raw = excess * damageScale * (1.0 + excess * 0.08);
+        return Double.isFinite(raw) ? (float) raw : Float.MAX_VALUE;
     }
 
     /**

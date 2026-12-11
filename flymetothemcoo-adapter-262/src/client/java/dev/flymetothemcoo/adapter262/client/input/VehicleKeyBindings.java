@@ -1,7 +1,9 @@
 package dev.flymetothemcoo.adapter262.client.input;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import java.util.List;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -23,6 +25,16 @@ public final class VehicleKeyBindings {
     public static final KeyMapping DISMOUNT_KEY = register("dismount", GLFW.GLFW_KEY_R);
     public static final KeyMapping MOUSE_CONTROL_KEY = register("mouse_control", GLFW.GLFW_KEY_M);
     public static final KeyMapping FREE_LOOK_KEY = register("free_look", GLFW.GLFW_KEY_LEFT_ALT);
+    public static final KeyMapping PITCH_DOWN_KEY = register("pitch_down", GLFW.GLFW_KEY_W);
+    public static final KeyMapping PITCH_UP_KEY = register("pitch_up", GLFW.GLFW_KEY_S);
+    public static final KeyMapping STEER_LEFT_KEY = register("steer_left", GLFW.GLFW_KEY_A);
+    public static final KeyMapping STEER_RIGHT_KEY = register("steer_right", GLFW.GLFW_KEY_D);
+
+    /** Every FlyMe key binding, in settings-tab display order. */
+    public static final List<KeyMapping> ALL = List.of(
+            PITCH_DOWN_KEY, PITCH_UP_KEY, STEER_LEFT_KEY, STEER_RIGHT_KEY,
+            THROTTLE_UP_KEY, THROTTLE_DOWN_KEY, DISMOUNT_KEY, FREE_LOOK_KEY,
+            MOUSE_CONTROL_KEY, OPEN_GARAGE_KEY);
 
     private VehicleKeyBindings() {
     }
@@ -47,5 +59,39 @@ public final class VehicleKeyBindings {
                 com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM,
                 defaultKey,
                 CATEGORY));
+    }
+
+    /** GLFW key code currently bound to {@code mapping}, shared with vanilla Controls. */
+    public static int boundKeyCode(KeyMapping mapping) {
+        return KeyMappingHelper.getBoundKeyOf(mapping).getValue();
+    }
+
+    /**
+     * Rebinds the exact same {@link KeyMapping} used by vanilla Controls and persists immediately
+     * to {@code options.txt}, so both editors stay in lockstep.
+     */
+    public static void rebind(KeyMapping mapping, int glfwKeyCode) {
+        if (mapping == null) {
+            return;
+        }
+        mapping.setKey(InputConstants.Type.KEYSYM.getOrCreate(glfwKeyCode));
+        KeyMapping.resetMapping();
+        saveOptions();
+    }
+
+    /** Restores every FlyMe binding to its default key. */
+    public static void resetToDefaults() {
+        for (KeyMapping mapping : ALL) {
+            mapping.setKey(mapping.getDefaultKey());
+        }
+        KeyMapping.resetMapping();
+        saveOptions();
+    }
+
+    private static void saveOptions() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft != null && minecraft.options != null) {
+            minecraft.options.save();
+        }
     }
 }

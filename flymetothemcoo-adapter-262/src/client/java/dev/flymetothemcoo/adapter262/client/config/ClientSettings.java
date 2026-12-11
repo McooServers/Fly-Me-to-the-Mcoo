@@ -38,6 +38,7 @@ public final class ClientSettings {
     private float thirdPersonDistanceScale = 1.0f;
     private float lodDistanceScale = 1.0f;
     private boolean actionFeedbackVisible = true;
+    private String lastSelectedDefId = "";
 
     private ClientSettings() {
     }
@@ -96,6 +97,7 @@ public final class ClientSettings {
         json.addProperty("thirdPersonDistanceScale", thirdPersonDistanceScale);
         json.addProperty("lodDistanceScale", lodDistanceScale);
         json.addProperty("actionFeedbackVisible", actionFeedbackVisible);
+        json.addProperty("lastSelectedDefId", lastSelectedDefId);
         return json;
     }
 
@@ -136,6 +138,7 @@ public final class ClientSettings {
         lodDistanceScale = clamp(optFloat(json, "lodDistanceScale", lodDistanceScale),
                 SCALE_MIN, SCALE_MAX);
         actionFeedbackVisible = optBoolean(json, "actionFeedbackVisible", actionFeedbackVisible);
+        lastSelectedDefId = optString(json, "lastSelectedDefId", lastSelectedDefId);
     }
 
     private static boolean optBoolean(JsonObject json, String key, boolean fallback) {
@@ -265,6 +268,20 @@ public final class ClientSettings {
 
     public void setActionFeedbackVisible(boolean value) {
         actionFeedbackVisible = value;
+        save();
+    }
+
+    /** Last definition the player inspected or summoned; survives screen close and restart. */
+    public String lastSelectedDefId() {
+        return lastSelectedDefId;
+    }
+
+    public void setLastSelectedDefId(String value) {
+        String next = value == null ? "" : value;
+        if (next.equals(lastSelectedDefId)) {
+            return;
+        }
+        lastSelectedDefId = next;
         save();
     }
 

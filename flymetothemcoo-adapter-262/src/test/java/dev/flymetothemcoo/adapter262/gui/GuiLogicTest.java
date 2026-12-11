@@ -116,6 +116,49 @@ class GuiLogicTest {
     }
 
     @Test
+    void selectionPrioritisesCurrentThenRememberedThenActiveThenLastUsed() {
+        List<DefView> defs = List.of(
+                def("p:alpha", "Alpha", "AIR", true, true, true,
+                        new MatView("minecraft:bamboo", 4, 4, 0)),
+                def("p:beta", "Beta", "GROUND", true, true, true,
+                        new MatView("minecraft:bamboo", 4, 4, 0)));
+        InstView alphaStored = instance("a1", "p:alpha", "STORED", 100f, 100f);
+        InstView alphaUsed = new InstView("a2", "p:alpha", "Alpha", 100f, 100f, 100f, 100f,
+                "STORED", new ToggleView(false, false, false, false),
+                new StatsView(0.0, 0.0, 0L, 0, 0, 0), 50L);
+        InstView betaActive = new InstView("b1", "p:beta", "Beta", 100f, 100f, 100f, 100f,
+                "ACTIVE", new ToggleView(false, false, false, false),
+                new StatsView(0.0, 0.0, 0L, 0, 0, 0), 5L);
+        List<InstView> instances = List.of(alphaStored, alphaUsed, betaActive);
+
+        assertEquals(new GarageViewLogic.Selection("p:alpha", "a1"),
+                GarageViewLogic.resolveSelection(defs, instances, "p:alpha", "a1", "p:beta", "b1"));
+        assertEquals(new GarageViewLogic.Selection("p:beta", "b1"),
+                GarageViewLogic.resolveSelection(defs, instances, "", "", "p:beta", "b1"));
+        assertEquals(new GarageViewLogic.Selection("p:beta", "b1"),
+                GarageViewLogic.resolveSelection(defs, instances, "", "", "", ""));
+        assertEquals(new GarageViewLogic.Selection("p:alpha", "a1"),
+                GarageViewLogic.resolveSelection(defs, instances, "", "", "p:alpha", ""));
+        // Unknown remembered ids fall through to the active instance.
+        assertEquals(new GarageViewLogic.Selection("p:beta", "b1"),
+                GarageViewLogic.resolveSelection(defs, instances, "p:gone", "", "p:gone", ""));
+
+        List<InstView> storedOnly = List.of(alphaStored, alphaUsed);
+        assertEquals(new GarageViewLogic.Selection("p:alpha", "a2"),
+                GarageViewLogic.resolveSelection(defs, storedOnly, "", "", "", ""));
+        assertEquals(new GarageViewLogic.Selection("p:alpha", "a1"),
+                GarageViewLogic.resolveSelection(defs, List.of(alphaStored), "", "", "", ""));
+        assertEquals(new GarageViewLogic.Selection("p:alpha", ""),
+                GarageViewLogic.resolveSelection(defs, List.of(), "", "", "", ""));
+
+        InstView phantom = new InstView("g1", "p:ghost", "Ghost", 100f, 100f, 100f, 100f,
+                "ACTIVE", new ToggleView(false, false, false, false),
+                new StatsView(0.0, 0.0, 0L, 0, 0, 0), 999L);
+        assertEquals(new GarageViewLogic.Selection("p:alpha", ""),
+                GarageViewLogic.resolveSelection(defs, List.of(phantom), "", "", "", ""));
+    }
+
+    @Test
     void materialSlotsAreGreenOnlyWhenSatisfied() {
         assertEquals(GarageViewLogic.COUNT_OK_ARGB,
                 GarageViewLogic.slotCountColor(new MatView("minecraft:bamboo", 4, 4, 0)));

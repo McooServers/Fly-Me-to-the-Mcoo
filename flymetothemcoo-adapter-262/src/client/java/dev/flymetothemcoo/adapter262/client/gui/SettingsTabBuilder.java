@@ -2,15 +2,18 @@ package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
+import dev.flymetothemcoo.adapter262.client.input.VehicleKeyBindings;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.ControlSize;
+import dev.hiore.components.KeyConflictPolicy;
 import dev.hiore.components.LabelOverflow;
 import dev.hiore.components.LiteralText;
 import dev.hiore.components.Orientation;
 import dev.hiore.components.OreBox;
 import dev.hiore.components.OreButton;
 import dev.hiore.components.OreDivider;
+import dev.hiore.components.OreKeybind;
 import dev.hiore.components.OreLabel;
 import dev.hiore.components.OreSlider;
 import dev.hiore.components.OreToggle;
@@ -20,15 +23,33 @@ import dev.hiore.components.TextAlign;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.ButtonVariant;
 import dev.hiore.theme.TypeRole;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import net.minecraft.client.KeyMapping;
 
-/** Settings tab: three equal 178-wide columns with display/experience/feedback groups. */
+/**
+ * Settings tab: three equal 178-wide columns with display/experience/feedback groups, the
+ * controls group and a zero-scroll 2×5 key-binding grid backed by the vanilla {@link KeyMapping}s.
+ */
 final class SettingsTabBuilder {
     private static final float LEFT_X = 44f;
     private static final float MID_X = 313f;
     private static final float RIGHT_X = 581f;
     private static final float COL_W = 178f;
+    private static final float KEYBIND_GAP = 6f;
+    private static final float KEYBIND_CELL_W = (COL_W - KEYBIND_GAP) * 0.5f;
+    private static final float KEYBIND_GRID_Y = 212f;
+    private static final float KEYBIND_ROW_HEIGHT = 29f;
+    private static final float KEYBIND_CAPTION_TO_CONTROL = 11f;
+    private static final float KEYBIND_HEIGHT = 18f;
+    private static final String[] KEYBIND_FALLBACKS = {
+            "Pitch Down / Forward", "Pitch Up / Backward", "Steer Left", "Steer Right",
+            "Throttle Up", "Throttle Down / Brake", "Dismount", "Free Look",
+            "Mouse Control", "Open Garage"};
     private static final VehicleHudState.Corner[] CORNERS = {
             VehicleHudState.Corner.TOP_LEFT, VehicleHudState.Corner.TOP_RIGHT,
             VehicleHudState.Corner.BOTTOM_LEFT, VehicleHudState.Corner.BOTTOM_RIGHT};
@@ -40,6 +61,7 @@ final class SettingsTabBuilder {
     private final VehicleGarageScreen screen;
     private final ComponentContext context;
     private final OreBox page;
+    private final List<KeybindBinding> keybindBindings = new ArrayList<>();
 
     SettingsTabBuilder(VehicleGarageScreen screen, ComponentContext context) {
         this.screen = screen;
@@ -52,6 +74,16 @@ final class SettingsTabBuilder {
 
     OreBox page() {
         return page;
+    }
+
+    /** True while any key-binding box is capturing input; ESC must cancel instead of closing. */
+    boolean isCapturingKeybind() {
+        for (KeybindBinding binding : keybindBindings) {
+            if (binding.widget().isCapturing()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Kept for the screen tick contract; the 2×2 buttons update immediately. */
@@ -69,23 +101,27 @@ final class SettingsTabBuilder {
         label(GarageTexts.tr("flymetothemcoo.gui.settings.hud_corner", "HUD 四角位置"),
                 LEFT_X, 92f, COL_W);
         buildCornerButtons();
-        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_b", "体验"), LEFT_X, 176f);
+        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_b", "体验"), LEFT_X, 168f);
         toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.alert_sound",
-                "低燃料/低耐久告警音效"), LEFT_X, 200f, ClientSettings.get().alertSoundEnabled(),
+                "低燃料/低耐久告警音效"), LEFT_X, 192f, ClientSettings.get().alertSoundEnabled(),
                 ClientSettings.get()::setAlertSoundEnabled);
         toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.first_person_model",
-                "第一人称显示载具模型"), LEFT_X, 228f,
+                "第一人称显示载具模型"), LEFT_X, 220f,
                 ClientSettings.get().firstPersonModelVisible(),
                 ClientSettings.get()::setFirstPersonModelVisible);
+        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_d", "反馈"), LEFT_X, 254f);
+        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.feedback", "显示操作结果提示"),
+                LEFT_X, 278f, ClientSettings.get().actionFeedbackVisible(),
+                ClientSettings.get()::setActionFeedbackVisible);
 
-        // Column C --------------------------------------------------------------------------
-        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_c", "操作手感"),
+        // Column B --------------------------------------------------------------------------
+        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_c", "操作"),
                 MID_X, 40f);
         toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.mouse_control",
                 "鼠标控制模式"), MID_X, 64f, ClientSettings.get().mouseFlightDefault(),
                 ClientSettings.get()::setMouseFlightDefault);
         sliderRow(GarageTexts.tr("flymetothemcoo.gui.settings.sensitivity", "鼠标飞行灵敏度"),
-                MID_X, 94f, 110f,
+                MID_X, 90f, 102f,
                 (ClientSettings.get().mouseFlightSensitivity() - ClientSettings.SENSITIVITY_MIN)
                         / (ClientSettings.SENSITIVITY_MAX - ClientSettings.SENSITIVITY_MIN),
                 value -> ClientSettings.get().setMouseFlightSensitivity(
@@ -94,7 +130,7 @@ final class SettingsTabBuilder {
                                 - ClientSettings.SENSITIVITY_MIN)),
                 () -> format(ClientSettings.get().mouseFlightSensitivity()));
         sliderRow(GarageTexts.tr("flymetothemcoo.gui.settings.third_person", "第三人称距离倍率"),
-                MID_X, 140f, 156f,
+                MID_X, 124f, 136f,
                 (ClientSettings.get().thirdPersonDistanceScale() - ClientSettings.SCALE_MIN)
                         / (ClientSettings.SCALE_MAX - ClientSettings.SCALE_MIN),
                 value -> ClientSettings.get().setThirdPersonDistanceScale(
@@ -102,19 +138,27 @@ final class SettingsTabBuilder {
                                 - ClientSettings.SCALE_MIN)),
                 () -> format(ClientSettings.get().thirdPersonDistanceScale()));
         sliderRow(GarageTexts.tr("flymetothemcoo.gui.settings.lod_rate", "LOD 距离倍率"),
-                MID_X, 194f, 210f,
+                MID_X, 158f, 170f,
                 (ClientSettings.get().lodDistanceScale() - ClientSettings.SCALE_MIN)
                         / (ClientSettings.SCALE_MAX - ClientSettings.SCALE_MIN),
                 value -> ClientSettings.get().setLodDistanceScale(
                         ClientSettings.SCALE_MIN + value * (ClientSettings.SCALE_MAX
                                 - ClientSettings.SCALE_MIN)),
                 () -> format(ClientSettings.get().lodDistanceScale()));
-        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_d", "反馈"), MID_X, 246f);
-        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.feedback", "显示操作结果提示"),
-                MID_X, 270f, ClientSettings.get().actionFeedbackVisible(),
-                ClientSettings.get()::setActionFeedbackVisible);
+        heading(GarageTexts.tr("flymetothemcoo.gui.settings.keybinds", "按键绑定"),
+                MID_X, 192f);
+        buildKeybinds();
+        OreButton reset = new OreButton(context, ButtonVariant.SECONDARY, ControlSize.MD,
+                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.settings.reset_keys",
+                        "恢复默认按键")),
+                () -> {
+                    VehicleKeyBindings.resetToDefaults();
+                    screen.refreshCurrentPage();
+                });
+        GaragePlacement.button(reset, MID_X, 362f, COL_W, KEYBIND_HEIGHT);
+        page.addChild(reset);
 
-        // Column E --------------------------------------------------------------------------
+        // Column C --------------------------------------------------------------------------
         heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_e", "模型"),
                 RIGHT_X, 40f);
         toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.preview_rotate", "预览自动旋转"),
@@ -133,6 +177,50 @@ final class SettingsTabBuilder {
                 ClientModelCache.modelCount()), RIGHT_X, 158f);
         diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.textures", "已缓存纹理：%s",
                 ClientModelCache.textureCount()), RIGHT_X, 176f);
+    }
+
+    private void buildKeybinds() {
+        List<KeyMapping> mappings = VehicleKeyBindings.ALL;
+        for (int index = 0; index < mappings.size(); index++) {
+            KeyMapping mapping = mappings.get(index);
+            int column = index % 2;
+            int row = index / 2;
+            float x = MID_X + column * (KEYBIND_CELL_W + KEYBIND_GAP);
+            float y = KEYBIND_GRID_Y + row * KEYBIND_ROW_HEIGHT;
+            String fallback = index < KEYBIND_FALLBACKS.length
+                    ? KEYBIND_FALLBACKS[index] : mapping.getName();
+            label(GarageTexts.tr(mapping.getName(), fallback), x, y, KEYBIND_CELL_W);
+            OreKeybind widget = new OreKeybind(context, KeyConflictPolicy.WARN);
+            widget.setKeyCode(VehicleKeyBindings.boundKeyCode(mapping));
+            widget.setOnChanged(code -> {
+                VehicleKeyBindings.rebind(mapping, code);
+                refreshKeybindConflicts();
+            });
+            GaragePlacement.place(widget, x, y + KEYBIND_CAPTION_TO_CONTROL, KEYBIND_CELL_W,
+                    KEYBIND_HEIGHT);
+            page.addChild(widget);
+            keybindBindings.add(new KeybindBinding(widget, mapping));
+        }
+        refreshKeybindConflicts();
+    }
+
+    /**
+     * Recomputes real duplicates among the ten FlyMe bindings after every capture. HiOre's WARN
+     * policy flags self-represses of the old key; this overwrite clears that false positive while
+     * keeping the authentic red {@code !} for actual duplicate bindings.
+     */
+    private void refreshKeybindConflicts() {
+        Map<Integer, Integer> counts = new HashMap<>();
+        for (KeybindBinding binding : keybindBindings) {
+            int code = VehicleKeyBindings.boundKeyCode(binding.mapping());
+            if (code != 0) {
+                counts.merge(code, 1, Integer::sum);
+            }
+        }
+        for (KeybindBinding binding : keybindBindings) {
+            int code = VehicleKeyBindings.boundKeyCode(binding.mapping());
+            binding.widget().setConflict(code != 0 && counts.getOrDefault(code, 0) > 1);
+        }
     }
 
     private void buildCornerButtons() {
@@ -210,5 +298,8 @@ final class SettingsTabBuilder {
 
     private static String format(float value) {
         return String.format(java.util.Locale.ROOT, "%.2f", value) + "×";
+    }
+
+    private record KeybindBinding(OreKeybind widget, KeyMapping mapping) {
     }
 }

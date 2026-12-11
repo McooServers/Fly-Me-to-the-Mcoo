@@ -74,7 +74,7 @@ public final class GroundPlaceholderSolver implements VehiclePhysicsSolver {
         this.fuelConsumptionPerSecond = Math.max(0.0f, fuelConsumptionPerSecond);
         this.fuelEnabled = fuelEnabled;
         this.maxHealth = Math.max(1.0f, maxHealth);
-        this.minDurability = Math.max(0.0f, minDurability);
+        this.minDurability = Math.min(this.maxHealth, Math.max(0.0f, minDurability));
         this.afterburner = afterburner == null ? AfterburnerConfig.DISABLED : afterburner;
         this.maxAltitudeY = maxAltitudeY;
         this.x = x;
@@ -221,6 +221,30 @@ public final class GroundPlaceholderSolver implements VehiclePhysicsSolver {
         if (amount > 0f) {
             fuel = Math.min(fuelCapacity, fuel + amount);
         }
+    }
+
+    @Override
+    public void resolveCollision(double resolvedX, double resolvedY, double resolvedZ,
+                                 double dampVx, double dampVy, double dampVz, boolean grounded) {
+        if (!Double.isFinite(resolvedX) || !Double.isFinite(resolvedY)
+                || !Double.isFinite(resolvedZ)) {
+            return;
+        }
+        x = resolvedX;
+        y = resolvedY;
+        z = resolvedZ;
+        velocityX *= clamp((float) dampVx, 0f, 1f);
+        velocityZ *= clamp((float) dampVz, 0f, 1f);
+    }
+
+    @Override
+    public float applyDamage(float amount) {
+        if (!Float.isFinite(amount) || amount <= 0f) {
+            return 0f;
+        }
+        float before = health;
+        health = Math.max(minDurability, health - amount);
+        return before - health;
     }
 
     @Override

@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.net;
 
+import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.hiore.HiOreSupport;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.AssetDataPayload;
@@ -23,6 +24,8 @@ public final class ClientGuiState {
     private static volatile boolean pendingOpen;
     private static volatile int tab;
     private static volatile String search = "";
+    private static volatile String lastSelectedDefId;
+    private static volatile String lastSelectedInstanceId = "";
 
     private ClientGuiState() {
     }
@@ -137,5 +140,33 @@ public final class ClientGuiState {
 
     public static void setSearch(String next) {
         search = next == null ? "" : next;
+    }
+
+    /** Last inspected/summoned definition; lazily falls back to the persisted client setting. */
+    public static String lastSelectedDefId() {
+        String remembered = lastSelectedDefId;
+        if (remembered == null) {
+            remembered = ClientSettings.get().lastSelectedDefId();
+            lastSelectedDefId = remembered == null ? "" : remembered;
+        }
+        return remembered;
+    }
+
+    /** In-memory companion to the persisted definition id (valid for this client session). */
+    public static String lastSelectedInstanceId() {
+        return lastSelectedInstanceId == null ? "" : lastSelectedInstanceId;
+    }
+
+    /**
+     * Remembers the current selection in memory for modal/screen refreshes and persists the
+     * definition id so closing the garage or restarting the client reopens the same vehicle.
+     */
+    public static void rememberSelection(String defId, String instanceId) {
+        String safeDef = defId == null ? "" : defId;
+        lastSelectedInstanceId = instanceId == null ? "" : instanceId;
+        if (!safeDef.equals(lastSelectedDefId)) {
+            lastSelectedDefId = safeDef;
+            ClientSettings.get().setLastSelectedDefId(safeDef);
+        }
     }
 }

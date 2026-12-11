@@ -203,7 +203,9 @@ public static void register() {
         if (store == null) {
             return null;
         }
-        storeVehicle(level, store, player.getUUID());
+        // Iron rule 9: a new summon stores every previous active instance AND sweeps any stale
+        // proxy for this owner before creating the replacement entity.
+        VehicleRuntimeRegistry.storeAllActiveForOwner(server, store, player.getUUID());
 
         instance.setDimension(level.dimension().identifier().toString());
         instance.setPosition(position.x, position.y, position.z);
@@ -262,35 +264,6 @@ public static void register() {
         }
         candidates.add(new Vec3(x, y + 0.05, z));
         return List.copyOf(candidates);
-    }
-
-    private static void storeVehicle(ServerLevel level, VehicleStore store, UUID owner) {
-        Optional<VehicleInstance> active = store.activeForOwner(owner);
-        active.ifPresent(instance -> {
-            Entity existing = findProxyAcrossLevels(level.getServer(), instance.instanceId());
-            if (existing != null) {
-                ServerLevel existingLevel = (ServerLevel) existing.level();
-                VehicleRuntimeRegistry.storeVehicle(existingLevel, instance);
-            } else {
-                instance.setState(InstanceState.STORED);
-                store.put(instance);
-            }
-            LOGGER.info("Auto-stored previous active vehicle {} for owner {}",
-                    instance.instanceId(), owner);
-        });
-    }
-
-    private static Entity findProxyAcrossLevels(MinecraftServer server, UUID instanceId) {
-        if (server == null) {
-            return null;
-        }
-        for (ServerLevel level : server.getAllLevels()) {
-            Entity proxy = VehicleRuntimeRegistry.findProxyByInstance(level, instanceId);
-            if (proxy != null) {
-                return proxy;
-            }
-        }
-        return null;
     }
 
     private static Entity createProxy(ServerLevel level, VehicleDefinition definition) {

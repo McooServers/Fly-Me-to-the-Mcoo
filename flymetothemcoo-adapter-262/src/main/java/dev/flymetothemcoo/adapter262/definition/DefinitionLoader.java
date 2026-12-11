@@ -41,7 +41,7 @@ public final class DefinitionLoader {
             "proxy", "hitbox", "bounding_boxes", "boundingBoxes", "passengerPositions", "seats",
             "camera", "properties", "physics", "altitude", "afterburner", "flight_simulator",
             "trails", "inventorySlots", "weaponMounts", "upgrades", "research", "craft", "repair",
-            "fuel_system", "limits", "allowed_dimensions", "author", "license",
+            "fuel_system", "limits", "allowed_dimensions", "collision", "author", "license",
             "destroy_confirm_seconds", "time_seconds", "queue_size");
     private static final Set<String> KNOWN_ANIMATION_VARIABLES = Set.of(
             "time", "engine_rotation", "pressing_interpolated_x", "pressing_interpolated_y",
@@ -223,8 +223,11 @@ public final class DefinitionLoader {
         float minDurability = 1f;
         int destroyConfirmSeconds = 10;
         List<String> allowedDimensions = null;
+        float collisionSafeSpeed = VehicleDefinition.DEFAULT_COLLISION_SAFE_SPEED;
+        float collisionDamageScale = VehicleDefinition.DEFAULT_COLLISION_DAMAGE_SCALE;
+        JsonObject limits = null;
         if (root.has("limits")) {
-            JsonObject limits = requireObject(root, "limits", "limits");
+            limits = requireObject(root, "limits", "limits");
             maxHealth = clampFloat(optFloat(limits, "max_health", maxHealth), 1f, 100000f, maxHealth);
             minDurability = clampFloat(optFloat(limits, "min_durability", minDurability), 0f,
                     maxHealth, minDurability);
@@ -236,6 +239,28 @@ public final class DefinitionLoader {
             if (limits.has("allowed_dimensions") && !limits.get("allowed_dimensions").isJsonNull()) {
                 allowedDimensions = readAllowedDimensions(limits.get("allowed_dimensions"));
             }
+        }
+        JsonObject collision = null;
+        if (root.has("collision")) {
+            JsonElement collisionElement = root.get("collision");
+            if (collisionElement == null || !collisionElement.isJsonObject()) {
+                throw new IllegalArgumentException("LIMITS_INVALID: collision must be an object");
+            }
+            collision = collisionElement.getAsJsonObject();
+        }
+        if (limits != null && limits.has("collision_safe_speed")) {
+            collisionSafeSpeed = readNonNegativeFloat(limits.get("collision_safe_speed"),
+                    "limits.collision_safe_speed");
+        } else if (collision != null && collision.has("safe_speed")) {
+            collisionSafeSpeed = readNonNegativeFloat(collision.get("safe_speed"),
+                    "collision.safe_speed");
+        }
+        if (limits != null && limits.has("collision_damage_scale")) {
+            collisionDamageScale = readNonNegativeFloat(limits.get("collision_damage_scale"),
+                    "limits.collision_damage_scale");
+        } else if (collision != null && collision.has("damage_scale")) {
+            collisionDamageScale = readNonNegativeFloat(collision.get("damage_scale"),
+                    "collision.damage_scale");
         }
         if (allowedDimensions == null && root.has("allowed_dimensions")
                 && !root.get("allowed_dimensions").isJsonNull()) {
@@ -275,7 +300,7 @@ public final class DefinitionLoader {
                 bounding.hitbox(), bounding.boxes(), seatCamera, author, license, fuel.acceptedFuels(),
                 packId, description, performanceSummary, flightProfile, afterburner, flightSimulator,
                 modelResult.modelConfig(), fuel.entries(), options.lang(), repair.healthPerBatch(),
-                fuel.blocksPerFuel(), allowedDimensions);
+                fuel.blocksPerFuel(), allowedDimensions, collisionSafeSpeed, collisionDamageScale);
     }
 
     /**
@@ -988,6 +1013,19 @@ public final class DefinitionLoader {
             return fallback;
         }
         return Math.max(minimum, Math.min(maximum, value));
+    }
+
+    /** Strict {@code >= 0} numeric pack value; rejects NaN, infinities and negatives. */
+    private static float readNonNegativeFloat(JsonElement element, String what) {
+        if (element == null || !element.isJsonPrimitive()
+                || !((JsonPrimitive) element).isNumber()) {
+            throw new IllegalArgumentException("LIMITS_INVALID: " + what + " must be a number");
+        }
+        float value = element.getAsFloat();
+        if (!Float.isFinite(value) || value < 0f) {
+            throw new IllegalArgumentException("LIMITS_INVALID: " + what + " must be finite and >= 0");
+        }
+        return value;
     }
 
     private static String requireString(JsonObject obj, String key) {

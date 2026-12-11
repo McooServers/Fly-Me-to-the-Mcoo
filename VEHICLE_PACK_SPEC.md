@@ -506,7 +506,9 @@ unifiedH   = top - bottom
   "max_owned": 1,
   "max_health": 100.0,
   "min_durability": 1.0,
-  "allowed_dimensions": ["minecraft:overworld"]
+  "allowed_dimensions": ["minecraft:overworld"],
+  "collision_safe_speed": 5.0,
+  "collision_damage_scale": 3.0
 }
 ```
 
@@ -516,8 +518,12 @@ unifiedH   = top - bottom
 | `max_health` | float | `100.0` | `1.0`–`100000.0` | 满耐久 |
 | `min_durability` | float | `1.0` | `0.0`–`max_health` | 血量归零后的最低耐久（D6）；`health ≤ min_durability` 即失去动力 |
 | `allowed_dimensions` | string/array | `["minecraft:overworld"]` | 1+ 个合法维度 ID | 允许召唤的维度；支持单个字符串或非空数组 |
+| `collision_safe_speed` | float | `5.0` | `>= 0`（格/秒） | 安全撞击速度；不超过该速度的方块撞击造成 **0 耐久伤害** |
+| `collision_damage_scale` | float | `3.0` | `>= 0` | 超出安全速度后每超出 1 格/秒的耐久伤害基数 |
 
 - **`allowed_dimensions` 解析规则**：优先读取 `limits.allowed_dimensions`；缺省时回退顶层 `allowed_dimensions`；仍缺省则默认 `["minecraft:overworld"]`。条目支持友好简称 `overworld`、`nether`/`the_nether`、`end`/`the_end` 与完整 `namespace:path` ID；解析时 trim、转小写、去重保序。显式空数组、非字符串元素、含 `..`、空段或超过 128 字符的 ID → 整包拒绝 `LIMITS_INVALID`。
+- **`collision` 别名**：也接受顶层 `"collision": { "safe_speed": 5.0, "damage_scale": 3.0 }`；同时存在时 `limits.collision_*` 优先，未声明的单项各自回退到别名/默认值。负值、NaN/infinity 或非数字 → 整包拒绝 `LIMITS_INVALID`；`0` 合法（`safe_speed=0` 表示任何撞击都会受伤，`damage_scale=0` 表示关闭碰撞伤害）。
+- **碰撞伤害公式**：`excess = impactSpeedMps - safeSpeedMps`；`damage = excess × damageScale × (1 + excess × 0.08)`，严格递增且超线性；服务端按 `0.5 s` 冷却结算，耐久最低收敛到 `min_durability`（此时引擎失效但实例仍可维修/收纳）。撞击速度对水平/垂直阻挡位移按 `格/tick × 20` 换算；碰撞体以统一碰撞箱建立，脚部抬升 `0.15`、四周内缩 `0.05`，逐轴贴近方块滑动。反馈只用原版 `SoundEvents.WOOD_BREAK` 与 `ParticleTypes.CRIT`。
 - **服务端召唤裁决**：`SUMMON` 时当前维度不在 `allowed_dimensions` → `DIMENSION_NOT_ALLOWED`，不生成代理实体、不改变实例状态。
 - **`destroy_confirm_seconds` 已按 D9 移除**：v3 出现该字段 → 警告并忽略；v2 迁移时静默忽略并记录一次 `event=vehicle.deprecated_field field=destroy_confirm_seconds`。v3 定义不得再依赖销毁倒计时或销毁 token。
 - `limits` 与 `altitude` 分离：最大高度不放 `limits`（§4.5.1）。
@@ -679,7 +685,9 @@ unifiedH   = top - bottom
     "max_owned": 1,
     "max_health": 120.0,
     "min_durability": 1.0,
-    "allowed_dimensions": ["minecraft:overworld"]
+    "allowed_dimensions": ["minecraft:overworld"],
+    "collision_safe_speed": 5.0,
+    "collision_damage_scale": 3.0
   }
 }
 ```

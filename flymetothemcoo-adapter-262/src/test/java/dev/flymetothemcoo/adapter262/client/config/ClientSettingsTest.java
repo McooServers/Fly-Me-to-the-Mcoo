@@ -60,6 +60,16 @@ class ClientSettingsTest {
     }
 
     @Test
+    void lastSelectedDefIdRoundTripsAndDefaultsEmpty() {
+        ClientSettings decoded = ClientSettings.fromJsonForTest(
+                "{\"lastSelectedDefId\":\"pack:bamboo_hopper\"}");
+        assertEquals("pack:bamboo_hopper", decoded.lastSelectedDefId());
+        assertEquals("pack:bamboo_hopper", ClientSettings.fromJsonForTest(
+                decoded.toJsonForTest()).lastSelectedDefId());
+        assertEquals("", ClientSettings.blankForTest().lastSelectedDefId());
+    }
+
+    @Test
     void clampHonoursBoundsAndNonFiniteInput() {
         assertEquals(0.2f, ClientSettings.clamp(0f, 0.2f, 2.5f), 0.0001f);
         assertEquals(2.5f, ClientSettings.clamp(100f, 0.2f, 2.5f), 0.0001f);

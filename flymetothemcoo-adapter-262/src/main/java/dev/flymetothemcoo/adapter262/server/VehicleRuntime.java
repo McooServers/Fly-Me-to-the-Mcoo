@@ -5,6 +5,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.proxy.EntityProxyAccess;
+import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleInput;
 import dev.flymetothemcoo.core.VehicleInstance;
@@ -20,16 +21,25 @@ import java.util.Collection;
 import java.util.UUID;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class VehicleRuntime {
+    private static final Logger LOGGER = LoggerFactory.getLogger(
+            FlyMeToTheMcoo.MOD_ID + "/physics");
     private static final int HUD_INTERVAL = 2;
     private static final int INPUT_TIMEOUT_TICKS = 4;
     private static final int PERSIST_INTERVAL_TICKS = 20;
+    private static final int COLLISION_DAMAGE_COOLDOWN_TICKS = 10;
     private static final float ALERT_RATIO = 0.2f;
     private static boolean profiling;
     private static long profileTicks;
@@ -49,6 +59,7 @@ public final class VehicleRuntime {
     private int persistTicker;
     private VehicleInput debugInput;
     private int debugTicks;
+    private int collisionDamageCooldownTicks;
     private boolean dirty;
 
     VehicleRuntime(Entity proxy, VehicleInstance instance, VehicleDefinition definition) {
@@ -234,7 +245,16 @@ public final class VehicleRuntime {
                 groundY,
                 instance.toggles().afterburner(),
                 pilot != null ? pilot.getYHeadRot() : solver.yaw());
+        double previousX = solver.x();
+        double previousY = solver.y();
+        double previousZ = solver.z();
+        double previousVy = solver.vy();
+        boolean wasOnGround = solver.onGround();
         solver.step(physicsInput);
+        resolveBlockCollision(level, previousX, previousY, previousZ, previousVy, wasOnGround);
+        if (collisionDamageCooldownTicks > 0) {
+            collisionDamageCooldownTicks--;
+        }
         long entityStart = profiled ? System.nanoTime() : 0L;
         applyToEntity();
         syncInstance();
@@ -310,6 +330,110 @@ public final class VehicleRuntime {
             return level.getMinY();
         }
         return level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, blockX, blockZ);
+    }
+
+    /**
+     * Per-axis block collision clamp for the authoritative kinematics.
+     *
+     * <p>The body box is lifted 0.15 above the feet and deflated by 0.05 so flat-ground taxiing
+     * never produces false wall hits. Each axis is tested separately against the real level
+     * collision shape, so a vehicle slides along walls and ceilings instead of clipping through a
+     * mountain or getting permanently stuck. Impacts above the pack's safe speed subtract
+     * durability on a 10-tick cooldown; all feedback uses vanilla sounds and particles only.</p>
+     */
+    private void resolveBlockCollision(ServerLevel level, double previousX, double previousY,
+                                       double previousZ, double previousVy, boolean wasOnGround) {
+        double nextX = solver.x();
+        double nextY = solver.y();
+        double nextZ = solver.z();
+        double dx = nextX - previousX;
+        double dy = nextY - previousY;
+        double dz = nextZ - previousZ;
+        if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 1.0E-7) {
+            return;
+        }
+        BoundingBoxDescriptor.UnifiedHitbox hitbox = definition.hitbox();
+        float width = Math.max(0.1f, hitbox.width());
+        float height = Math.max(0.1f, hitbox.height());
+        // Already overlapping a block (e.g. shoved into terrain): let the solver slide out instead
+        // of trapping the vehicle with a permanent zero-distance clamp.
+        if (!level.noBlockCollision(null, bodyBox(previousX, previousY, previousZ, width, height))) {
+            return;
+        }
+        boolean blockedX = false;
+        boolean blockedY = false;
+        boolean blockedZ = false;
+        double resolvedX = nextX;
+        double resolvedY = nextY;
+        double resolvedZ = nextZ;
+        if (dx != 0.0
+                && !level.noBlockCollision(null, bodyBox(nextX, previousY, previousZ, width, height))) {
+            blockedX = true;
+            resolvedX = previousX;
+        }
+        if (dz != 0.0
+                && !level.noBlockCollision(null,
+                bodyBox(resolvedX, previousY, nextZ, width, height))) {
+            blockedZ = true;
+            resolvedZ = previousZ;
+        }
+        if (dy != 0.0
+                && !level.noBlockCollision(null,
+                bodyBox(resolvedX, nextY, resolvedZ, width, height))) {
+            blockedY = true;
+            resolvedY = previousY;
+        }
+        boolean blocked = blockedX || blockedY || blockedZ;
+        double blockedSpeedMps = Math.sqrt(
+                square(blockedX ? dx : 0.0) + square(blockedY ? dy : 0.0)
+                        + square(blockedZ ? dz : 0.0)) * 20.0;
+        double verticalSlamMps = !wasOnGround && solver.onGround()
+                ? Math.abs(Math.min(0.0, previousVy)) * 20.0 : 0.0;
+        double impactSpeedMps = Math.max(blockedSpeedMps, verticalSlamMps);
+        if (!blocked && impactSpeedMps <= definition.collisionSafeSpeed()) {
+            return;
+        }
+        boolean grounded = solver.onGround() || (blockedY && dy < 0.0);
+        if (blocked) {
+            solver.resolveCollision(resolvedX, resolvedY, resolvedZ,
+                    blockedX ? 0.0 : 1.0, blockedY ? 0.0 : 1.0, blockedZ ? 0.0 : 1.0, grounded);
+        }
+        if (impactSpeedMps <= definition.collisionSafeSpeed()
+                || collisionDamageCooldownTicks > 0) {
+            return;
+        }
+        float damage = VehicleDefinition.computeCollisionDamage(impactSpeedMps,
+                definition.collisionSafeSpeed(), definition.collisionDamageScale());
+        if (damage <= 0f) {
+            return;
+        }
+        float applied = solver.applyDamage(damage);
+        if (applied <= 0f) {
+            return;
+        }
+        collisionDamageCooldownTicks = COLLISION_DAMAGE_COOLDOWN_TICKS;
+        dirty = true;
+        double fx = proxy.getX();
+        double fy = proxy.getY() + height * 0.5;
+        double fz = proxy.getZ();
+        level.playSound(null, fx, fy, fz, SoundEvents.WOOD_BREAK, SoundSource.NEUTRAL, 0.8f, 0.9f);
+        level.sendParticles(ParticleTypes.CRIT, fx, fy, fz, 6, 0.2, 0.2, 0.2, 0.02);
+        LOGGER.info(
+                "event=physics.collision_damage instance={} def={} speedMps={} safeSpeed={} "
+                        + "damage={} health={}",
+                instance.instanceId(), definition.id(), impactSpeedMps,
+                definition.collisionSafeSpeed(), applied, solver.health());
+    }
+
+    private static AABB bodyBox(double x, double y, double z, float width, float height) {
+        double half = Math.max(0.05, width * 0.5 - 0.05);
+        double bottom = y + 0.15;
+        double top = y + Math.max(0.2, height - 0.05);
+        return new AABB(x - half, bottom, z - half, x + half, top, z + half);
+    }
+
+    private static double square(double value) {
+        return value * value;
     }
 
     private void applyToEntity() {

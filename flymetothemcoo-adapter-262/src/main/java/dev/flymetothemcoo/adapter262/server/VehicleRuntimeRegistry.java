@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -28,6 +29,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -140,6 +142,7 @@ public final class VehicleRuntimeRegistry {
         if (proxy == null) {
             return;
         }
+        proxy.ejectPassengers();
         notifyRemoved(proxy, reason);
         RUNTIMES.remove(proxy.getUUID());
         proxy.discard();
@@ -155,21 +158,107 @@ public final class VehicleRuntimeRegistry {
         return null;
     }
 
+    /** Every proxy entity (possibly duplicates across dimensions) carrying {@code instanceId}. */
+    public static List<Entity> findAllProxiesByInstance(MinecraftServer server, UUID instanceId) {
+        List<Entity> result = new ArrayList<>();
+        if (server == null || instanceId == null) {
+            return result;
+        }
+        for (ServerLevel level : server.getAllLevels()) {
+            for (Entity entity : level.getAllEntities()) {
+                if (ProxyTags.isProxy(entity.entityTags())
+                        && instanceId.equals(ProxyTags.instanceOf(entity.entityTags()))) {
+                    result.add(entity);
+                }
+            }
+        }
+        return result;
+    }
+
+    /** Every proxy entity owned by {@code owner} across all loaded levels. */
+    public static List<Entity> findAllProxiesByOwner(MinecraftServer server, UUID owner) {
+        List<Entity> result = new ArrayList<>();
+        if (server == null || owner == null) {
+            return result;
+        }
+        for (ServerLevel level : server.getAllLevels()) {
+            for (Entity entity : level.getAllEntities()) {
+                if (ProxyTags.isProxy(entity.entityTags())
+                        && owner.equals(ProxyTags.ownerOf(entity.entityTags()))) {
+                    result.add(entity);
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Stores an instance and removes every proxy/entity that represents it, across all dimensions.
+     * This is the single cleanup path for GUI storage, admin commands, auto-store and scan repair.
+     */
     public static void storeVehicle(ServerLevel level, VehicleInstance instance) {
-        Entity proxy = findProxyByInstance(level, instance.instanceId());
-        if (proxy != null) {
-            notifyRemoved(proxy, ProxyRemovePayload.REASON_STORE);
-            RUNTIMES.remove(proxy.getUUID());
-            proxy.discard();
+        if (instance == null) {
+            return;
+        }
+        MinecraftServer server = level == null ? null : level.getServer();
+        Set<UUID> removed = new HashSet<>();
+        for (Entity proxy : findAllProxiesByInstance(server, instance.instanceId())) {
+            removeStoredProxy(proxy, removed);
+        }
+        // Snapshot the matching runtimes first: removeStoredProxy mutates RUNTIMES and an
+        // active iterator over the same map would throw ConcurrentModificationException.
+        List<VehicleRuntime> tracked = new ArrayList<>();
+        for (VehicleRuntime runtime : RUNTIMES.values()) {
+            if (runtime.instance().instanceId().equals(instance.instanceId())) {
+                tracked.add(runtime);
+            }
+        }
+        for (VehicleRuntime runtime : tracked) {
+            removeStoredProxy(runtime.proxy(), removed);
         }
         instance.setState(InstanceState.STORED);
-        MinecraftServer server = level.getServer();
         if (server != null) {
             VehicleStore store = VehicleStoreManager.get(server);
             if (store != null) {
                 store.put(instance);
             }
         }
+    }
+
+    /**
+     * Stores every ACTIVE/ACTIVE_DISABLED instance owned by the player and sweeps any remaining
+     * proxy entity owned by that player, including stale duplicates in other dimensions.
+     */
+    public static void storeAllActiveForOwner(MinecraftServer server, VehicleStore store,
+                                              UUID owner) {
+        if (server == null || store == null || owner == null) {
+            return;
+        }
+        for (VehicleInstance instance : store.ownedBy(owner)) {
+            if (instance.state() == InstanceState.ACTIVE
+                    || instance.state() == InstanceState.ACTIVE_DISABLED) {
+                storeVehicle(server.overworld(), instance);
+            }
+        }
+        Set<UUID> removed = new HashSet<>();
+        for (Entity proxy : findAllProxiesByOwner(server, owner)) {
+            removeStoredProxy(proxy, removed);
+        }
+        for (VehicleRuntime runtime : new ArrayList<>(RUNTIMES.values())) {
+            if (runtime.owner().equals(owner)) {
+                removeStoredProxy(runtime.proxy(), removed);
+            }
+        }
+    }
+
+    private static void removeStoredProxy(Entity proxy, Set<UUID> removed) {
+        if (proxy == null || !removed.add(proxy.getUUID())) {
+            return;
+        }
+        proxy.ejectPassengers();
+        notifyRemoved(proxy, ProxyRemovePayload.REASON_STORE);
+        RUNTIMES.remove(proxy.getUUID());
+        proxy.discard();
     }
 
     private static void notifyRemoved(Entity proxy, int reason) {
@@ -260,53 +349,112 @@ public final class VehicleRuntimeRegistry {
 
     private static void scan(MinecraftServer server, VehicleStore store) {
         Set<UUID> liveInstanceIds = new HashSet<>();
+        Set<UUID> seenInstanceIds = new HashSet<>();
+        Set<UUID> seenActiveOwners = new HashSet<>();
+        // Snapshot first: repairing a duplicate may discard other entries through storeVehicle.
+        List<Entity> proxies = new ArrayList<>();
         for (ServerLevel level : server.getAllLevels()) {
             for (Entity entity : level.getAllEntities()) {
-                if (!ProxyTags.isProxy(entity.entityTags())) {
-                    continue;
+                if (ProxyTags.isProxy(entity.entityTags())) {
+                    proxies.add(entity);
                 }
-                UUID instanceId = ProxyTags.instanceOf(entity.entityTags());
-                if (instanceId != null) {
-                    liveInstanceIds.add(instanceId);
+            }
+        }
+        for (Entity entity : proxies) {
+            if (entity.isRemoved()) {
+                continue;
+            }
+            UUID instanceId = ProxyTags.instanceOf(entity.entityTags());
+            if (store == null || instanceId == null) {
+                LOGGER.warn("Discarding proxy {} with no instance record", entity.getUUID());
+                despawn(entity, ProxyRemovePayload.REASON_DESPAWN);
+                continue;
+            }
+            Optional<VehicleInstance> optional = store.instance(instanceId);
+            if (optional.isEmpty()) {
+                LOGGER.warn("Discarding orphan proxy {} (instance {} missing)", entity.getUUID(),
+                        instanceId);
+                despawn(entity, ProxyRemovePayload.REASON_DESPAWN);
+                continue;
+            }
+            VehicleInstance instance = optional.get();
+            Optional<VehicleDefinition> definition =
+                    DefinitionManager.current().get(instance.definitionId());
+            if (definition.isEmpty()) {
+                LOGGER.warn("Discarding proxy {} (definition {} missing)", entity.getUUID(),
+                        instance.definitionId());
+                despawn(entity, ProxyRemovePayload.REASON_DESPAWN);
+                continue;
+            }
+            // A live proxy must never represent a stored/destroyed instance. This was the root
+            // cause of the "stored but still rideable" zombie vehicle: an unloaded-chunk scan
+            // marked it STORED, then the loaded entity was re-attached without a state check.
+            if (instance.state() == InstanceState.STORED
+                    || instance.state() == InstanceState.DESTROYED) {
+                LOGGER.warn("event=scan.zombie_proxy entity={} instance={} state={}",
+                        entity.getUUID(), instanceId, instance.state());
+                despawn(entity, ProxyRemovePayload.REASON_STORE);
+                continue;
+            }
+            if (!seenInstanceIds.add(instanceId)) {
+                LOGGER.warn("event=scan.duplicate_proxy entity={} instance={} owner={}",
+                        entity.getUUID(), instanceId, instance.owner());
+                despawn(entity, ProxyRemovePayload.REASON_STORE);
+                continue;
+            }
+            if (!seenActiveOwners.add(instance.owner())) {
+                LOGGER.warn("event=scan.multi_active_owner owner={} instance={} (iron rule 9)",
+                        instance.owner(), instanceId);
+                if (entity.level() instanceof ServerLevel level) {
+                    storeVehicle(level, instance);
                 }
-                if (RUNTIMES.containsKey(entity.getUUID())) {
-                    continue;
-                }
-                if (store == null || instanceId == null) {
-                    LOGGER.warn("Discarding proxy {} with no instance record", entity.getUUID());
-                    entity.discard();
-                    continue;
-                }
-                Optional<VehicleInstance> instance = store.instance(instanceId);
-                if (instance.isEmpty()) {
-                    LOGGER.warn("Discarding orphan proxy {} (instance {} missing)", entity.getUUID(), instanceId);
-                    entity.discard();
-                    continue;
-                }
-                Optional<VehicleDefinition> definition =
-                        DefinitionManager.current().get(instance.get().definitionId());
-                if (definition.isEmpty()) {
-                    LOGGER.warn("Discarding proxy {} (definition {} missing)", entity.getUUID(),
-                            instance.get().definitionId());
-                    entity.discard();
-                    continue;
-                }
-                attach(entity, instance.get(), definition.get());
+                continue;
+            }
+            liveInstanceIds.add(instanceId);
+            if (!RUNTIMES.containsKey(entity.getUUID())) {
+                attach(entity, instance, definition.get());
                 LOGGER.info("Restored vehicle runtime for instance {} (owner {})",
-                        instanceId, instance.get().owner());
+                        instanceId, instance.owner());
             }
         }
         if (store == null) {
             return;
         }
         for (VehicleInstance instance : store.instances()) {
-            if (instance.state() != InstanceState.STORED
-                    && instance.state() != InstanceState.DESTROYED
-                    && !liveInstanceIds.contains(instance.instanceId())) {
-                instance.setState(InstanceState.STORED);
-                store.put(instance);
-                LOGGER.info("Reconciled instance {} to STORED (proxy missing)", instance.instanceId());
+            if (instance.state() != InstanceState.ACTIVE
+                    && instance.state() != InstanceState.ACTIVE_DISABLED) {
+                continue;
+            }
+            if (liveInstanceIds.contains(instance.instanceId())) {
+                continue;
+            }
+            ServerLevel instanceLevel = resolveLevel(server, instance.dimension());
+            if (instanceLevel == null) {
+                // The dimension itself is unavailable: keep ACTIVE rather than destroying data.
+                continue;
+            }
+            int chunkX = Mth.floor(instance.x()) >> 4;
+            int chunkZ = Mth.floor(instance.z()) >> 4;
+            if (!instanceLevel.hasChunk(chunkX, chunkZ)) {
+                // Chunk not loaded: an absent proxy is inconclusive. Reconcile only once the chunk
+                // is loaded and the entity is genuinely gone (e.g. /kill or chunk data loss).
+                continue;
+            }
+            instance.setState(InstanceState.STORED);
+            store.put(instance);
+            LOGGER.info("Reconciled instance {} to STORED (proxy missing)", instance.instanceId());
+        }
+    }
+
+    private static ServerLevel resolveLevel(MinecraftServer server, String dimensionId) {
+        if (server == null || dimensionId == null || dimensionId.isBlank()) {
+            return null;
+        }
+        for (ServerLevel level : server.getAllLevels()) {
+            if (dimensionId.equals(level.dimension().identifier().toString())) {
+                return level;
             }
         }
+        return null;
     }
 }

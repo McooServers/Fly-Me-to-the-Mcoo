@@ -20,25 +20,36 @@ import dev.hiore.components.SlotStyle;
 import dev.hiore.components.platform.IRenderContext;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.ButtonVariant;
+import dev.hiore.theme.ControlState;
 import dev.hiore.theme.TypeRole;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import org.lwjgl.glfw.GLFW;
 
 /** 320×180 maintenance modal: repair the hull, then refuel with the pack's accepted fuels. */
 final class VehicleMaintenanceModal {
     private static final float WIDTH = 320f;
     private static final float HEIGHT = 180f;
+    /** 0.4 s hold before repeating; a quick click keeps the original single-refuel behavior. */
+    private static final int HOLD_THRESHOLD_TICKS = 8;
+    private static final int HOLD_REPEAT_INTERVAL_TICKS = 2;
 
     private final VehicleGarageScreen screen;
     private final ComponentContext context;
     private final OreModal modal;
     private final OreBox content;
     private final MaintenanceChrome chrome;
-    private final List<OreWidget> built = new ArrayList<>();
+    private final List<OreWidget> slots = new ArrayList<>();
+    private final OreButton repairButton;
+    private final OreButton refuelButton;
     private final String instanceId;
     private String defId;
     private DefView def;
     private InstView instance;
+    private boolean holdingRefuel;
+    private int refuelHoldTicks;
+    private boolean repeatedDuringHold;
 
     VehicleMaintenanceModal(VehicleGarageScreen screen, ComponentContext context,
                             DefView def, InstView instance) {
@@ -55,6 +66,18 @@ final class VehicleMaintenanceModal {
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.maintenance.title", "载具维护")),
                 content, WIDTH, HEIGHT);
         modal.setCloseOnBackdropClick(true);
+        // Persistent widgets: every server refresh only updates their enabled state and slots.
+        // Recreating them would destroy the PRESSED state and break hold-to-refuel mid-hold.
+        repairButton = new OreButton(context, ButtonVariant.PRIMARY, ControlSize.MD,
+                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.maintenance.repair", "修复载具")),
+                this::onRepairClick);
+        GaragePlacement.button(repairButton, 165f, 68f, 148f, 20f);
+        content.addChild(repairButton);
+        refuelButton = new OreButton(context, ButtonVariant.PRIMARY, ControlSize.MD,
+                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.maintenance.refuel", "加注燃料")),
+                this::onRefuelClick);
+        GaragePlacement.button(refuelButton, 165f, 134f, 148f, 20f);
+        content.addChild(refuelButton);
         rebuild();
     }
 
@@ -68,8 +91,81 @@ final class VehicleMaintenanceModal {
     }
 
     void close() {
+        stopRefuelHold();
         modal.setOpen(false);
         screen.overlayManager().remove(modal);
+    }
+
+    /**
+     * Polled once per client tick by the garage screen. Holding the refuel button repeats
+     * {@code ACTION_REFUEL} every 2 ticks after a 0.4 s threshold; the dedicated server-side
+     * refuel bucket accepts the resulting 10 requests/second without false rate limiting.
+     */
+    void tick() {
+        if (!modal.isOpen()) {
+            stopRefuelHold();
+            return;
+        }
+        boolean canRefuel = def != null && GarageViewLogic.canRefuel(instance, def);
+        boolean pressed = refuelButton.state() == ControlState.PRESSED;
+        if (!holdingRefuel) {
+            if (pressed && canRefuel && isLeftMouseDown()) {
+                holdingRefuel = true;
+                refuelHoldTicks = 0;
+                repeatedDuringHold = false;
+            }
+            return;
+        }
+        if (!pressed || !canRefuel || !isLeftMouseDown()) {
+            stopRefuelHold();
+            return;
+        }
+        refuelHoldTicks++;
+        if (refuelHoldTicks >= HOLD_THRESHOLD_TICKS
+                && (refuelHoldTicks - HOLD_THRESHOLD_TICKS) % HOLD_REPEAT_INTERVAL_TICKS == 0) {
+            sendRefuel();
+            repeatedDuringHold = true;
+        }
+    }
+
+    private void onRepairClick() {
+        if (def != null && GarageViewLogic.canRepair(instance, def)) {
+            screen.sendAction(dev.flymetothemcoo.adapter262.net.VehicleProtocol.ACTION_REPAIR,
+                    def.id(), instance == null ? "" : instance.instanceId(), "");
+        }
+    }
+
+    private void onRefuelClick() {
+        boolean repeated = repeatedDuringHold;
+        repeatedDuringHold = false;
+        stopRefuelHold();
+        // A held button already sent its repeats; releasing must not add a redundant request.
+        if (repeated) {
+            return;
+        }
+        if (def != null && GarageViewLogic.canRefuel(instance, def)) {
+            sendRefuel();
+        }
+    }
+
+    private void sendRefuel() {
+        if (def == null || instance == null) {
+            return;
+        }
+        screen.sendAction(dev.flymetothemcoo.adapter262.net.VehicleProtocol.ACTION_REFUEL,
+                def.id(), instance.instanceId(), "");
+    }
+
+    private void stopRefuelHold() {
+        holdingRefuel = false;
+        refuelHoldTicks = 0;
+    }
+
+    private static boolean isLeftMouseDown() {
+        Minecraft minecraft = Minecraft.getInstance();
+        return minecraft != null && minecraft.getWindow() != null
+                && GLFW.glfwGetMouseButton(minecraft.getWindow().handle(),
+                GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
     }
 
     void update(GuiStatePayload state) {
@@ -99,12 +195,16 @@ final class VehicleMaintenanceModal {
     }
 
     private void rebuild() {
-        for (OreWidget widget : built) {
-            content.removeChild(widget);
+        for (OreWidget slot : slots) {
+            content.removeChild(slot);
         }
-        built.clear();
+        slots.clear();
         if (def == null) {
             chrome.setData(null, null);
+            repairButton.setEnabled(false);
+            refuelButton.setEnabled(false);
+            GaragePlacement.button(repairButton, 165f, 68f, 148f, 20f);
+            GaragePlacement.button(refuelButton, 165f, 134f, 148f, 20f);
             return;
         }
         chrome.setData(def, instance);
@@ -118,15 +218,8 @@ final class VehicleMaintenanceModal {
                 break;
             }
         }
-        OreButton repair = new OreButton(context, ButtonVariant.PRIMARY, ControlSize.MD,
-                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.maintenance.repair", "修复载具")),
-                () -> screen.sendAction(
-                        dev.flymetothemcoo.adapter262.net.VehicleProtocol.ACTION_REPAIR,
-                        def.id(), instance == null ? "" : instance.instanceId(), ""));
-        repair.setEnabled(GarageViewLogic.canRepair(instance, def));
-        GaragePlacement.button(repair, 165f, 68f, 148f, 20f);
-        content.addChild(repair);
-        built.add(repair);
+        repairButton.setEnabled(GarageViewLogic.canRepair(instance, def));
+        GaragePlacement.button(repairButton, 165f, 68f, 148f, 20f);
 
         slotY = 133f;
         slotX = 8f;
@@ -137,15 +230,8 @@ final class VehicleMaintenanceModal {
                 break;
             }
         }
-        OreButton refuel = new OreButton(context, ButtonVariant.PRIMARY, ControlSize.MD,
-                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.maintenance.refuel", "加注燃料")),
-                () -> screen.sendAction(
-                        dev.flymetothemcoo.adapter262.net.VehicleProtocol.ACTION_REFUEL,
-                        def.id(), instance == null ? "" : instance.instanceId(), ""));
-        refuel.setEnabled(GarageViewLogic.canRefuel(instance, def));
-        GaragePlacement.button(refuel, 165f, 134f, 148f, 20f);
-        content.addChild(refuel);
-        built.add(refuel);
+        refuelButton.setEnabled(GarageViewLogic.canRefuel(instance, def));
+        GaragePlacement.button(refuelButton, 165f, 134f, 148f, 20f);
     }
 
     private void addSlot(MatView material, float x, float y) {
@@ -155,7 +241,7 @@ final class VehicleMaintenanceModal {
         slot.setCountArgb(GarageViewLogic.slotCountColor(material));
         place(slot, x, y, 22f, 22f);
         content.addChild(slot);
-        built.add(slot);
+        slots.add(slot);
     }
 
     private void addFuelSlot(FuelView fuel, float x, float y) {
@@ -165,7 +251,7 @@ final class VehicleMaintenanceModal {
         slot.setCountArgb(GarageViewLogic.slotCountColor(fuel));
         place(slot, x, y, 22f, 22f);
         content.addChild(slot);
-        built.add(slot);
+        slots.add(slot);
     }
 
     private static void place(OreWidget widget, float x, float y, float w, float h) {

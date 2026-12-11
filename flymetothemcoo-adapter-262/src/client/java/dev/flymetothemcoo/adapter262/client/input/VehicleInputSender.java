@@ -17,7 +17,6 @@ import dev.flymetothemcoo.core.ProxyTags;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Options;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -50,10 +49,13 @@ public final class VehicleInputSender {
             return;
         }
 
-        Options options = minecraft.options;
         boolean autoDrive = DevHooks.flag("flymetothemcoo.autodrive");
-        float manualSteer = autoDrive ? 0f : axis(options.keyLeft, options.keyRight);
-        float manualPitch = autoDrive ? 0f : axis(options.keyUp, options.keyDown);
+        // Use the FlyMe rebindable mappings (defaults coincide with vanilla WASD) so the garage
+        // key-binding editor and vanilla Controls edit the same KeyMapping objects.
+        float manualSteer = autoDrive ? 0f : axis(VehicleKeyBindings.STEER_LEFT_KEY,
+                VehicleKeyBindings.STEER_RIGHT_KEY);
+        float manualPitch = autoDrive ? 0f : axis(VehicleKeyBindings.PITCH_DOWN_KEY,
+                VehicleKeyBindings.PITCH_UP_KEY);
         float throttle = autoDrive ? 1f : axis(VehicleKeyBindings.THROTTLE_UP_KEY,
                 VehicleKeyBindings.THROTTLE_DOWN_KEY);
         boolean brake = !autoDrive && VehicleKeyBindings.THROTTLE_DOWN_KEY.isDown();

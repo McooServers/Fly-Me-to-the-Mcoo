@@ -255,6 +255,9 @@ public final class VehicleGarageScreen extends Screen {
         if (listModal != null && listModal.isOpen()) {
             listModal.poll();
         }
+        if (maintenanceModal != null) {
+            maintenanceModal.tick();
+        }
         if (tab == 1) {
             // The segmented control has no callback; poll its selection for the HUD corner.
             SettingsTabBuilder builder = settingsPollTarget;
@@ -267,17 +270,11 @@ public final class VehicleGarageScreen extends Screen {
     private SettingsTabBuilder settingsPollTarget;
 
     private void ensureSelection() {
-        if (GarageViewLogic.findDef(state.defs(), selectedDefId) == null) {
-            InstView first = state.instances().isEmpty() ? null : state.instances().get(0);
-            selectedDefId = first != null ? first.defId()
-                    : (state.defs().isEmpty() ? "" : state.defs().get(0).id());
-            selectedInstanceId = first != null ? first.instanceId() : "";
-        }
-        InstView instance = GarageViewLogic.findInstance(state.instances(), selectedInstanceId);
-        if (instance == null || !instance.defId().equals(selectedDefId)) {
-            InstView match = GarageViewLogic.firstInstance(state.instances(), selectedDefId);
-            selectedInstanceId = match == null ? "" : match.instanceId();
-        }
+        GarageViewLogic.Selection selection = GarageViewLogic.resolveSelection(
+                state.defs(), state.instances(), selectedDefId, selectedInstanceId,
+                ClientGuiState.lastSelectedDefId(), ClientGuiState.lastSelectedInstanceId());
+        selectedDefId = selection.defId();
+        selectedInstanceId = selection.instanceId();
     }
 
     public GuiStatePayload state() {
@@ -332,6 +329,7 @@ public final class VehicleGarageScreen extends Screen {
     public void summonSelected() {
         InstView instance = selectedInstance();
         if (instance != null) {
+            ClientGuiState.rememberSelection(instance.defId(), instance.instanceId());
             sendAction(VehicleProtocol.ACTION_SUMMON, instance.defId(), instance.instanceId(), "");
         }
     }
@@ -346,6 +344,7 @@ public final class VehicleGarageScreen extends Screen {
     public void showDefinition(String defId, String instanceId) {
         selectedDefId = defId == null ? "" : defId;
         selectedInstanceId = instanceId == null ? "" : instanceId;
+        ClientGuiState.rememberSelection(selectedDefId, selectedInstanceId);
         if (tab != 0) {
             tab = 0;
             ClientGuiState.setTab(0);
@@ -414,6 +413,16 @@ public final class VehicleGarageScreen extends Screen {
     @Override
     public boolean isPauseScreen() {
         return false;
+    }
+
+    /**
+     * ESC must cancel an active key-binding capture instead of closing the garage. HiOre's
+     * {@code OreKeybind} consumes the ESC press only when it is already capturing.
+     */
+    @Override
+    public boolean shouldCloseOnEsc() {
+        return !(tab == 1 && settingsPollTarget != null
+                && settingsPollTarget.isCapturingKeybind());
     }
 
     /** Bottom-centre transient result banner; never steals pointer input. */

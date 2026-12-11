@@ -23,7 +23,104 @@ public final class GarageViewLogic {
     public static final int COUNT_OK_ARGB = 0xFF55FF55;
     public static final int COUNT_MISSING_ARGB = 0xFFFF2929;
 
+    /** One resolved garage selection; empty strings mean "show the first available entry". */
+    public record Selection(String defId, String instanceId) {
+        public Selection {
+            defId = defId == null ? "" : defId;
+            instanceId = instanceId == null ? "" : instanceId;
+        }
+    }
+
     private GarageViewLogic() {
+    }
+
+    /**
+     * Resolves the garage selection in strict priority order:
+     * <ol>
+     *   <li>the caller's current definition (keeping its instance when still valid);</li>
+     *   <li>the remembered definition/instance from the previous session;</li>
+     *   <li>the first {@code ACTIVE}/{@code ACTIVE_DISABLED} instance;</li>
+     *   <li>the instance with the highest {@code lastUsedAt};</li>
+     *   <li>the first instance, otherwise the first definition.</li>
+     * </ol>
+     * Instances whose definition is no longer loaded are skipped so the preview never points at a
+     * phantom definition.
+     */
+    public static Selection resolveSelection(List<DefView> defs, List<InstView> instances,
+                                             String preferredDefId, String preferredInstanceId,
+                                             String rememberedDefId, String rememberedInstanceId) {
+        List<InstView> safeInstances = instances == null ? List.of() : instances;
+        Selection preferred = selectForDefinition(defs, safeInstances, preferredDefId,
+                preferredInstanceId);
+        if (preferred != null) {
+            return preferred;
+        }
+        Selection remembered = selectForDefinition(defs, safeInstances, rememberedDefId,
+                rememberedInstanceId);
+        if (remembered != null) {
+            return remembered;
+        }
+        InstView active = firstKnown(safeInstances, defs, true);
+        if (active != null) {
+            return selectionOf(active);
+        }
+        InstView latest = null;
+        for (InstView instance : safeInstances) {
+            if (!isKnownDefinition(defs, instance.defId())) {
+                continue;
+            }
+            if (latest == null || instance.lastUsedAt() > latest.lastUsedAt()) {
+                latest = instance;
+            }
+        }
+        if (latest != null) {
+            return selectionOf(latest);
+        }
+        InstView first = firstKnown(safeInstances, defs, false);
+        if (first != null) {
+            return selectionOf(first);
+        }
+        return defs == null || defs.isEmpty()
+                ? new Selection("", "")
+                : new Selection(defs.get(0).id(), "");
+    }
+
+    private static Selection selectForDefinition(List<DefView> defs, List<InstView> instances,
+                                                 String defId, String instanceId) {
+        if (defId == null || defId.isBlank() || findDef(defs, defId) == null) {
+            return null;
+        }
+        InstView instance = findInstance(instances, instanceId);
+        if (instance != null && defId.equals(instance.defId())) {
+            return selectionOf(instance);
+        }
+        InstView first = firstInstance(instances, defId);
+        return new Selection(defId, first == null ? "" : first.instanceId());
+    }
+
+    private static InstView firstKnown(List<InstView> instances, List<DefView> defs,
+                                       boolean activeOnly) {
+        for (InstView instance : instances) {
+            if (!isKnownDefinition(defs, instance.defId())) {
+                continue;
+            }
+            if (!activeOnly || isActive(instance)) {
+                return instance;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isActive(InstView instance) {
+        return "ACTIVE".equals(instance.state()) || "ACTIVE_DISABLED".equals(instance.state());
+    }
+
+    private static boolean isKnownDefinition(List<DefView> defs, String defId) {
+        return findDef(defs, defId) != null;
+    }
+
+    private static Selection selectionOf(InstView instance) {
+        return new Selection(instance.defId(), instance.instanceId());
     }
 
     /** Case-insensitive name/id search plus AIR/GROUND type filtering. */

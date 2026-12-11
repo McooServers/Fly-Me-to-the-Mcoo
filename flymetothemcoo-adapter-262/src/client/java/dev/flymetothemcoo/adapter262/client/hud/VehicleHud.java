@@ -29,10 +29,7 @@ public final class VehicleHud implements HudElement {
     private static final int MARGIN = 6;
     private static final int PADDING = 3;
     private static final int ROWS = 5;
-    private static final float LABEL_WIDTH = 64f;
-    private static final float VALUE_WIDTH = 44f;
-    private static final float UNIT_WIDTH = 28f;
-    private static final float GAP = 4f;
+    private static final String VALUE_WIDTH_SAMPLE = "100.0";
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor extractor, DeltaTracker deltaTracker) {
@@ -59,7 +56,7 @@ public final class VehicleHud implements HudElement {
                 new Row(tr("hud.flymetothemcoo.fuel", "Fuel"),
                         Integer.toString(percent(payload.fuel(), payload.maxFuel())),
                         percent, FUEL_COLOR),
-                new Row(tr("hud.flymetothemcoo.health", "Health"),
+                new Row(tr("hud.flymetothemcoo.health", "Durability"),
                         Integer.toString(percent(payload.health(), payload.maxHealth())),
                         percent, HEALTH_COLOR),
                 new Row(tr("hud.flymetothemcoo.throttle", "Throttle"),
@@ -68,27 +65,42 @@ public final class VehicleHud implements HudElement {
                         Long.toString(Math.round(payload.altitude())),
                         tr("hud.flymetothemcoo.unit.meters", "m"), ALTITUDE_COLOR));
 
-        int width = Math.round(LABEL_WIDTH + GAP + VALUE_WIDTH + GAP + UNIT_WIDTH);
-        int height = font.lineHeight * ROWS + 2;
+        // Font-measured columns: compact but stable, so changing digits never shifts the unit column.
+        float labelWidth = 0f;
+        float valueWidth = font.width(VALUE_WIDTH_SAMPLE);
+        float unitWidth = 0f;
+        for (Row row : rows) {
+            labelWidth = Math.max(labelWidth, font.width(row.label()));
+            valueWidth = Math.max(valueWidth, font.width(row.value()));
+            unitWidth = Math.max(unitWidth, font.width(row.unit()));
+        }
+        float labelToValueGap = font.width("  ");
+        float valueToUnitGap = font.width(" ");
+        int contentWidth = Math.round(labelWidth + labelToValueGap + valueWidth + valueToUnitGap
+                + unitWidth);
+        int contentHeight = font.lineHeight * ROWS + 2;
+        int panelWidth = contentWidth + PADDING * 2;
+        int panelHeight = contentHeight + PADDING * 2;
         int guiWidth = extractor.guiWidth();
         int guiHeight = extractor.guiHeight();
-        int x = switch (corner) {
+        int panelX = switch (corner) {
             case TOP_LEFT, BOTTOM_LEFT -> MARGIN;
-            default -> Math.max(MARGIN, guiWidth - width - MARGIN);
+            default -> Math.max(MARGIN, guiWidth - panelWidth - MARGIN);
         };
-        int y = switch (corner) {
+        int panelY = switch (corner) {
             case TOP_LEFT, TOP_RIGHT -> MARGIN;
-            default -> Math.max(MARGIN, guiHeight - height - MARGIN);
+            default -> Math.max(MARGIN, guiHeight - panelHeight - MARGIN);
         };
+        int x = panelX + PADDING;
+        int y = panelY + PADDING;
 
-        extractor.fill(x - PADDING, y - PADDING, x + width + PADDING, y + height + PADDING,
-                PANEL_COLOR);
-        int labelX = x + PADDING;
-        int valueX = Math.round(labelX + LABEL_WIDTH + GAP);
-        int unitX = Math.round(labelX + LABEL_WIDTH + GAP + VALUE_WIDTH + GAP);
+        extractor.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, PANEL_COLOR);
+        int labelX = x;
+        int valueX = Math.round(labelX + labelWidth + labelToValueGap);
+        int unitX = Math.round(valueX + valueWidth + valueToUnitGap);
         for (int i = 0; i < rows.size(); i++) {
             Row row = rows.get(i);
-            int rowY = y + PADDING + i * font.lineHeight;
+            int rowY = y + i * font.lineHeight;
             extractor.text(font, row.label(), labelX, rowY, row.color());
             extractor.text(font, row.value(), valueX, rowY, row.color());
             extractor.text(font, row.unit(), unitX, rowY, row.color());

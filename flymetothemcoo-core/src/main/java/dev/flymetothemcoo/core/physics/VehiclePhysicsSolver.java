@@ -29,6 +29,31 @@ public interface VehiclePhysicsSolver {
 
     void addFuel(float amount);
 
+    /**
+     * Feeds an authoritative block-collision clamp back into the solver after {@link #step}.
+     * Damp factors are in {@code [0, 1]}: 0 stops that axis completely, 1 keeps it unchanged.
+     *
+     * @param grounded true when the clamp landed the vehicle on a supporting block
+     */
+    default void resolveCollision(double resolvedX, double resolvedY, double resolvedZ,
+                                  double dampVx, double dampVy, double dampVz, boolean grounded) {
+        // Optional for third-party solvers; the built-in solvers override this.
+    }
+
+    /**
+     * Subtracts durability clamped to the pack's minimum durability floor.
+     *
+     * @return the amount actually lost; {@code 0f} when already at the floor
+     */
+    default float applyDamage(float amount) {
+        if (!Float.isFinite(amount) || amount <= 0f || health() <= 0f) {
+            return 0f;
+        }
+        float before = health();
+        setHealth(Math.max(0f, before - amount));
+        return before - health();
+    }
+
     boolean isPowered();
 
     boolean afterburnerActive();

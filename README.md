@@ -40,6 +40,24 @@ materials, and accepted fuel. The old `config/flymetothemcoo/vehicles/` folder f
 loaded; if it still exists, the server logs a one-time migration warning and continues with zero or
 more `.zip` packs.
 
+## Controls
+
+| Action | Default key |
+| :--- | :--- |
+| Open garage | `V` |
+| Pitch down / forward | `W` |
+| Pitch up / backward | `S` |
+| Steer left / right | `A` / `D` |
+| Throttle up | `Space` |
+| Throttle down / brake | `Left Shift` |
+| Dismount | `R` |
+| Free look | `Left Alt` |
+| Mouse control toggle | `M` |
+
+Every binding can be changed either in Minecraft **Options → Controls** or in the Garage
+**Settings** tab; both edit the same key mappings. Hold the refuel button in the maintenance modal
+to refuel continuously.
+
 ## Usage
 
 - `/flymetothemcoo garage` — open the vehicle Garage (requires HiOre on the client).

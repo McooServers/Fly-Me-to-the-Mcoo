@@ -98,7 +98,8 @@ public final class VehicleService {
      * Applies security checks, executes the action, and returns a structured snapshot.
      */
     public static GuiStatePayload process(ServerPlayer player, GuiRequestPayload request) {
-        ResultCode gate = GATE.checkGuiRequest(player.getUUID(), request.requestId());
+        ResultCode gate = GATE.checkGuiRequest(player.getUUID(), request.requestId(),
+                request.action());
         if (!gate.isOk()) {
             return buildState(player, request.requestId(), gate, defaultMessage(gate));
         }
@@ -374,15 +375,15 @@ public final class VehicleService {
             return ActionResult.failure(ResultCode.NOT_ACTIVE);
         }
         MinecraftServer server = player.level().getServer();
-        Entity proxy = findProxy(server, instance.instanceId());
-        if (proxy != null) {
+        for (Entity proxy : VehicleRuntimeRegistry.findAllProxiesByInstance(server,
+                instance.instanceId())) {
             if (player.getVehicle() == proxy) {
                 player.stopRiding();
             }
             proxy.ejectPassengers();
         }
-        ServerLevel level = proxyLevel(server, instance, player.level());
-        VehicleRuntimeRegistry.storeVehicle(level, instance);
+        // storeVehicle removes every duplicate proxy in every dimension and persists STORED.
+        VehicleRuntimeRegistry.storeVehicle(player.level(), instance);
         store.setDirty();
         LOGGER.info("event=economy.store player={} instance={} def={}",
                 player.getScoreboardName(), instance.instanceId(), instance.definitionId());
@@ -592,18 +593,6 @@ public final class VehicleService {
             }
         }
         return null;
-    }
-
-    private static ServerLevel proxyLevel(MinecraftServer server, VehicleInstance instance,
-                                          ServerLevel fallback) {
-        if (server != null && instance.dimension() != null && !instance.dimension().isBlank()) {
-            for (ServerLevel level : server.getAllLevels()) {
-                if (instance.dimension().equals(level.dimension().identifier().toString())) {
-                    return level;
-                }
-            }
-        }
-        return fallback;
     }
 
     private static InstanceLookup lookup(VehicleStore store, ServerPlayer player,

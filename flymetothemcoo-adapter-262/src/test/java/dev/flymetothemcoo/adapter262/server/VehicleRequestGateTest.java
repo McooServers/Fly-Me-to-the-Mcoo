@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.core.ResultCode;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -44,6 +45,29 @@ class VehicleRequestGateTest {
         assertEquals(ResultCode.INVALID_REQUEST, gate.checkGuiRequest(player, ""));
         assertEquals(ResultCode.INVALID_REQUEST, gate.checkGuiRequest(player, "  "));
         assertFalse(gate.allowControlPacket(null));
+    }
+
+    @Test
+    void refuelBucketSustainsTenPerSecondHoldWithoutTrippingOtherActions() {
+        AtomicLong clock = new AtomicLong();
+        VehicleRequestGate gate = new VehicleRequestGate(clock::get);
+        UUID player = UUID.randomUUID();
+        // 100 client ticks = 5 s; one refuel request every 2 ticks = 10 requests/second.
+        for (int tick = 0; tick < 100; tick += 2) {
+            clock.set(tick * (SECOND / 20));
+            assertEquals(ResultCode.OK, gate.checkGuiRequest(player, "refuel-" + tick,
+                    VehicleProtocol.ACTION_REFUEL));
+        }
+        assertEquals(ResultCode.REPLAY_REJECTED, gate.checkGuiRequest(player, "refuel-0",
+                VehicleProtocol.ACTION_REFUEL));
+
+        // Refuel traffic must not consume the strict general GUI bucket.
+        for (int i = 0; i < VehicleRequestGate.GUI_BURST; i++) {
+            assertEquals(ResultCode.OK, gate.checkGuiRequest(player, "open-" + i,
+                    VehicleProtocol.ACTION_OPEN));
+        }
+        assertEquals(ResultCode.RATE_LIMITED, gate.checkGuiRequest(player, "open-overflow",
+                VehicleProtocol.ACTION_OPEN));
     }
 
     @Test

@@ -333,6 +333,55 @@ class AirPhysicsSolverTest {
     private record FlightFuelResult(float consumed, double distance, AirPhysicsSolver solver) {
     }
 
+    @Test
+    void collisionDamageIsZeroAtOrBelowSafeSpeedAndGrowsSuperLinearly() {
+        assertEquals(0f, VehicleDefinition.computeCollisionDamage(5.0, 5.0f, 3.0f), 0.0001f);
+        assertEquals(0f, VehicleDefinition.computeCollisionDamage(4.9, 5.0f, 3.0f), 0.0001f);
+        assertEquals(0f, VehicleDefinition.computeCollisionDamage(Double.NaN, 5.0f, 3.0f),
+                0.0001f);
+        assertEquals(0f, VehicleDefinition.computeCollisionDamage(20.0, 5.0f, 0f), 0.0001f);
+        assertEquals(0f, VehicleDefinition.computeCollisionDamage(20.0, 5.0f, Float.NaN),
+                0.0001f);
+
+        float light = VehicleDefinition.computeCollisionDamage(6.0, 5.0f, 3.0f);
+        float medium = VehicleDefinition.computeCollisionDamage(10.0, 5.0f, 3.0f);
+        float severe = VehicleDefinition.computeCollisionDamage(15.0, 5.0f, 3.0f);
+        assertTrue(light > 0f, "any impact above the safe speed must hurt");
+        assertTrue(medium > light && severe > medium, "damage must increase monotonically");
+        assertTrue(severe > medium * 2f, "high-speed crashes must be super-linear");
+    }
+
+    @Test
+    void applyDamageHonoursDurabilityFloorAndResolveCollisionClampsState() {
+        AirPhysicsSolver solver = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE,
+                VehicleProperties.biplaneDefaults(), 1.5f, 100.0, 64.0, 512.0,
+                AfterburnerConfig.DISABLED);
+        assertEquals(0f, solver.applyDamage(0f), 0.0001f);
+        assertEquals(0f, solver.applyDamage(-5f), 0.0001f);
+        assertEquals(20f, solver.applyDamage(20f), 0.0001f);
+        assertEquals(80f, solver.health(), 0.0001f);
+
+        float lost = solver.applyDamage(1000f);
+        assertEquals(79f, lost, 0.0001f);
+        assertEquals(1f, solver.health(), 0.0001f);
+        assertFalse(solver.isPowered(), "durability at the floor must cut engine power");
+        assertEquals(0f, solver.applyDamage(10f), 0.0001f);
+
+        solver.resolveCollision(11.0, 12.0, 13.0, 0.0, 1.0, 0.0, true);
+        assertEquals(11.0, solver.x(), 0.0001);
+        assertEquals(12.0, solver.y(), 0.0001);
+        assertEquals(13.0, solver.z(), 0.0001);
+        assertEquals(0.0, solver.vx(), 0.0001);
+        assertTrue(solver.onGround());
+
+        assertEquals(VehicleDefinition.DEFAULT_COLLISION_SAFE_SPEED,
+                definition("test:defaults", VehicleType.AIR, "AIRPLANE").collisionSafeSpeed(),
+                0.0001f);
+        assertEquals(VehicleDefinition.DEFAULT_COLLISION_DAMAGE_SCALE,
+                definition("test:defaults", VehicleType.AIR, "AIRPLANE").collisionDamageScale(),
+                0.0001f);
+    }
+
     private static AirPhysicsSolver airSolver(String profile, VehicleProperties properties,
                                               float fuelConsumption, double startY, double groundY,
                                               double maxY, AfterburnerConfig afterburner) {

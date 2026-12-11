@@ -131,7 +131,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         this.blocksPerFuel = Float.isFinite(blocksPerFuel) && blocksPerFuel > 0f ? blocksPerFuel : 0f;
         this.fuelEnabled = fuelEnabled;
         this.maxHealth = Math.max(1.0f, maxHealth);
-        this.minDurability = Math.max(0.0f, minDurability);
+        this.minDurability = Math.min(this.maxHealth, Math.max(0.0f, minDurability));
         this.afterburner = afterburner == null ? AfterburnerConfig.DISABLED : afterburner;
         this.maxAltitudeY = maxAltitudeY;
         this.x = x;
@@ -709,6 +709,36 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         if (amount > 0f) {
             fuel = Math.min(fuelCapacity, fuel + amount);
         }
+    }
+
+    @Override
+    public void resolveCollision(double resolvedX, double resolvedY, double resolvedZ,
+                                 double dampVx, double dampVy, double dampVz, boolean grounded) {
+        if (!Double.isFinite(resolvedX) || !Double.isFinite(resolvedY)
+                || !Double.isFinite(resolvedZ)) {
+            return;
+        }
+        x = resolvedX;
+        y = resolvedY;
+        z = resolvedZ;
+        velocityX *= clamp(dampVx, 0.0, 1.0);
+        velocityY *= clamp(dampVy, 0.0, 1.0);
+        velocityZ *= clamp(dampVz, 0.0, 1.0);
+        if (grounded) {
+            onGround = true;
+        }
+        lastY = y;
+        lastYInitialized = true;
+    }
+
+    @Override
+    public float applyDamage(float amount) {
+        if (!Float.isFinite(amount) || amount <= 0f) {
+            return 0f;
+        }
+        float before = health;
+        health = Math.max(minDurability, health - amount);
+        return before - health;
     }
 
     public void setPosition(double x, double y, double z) {
