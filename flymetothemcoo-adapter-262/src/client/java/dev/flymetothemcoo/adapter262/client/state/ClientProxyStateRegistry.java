@@ -66,35 +66,57 @@ public final class ClientProxyStateRegistry {
     }
 
     public static ClientProxyState get(Entity entity) {
-        return entity == null ? null : STATES.get(entity.getId());
+        if (entity == null || STATES.isEmpty()) {
+            return null;
+        }
+        Integer id = safeEntityId(entity);
+        return id == null ? null : STATES.get(id);
     }
 
     public static boolean isManagedProxy(Entity entity) {
-        return entity != null && STATES.containsKey(entity.getId());
+        if (entity == null || STATES.isEmpty()) {
+            return false;
+        }
+        Integer id = safeEntityId(entity);
+        return id != null && STATES.containsKey(id);
     }
 
     /** True once a managed proxy received its first authoritative position telemetry. */
     public static boolean isPositionManaged(Entity entity) {
-        if (entity == null) {
-            return false;
-        }
-        ClientProxyState state = STATES.get(entity.getId());
+        ClientProxyState state = get(entity);
         return state != null && state.posInitialized;
     }
 
     public static Optional<Identifier> resolveModelId(Entity entity) {
-        if (entity == null) {
+        Integer id = safeEntityId(entity);
+        if (id == null) {
             return Optional.empty();
         }
         return MODEL_REGISTRY.resolveModelFile(
-                        entity.getId(),
+                        id,
                         ClientModelCache::modelFileOf,
                         file -> BBModelLoader.isAvailable(ClientModelCache.resolveIdentifier(file)))
                 .map(ClientModelCache::resolveIdentifier);
     }
 
     public static Optional<String> definitionOf(Entity entity) {
-        return entity == null ? Optional.empty() : MODEL_REGISTRY.definitionOf(entity.getId());
+        Integer id = safeEntityId(entity);
+        return id == null ? Optional.empty() : MODEL_REGISTRY.definitionOf(id);
+    }
+
+    /**
+     * MC 26.2 throws {@link IllegalStateException} when {@code Entity#getId()} is called during
+     * {@code recreateFromPacket -> snapTo -> setOldPosAndRot} before the entity ID is assigned.
+     */
+    private static Integer safeEntityId(Entity entity) {
+        if (entity == null) {
+            return null;
+        }
+        try {
+            return entity.getId();
+        } catch (IllegalStateException unassigned) {
+            return null;
+        }
     }
 
     public static int boundModelCount() {
@@ -116,10 +138,7 @@ public final class ClientProxyStateRegistry {
      */
     public static void noteLodState(Entity entity, boolean far, double distanceToCameraSq,
                                     float lodDistance) {
-        if (entity == null) {
-            return;
-        }
-        ClientProxyState state = STATES.get(entity.getId());
+        ClientProxyState state = get(entity);
         if (state == null) {
             return;
         }
