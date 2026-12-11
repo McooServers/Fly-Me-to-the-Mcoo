@@ -73,6 +73,41 @@ class LightDefinitionTest {
         assertThrows(IllegalArgumentException.class, () -> LightDefinition.parse(many.toString()));
     }
 
+    @Test
+    void parsesBeamDimensionsAndKeepsMissingCenterRelative() {
+        LightDefinition.Result result = LightDefinition.parse("""
+                [{
+                  "objectName": "&TaxiLight",
+                  "color": "FFFFFF",
+                  "blendableComponents": [{
+                    "pos": [1.0, 2.0, 3.0], "axis": [0.0, 0.0, -1.0],
+                    "flareWidth": 1.5, "flareHeight": 1.5,
+                    "beamDiameter": 25, "beamLength": 20
+                  }]
+                }]
+                """);
+        LightDefinition light = result.lights().get(0);
+        assertEquals(null, light.center(), "absent center must stay absent for local anchoring");
+        LightDefinition.BlendableComponent component = light.blendableComponents().get(0);
+        assertEquals(25f, component.beamDiameter(), 0.001f);
+        assertEquals(20f, component.beamLength(), 0.001f);
+        assertEquals(1.5f, component.flareWidth(), 0.001f);
+
+        LightDefinition.Result centered = LightDefinition.parse("""
+                [{"objectName":"&Nav","center":[0.0,1.0,2.0],
+                  "blendableComponents":[{"pos":[0.0,1.0,2.0],"axis":[1.0,0.0,0.0]}]}]
+                """);
+        assertEquals(2f, centered.lights().get(0).center()[2], 0.001f);
+        assertEquals(0f, centered.lights().get(0).blendableComponents().get(0)
+                .beamDiameter(), 0.001f,
+                "a flare-only component must not emit a beam");
+
+        assertThrows(IllegalArgumentException.class, () -> LightDefinition.parse("""
+                [{"objectName":"&Bad","blendableComponents":[
+                  {"pos":[0,0,0],"axis":[0,1,0],"beamDiameter":-1}]}]
+                """));
+    }
+
     private static final class BrightnessAnimationParser {
         private static void assertNegated(LightDefinition light) {
             assertTrue(light.brightnessAnimations().get(0).negated());

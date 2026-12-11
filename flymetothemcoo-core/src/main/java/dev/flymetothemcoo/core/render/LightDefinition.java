@@ -36,7 +36,7 @@ public final class LightDefinition {
             throw new IllegalArgumentException("LIGHTS_INVALID: color must be a 24-bit RGB value");
         }
         this.colorRgb = colorRgb;
-        this.center = normalizeVector(center, "center");
+        this.center = center == null ? null : normalizeVector(center, "center");
         this.brightnessAnimations = copyAnimations(brightnessAnimations);
         this.blendableComponents = copyComponents(blendableComponents);
     }
@@ -54,7 +54,7 @@ public final class LightDefinition {
     }
 
     public float[] center() {
-        return center.clone();
+        return center == null ? null : center.clone();
     }
 
     public List<BrightnessAnimation> brightnessAnimations() {
@@ -121,12 +121,20 @@ public final class LightDefinition {
         }
     }
 
-    /** Optional additive flare/beam anchor in model space. */
+    /**
+     * Optional additive flare/beam anchor in model space.
+     *
+     * <p>{@code beamDiameter}/{@code beamLength} are the authored cone dimensions (model pixels).
+     * A component with either value at zero is a flare-only component; the Civilian Aviation
+     * light sets use this to keep navigation/strobe lamps from casting long ground beams.</p>
+     */
     public record BlendableComponent(
             float[] pos,
             float[] axis,
             float flareWidth,
-            float flareHeight) {
+            float flareHeight,
+            float beamDiameter,
+            float beamLength) {
 
         public BlendableComponent {
             pos = normalizeVector(pos, "component pos");
@@ -136,6 +144,16 @@ public final class LightDefinition {
                 throw new IllegalArgumentException(
                         "LIGHTS_INVALID: flare dimensions must be finite and >= 0");
             }
+            if (!Float.isFinite(beamDiameter) || beamDiameter < 0f
+                    || !Float.isFinite(beamLength) || beamLength < 0f) {
+                throw new IllegalArgumentException(
+                        "LIGHTS_INVALID: beam dimensions must be finite and >= 0");
+            }
+        }
+
+        /** Backwards-compatible flare-only constructor used by older third-party packs/tests. */
+        public BlendableComponent(float[] pos, float[] axis, float flareWidth, float flareHeight) {
+            this(pos, axis, flareWidth, flareHeight, 0f, 0f);
         }
 
         @Override
@@ -189,7 +207,8 @@ public final class LightDefinition {
         String objectName = requireString(object, "objectName", "object_name", "lights[" + index + "]");
         boolean emissive = booleanValue(object.get("emissive"), false, "emissive");
         int color = readColor(object);
-        float[] center = readVector(object.get("center"), 3, "center");
+        float[] center = object.containsKey("center")
+                ? readVector(object.get("center"), 3, "center") : null;
         List<BrightnessAnimation> animations = readAnimations(object, index, warnings);
         List<BlendableComponent> components = readComponents(object, index);
         return new LightDefinition(objectName, emissive, color, center, animations, components);
@@ -238,7 +257,9 @@ public final class LightDefinition {
                     readVector(entry.get("pos"), 3, "component pos"),
                     readVector(entry.get("axis"), 3, "component axis"),
                     floatValue(firstPresent(entry, "flareWidth", "flare_width"), 0f),
-                    floatValue(firstPresent(entry, "flareHeight", "flare_height"), 0f)));
+                    floatValue(firstPresent(entry, "flareHeight", "flare_height"), 0f),
+                    floatValue(firstPresent(entry, "beamDiameter", "beam_diameter"), 0f),
+                    floatValue(firstPresent(entry, "beamLength", "beam_length"), 0f)));
         }
         return result;
     }

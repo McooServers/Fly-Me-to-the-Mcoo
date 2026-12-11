@@ -46,6 +46,27 @@ public record VehicleStat(String name, boolean positive, float defaultValue) {
     public static final VehicleStat HORIZONTAL_DECAY = register("horizontalDecay", false, 0.97f);
     public static final VehicleStat VERTICAL_DECAY = register("verticalDecay", false, 0.97f);
 
+    // Platform extensions for rotorcraft feel. They deliberately stay outside STATS so the
+    // public IA-key inventory remains exactly the 26 authored keys; byName() still resolves them
+    // for the properties parser.
+    public static final VehicleStat HELICOPTER_AUTO_THROTTLE =
+            new VehicleStat("helicopterAutoThrottle", true, 0.0f);
+    public static final VehicleStat HELICOPTER_SPIN_UP_SECONDS =
+            new VehicleStat("helicopterSpinUpSeconds", true, 2.5f);
+    public static final VehicleStat HELICOPTER_TILT_RESPONSE =
+            new VehicleStat("helicopterTiltResponse", true, 1.0f);
+    public static final VehicleStat HELICOPTER_STRAFE_SPEED =
+            new VehicleStat("helicopterStrafeSpeed", true, 0.0f);
+    public static final VehicleStat HELICOPTER_FORWARD_BOOST =
+            new VehicleStat("helicopterForwardBoost", true, 1.0f);
+
+    private static final Map<String, VehicleStat> PLATFORM_STATS = Map.of(
+            HELICOPTER_AUTO_THROTTLE.name(), HELICOPTER_AUTO_THROTTLE,
+            HELICOPTER_SPIN_UP_SECONDS.name(), HELICOPTER_SPIN_UP_SECONDS,
+            HELICOPTER_TILT_RESPONSE.name(), HELICOPTER_TILT_RESPONSE,
+            HELICOPTER_STRAFE_SPEED.name(), HELICOPTER_STRAFE_SPEED,
+            HELICOPTER_FORWARD_BOOST.name(), HELICOPTER_FORWARD_BOOST);
+
     /**
      * Optional server-authoritative ground taxi speed in blocks/second ({@code physics
      * .ground_taxi_speed}). Negative means "not configured": the solver keeps IA's legacy
@@ -68,6 +89,10 @@ public record VehicleStat(String name, boolean positive, float defaultValue) {
     }
 
     public static VehicleStat byName(String name) {
-        return name == null ? null : MUTABLE_STATS.get(name);
+        if (name == null) {
+            return null;
+        }
+        VehicleStat stat = MUTABLE_STATS.get(name);
+        return stat != null ? stat : PLATFORM_STATS.get(name);
     }
 }

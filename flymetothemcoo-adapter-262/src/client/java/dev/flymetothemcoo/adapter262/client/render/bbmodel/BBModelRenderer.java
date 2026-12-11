@@ -29,6 +29,18 @@ public final class BBModelRenderer {
     }
 
     /**
+     * Per-object extension point invoked at the exact local transform used to render that object.
+     * Light rendering uses it so flares/beams inherit every parent-bone door, gear and animation
+     * transform instead of recomputing a second, drifting pose.
+     */
+    @FunctionalInterface
+    public interface ObjectRenderHook {
+        void onFaceContainer(BBModel model, BBFaceContainer container, PoseStack matrixStack,
+                             float time, LodSelection selection, ModelPartContext context,
+                             ModelPartRenderHandler parts);
+    }
+
+    /**
      * Renders at the authored BlockBench 1:1 block scale. Callers own the camera transform and
      * must centre the geometry with {@link BBModel#centerX()} etc. before rendering; the GUI PIP
      * preview feeds its container-derived fit scale through the vanilla PIP state.
@@ -63,7 +75,7 @@ public final class BBModelRenderer {
         BBAnimationVariables.resetReserved();
 
         LodSelection selection = LodSelection.of(near, model.hasLod1Bone);
-        renderRoot(model, matrixStack, buffer, light, time, selection, context, parts);
+        renderRoot(model, matrixStack, buffer, light, time, selection, context, parts, null);
     }
 
     /**
@@ -74,10 +86,21 @@ public final class BBModelRenderer {
     public static void renderWorldModel(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
                                         int light, float time, LodSelection selection,
                                         ModelPartContext context, ModelPartRenderHandler parts) {
+        renderWorldModel(model, matrixStack, buffer, light, time, selection, context, parts, null);
+    }
+
+    /**
+     * World-space render with an optional per-object hook (lights). The hook runs inside the exact
+     * object-local pose and therefore follows animated bones, gear, doors and model scaling.
+     */
+    public static void renderWorldModel(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
+                                        int light, float time, LodSelection selection,
+                                        ModelPartContext context, ModelPartRenderHandler parts,
+                                        ObjectRenderHook hook) {
         if (model.root.isEmpty()) {
             return;
         }
-        renderRoot(model, matrixStack, buffer, light, time, selection, context, parts);
+        renderRoot(model, matrixStack, buffer, light, time, selection, context, parts, hook);
     }
 
     /**
@@ -95,17 +118,18 @@ public final class BBModelRenderer {
         Highlight highlight = new Highlight(objectName, red, green, blue, alpha);
         PartTransform transform = new PoseStackPartTransform(matrixStack);
         model.root.forEach(object -> renderObject(model, object, matrixStack, buffer, light, time,
-                selection, context, parts, transform, 1f, highlight, false));
+                selection, context, parts, transform, 1f, highlight, false, null));
         return true;
     }
 
     private static void renderRoot(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
                                    int light, float time, LodSelection selection,
-                                   ModelPartContext context, ModelPartRenderHandler parts) {
+                                   ModelPartContext context, ModelPartRenderHandler parts,
+                                   ObjectRenderHook hook) {
         ModelPartRenderHandler handler = parts == null ? PLATFORM_PARTS : parts;
         PartTransform transform = new PoseStackPartTransform(matrixStack);
         model.root.forEach(object -> renderObject(model, object, matrixStack, buffer, light, time,
-                selection, context, handler, transform, 1f, null, false));
+                selection, context, handler, transform, 1f, null, false, hook));
     }
 
     private static void renderObject(BBModel model, BBObject object, PoseStack matrixStack,
@@ -113,7 +137,7 @@ public final class BBModelRenderer {
                                      LodSelection selection, ModelPartContext context,
                                      ModelPartRenderHandler parts, PartTransform transform,
                                      float inheritedAlpha, Highlight highlight,
-                                     boolean insideHighlight) {
+                                     boolean insideHighlight, ObjectRenderHook hook) {
         // Banner/weapon meshes need dedicated pipelines and are out of v1 scope (§8.5).
         if (ModelPartRenderHandler.isSuppressed(object.name)) {
             return;
@@ -124,9 +148,12 @@ public final class BBModelRenderer {
 
         if (!model.animations.isEmpty()) {
             BBAnimation animation = model.animations.get(0);
-            // UUID first, then the authored animator name for models whose BlockBench UUIDs
-            // drifted away from the outliner object UUID.
-            BBAnimator animator = animation.findAnimator(object.uuid, object.name);
+            // UUID first. Name fallback is allowed for bones and for meshes without a same-named
+            // bone; applying a bone animator to its same-named child mesh rotates the door twice.
+            boolean allowNameFallback = object instanceof BBBone
+                    || !model.hasBoneNamed(object.name);
+            BBAnimator animator = animation.findAnimator(object.uuid, object.name,
+                    allowNameFallback);
             if (animator != null) {
                 Vector3f position = animator.sample(animation, BBAnimator.Channel.POSITION, time);
                 position.mul(1.0f / 16.0f);
@@ -160,7 +187,8 @@ public final class BBModelRenderer {
                 boolean inside = insideHighlight
                         || (highlight != null && highlight.matches(bone.name));
                 bone.children.forEach(child -> renderObject(model, child, matrixStack, buffer, light,
-                        time, selection, context, parts, transform, boneAlpha, highlight, inside));
+                        time, selection, context, parts, transform, boneAlpha, highlight, inside,
+                        hook));
             }
         } else if (object instanceof BBFaceContainer container) {
             boolean selected = insideHighlight
@@ -169,6 +197,9 @@ public final class BBModelRenderer {
                 float alpha = parts.alpha(container.getName(), context, inheritedAlpha);
                 renderFaces(container, matrixStack, buffer, light, alpha, parts,
                         selected ? highlight : null);
+            }
+            if (hook != null) {
+                hook.onFaceContainer(model, container, matrixStack, time, selection, context, parts);
             }
         }
 

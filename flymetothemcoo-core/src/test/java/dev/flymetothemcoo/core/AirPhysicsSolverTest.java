@@ -301,6 +301,83 @@ class AirPhysicsSolverTest {
     }
 
     @Test
+    void helicopterAutoThrottleRampsUpAndIdlesWhenUnmanned() {
+        VehicleProperties properties = HELI_PROPS.withOverrides(Map.of(
+                "helicopterAutoThrottle", 1.0f,
+                "helicopterSpinUpSeconds", 2.0f,
+                "engineSpeed", 0.12f,
+                "verticalSpeed", 0.05f));
+        AirPhysicsSolver heli = new AirPhysicsSolver(properties,
+                VehicleDefinition.FLIGHT_PROFILE_HELICOPTER, MAX_FUEL, 1.5f, true,
+                MAX_HEALTH, 1f, 512.0, 0.0, 64.0, 0.0, 0f, 0f, MAX_FUEL, MAX_HEALTH,
+                AfterburnerConfig.DISABLED, 0f, 10f);
+        step(heli, 0, 1f, 0f, 0f, false, 64.0, false, 0f);
+        assertTrue(heli.engineTarget() > 0f && heli.engineTarget() < 0.1f,
+                "pilot boarding must start the rotor below full throttle, got "
+                        + heli.engineTarget());
+        for (int tick = 1; tick < 39; tick++) {
+            step(heli, tick, 1f, 0f, 0f, false, 64.0, false, 0f);
+        }
+        assertTrue(heli.engineTarget() > 0.9f && heli.engineTarget() < 1f,
+                "2 second spin-up should be nearly complete at tick 39, got "
+                        + heli.engineTarget());
+        for (int tick = 39; tick < 80; tick++) {
+            step(heli, tick, 1f, 0f, 0f, false, 64.0, false, 0f);
+        }
+        assertEquals(1f, heli.engineTarget(), 1.0E-6f);
+
+        float powered = heli.enginePower();
+        assertTrue(powered > 0.5f);
+        // Dismount: no pilot means hasControl=false and the governor must return to idle.
+        heli.step(new VehiclePhysicsInput(new VehicleInput(80, 0f, 0f, 0f, false),
+                false, false, false, 64.0, false, 0f));
+        assertEquals(0f, heli.engineTarget(), 1.0E-6f, "unmanned rotor throttle must be zero");
+        assertTrue(heli.enginePower() < powered,
+                "engine power must decay once the pilot leaves");
+        for (int tick = 81; tick < 200; tick++) {
+            heli.step(new VehiclePhysicsInput(new VehicleInput(tick, 0f, 0f, 0f, false),
+                    false, false, false, 64.0, false, 0f));
+        }
+        assertTrue(heli.enginePower() < 0.02f,
+                "unmanned helicopter must not keep idling at full RPM, got "
+                        + heli.enginePower());
+    }
+
+    @Test
+    void helicopterTiltAndStrafeConfigIncreaseAgilityWithoutDestabilizing() {
+        VehicleProperties agile = HELI_PROPS.withOverrides(Map.of(
+                "helicopterTiltResponse", 1.5f,
+                "helicopterStrafeSpeed", 0.12f,
+                "helicopterForwardBoost", 1.2f,
+                "engineSpeed", 0.12f,
+                "verticalSpeed", 0.05f,
+                "rollFactor", 25.0f));
+        AirPhysicsSolver heli = new AirPhysicsSolver(agile,
+                VehicleDefinition.FLIGHT_PROFILE_HELICOPTER, MAX_FUEL, 1.5f, true,
+                MAX_HEALTH, 1f, 512.0, 0.0, 64.0, 0.0, 0f, 0f, MAX_FUEL, MAX_HEALTH,
+                AfterburnerConfig.DISABLED, 0f, 10f);
+        AirPhysicsSolver baseline = helicopterSolver(10f, 0f);
+        for (int tick = 0; tick < 80; tick++) {
+            step(heli, tick, 1f, 0f, 0f, false, 64.0, false, 0f);
+            step(baseline, tick, 1f, 0f, 0f, false, 64.0, false, 0f);
+        }
+        assertFalse(heli.onGround(), "rotor must lift off before lateral agility applies");
+        double startX = heli.x();
+        double baselineX = baseline.x();
+        for (int tick = 80; tick < 140; tick++) {
+            step(heli, tick, 1f, 1f, 0f, false, 64.0, false, 0f);
+            step(baseline, tick, 1f, 0f, 0f, false, 64.0, false, 0f);
+        }
+        assertTrue(Math.abs(heli.roll()) > 1.0f, "configured tilt response must bank the hull");
+        assertTrue(Math.abs(heli.x() - startX) > 0.1,
+                "configured strafe speed must translate the helicopter sideways");
+        assertTrue(Math.abs(heli.x() - startX) > Math.abs(baseline.x() - baselineX),
+                "strafe must add lateral displacement beyond the baseline");
+        assertTrue(Math.abs(heli.roll()) <= AirPhysicsSolver.MAX_PITCH_DEGREES,
+                "agility tuning must remain within the stable attitude envelope");
+    }
+
+    @Test
     void helicopterCollectiveHoverAndHighPowerForwardFlight() {
         AirPhysicsSolver heli = helicopterSolver(100.0f, 0.0f);
         for (int tick = 0; tick < 40; tick++) {

@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.client.render.bbmodel;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -39,7 +40,7 @@ class BBAnimationAnimatorFallbackTest {
         assertEquals("door-uuid", bone.uuid);
 
         BBAnimation animation = model.animations.get(0);
-        BBAnimator animator = animation.findAnimator(bone.uuid, bone.name);
+        BBAnimator animator = animation.findAnimator(bone.uuid, bone.name, true);
         assertNotNull(animator, "name fallback must resolve the stale animator");
         assertSame(animation.animators.get("stale-uuid"), animator);
 
@@ -48,7 +49,7 @@ class BBAnimationAnimatorFallbackTest {
         assertEquals(0f, rotation.y, 1.0E-6f);
         assertEquals(30f, rotation.z, 1.0E-6f);
         assertTrue(animation.hasAnimator("stale-uuid"));
-        assertNull(animation.findAnimator("missing-uuid", "missing_name"));
+        assertNull(animation.findAnimator("missing-uuid", "missing_name", true));
     }
 
     @Test
@@ -79,9 +80,36 @@ class BBAnimationAnimatorFallbackTest {
                 """);
 
         BBAnimation animation = model.animations.get(0);
-        BBAnimator animator = animation.findAnimator("door-uuid", "door_l");
+        BBAnimator animator = animation.findAnimator("door-uuid", "door_l", true);
         assertNotNull(animator);
         assertEquals(10f, animator.sample(animation, BBAnimator.Channel.ROTATION, 0f).z, 1.0E-6f);
+    }
+
+    @Test
+    void nameFallbackNeverTargetsMeshElementsWithASameNamedBone() {
+        BBModel model = parseModel("""
+                "animators": {
+                  "stale-mesh-uuid": {
+                    "name": "propeller",
+                    "type": "mesh",
+                    "keyframes": [{
+                      "channel": "scale",
+                      "data_points": [{"x": "1", "y": "1", "z": "2"}],
+                      "time": 0,
+                      "interpolation": "linear"
+                    }]
+                  }
+                }
+                """, """
+                {"name":"propeller","uuid":"propeller-bone-uuid","origin":[0,0,0],
+                 "children":["mesh-uuid"]}""");
+
+        BBAnimation animation = model.animations.get(0);
+        assertTrue(model.hasBoneNamed("propeller"));
+        // The renderer passes false for this mesh; replaying the bone animator would double-rotate
+        // it and pull the door off its hinge.
+        assertNull(animation.findAnimator("mesh-uuid", "propeller", false));
+        assertNotNull(animation.findAnimator("mesh-uuid", "propeller", true));
     }
 
     @Test
@@ -102,7 +130,31 @@ class BBAnimationAnimatorFallbackTest {
                 """);
 
         BBAnimation animation = model.animations.get(0);
-        BBAnimator animator = animation.findAnimator("mesh-uuid", "propeller");
+        assertFalse(model.hasBoneNamed("propeller"));
+        BBAnimator animator = animation.findAnimator("mesh-uuid", "propeller", true);
+        assertNotNull(animator);
+        assertEquals(2f, animator.sample(animation, BBAnimator.Channel.SCALE, 0f).z, 1.0E-6f);
+    }
+
+    @Test
+    void exactUuidStillMatchesAMeshWithoutNameFallback() {
+        BBModel model = parseModel("""
+                "animators": {
+                  "mesh-uuid": {
+                    "name": "propeller",
+                    "type": "mesh",
+                    "keyframes": [{
+                      "channel": "scale",
+                      "data_points": [{"x": "1", "y": "1", "z": "2"}],
+                      "time": 0,
+                      "interpolation": "linear"
+                    }]
+                  }
+                }
+                """);
+
+        BBAnimation animation = model.animations.get(0);
+        BBAnimator animator = animation.findAnimator("mesh-uuid", "propeller", false);
         assertNotNull(animator);
         assertEquals(2f, animator.sample(animation, BBAnimator.Channel.SCALE, 0f).z, 1.0E-6f);
     }
@@ -133,6 +185,12 @@ private static BBObject findBone(BBModel model, String name) {
     }
 
     private static BBModel parseModel(String animators) {
+        return parseModel(animators, "");
+    }
+
+    private static BBModel parseModel(String animators, String extraRootChild) {
+        String child = extraRootChild == null || extraRootChild.isBlank()
+                ? "" : ",\n" + extraRootChild;
         String json = """
                 {
                   "meta": {"format_version":"4.10","model_format":"free","box_uv":false},
@@ -154,7 +212,7 @@ private static BBObject findBone(BBModel model, String name) {
                     "children":[{
                       "name":"door_l","uuid":"door-uuid","origin":[0,0,0],
                       "children":["mesh-uuid"]
-                    }]
+                    }%2$s]
                   }],
                   "animations": [{
                     "uuid":"animation-uuid",
@@ -162,10 +220,10 @@ private static BBObject findBone(BBModel model, String name) {
                     "loop":"loop",
                     "length":0,
                     "snapping":10,
-                    %s
+                    %1$s
                   }]
                 }
-                """.formatted(animators);
+                """.formatted(animators, child);
         JsonObject object = JsonParser.parseString(json).getAsJsonObject();
         return new BBModel(object, Identifier.fromNamespaceAndPath("test", "animator_fallback"));
     }

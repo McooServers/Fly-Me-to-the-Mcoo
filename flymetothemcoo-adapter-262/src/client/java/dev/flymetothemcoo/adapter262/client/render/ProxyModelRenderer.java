@@ -173,10 +173,10 @@ public final class ProxyModelRenderer<T extends Entity>
                 ? state.modelScale : 1.0f;
         matrixStack.scale(scale, scale, scale);
         BBModelRenderer.renderWorldModel(model, matrixStack, buffer, state.light, state.time, lod,
-                state.context, PARTS);
-        VehicleLightRenderer.submit(state.proxyState, matrixStack, buffer, cameraState, model, lod,
-                state.context, PARTS, state.time, state.light, state.x, state.y, state.z,
-                state.partialTick);
+                state.context, PARTS,
+                VehicleLightRenderer.begin(state.proxyState, matrixStack, buffer, cameraState,
+                        model, lod, state.context, PARTS, state.time, state.light,
+                        state.x, state.y, state.z, state.partialTick));
         matrixStack.popPose();
         buffer.submit(collector);
     }

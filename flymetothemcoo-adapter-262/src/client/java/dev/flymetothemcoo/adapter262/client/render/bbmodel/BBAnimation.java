@@ -53,16 +53,25 @@ public final class BBAnimation {
     }
 
     /**
-     * Resolves the animator for a render object: the authored UUID is authoritative, and only a
-     * miss falls back to the animator name (bone/mesh name) so stale BlockBench UUIDs still drive
-     * doors, gear, hatches and propellers.
+     * Resolves the animator for a render object. The authored UUID is always authoritative.
+     *
+     * <p>Name fallback exists for stale BlockBench outliner UUIDs. The renderer suppresses it for
+     * a mesh that shares its name with a bone in the same model: BlockBench keeps both a bone and
+     * a child mesh named {@code door_l}, and applying the bone animator to the mesh too rotates
+     * the door twice and tears the hinge away from the frame. Meshes without a same-named bone
+     * (historical propeller exports) keep the fallback.</p>
      */
-    public BBAnimator findAnimator(String objectUuid, String objectName) {
+    public BBAnimator findAnimator(String objectUuid, String objectName, boolean allowNameFallback) {
         BBAnimator animator = animators.get(objectUuid);
-        if (animator == null && objectName != null && !objectName.isEmpty()) {
+        if (animator == null && allowNameFallback && objectName != null && !objectName.isEmpty()) {
             animator = animatorsByName.get(objectName);
         }
         return animator;
+    }
+
+    /** Legacy two-argument form; callers that cannot inspect the model allow the fallback. */
+    public BBAnimator findAnimator(String objectUuid, String objectName) {
+        return findAnimator(objectUuid, objectName, true);
     }
 
     public Vector3f sample(String objectUuid, BBAnimator.Channel channel, float time) {

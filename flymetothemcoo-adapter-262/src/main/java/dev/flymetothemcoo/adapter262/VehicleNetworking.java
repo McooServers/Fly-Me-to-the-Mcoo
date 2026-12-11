@@ -775,6 +775,8 @@ public final class VehicleNetworking {
         buffer.writeFloat(value.distantStart());
         buffer.writeFloat(value.farDistantStart());
         buffer.writeFloat(value.maxDistance());
+        buffer.writeFloat(value.interiorMix());
+        buffer.writeFloat(value.exteriorMix());
     }
 
     private static LoopSoundProfile readLoopProfile(RegistryFriendlyByteBuf buffer) {
@@ -791,6 +793,7 @@ public final class VehicleNetworking {
                     buffer.readFloat(), buffer.readFloat(), buffer.readFloat()));
         }
         return new LoopSoundProfile(start, stop, sputter, crank, crankInside, bands,
-                buffer.readFloat(), buffer.readFloat(), buffer.readFloat());
+                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat());
     }
 }

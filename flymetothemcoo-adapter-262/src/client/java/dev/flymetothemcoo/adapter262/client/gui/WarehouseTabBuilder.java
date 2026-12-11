@@ -6,6 +6,7 @@ import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer
 import dev.flymetothemcoo.adapter262.gui.GarageViewLogic;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
+import dev.flymetothemcoo.core.VehicleToggle;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.ControlSize;
 import dev.hiore.components.LiteralText;
@@ -16,6 +17,8 @@ import dev.hiore.components.OreModelPreview;
 import dev.hiore.components.OreToggle;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.ButtonVariant;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.resources.Identifier;
 
 /**
@@ -26,6 +29,13 @@ final class WarehouseTabBuilder {
     private final VehicleGarageScreen screen;
     private final ComponentContext context;
     private final OreBox page;
+    private OreModelPreview preview;
+    private GarageStatusPanel status;
+    private final List<ToggleBinding> toggleBindings = new ArrayList<>();
+    private OreButton summonButton;
+    private OreButton storeButton;
+    private OreIconButton favoriteButton;
+    private String previewModelId = "";
 
     WarehouseTabBuilder(VehicleGarageScreen screen, ComponentContext context) {
         this.screen = screen;
@@ -45,7 +55,7 @@ final class WarehouseTabBuilder {
         InstView instance = screen.selectedInstance();
         boolean favorite = def != null && GarageViewLogic.isFavorite(screen.favorites(), def.id());
 
-        OreModelPreview preview = new OreModelPreview(context);
+        preview = new OreModelPreview(context);
         preview.setChromeVisible(false);
         preview.setInteractive(true);
         preview.setAutoRotate(ClientSettings.get().previewAutoRotate());
@@ -53,6 +63,7 @@ final class WarehouseTabBuilder {
         preview.setView(-35f, 20f);
         Identifier modelId = def == null ? null : GuiItemHelper.modelId(def.id());
         if (modelId != null) {
+            previewModelId = modelId.toString();
             preview.setModel(GarageGameObjectRenderer.handleFor(modelId));
         }
         preview.setPlaceholderText(new LiteralText(
@@ -65,11 +76,17 @@ final class WarehouseTabBuilder {
         addFloating(57f, GarageTexture.ACTION_FAVORITES, true, screen::openFavorites);
         addFloating(103f, GarageTexture.ACTION_MAINTENANCE, true, screen::openMaintenance);
         if (def != null) {
-            addFloating(383f, favorite ? GarageTexture.STAR_ON : GarageTexture.STAR_OFF, true,
-                    () -> screen.toggleFavorite(def.id()));
+            favoriteButton = addFloating(383f,
+                    favorite ? GarageTexture.STAR_ON : GarageTexture.STAR_OFF, true,
+                    () -> {
+                        DefView current = screen.selectedDef();
+                        if (current != null) {
+                            screen.toggleFavorite(current.id());
+                        }
+                    });
         }
 
-        GarageStatusPanel status = new GarageStatusPanel(context);
+        status = new GarageStatusPanel(context);
         boolean flightSim = def != null && "AIR".equalsIgnoreCase(def.type())
                 && McooFlightSimCompat.isInstalled();
         status.setState(def, instance, flightSim);
@@ -87,31 +104,70 @@ final class WarehouseTabBuilder {
             });
             toggle.setEnabled(instance != null);
             toggle.setOnChanged(on -> {
-                if (instance != null) {
-                    screen.sendToggle(instance.instanceId(), row.toggle(), on);
+                InstView current = screen.selectedInstance();
+                if (current != null) {
+                    screen.sendToggle(current.instanceId(), row.toggle(), on);
                 }
             });
+            toggleBindings.add(new ToggleBinding(toggle, row.toggle()));
             page.addChild(toggle);
         }
 
         boolean canSummon = instance != null && GarageViewLogic.canSummon(instance);
         boolean canStore = instance != null && GarageViewLogic.canStore(instance);
-        OreButton summon = new OreButton(context, ButtonVariant.PRIMARY, ControlSize.MD,
+        summonButton = new OreButton(context, ButtonVariant.PRIMARY, ControlSize.MD,
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.summon", "召唤载具")),
                 screen::summonSelected);
-        summon.setEnabled(canSummon);
-        GaragePlacement.button(summon, 574f, 379f, 95f, 20f);
-        page.addChild(summon);
+        summonButton.setEnabled(canSummon);
+        GaragePlacement.button(summonButton, 574f, 379f, 95f, 20f);
+        page.addChild(summonButton);
 
-        OreButton store = new OreButton(context, ButtonVariant.DANGER, ControlSize.MD,
+        storeButton = new OreButton(context, ButtonVariant.DANGER, ControlSize.MD,
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.store", "收纳载具")),
                 screen::storeSelected);
-        store.setEnabled(canStore);
-        GaragePlacement.button(store, 681f, 379f, 95f, 20f);
-        page.addChild(store);
+        storeButton.setEnabled(canStore);
+        GaragePlacement.button(storeButton, 681f, 379f, 95f, 20f);
+        page.addChild(storeButton);
     }
 
-    private void addFloating(float y, String texture, boolean enabled, Runnable action) {
+    /**
+     * Incremental state refresh for the same selected vehicle. The preview widget, its automatic
+     * rotation phase and any manual drag stay untouched; rebuilding the page on every fuel tick is
+     * what made the model twitch during hold-to-refuel.
+     */
+    void update() {
+        DefView def = screen.selectedDef();
+        InstView instance = screen.selectedInstance();
+        boolean flightSim = def != null && "AIR".equalsIgnoreCase(def.type())
+                && McooFlightSimCompat.isInstalled();
+        status.setState(def, instance, flightSim);
+        for (ToggleBinding binding : toggleBindings) {
+            binding.widget().setOn(instance != null && switch (binding.toggle()) {
+                case AFTERBURNER -> instance.toggles().afterburner();
+                case FLIGHT_SIMULATOR -> instance.toggles().flightSimulator();
+                case LOW_FUEL_ALERT -> instance.toggles().lowFuelAlert();
+                case LOW_HEALTH_ALERT -> instance.toggles().lowHealthAlert();
+            });
+            binding.widget().setEnabled(instance != null);
+        }
+        if (summonButton != null) {
+            summonButton.setEnabled(instance != null && GarageViewLogic.canSummon(instance));
+        }
+        if (storeButton != null) {
+            storeButton.setEnabled(instance != null && GarageViewLogic.canStore(instance));
+        }
+        if (favoriteButton != null && def != null) {
+            favoriteButton.setTextureId(GarageViewLogic.isFavorite(screen.favorites(), def.id())
+                    ? GarageTexture.STAR_ON : GarageTexture.STAR_OFF);
+        }
+        Identifier modelId = def == null ? null : GuiItemHelper.modelId(def.id());
+        if (modelId != null && !modelId.toString().equals(previewModelId)) {
+            previewModelId = modelId.toString();
+            preview.setModel(GarageGameObjectRenderer.handleFor(modelId));
+        }
+    }
+
+    private OreIconButton addFloating(float y, String texture, boolean enabled, Runnable action) {
         OreIconButton button = new OreIconButton(context, texture, 12, action);
         button.setHitPadding(2f);
         button.setEnabled(enabled);
@@ -121,6 +177,10 @@ final class WarehouseTabBuilder {
         button.style().position(LayoutStyle.Position.ABSOLUTE)
                 .left(540f).top(y).width(12f).height(12f);
         page.addChild(button);
+        return button;
+    }
+
+    private record ToggleBinding(OreToggle widget, VehicleToggle toggle) {
     }
 
     private static void place(dev.hiore.components.OreWidget widget, float x, float y, float w,

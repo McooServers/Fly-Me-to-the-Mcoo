@@ -20,7 +20,9 @@ public record LoopSoundProfile(
         List<RpmBand> bands,
         float distantStart,
         float farDistantStart,
-        float maxDistance) {
+        float maxDistance,
+        float interiorMix,
+        float exteriorMix) {
 
     public static final int MAX_BANDS = 16;
     public static final float DEFAULT_DISTANT_START = 24.0f;
@@ -29,7 +31,7 @@ public record LoopSoundProfile(
     public static final float MAX_DISTANCE_LIMIT = 512.0f;
     public static final LoopSoundProfile NONE = new LoopSoundProfile(
             "", "", "", "", "", List.of(), DEFAULT_DISTANT_START,
-            DEFAULT_FAR_DISTANT_START, DEFAULT_MAX_DISTANCE);
+            DEFAULT_FAR_DISTANT_START, DEFAULT_MAX_DISTANCE, 1f, 1f);
 
     private static final Pattern KEY_PATTERN = Pattern.compile("^[a-z0-9_.-]+$");
 
@@ -60,6 +62,31 @@ public record LoopSoundProfile(
         if (maxDistance < farDistantStart) {
             maxDistance = farDistantStart;
         }
+        interiorMix = normalizeMix(interiorMix, "interior_mix");
+        exteriorMix = normalizeMix(exteriorMix, "exterior_mix");
+    }
+
+    /**
+     * Source-compatible constructor for packs/protocol tests that predate per-listener gains.
+     * Civilian Aviation tracks quiet cockpits (Lycoming 0.1 vs 0.5 outside), so the runtime needs
+     * both factors instead of baking one vehicle family's mix into the client.
+     */
+    public LoopSoundProfile(String startKey, String stopKey, String sputterKey, String crankKey,
+                            String crankInsideKey, List<RpmBand> bands, float distantStart,
+                            float farDistantStart, float maxDistance) {
+        this(startKey, stopKey, sputterKey, crankKey, crankInsideKey, bands, distantStart,
+                farDistantStart, maxDistance, 1f, 1f);
+    }
+
+    private static float normalizeMix(float value, String field) {
+        if (!Float.isFinite(value)) {
+            return 1f;
+        }
+        if (value < 0f || value > 2f) {
+            throw new IllegalArgumentException(
+                    "SOUND_INVALID: " + field + " must be within [0, 2]");
+        }
+        return value;
     }
 
     public boolean silent() {

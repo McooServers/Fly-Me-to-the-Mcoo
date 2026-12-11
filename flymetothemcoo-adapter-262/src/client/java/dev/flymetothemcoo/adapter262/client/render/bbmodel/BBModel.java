@@ -183,12 +183,17 @@ public final class BBModel {
     private static boolean hasBoneNamed(List<BBObject> objects, String name) {
         for (BBObject object : objects) {
             if (object instanceof BBBone bone) {
-                if (name.equals(bone.name) || hasBoneNamed(bone.children, name)) {
+                if (name.equalsIgnoreCase(bone.name) || hasBoneNamed(bone.children, name)) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    /** True when the outliner contains a bone whose name matches case-insensitively. */
+    public boolean hasBoneNamed(String name) {
+        return name != null && hasBoneNamed(root, name);
     }
 
     public float getTextureWidth(BBTexture texture) {

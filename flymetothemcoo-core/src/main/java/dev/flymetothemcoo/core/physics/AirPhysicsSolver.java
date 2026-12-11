@@ -69,6 +69,11 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private final float configuredEngineReactionSpeed;
     /** {@code physics.ground_taxi_speed} in m/s, or a negative value when not configured. */
     private final float groundTaxiSpeedMps;
+    private final boolean helicopterAutoThrottle;
+    private final float helicopterSpinUpTicks;
+    private final float helicopterTiltResponse;
+    private final float helicopterStrafeSpeed;
+    private final float helicopterForwardBoost;
 
     private double maxAltitudeY;
     private double x;
@@ -161,6 +166,20 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         float configuredTaxiSpeed = this.properties.get(VehicleStat.GROUND_TAXI_SPEED);
         this.groundTaxiSpeedMps = Float.isFinite(configuredTaxiSpeed) && configuredTaxiSpeed >= 0f
                 ? Math.min(20f, configuredTaxiSpeed) : -1f;
+        this.helicopterAutoThrottle =
+                this.properties.get(VehicleStat.HELICOPTER_AUTO_THROTTLE) >= 0.5f;
+        float spinUpSeconds = this.properties.get(VehicleStat.HELICOPTER_SPIN_UP_SECONDS);
+        this.helicopterSpinUpTicks = Float.isFinite(spinUpSeconds)
+                ? Math.max(1f, Math.min(600f, spinUpSeconds * TICKS_PER_SECOND)) : 50f;
+        float tilt = this.properties.get(VehicleStat.HELICOPTER_TILT_RESPONSE);
+        this.helicopterTiltResponse = Float.isFinite(tilt)
+                ? Math.max(0.1f, Math.min(4f, tilt)) : 1f;
+        float strafe = this.properties.get(VehicleStat.HELICOPTER_STRAFE_SPEED);
+        this.helicopterStrafeSpeed = Float.isFinite(strafe)
+                ? Math.max(0f, Math.min(1f, strafe)) : 0f;
+        float forward = this.properties.get(VehicleStat.HELICOPTER_FORWARD_BOOST);
+        this.helicopterForwardBoost = Float.isFinite(forward)
+                ? Math.max(0.1f, Math.min(4f, forward)) : 1f;
         this.maxAltitudeY = maxAltitudeY;
         this.x = x;
         this.y = y;
@@ -218,8 +237,9 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         if (onGround) {
             roll *= 0.9f;
         } else {
+            float rollResponse = isHelicopter() ? helicopterTiltResponse : 1f;
             roll = -pressingX.getSmooth() * properties.get(VehicleStat.ROLL_FACTOR)
-                    * (1.0f - inWaterLevel);
+                    * rollResponse * (1.0f - inWaterLevel);
         }
         if (!Double.isFinite(velocityX) || !Double.isFinite(velocityY)
                 || !Double.isFinite(velocityZ)) {
@@ -451,7 +471,9 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         // Common AircraftEntity controller (AIRPLANE / AIRSHIP / ROTORCRAFT).
         yaw = wrapDegrees(yaw - properties.get(VehicleStat.YAW_SPEED) * pressingX.getSmooth());
         if (!onGround) {
-            pitch = clamp(pitch + properties.get(VehicleStat.PITCH_SPEED) * pressingZ.getSmooth(),
+            float pitchResponse = isHelicopter() ? helicopterTiltResponse : 1f;
+            pitch = clamp(pitch + properties.get(VehicleStat.PITCH_SPEED)
+                            * pressingZ.getSmooth() * pitchResponse,
                     -MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
         }
         pitch *= 1.0f - properties.getAdditive(VehicleStat.STABILIZER);
@@ -573,7 +595,13 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private void updateHelicopterController(float pitchInput, boolean powered,
                                             float effectivePower, float speedMultiplier) {
         if (powered) {
-            engineTarget = 1f;
+            if (helicopterAutoThrottle) {
+                // Pilot aboard: ramp the governed rotor throttle from idle to 100% instead of
+                // snapping, so rotor RPM, lift and the start cue build together.
+                engineTarget = clamp(engineTarget + 1f / helicopterSpinUpTicks, 0f, 1f);
+            } else {
+                engineTarget = 1f;
+            }
         }
         float verticalThrust = effectivePower * properties.get(VehicleStat.VERTICAL_SPEED)
                 * pressingY.getSmooth() * speedMultiplier;
@@ -591,9 +619,16 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             } else {
                 float forwardThrust = (float) (Math.pow(effectivePower, 2.0)
                         * properties.get(VehicleStat.ENGINE_SPEED))
-                        * pressingZ.getSmooth() * speedMultiplier;
+                        * pressingZ.getSmooth() * speedMultiplier * helicopterForwardBoost;
                 velocityX += forwardX * forwardThrust;
                 velocityZ += forwardZ * forwardThrust;
+                if (helicopterStrafeSpeed > 0f && pressingX.getSmooth() != 0f) {
+                    computeRightDirection();
+                    float strafeThrust = helicopterStrafeSpeed * pressingX.getSmooth()
+                            * effectivePower * speedMultiplier;
+                    velocityX += rightX * strafeThrust;
+                    velocityZ += rightZ * strafeThrust;
+                }
             }
         }
     }

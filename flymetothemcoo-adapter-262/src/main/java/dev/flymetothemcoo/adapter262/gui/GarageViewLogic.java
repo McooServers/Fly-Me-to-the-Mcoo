@@ -277,4 +277,14 @@ public final class GarageViewLogic {
     public static float ratio(float value, float max) {
         return max <= 0f ? 0f : Math.max(0f, Math.min(1f, value / max));
     }
+
+    /**
+     * Warehouse refreshes must not rebuild the page for ordinary fuel/health/stat updates.
+     * Rebuilding recreates {@code OreModelPreview}, resetting its auto-rotation phase and manual
+     * drag. Only a tab change, a selection change, or the first build requires a new page.
+     */
+    public static boolean shouldRebuildWarehousePage(boolean selectionChanged, int tab,
+                                                     boolean hasIncrementalPage) {
+        return tab != 0 || selectionChanged || !hasIncrementalPage;
+    }
 }

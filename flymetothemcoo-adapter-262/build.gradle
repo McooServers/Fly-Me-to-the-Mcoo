@@ -4,6 +4,7 @@ plugins {
 
 loom {
     splitEnvironmentSourceSets()
+    accessWidenerPath = file('src/main/resources/flymetothemcoo.accesswidener')
 
     // Offline/CI escape hatch: point at a reachable 26.2 metadata JSON when piston-meta is blocked.
     def customMetadataUrl = System.getenv('FLYME_MINECRAFT_METADATA')

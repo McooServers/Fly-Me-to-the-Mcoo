@@ -4,6 +4,9 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
+import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBAnimationVariables;
+import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBFace;
+import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBFaceContainer;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModel;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelRenderer;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.LodSelection;
@@ -14,213 +17,382 @@ import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.actuator.LightsConfig;
 import dev.flymetothemcoo.core.render.LightDefinition;
 import dev.flymetothemcoo.core.render.LightEvaluator;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 /**
- * Independent GPL-3.0 Blaze3D light renderer.
+ * Independent GPL-3.0 additive vehicle-light renderer.
  *
- * <p>Pack lights are pure data: {@code lights/<sha>.json} is parsed once by
- * {@link ClientModelCache} and brightness is evaluated by {@link LightEvaluator}. Emissive lamp
- * faces reuse the model texture through {@code RenderTypes.entityTranslucentEmissive}; flares and
- * beams use one procedurally generated 32x32 radial texture. No raw OpenGL, no dynamic light
- * blocks, no registered registry entries.</p>
+ * <p>The data contract mirrors the authored Civilian Aviation light sets: every light names a
+ * model object, an optional model-space {@code center}, brightness conditions, and blendable
+ * components with both {@code flare*} and {@code beam*} dimensions. The renderer is invoked from
+ * {@link BBModelRenderer.ObjectRenderHook}, i.e. at the exact object-local pose inside the animated
+ * bone graph. This matters for lamps on doors, gear and other moving parts: deriving the position
+ * from a flat model-space coordinate a second time detaches them from their parent transform.</p>
+ *
+ * <p>No raw OpenGL. Flares and beams use a {@link GlowRenderTypes#ADDITIVE_GLOW
+ * alpha-weighted additive emissive pipeline} ({@code BlendFunction.LIGHTNING}); lamp faces reuse the
+ * model's own geometry with a solid-white texture. Flares use pre-multiplied radial RGB. Beams use
+ * the solid texture with near-ring colours and a far-ring of {@code (0,0,0,0)}, so the cone fades
+ * through vertex interpolation without depending on texture v-axis orientation. QUADS buffers only
+ * ever receive four vertices per emitted quad.</p>
  */
 public final class VehicleLightRenderer {
     private static final Identifier FLARE_TEXTURE = Identifier.fromNamespaceAndPath(
             FlyMeToTheMcoo.MOD_ID, "dynamic/light_flare");
-    private static final int FLARE_SIZE = 32;
+    private static final Identifier SOLID_TEXTURE = Identifier.fromNamespaceAndPath(
+            FlyMeToTheMcoo.MOD_ID, "dynamic/light_solid");
+    private static final int TEXTURE_SIZE = 32;
+    private static final int BEAM_SEGMENTS = 16;
+    private static final float BEAM_START_RADIUS = 0.15f;
+    private static final float FLARE_SIZE_SCALE = 1.2f;
+    private static final float BEAM_BRIGHTNESS_SCALE = 0.35f;
     private static final LightEvaluator.Brightness BRIGHTNESS = new LightEvaluator.Brightness();
+    private static final Vector3f TOWARD_CAMERA = new Vector3f();
+    private static final Vector3f RIGHT = new Vector3f();
+    private static final Vector3f UP = new Vector3f();
     private static final Matrix4f INVERSE = new Matrix4f();
-    private static final Vector3f CAMERA_LOCAL = new Vector3f();
-    private static final Vector3f SCRATCH = new Vector3f();
-    private static boolean flareRegistered;
+    private static boolean texturesRegistered;
 
     private VehicleLightRenderer() {
     }
 
-    /** Creates the one shared flare texture during client startup. */
+    /** Creates the shared textures and registers the additive pipeline during client startup. */
     public static void init() {
+        GlowRenderTypes.register();
         Minecraft client = Minecraft.getInstance();
         if (client != null) {
-            ensureFlareTexture(client);
+            ensureTextures(client);
         }
     }
 
-    static void submit(ClientProxyState proxyState, PoseStack matrixStack,
-                       DeferredRenderBuffer buffer, CameraRenderState cameraState,
-                       BBModel model, LodSelection selection, ModelPartContext context,
-                       ModelPartRenderHandler parts, float time, int packedLight,
-                       double entityX, double entityY, double entityZ, float partialTick) {
+    /**
+     * Starts one light pass and returns the hook that must be given to
+     * {@link BBModelRenderer#renderWorldModel}. Returns {@code null} when the vehicle has no active
+     * light set, so callers can skip the hook entirely.
+     */
+    public static BBModelRenderer.ObjectRenderHook begin(
+            ClientProxyState proxyState, PoseStack matrixStack, DeferredRenderBuffer buffer,
+            CameraRenderState cameraState, BBModel model, LodSelection selection,
+            ModelPartContext context, ModelPartRenderHandler parts, float time, int packedLight,
+            double entityX, double entityY, double entityZ, float partialTick) {
         if (proxyState == null || proxyState.config == null || model == null) {
-            return;
+            return null;
         }
         LightsConfig lights = proxyState.actuatorConfig.lights();
         if (!lights.enabled() || !proxyState.lightsOn()) {
-            return;
+            return null;
         }
         List<LightDefinition> definitions = ClientModelCache.lightsFor(
                 proxyState.config.actuators().lights().lightsSha256());
         if (definitions.isEmpty()) {
-            return;
+            return null;
         }
         Minecraft client = Minecraft.getInstance();
-        if (client.level == null) {
-            return;
+        if (client == null || client.level == null) {
+            return null;
         }
-        ensureFlareTexture(client);
-
-        Vector3f cameraWorld = new Vector3f((float) cameraState.pos.x,
-                (float) cameraState.pos.y, (float) cameraState.pos.z);
-        Vector3f entityOrigin = new Vector3f((float) entityX, (float) entityY, (float) entityZ);
-        INVERSE.set(matrixStack.last().pose()).invert();
-        INVERSE.transformPosition(SCRATCH.set(cameraWorld).sub(entityOrigin), CAMERA_LOCAL);
-
-        float distanceSq = cameraWorld.distanceSquared(entityOrigin);
+        ensureTextures(client);
+        float distanceSq = (float) cameraState.pos.distanceToSqr(entityX, entityY, entityZ);
         float lodDistance = lights.lodDistance();
-        boolean renderGlow = distanceSq <= lodDistance * lodDistance;
+        if (distanceSq > lodDistance * lodDistance) {
+            return null;
+        }
         int skyDarken = client.level.getSkyDarken();
         float darkness = 1f + 0.5f * Mth.clamp(skyDarken / 11f, 0f, 1f);
-        float fuelRatio = fuelRatio(proxyState);
-        boolean deployed = proxyState.gearDeployed();
-boolean moving = proxyState.gearMoving;
-        long tick = client.level.getGameTime();
+        return new LightPass(proxyState, definitions, buffer, packedLight, time, darkness,
+                selection, context, parts);
+    }
 
-        for (LightDefinition light : definitions) {
-            if (light == null) {
-                continue;
-            }
-            LightEvaluator.applyAnimations(light.brightnessAnimations(), BRIGHTNESS,
-                    proxyState.lightsOn(), proxyState.lightState.nearGround(),
-                    proxyState.lightState.terrainDistance(), fuelRatio(proxyState), deployed, moving,
-                    tick);
-            float brightness = BRIGHTNESS.brightness;
-            if (!(brightness > 0.01f)) {
-                continue;
-            }
-            float red = ((light.colorRgb() >> 16) & 0xFF) / 255f;
-            float green = ((light.colorRgb() >> 8) & 0xFF) / 255f;
-            float blue = (light.colorRgb() & 0xFF) / 255f;
-            float tx = BRIGHTNESS.translationX;
-            float ty = BRIGHTNESS.translationY;
-            float tz = BRIGHTNESS.translationZ;
-            if (light.emissive() || !light.blendableComponents().isEmpty()) {
-                BBModelRenderer.renderEmissiveObject(model, light.objectName(), matrixStack, buffer,
-                        packedLight, time, selection, context, parts, red, green, blue, brightness);
-            }
+    /** Per-pass state; one instance per vehicle per frame, never shared across renders. */
+    private static final class LightPass implements BBModelRenderer.ObjectRenderHook {
+        private final ClientProxyState proxyState;
+        private final List<LightDefinition> definitions;
+        private final Map<String, List<LightDefinition>> byName;
+        private final DeferredRenderBuffer buffer;
+        private final int packedLight;
+        private final float time;
+        private final float darkness;
+        private final LodSelection selection;
+        private final ModelPartContext context;
+        private final ModelPartRenderHandler parts;
+        private final Vector3f cameraLocal = new Vector3f();
 
-            if (!renderGlow) {
-                continue;
-            }
-            List<LightDefinition.BlendableComponent> components = light.blendableComponents();
-            for (LightDefinition.BlendableComponent component : components) {
-                float[] pos = component.pos();
-                float[] axis = component.axis();
-                float posX = pos[0] + tx;
-                float posY = pos[1] + ty;
-                float posZ = pos[2] + tz;
-                float alpha = Mth.clamp(brightness * darkness, 0f, 1f);
-                submitFlare(buffer, matrixStack, posX, posY + tintOffset(light),
-                        posZ, component.flareWidth(), component.flareHeight(),
-                        red, green, blue, alpha);
-                if (isFiniteAxis(axis)) {
-                    submitBeam(buffer, matrixStack, posX, posY, posZ, axis,
-                            Math.max(0.05f, component.flareWidth()),
-                            Math.max(0.05f, component.flareHeight()),
-                            red, green, blue, alpha);
+        private LightPass(ClientProxyState proxyState, List<LightDefinition> definitions,
+                          DeferredRenderBuffer buffer, int packedLight, float time, float darkness,
+                          LodSelection selection, ModelPartContext context,
+                          ModelPartRenderHandler parts) {
+            this.proxyState = proxyState;
+            this.definitions = definitions;
+            this.buffer = buffer;
+            this.packedLight = packedLight;
+            this.time = time;
+            this.darkness = darkness;
+            this.selection = selection;
+            this.context = context;
+            this.parts = parts;
+            this.byName = new HashMap<>();
+            for (LightDefinition light : definitions) {
+                if (light != null) {
+                    byName.computeIfAbsent(light.objectName().toLowerCase(Locale.ROOT),
+                            key -> new ArrayList<>(2)).add(light);
                 }
             }
         }
-    }
 
-    private static float tintOffset(LightDefinition light) {
-        // Model-space vertical nudge keeps coplanar flares from z-fighting the lamp face.
-        return 0.01f;
-    }
+        @Override
+        public void onFaceContainer(BBModel model, BBFaceContainer container,
+                                    PoseStack matrixStack, float ignoredTime, LodSelection ignored,
+                                    ModelPartContext ignoredContext,
+                                    ModelPartRenderHandler ignoredParts) {
+            List<LightDefinition> matches = byName.get(container.getName().toLowerCase(Locale.ROOT));
+            if (matches == null || matches.isEmpty()) {
+                return;
+            }
+            PoseStack.Pose pose = matrixStack.last();
+            Matrix4f matrix = pose.pose();
+            // EntityRenderDispatcher already translated by (entityPos - cameraPos), so the pose
+            // maps model-local coordinates into camera space. The inverse origin is the camera in
+            // this object's local space; feeding (cameraPos - entityPos) through the inverse would
+            // add that translation twice and shift the flare's facing test.
+            LightCameraAnchor.inverseOrigin(matrix, INVERSE, cameraLocal);
+            Vector3f center = containerCenter(container);
+            boolean deployed = proxyState.gearDeployed();
+            boolean moving = proxyState.gearMoving;
+            float fuelRatio = fuelRatio(proxyState);
+            long tick = Minecraft.getInstance().level == null
+                    ? 0L : Minecraft.getInstance().level.getGameTime();
 
-    private static float fuelRatio(ClientProxyState state) {
-        // Only the vehicle the local player is riding has an authoritative fuel sample; using the
-        // HUD reading for nearby unrelated vehicles would light their fuel-gated lamps incorrectly.
-        Minecraft client = Minecraft.getInstance();
-        if (client.player == null || client.player.getVehicle() == null || state.config == null
-                || client.player.getVehicle().getId() != state.config.entityId()) {
-            return 0f;
+            for (LightDefinition light : matches) {
+                LightEvaluator.applyAnimations(light.brightnessAnimations(), BRIGHTNESS,
+                        proxyState.lightsOn(), proxyState.lightState.nearGround(),
+                        proxyState.lightState.terrainDistance(), fuelRatio, deployed, moving, tick);
+                float brightness = BRIGHTNESS.brightness;
+                if (!(brightness > 0.01f)) {
+                    continue;
+                }
+                float red = ((light.colorRgb() >> 16) & 0xFF) / 255f;
+                float green = ((light.colorRgb() >> 8) & 0xFF) / 255f;
+                float blue = (light.colorRgb() & 0xFF) / 255f;
+                if (light.emissive()) {
+                    renderLampFaces(container, matrix, red, green, blue, brightness);
+                }
+                float tx = BRIGHTNESS.translationX;
+                float ty = BRIGHTNESS.translationY;
+                float tz = BRIGHTNESS.translationZ;
+                float[] definedCenter = light.center();
+                for (LightDefinition.BlendableComponent component : light.blendableComponents()) {
+                    float[] pos = component.pos();
+                    float offsetX = definedCenter == null ? 0f : pos[0] - definedCenter[0];
+                    float offsetY = definedCenter == null ? 0f : pos[1] - definedCenter[1];
+                    float offsetZ = definedCenter == null ? 0f : pos[2] - definedCenter[2];
+                    Vector3f local = new Vector3f(
+                            center.x + offsetX + tx,
+                            center.y + offsetY + ty,
+                            center.z + offsetZ + tz);
+                    float[] axis = component.axis();
+                    float flareWidth = component.flareWidth();
+                    float flareHeight = component.flareHeight();
+                    float beamLength = component.beamLength();
+                    float beamDiameter = component.beamDiameter();
+                    submitFlare(matrix, local, axis, flareWidth, flareHeight,
+                            red, green, blue, brightness);
+                    if (beamLength > 0f && beamDiameter > 0f && darkness > 0.05f) {
+                        submitBeam(matrix, local, axis, beamLength, beamDiameter,
+                                red, green, blue, brightness);
+                    }
+                }
+            }
         }
-        dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload hud =
-                dev.flymetothemcoo.adapter262.client.hud.VehicleHudState.payload();
-        if (hud == null || hud.maxFuel() <= 0f) {
-            return 0f;
+
+        private void renderLampFaces(BBFaceContainer container, Matrix4f matrix,
+                                     float red, float green, float blue, float brightness) {
+            VertexConsumer vertices = buffer.getBuffer(GlowRenderTypes.glow(SOLID_TEXTURE));
+            float scale = Mth.clamp(brightness, 0f, 1f);
+            int packedRed = Math.round(255f * Mth.clamp(red * scale, 0f, 1f));
+            int packedGreen = Math.round(255f * Mth.clamp(green * scale, 0f, 1f));
+            int packedBlue = Math.round(255f * Mth.clamp(blue * scale, 0f, 1f));
+            for (BBFace face : container.getFaces()) {
+                if (face.vertices.length != 4) {
+                    continue;
+                }
+                for (BBFace.BBVertex vertex : face.vertices) {
+                    vertices.addVertex(matrix, vertex.x, vertex.y, vertex.z)
+                            .setColor(packedRed, packedGreen, packedBlue, 255)
+                            .setUv(0.5f, 0.5f)
+                            .setOverlay(OverlayTexture.NO_OVERLAY)
+                            .setLight(LightCoordsUtil.FULL_BRIGHT)
+                            .setNormal(0f, 1f, 0f);
+                }
+            }
         }
-        return Mth.clamp(hud.fuel() / hud.maxFuel(), 0f, 1f);
-    }
 
-    private static boolean isFiniteAxis(float[] axis) {
-        return Float.isFinite(axis[0]) && Float.isFinite(axis[1]) && Float.isFinite(axis[2])
-                && (Math.abs(axis[0]) + Math.abs(axis[1]) + Math.abs(axis[2])) > 0.001f;
-    }
-
-    private static void submitFlare(DeferredRenderBuffer buffer, PoseStack matrixStack,
-                                    float centerX, float centerY, float centerZ,
-                                    float halfWidth, float halfHeight,
-                                    float red, float green, float blue, float alpha) {
-        float safeWidth = Math.max(0.02f, halfWidth);
-        float safeHeight = Math.max(0.02f, halfHeight);
-        Vector3f center = new Vector3f(centerX, centerY, centerZ);
-        Vector3f towardCamera = SCRATCH.set(CAMERA_LOCAL).sub(center);
-        if (towardCamera.lengthSquared() < 1.0E-6f) {
-            towardCamera.set(0f, 0f, 1f);
+        /**
+         * Physically-facing sprite disc. The authored {@code axis} gates the flare exactly like the
+         * source contract: a lamp only glows toward the hemisphere it faces. This is why navigation
+         * lights (axis +/-X) must not emit a beam, but still produce a billboard flare when seen
+         * from their side.
+         */
+        private void submitFlare(Matrix4f matrix, Vector3f center, float[] axis,
+                                 float flareWidth, float flareHeight, float red, float green,
+                                 float blue, float brightness) {
+            if (flareWidth <= 0f || flareHeight <= 0f) {
+                return;
+            }
+            TOWARD_CAMERA.set(cameraLocal).sub(center);
+            if (TOWARD_CAMERA.lengthSquared() < 1.0E-6f) {
+                return;
+            }
+            TOWARD_CAMERA.normalize();
+            float facing = new Vector3f(axis[0], axis[1], axis[2]).dot(TOWARD_CAMERA);
+            if (facing <= 0f) {
+                return;
+            }
+            float alpha = brightness * (float) Math.pow(facing, 0.6) * (1f + 0.6f * darkness);
+            alpha = Mth.clamp(alpha, 0f, 1f);
+            if (alpha <= 0.01f) {
+                return;
+            }
+            RIGHT.set(TOWARD_CAMERA).cross(0f, 1f, 0f);
+            if (RIGHT.lengthSquared() < 1.0E-6f) {
+                RIGHT.set(1f, 0f, 0f);
+            }
+            RIGHT.normalize();
+            UP.set(RIGHT).cross(TOWARD_CAMERA).normalize();
+            float width = flareWidth * FLARE_SIZE_SCALE;
+            float height = flareHeight * FLARE_SIZE_SCALE;
+            int packedRed = Math.round(255f * Mth.clamp(red * alpha, 0f, 1f));
+            int packedGreen = Math.round(255f * Mth.clamp(green * alpha, 0f, 1f));
+            int packedBlue = Math.round(255f * Mth.clamp(blue * alpha, 0f, 1f));
+            VertexConsumer vertices = buffer.getBuffer(GlowRenderTypes.glow(FLARE_TEXTURE));
+            addCorner(vertices, matrix, center, RIGHT, UP, -width, -height,
+                    packedRed, packedGreen, packedBlue, 0f, 0f);
+            addCorner(vertices, matrix, center, RIGHT, UP, width, -height,
+                    packedRed, packedGreen, packedBlue, 1f, 0f);
+            addCorner(vertices, matrix, center, RIGHT, UP, width, height,
+                    packedRed, packedGreen, packedBlue, 1f, 1f);
+            addCorner(vertices, matrix, center, RIGHT, UP, -width, height,
+                    packedRed, packedGreen, packedBlue, 0f, 1f);
         }
-        towardCamera.normalize();
-        Vector3f right = new Vector3f(towardCamera).cross(0f, 1f, 0f);
-        if (right.lengthSquared() < 1.0E-6f) {
-            right.set(1f, 0f, 0f);
+
+        /**
+         * Soft truncated cone. It is emitted as {@link #BEAM_SEGMENTS} independent quads (four
+         * vertices each); mixing triangles into a QUADS consumer was the direct cause of the
+         * mangled grey shards in the Round 8 screenshots. The near ring carries the light colour
+         * and the far ring is exactly {@code (0,0,0,0)}; vertex interpolation provides the axial
+         * fade with the solid texture, independent of texture v-axis convention.
+         */
+        private void submitBeam(Matrix4f matrix, Vector3f center, float[] axis,
+                                float beamLength, float beamDiameter, float red, float green,
+                                float blue, float brightness) {
+            Vector3f direction = new Vector3f(axis[0], axis[1], axis[2]);
+            if (direction.lengthSquared() < 1.0E-6f) {
+                return;
+            }
+            direction.normalize();
+            Vector3f start = new Vector3f(direction).mul(0.02f).add(center);
+            Vector3f end = new Vector3f(direction).mul(beamLength).add(center);
+            Vector3f up = Math.abs(direction.y()) < 0.9f
+                    ? new Vector3f(0f, 1f, 0f) : new Vector3f(1f, 0f, 0f);
+            Vector3f side = new Vector3f(up).cross(direction).normalize();
+            Vector3f side2 = new Vector3f(direction).cross(side).normalize();
+            float startRadius = BEAM_START_RADIUS;
+            float endRadius = Math.max(0.001f, beamDiameter * 0.5f);
+            float alpha = Mth.clamp(brightness * BEAM_BRIGHTNESS_SCALE * darkness, 0f, 1f);
+            if (alpha <= 0.01f) {
+                return;
+            }
+            int packedRed = Math.round(255f * Mth.clamp(red * alpha, 0f, 1f));
+            int packedGreen = Math.round(255f * Mth.clamp(green * alpha, 0f, 1f));
+            int packedBlue = Math.round(255f * Mth.clamp(blue * alpha, 0f, 1f));
+            VertexConsumer vertices = buffer.getBuffer(GlowRenderTypes.glow(SOLID_TEXTURE));
+            for (int i = 0; i < BEAM_SEGMENTS; i++) {
+                float angle0 = (float) (Math.PI * 2.0 * i / BEAM_SEGMENTS);
+                float angle1 = (float) (Math.PI * 2.0 * (i + 1) / BEAM_SEGMENTS);
+                Vector3f p0 = ringPoint(start, side, side2, startRadius, angle0);
+                Vector3f p1 = ringPoint(start, side, side2, startRadius, angle1);
+                Vector3f q0 = ringPoint(end, side, side2, endRadius, angle0);
+                Vector3f q1 = ringPoint(end, side, side2, endRadius, angle1);
+                float u0 = i / (float) BEAM_SEGMENTS;
+                float u1 = (i + 1) / (float) BEAM_SEGMENTS;
+                addBeamVertex(vertices, matrix, p0, u0, 0f,
+                        packedRed, packedGreen, packedBlue, 255);
+                addBeamVertex(vertices, matrix, q0, u0, 1f, 0, 0, 0, 0);
+                addBeamVertex(vertices, matrix, q1, u1, 1f, 0, 0, 0, 0);
+                addBeamVertex(vertices, matrix, p1, u1, 0f,
+                        packedRed, packedGreen, packedBlue, 255);
+            }
         }
-        right.normalize();
-        Vector3f up = new Vector3f(right).cross(towardCamera).normalize();
 
-        VertexConsumer vertices = buffer.getBuffer(RenderTypes.entityTranslucentEmissive(
-                FLARE_TEXTURE));
-        Matrix4f matrix = matrixStack.last().pose();
-        int packedAlpha = Math.round(255f * Mth.clamp(alpha, 0f, 1f));
-        int packedRed = Math.round(255f * Mth.clamp(red, 0f, 1f));
-        int packedGreen = Math.round(255f * Mth.clamp(green, 0f, 1f));
-        int packedBlue = Math.round(255f * Mth.clamp(blue, 0f, 1f));
-        quad(vertices, matrix, center, right, up, safeWidth, safeHeight,
-                packedRed, packedGreen, packedBlue, packedAlpha);
+        private float fuelRatio(ClientProxyState state) {
+            Minecraft client = Minecraft.getInstance();
+            if (client.player == null || client.player.getVehicle() == null || state.config == null
+                    || client.player.getVehicle().getId() != state.config.entityId()) {
+                return 0f;
+            }
+            dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload hud =
+                    dev.flymetothemcoo.adapter262.client.hud.VehicleHudState.payload();
+            if (hud == null || hud.maxFuel() <= 0f) {
+                return 0f;
+            }
+            return Mth.clamp(hud.fuel() / hud.maxFuel(), 0f, 1f);
+        }
     }
 
-    private static void quad(VertexConsumer vertices, Matrix4f matrix, Vector3f center,
-                             Vector3f right, Vector3f up, float width, float height,
-                             int red, int green, int blue, int alpha) {
-        addVertex(vertices, matrix, corner(center, right, -width, up, -height),
-                red, green, blue, alpha, 0f, 0f);
-        addVertex(vertices, matrix, corner(center, right, width, up, -height),
-                red, green, blue, alpha, 1f, 0f);
-        addVertex(vertices, matrix, corner(center, right, width, up, height),
-                red, green, blue, alpha, 1f, 1f);
-        addVertex(vertices, matrix, corner(center, right, -width, up, height),
-                red, green, blue, alpha, 0f, 1f);
+    private static Vector3f containerCenter(BBFaceContainer container) {
+        float x = 0f;
+        float y = 0f;
+        float z = 0f;
+        int count = 0;
+        for (BBFace face : container.getFaces()) {
+            for (BBFace.BBVertex vertex : face.vertices) {
+                x += vertex.x;
+                y += vertex.y;
+                z += vertex.z;
+                count++;
+            }
+        }
+        return count == 0 ? new Vector3f() : new Vector3f(x / count, y / count, z / count);
     }
 
-    private static Vector3f corner(Vector3f center, Vector3f right, float rightAmount,
-                                   Vector3f up, float upAmount) {
-        Vector3f result = new Vector3f(right).mul(rightAmount);
-        result.add(new Vector3f(up).mul(upAmount));
-        result.add(center);
-        return result;
+    private static Vector3f ringPoint(Vector3f center, Vector3f side, Vector3f side2,
+                                      float radius, float angle) {
+        float cosine = (float) Math.cos(angle);
+        float sine = (float) Math.sin(angle);
+        return new Vector3f(side).mul(cosine * radius)
+                .add(new Vector3f(side2).mul(sine * radius))
+                .add(center);
     }
 
-    private static void addVertex(VertexConsumer vertices, Matrix4f matrix, Vector3f position,
-                                  int red, int green, int blue, int alpha, float u, float v) {
+    private static void addCorner(VertexConsumer vertices, Matrix4f matrix, Vector3f center,
+                                  Vector3f right, Vector3f up, float rightAmount, float upAmount,
+                                  int red, int green, int blue, float u, float v) {
+        Vector3f position = new Vector3f(right).mul(rightAmount);
+        position.add(new Vector3f(up).mul(upAmount)).add(center);
+        vertices.addVertex(matrix, position.x, position.y, position.z)
+                .setColor(red, green, blue, 255)
+                .setUv(u, v)
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(LightCoordsUtil.FULL_BRIGHT)
+                .setNormal(0f, 0f, 1f);
+    }
+
+    private static void addBeamVertex(VertexConsumer vertices, Matrix4f matrix,
+                                      Vector3f position, float u, float v,
+                                      int red, int green, int blue, int alpha) {
         vertices.addVertex(matrix, position.x, position.y, position.z)
                 .setColor(red, green, blue, alpha)
                 .setUv(u, v)
@@ -229,129 +401,44 @@ boolean moving = proxyState.gearMoving;
                 .setNormal(0f, 1f, 0f);
     }
 
-    private static void submitBeam(DeferredRenderBuffer buffer, PoseStack matrixStack,
-                                   float centerX, float centerY, float centerZ, float[] axis,
-                                   float startWidth, float flareHeight,
-                                   float red, float green, float blue, float alpha) {
-        Vector3f direction = new Vector3f(axis[0], axis[1], axis[2]).normalize();
-        Vector3f start = new Vector3f(direction).mul(0.05f).add(centerX, centerY, centerZ);
-        float length = Math.max(3f, flareHeight * 12f);
-        Vector3f end = new Vector3f(direction).mul(length).add(start);
-        Vector3f view = new Vector3f(CAMERA_LOCAL).sub(start);
-        if (view.lengthSquared() < 1.0E-6f) {
-            view.set(0f, 0f, 1f);
-        }
-        view.normalize();
-        Vector3f side = new Vector3f(direction).cross(view);
-        if (side.lengthSquared() < 1.0E-6f) {
-            side.set(0f, 1f, 0f).cross(direction);
-        }
-        side.normalize();
-        Vector3f side2 = new Vector3f(direction).cross(side).normalize();
-
-        VertexConsumer vertices = buffer.getBuffer(RenderTypes.entityTranslucentEmissive(
-                FLARE_TEXTURE));
-        Matrix4f matrix = matrixStack.last().pose();
-        int packedAlpha = Math.round(255f * Mth.clamp(alpha, 0f, 1f));
-        int packedRed = Math.round(255f * Mth.clamp(red, 0f, 1f));
-        int packedGreen = Math.round(255f * Mth.clamp(green, 0f, 1f));
-        int packedBlue = Math.round(255f * Mth.clamp(blue, 0f, 1f));
-        float endWidth = Math.max(0.01f, startWidth * 0.25f);
-        strip(vertices, matrix, start, end, side, startWidth, endWidth,
-                packedRed, packedGreen, packedBlue, packedAlpha);
-        strip(vertices, matrix, start, end, side2, startWidth, endWidth,
-                packedRed, packedGreen, packedBlue, Math.round(packedAlpha * 0.6f));
-        submitCone(vertices, matrix, start, end, direction, startWidth, endWidth,
-                packedRed, packedGreen, packedBlue, Math.round(packedAlpha * 0.45f));
-    }
-
-    /**
-     * Soft truncated cone around the beam axis, rendered as an 8-segment emissive frustum and
-     * emitted with both windings so it stays visible when the camera sits inside the beam.
-     */
-    private static void submitCone(VertexConsumer vertices, Matrix4f matrix, Vector3f start,
-                                   Vector3f end, Vector3f axis, float startWidth, float endWidth,
-                                   int red, int green, int blue, int alpha) {
-        Vector3f u = new Vector3f(axis).cross(0f, 1f, 0f);
-        if (u.lengthSquared() < 1.0E-6f) {
-            u.set(0f, 0f, 1f).cross(axis);
-        }
-        u.normalize();
-        Vector3f v = new Vector3f(axis).cross(u).normalize();
-        int segments = 8;
-        for (int i = 0; i < segments; i++) {
-            float angle0 = (float) (Math.PI * 2.0 * i / segments);
-            float angle1 = (float) (Math.PI * 2.0 * (i + 1) / segments);
-            Vector3f p0 = ringPoint(start, u, v, startWidth, angle0);
-            Vector3f p1 = ringPoint(start, u, v, startWidth, angle1);
-            Vector3f q0 = ringPoint(end, u, v, endWidth, angle0);
-            Vector3f q1 = ringPoint(end, u, v, endWidth, angle1);
-            float u0 = i / (float) segments;
-            float u1 = (i + 1) / (float) segments;
-            addVertex(vertices, matrix, p0, red, green, blue, alpha, u0, 0f);
-            addVertex(vertices, matrix, q0, red, green, blue, 0, u0, 1f);
-            addVertex(vertices, matrix, q1, red, green, blue, 0, u1, 1f);
-            addVertex(vertices, matrix, p0, red, green, blue, alpha, u0, 0f);
-            addVertex(vertices, matrix, q1, red, green, blue, 0, u1, 1f);
-            addVertex(vertices, matrix, p1, red, green, blue, alpha, u1, 0f);
-
-            addVertex(vertices, matrix, p0, red, green, blue, alpha, u0, 0f);
-            addVertex(vertices, matrix, q1, red, green, blue, 0, u1, 1f);
-            addVertex(vertices, matrix, q0, red, green, blue, 0, u0, 1f);
-            addVertex(vertices, matrix, p0, red, green, blue, alpha, u0, 0f);
-            addVertex(vertices, matrix, p1, red, green, blue, alpha, u1, 0f);
-            addVertex(vertices, matrix, q1, red, green, blue, 0, u1, 1f);
-        }
-    }
-
-    private static Vector3f ringPoint(Vector3f center, Vector3f u, Vector3f v, float radius,
-                                      float angle) {
-        float cosine = (float) Math.cos(angle);
-        float sine = (float) Math.sin(angle);
-        Vector3f point = new Vector3f(u).mul(cosine);
-        point.add(new Vector3f(v).mul(sine));
-        point.mul(radius);
-        point.add(center);
-        return point;
-    }
-
-    private static void strip(VertexConsumer vertices, Matrix4f matrix, Vector3f start,
-                              Vector3f end, Vector3f side, float startWidth, float endWidth,
-                              int red, int green, int blue, int alpha) {
-        Vector3f a = new Vector3f(side).mul(startWidth).add(start);
-        Vector3f b = new Vector3f(side).mul(-startWidth).add(start);
-        Vector3f c = new Vector3f(side).mul(endWidth).add(end);
-        Vector3f d = new Vector3f(side).mul(-endWidth).add(end);
-        addVertex(vertices, matrix, a, red, green, blue, alpha, 0f, 0f);
-        addVertex(vertices, matrix, b, red, green, blue, alpha, 0f, 1f);
-        addVertex(vertices, matrix, d, red, green, blue, 0, 1f, 1f);
-        addVertex(vertices, matrix, c, red, green, blue, 0, 1f, 0f);
-    }
-
-    private static void ensureFlareTexture(Minecraft client) {
-        if (flareRegistered && client.getTextureManager().getTexture(FLARE_TEXTURE) != null) {
+    private static void ensureTextures(Minecraft client) {
+        if (texturesRegistered && client.getTextureManager().getTexture(FLARE_TEXTURE) != null
+                && client.getTextureManager().getTexture(SOLID_TEXTURE) != null) {
             return;
         }
         try {
-            NativeImage image = new NativeImage(NativeImage.Format.RGBA, FLARE_SIZE, FLARE_SIZE,
+            NativeImage solid = new NativeImage(NativeImage.Format.RGBA, TEXTURE_SIZE, TEXTURE_SIZE,
                     false);
-            float center = (FLARE_SIZE - 1) / 2f;
-            for (int y = 0; y < FLARE_SIZE; y++) {
-                for (int x = 0; x < FLARE_SIZE; x++) {
+            for (int y = 0; y < TEXTURE_SIZE; y++) {
+                for (int x = 0; x < TEXTURE_SIZE; x++) {
+                    solid.setPixelABGR(x, y, 0xFFFFFFFF);
+                }
+            }
+            DynamicTexture solidTexture = new DynamicTexture(() -> "flyme_light_solid", solid);
+            solidTexture.upload();
+            client.getTextureManager().register(SOLID_TEXTURE, solidTexture);
+
+            NativeImage flare = new NativeImage(NativeImage.Format.RGBA, TEXTURE_SIZE, TEXTURE_SIZE,
+                    false);
+            float center = (TEXTURE_SIZE - 1) / 2f;
+            for (int y = 0; y < TEXTURE_SIZE; y++) {
+                for (int x = 0; x < TEXTURE_SIZE; x++) {
                     float dx = (x - center) / center;
                     float dy = (y - center) / center;
                     float distance = (float) Math.sqrt(dx * dx + dy * dy);
                     float falloff = Math.max(0f, 1f - distance);
-                    int alpha = Math.round(255f * falloff * falloff);
-                    image.setPixelABGR(x, y, (alpha << 24) | 0x00FFFFFF);
+                    // LIGHTNING is SRC_ALPHA, ONE. Keep alpha opaque and bake the radial falloff
+                    // into pre-multiplied RGB so the sprite has no hard-edged white square.
+                    int value = Math.round(255f * falloff * falloff);
+                    flare.setPixelABGR(x, y, 0xFF000000 | (value << 16) | (value << 8) | value);
                 }
             }
-            DynamicTexture texture = new DynamicTexture(() -> "flyme_light_flare", image);
-            texture.upload();
-            client.getTextureManager().register(FLARE_TEXTURE, texture);
-            flareRegistered = true;
+            DynamicTexture flareTexture = new DynamicTexture(() -> "flyme_light_flare", flare);
+            flareTexture.upload();
+            client.getTextureManager().register(FLARE_TEXTURE, flareTexture);
+            texturesRegistered = true;
         } catch (RuntimeException exception) {
-            flareRegistered = false;
+            texturesRegistered = false;
         }
     }
 }

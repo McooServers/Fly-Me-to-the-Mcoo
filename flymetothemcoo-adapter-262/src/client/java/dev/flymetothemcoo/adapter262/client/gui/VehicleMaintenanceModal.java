@@ -25,6 +25,7 @@ import dev.hiore.theme.TypeRole;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
 /** 320×180 maintenance modal: repair the hull, then refuel with the pack's accepted fuels. */
@@ -52,7 +53,8 @@ final class VehicleMaintenanceModal {
     private final OreModal modal;
     private final OreBox content;
     private final MaintenanceChrome chrome;
-    private final List<OreWidget> slots = new ArrayList<>();
+    private final List<OreItemSlot> slots = new ArrayList<>();
+    private final List<ItemStack> slotStacks = new ArrayList<>();
     private final OreButton repairButton;
     private final OreButton refuelButton;
     private final String instanceId;
@@ -212,6 +214,7 @@ final class VehicleMaintenanceModal {
             content.removeChild(slot);
         }
         slots.clear();
+        slotStacks.clear();
         if (def == null) {
             chrome.setData(null, null);
             repairButton.setEnabled(false);
@@ -246,6 +249,7 @@ final class VehicleMaintenanceModal {
         place(slot, x, y, 22f, 22f);
         content.addChild(slot);
         slots.add(slot);
+        slotStacks.add(GuiItemHelper.stackFor(material.itemOrTag()));
     }
 
     private void addFuelSlot(FuelView fuel, float x, float y) {
@@ -256,6 +260,17 @@ final class VehicleMaintenanceModal {
         place(slot, x, y, 22f, 22f);
         content.addChild(slot);
         slots.add(slot);
+        slotStacks.add(GuiItemHelper.stackFor(fuel.itemOrTag()));
+    }
+
+    /** Native item tooltip source for repair and fuel rows; null when the pointer is elsewhere. */
+    ItemStack hoveredMaterial() {
+        for (int i = 0; i < slots.size(); i++) {
+            if (slots.get(i).state() == ControlState.HOVER) {
+                return slotStacks.get(i);
+            }
+        }
+        return null;
     }
 
     private static void place(OreWidget widget, float x, float y, float w, float h) {

@@ -191,3 +191,99 @@
 - `verifyReleaseJar OK: flymetothemcoo-26.31.54+26.2-standalone.jar (27 required entries, no HiOre/models/retired probes)`；`docsCheck OK (version=26.31.54+26.2, active_docs=7)`。
 - 专用服短跑：`Done (0.683s)`，`Vehicle definitions reloaded: 7 definition(s), 85 pack asset(s), 0 removed, 0 error(s)`；日志中 `deprecated_field` / `ERROR` / `Exception` 均为 0；`stop` 优雅退出返回码 0，`jps -l` 无残留 `KnotServer`。
 - `git status --short` 未出现 `.zip` / `.ogg` / `.bbmodel` / `.png` 私有资产；按任务要求未执行 `git commit` / `git push`。
+
+## 8. Playtest Round 8（2026-12-11，`26.31.62+26.2`）
+
+> 17 项实机反馈的代码、单测、构建、专用服与客户端渲染证据。视觉截图已采集，但本会话的多模态图像分析服务不可用，门/灯光/第一人称的**主观视觉最终确认**仍需下一次人工看图；代码层由几何契约、单元测试与客户端零渲染异常共同锁定。
+
+### 8.1 构建与测试端
+
+| 项目 | 值 |
+| --- | --- |
+| 构建命令 | `./gradlew :flymetothemcoo-core:test :flymetothemcoo-adapter-262:test :flymetothemcoo-adapter-262:compileClientJava :flymetothemcoo-adapter-262:standaloneJar :flymetothemcoo-adapter-262:verifyReleaseJar docsCheck` |
+| 产物 | `flymetothemcoo-adapter-262/build/libs/flymetothemcoo-26.31.62+26.2-standalone.jar` |
+| 体积 | 1,495,401 字节 |
+| SHA-256 | `0c72b04e7edf76cb98d016956a2f8c0626405fe8b168c4a09322f7f475467433` |
+| 测试服 / 客户端 jar | `.research/live-test-server/mods/flymetothemcoo-26.31.62+26.2.jar`、`.research/live-test-client/mods/flymetothemcoo-26.31.62+26.2.jar`（同哈希） |
+| 单测 | core **34 个测试类 / 144 用例**、adapter **31 个测试类 / 156 用例**，`failures=0`、`errors=0` |
+| 静态门禁 | `verifyReleaseJar OK`（27 项必含条目、零 HiOre/模型/退役探针）；`docsCheck OK (version=26.31.62+26.2, active_docs=7)` |
+
+### 8.2 七类修复
+
+1. **舱门绕错轴/开度过大（#2/#6/#10/#14）**：
+   - 根因：BlockBench 导出同时保留骨骼与同名门 mesh 的动画目标；旧逻辑在 UUID 未命中时**无条件按名称回退**，于是骨骼与同名 mesh 各旋转一次（Comanche 的 `DoorR` 骨骼与 `door_r` mesh 还因大小写不敏感匹配而叠转）。mesh 的 `origin` 通常为 0，第二次旋转会把门甩到机身外。
+   - 修复：`BBAnimation.findAnimator` 保持 UUID 权威；`BBModel.hasBoneNamed` 大小写不敏感检测同名骨骼，`BBModelRenderer` 仅对骨骼或无同名骨骼的 mesh 启用名称回退。Comanche 门恢复为模型原版 `50°` 单次旋转。
+   - 单测：`BBAnimationAnimatorFallbackTest` 覆盖骨骼回退、UUID 优先、无同名骨骼 mesh 回退、同名骨骼抑制 mesh 回退。
+
+2. **灯光灰黑雾/乱飞碎片/方向错误（#3/#4/#9/#11/#16）**：
+   - 根因四连：① `submitCone` 向 `QUADS`（每面 4 顶点）写入 6 顶点三角形，整个 buffer 顶点错位，形成截图中的碎片；② 未解析 CA 灯光 JSON 的 `beamDiameter/beamLength`，所有灯（含航行灯/频闪灯）都被画成 3 格光锥；③ 使用 `entityTranslucentEmissive` 的 alpha 混合，深色/半透明几何叠加为灰黑雾；④ 组件坐标直接当模型绝对坐标，灯挂在门/起落架骨骼上时与灯面分离。
+   - 修复：新增 `GlowRenderTypes`（26.2 `RenderPipeline` + `BlendFunction.ADDITIVE` + EMISSIVE/NO_OVERLAY/NO_CARDINAL_LIGHTING，QUADS，无 raw OpenGL），`VehicleLightRenderer` 改为 `BBModelRenderer.ObjectRenderHook` 在灯具对象局部 PoseStack 内绘制：灯面用纯白纹理按颜色加色重绘，光斑按 `axis · towardCamera` 门控，光锥仅在 `beamLength>0 && beamDiameter>0 && darkness>0.05` 时发射且每圈 4 顶点；`LightDefinition` 增加 `beamDiameter/beamLength` 与可空 `center`。
+   - 单测：`LightDefinitionTest` 覆盖 beam 字段、缺省 center、flare-only 不发射光锥与负数拒绝；亮度动画仍由既有 `LightEvaluatorTest` 覆盖。
+
+3. **CA 音效保真（#1.5）**：
+   - 核查结论：`enginelycomingo360_starting.ogg` 与 `..._stopping.ogg` 在 CA 原始资产中**字节完全相同**（不是打包脚本映射错误）；CA 的差异来自 RPM 带权重/pitch 曲线与内外监听音量，而非文件缺失。
+   - 根因：旧 `build_packs.py` 把 band 中心写成均匀 0.125/0.375/0.625/0.875、`pitch_min=pitch_max=1.0`，与 CA `Pw610fSoundManager`/`SkyhawkEngineSoundManager`/`Allison250SoundManager#tick` 的曲线不符；同时 Lycoming 内舱没有被压低；无人时引擎功率降到 0 但 `center=0` 的 800 RPM band 权重仍为满值，导致下机后持续轰鸣。
+   - 修复：按 CA 字节码重建 PW610F（2000/6000/10000/14000）、Lycoming（800/1600/2000/2500）与 Allison（runLow/runHigh/turbine）的 center/width/pitch；新增 `loop_profile.interior_mix/exterior_mix`（协议同步）并配置 Lycoming 0.2、其余 1.0；`VehicleEngineSoundController` 在 `enginePower <= 0.02` 时停止所有循环层。
+   - 单测：新增 `LoopSoundProfileTest` 覆盖内外增益默认与越界拒绝；既有协议 codec 测试覆盖扩展字段读写。
+
+4. **第一人称座位高度（#5/#12/#15）**：
+   - Eclipse 相机 Y 由 `0.20 → -0.05`（下移 0.25）、Skyhawk `0.20 → -0.15`（下移 0.35）、Vulcanair `0.20 → 0.0`（下移 0.20）；Comanche/Ranger 保持 0.20，避免破坏未被反馈的正常视角。全部由 `build_packs.py` 的包内 `passengerPositions[0].cameraOffsetY` 驱动，无 Java 载具 ID 分支。
+
+5. **直升机敏捷度与自动油门（#7/#8）**：
+   - 新增 `properties` 平台扩展键 `helicopterAutoThrottle`、`helicopterSpinUpSeconds`、`helicopterTiltResponse`、`helicopterStrafeSpeed`、`helicopterForwardBoost`（默认 0/2.5/1.0/0/1.0，不影响旧包）。
+   - 服务端权威：有驾驶员时油门从 0 按配置秒数平滑升至 1；无人时 `hasControl=false` 将目标归零，enginePower 平滑回落；姿态 pitch/roll 响应与横向平移由配置缩放。Ranger 包配置 1.35 倾角、0.045 侧移、1.2 前飞、2.5 s 爬升。
+   - 单测：`AirPhysicsSolverTest` 新增自动油门爬升/无人归零/侧移与倾角包络用例。
+
+6. **模型预览自动旋转被状态刷新打断（#1）**：
+   - 根因：`VehicleGarageScreen.updateState` 对任何服务端状态刷新都 `refreshPage()`，重建 `OreModelPreview` 并重置其自动旋转相位/手动视角。
+   - 修复：`GarageViewLogic.shouldRebuildWarehousePage` 只在**切换载具、切换页签或首次构建**时重建；否则 `WarehouseTabBuilder.update()` 原地刷新状态面板、开关与按钮，预览控件及其旋转状态保持不动。
+   - 单测：`GarageLayoutTest` 覆盖状态刷新不重建、选择变化/切页/首次构建重建。
+
+7. **材料格原生 Tooltip（#13）**：
+   - 解锁弹窗材料格、维护弹窗维修材料与燃料格记录 `ItemStack` 与 `OreItemSlot` 对应关系；在 `ScreenEvents.beforeExtract` 阶段检测 `ControlState.HOVER` 并调用 26.2 原生 `GuiGraphicsExtractor.setTooltipForNextFrame(Font, ItemStack, mouseX, mouseY)`，由原版在 GUI 最顶层绘制紫黑底/紫边物品信息，Modal 不遮挡。
+
+### 8.3 重新打包与 7 包数据
+
+```text
+eclipse_silver.zip      1,352,513 B  entries=29 faces=1518 bones=17 lights=22 sounds=22
+ranger_blackstripe.zip  1,031,883 B  entries=18 faces=2065 bones=12 lights=18 sounds=11
+vulcanair_blackyellow.zip 1,272,245 B entries=29 faces=2491 bones=14 lights=23 sounds=22
+comanche_blackredstripe.zip 1,240,994 B entries=29 faces=2155 bones=20 lights=24 sounds=22
+skyhawk_blackred.zip    1,220,400 B  entries=29 faces=1794 bones=12 lights=13 sounds=22
+7-pack unique SHA-256 blobs: 100; unique payload: 6,103,209 B
+```
+
+- 每包 `cameraOffsetY` 与音效 band 已通过读取 zip 内容复核（Eclipse -0.05、Skyhawk -0.15、Vulcanair 0.0、Comanche/Ranger 0.2）。
+- Ranger 现有 3 个 running band（runLow/runHigh/turbine），每层都带外/内键；文件按 SHA-256 去重后仅打包一次。
+
+### 8.4 专用服短跑
+
+- `run-once-round8-final.out`：`Done (0.273s)`，`Vehicle definitions reloaded: 7 definition(s), 85 pack asset(s), 0 removed, 0 error(s)`；7 条 `event=pack.loaded`；`ERROR/Exception/deprecated_field` 均为 0；`stop` 优雅退出，`exit code 0`，无残留 `KnotServer`。
+- Access Widener 在专用服加载成功（仅客户端类条目，未影响服务端启动）。
+
+### 8.5 客户端渲染实测（有限）
+
+- 客户端 26.2 + Sodium 0.9.2 + Iris 1.11.4 + HiOre 26.53.62，`Tester` 自动加入 `127.0.0.1:25565`；日志加载全部 7 个模型与 85 个资产，RCON 召唤 `ca_comanche:comanche_blackredstripe` 后出现 `[lod] entityId=174 def=... far=false distance=3.53`。
+- 客户端全程无 `RenderPipeline`/`RenderType`/灯光/模型渲染异常或崩溃；`.research/round8-comanche.png`（1616×939，PrintWindow）已采集，但本会话多模态图像分析不可用，未能人工判读门轴/灯光/座位视觉效果。该视觉确认列为下一次实机回归的必查项。
+
+### 8.6 仓库隔离
+
+- `git status --short` 无 `.zip` / `.ogg` / `.bbmodel` / `.png` 私有资产；`.research/` 继续被 `.gitignore` 忽略。
+- 未执行 `git commit` / `git push`。
+
+### 8.7 Review fix — 灯光渲染三处实锤缺陷（2026-12-11）
+
+1. **混合模式**：`javap` 核实 26.2 `BlendFunction.ADDITIVE = ONE, ONE`（忽略 `SRC_ALPHA`），`LIGHTNING = SRC_ALPHA, ONE`。`GlowRenderTypes.ADDITIVE_GLOW` 改用 `LIGHTNING`；`FLARE_TEXTURE` 的 RGB 按 `falloff²` 预乘、alpha 保持不透明，顶点颜色按亮度预乘（alpha=255），数学上只乘一次，径向光斑无硬边方块。`DepthStencilState` 继续沿用 `ENTITY_TRANSLUCENT_EMISSIVE`（不写深度）。
+2. **光锥纹理与尾端**：不再把径向 `FLARE_TEXTURE` 贴到圆周 `u=i/16, v=0..1`；改用 `SOLID_TEXTURE` + 顶点插值，近端环绕顶点为灯光色/alpha 255，远端环严格 `(0,0,0,0)`，光锥从灯具平滑淡出。每环仍写入 4 顶点、共 16 环（64 顶点，4 的倍数）。
+3. **相机局部坐标**：`EntityRenderDispatcher.submit()` 已执行 `translate(entityPos - cameraPos)`，相机在提交空间原点。`VehicleLightRenderer` 改用新增的 `LightCameraAnchor.inverseOrigin(matrix, scratch, cameraLocal)`（逆矩阵原点），删除旧的 `(cameraPos - entityPos)` 再乘逆矩阵（会双倍平移）。新增 `LightCameraAnchorTest` 锁定“逆原点=局部相机”及旧公式为 2 倍偏移。
+
+**附带复核**
+- CA `LightRenderer.drawLight` 在 `visit()` 已应用 `object.origin`、animator、`object.rotation` 与骨骼回调后的对象局部矩阵中绘制；`pos/axis` 直接使用，未再乘 `object.rotation`。本项目的 `ObjectRenderHook` 同样在 `object.rotation` 之后执行，组件 `pos` 以“容器局部中心 + (pos-center)”定位、`axis` 保持局部方向，与 CA 一致，没有多转一次。
+- `VehicleGarageScreen.submitMaterialTooltip` 每帧局部变量从 `null` 开始，且只在 `unlockModal.modal().isOpen()` / `maintenanceModal.modal().isOpen()` 时读取悬停栈；关闭弹窗后该帧不会再设置 tooltip，不会残留最后一次悬停内容。
+
+- **Review fix 后客户端实测（2026-12-11）**：Tester 加入 26.2 + Sodium 0.9.2 + Iris 1.11.4 客户端，RCON 召唤 Comanche 并用原版 `ride` 骑上；实例灯光开启（服务端 `event=actuator.action flags=16 state=lights=true`）后客户端连续渲染约 1 分钟，日志无 `RenderPipeline`/着色器/GL 错误；再按 L 关闭/重新开启均正常。截图 `.research/round8-review-lights.png`（1616×939）已采集，但本会话模型不支持图像输入，仍需人工判读光斑/光锥视觉。
+
+**本轮门禁**
+- 最终 jar：`1,495,401` 字节，SHA-256 `0c72b04e7edf76cb98d016956a2f8c0626405fe8b168c4a09322f7f475467433`；已覆盖 `.research/live-test-server/mods/` 与 `.research/live-test-client/mods/`。
+- core 34 类 / 144 用例、adapter 31 类 / 156 用例，`failures=0`、`errors=0`；`verifyReleaseJar OK`、`docsCheck OK (26.31.62+26.2)`。
+- 专用服短跑：7 条 `pack.loaded`、85 资产、`0 error(s)`、`0 ERROR/Exception/deprecated_field`，`Done (0.507s)`，`exit code 0`，无残留 `KnotServer`。

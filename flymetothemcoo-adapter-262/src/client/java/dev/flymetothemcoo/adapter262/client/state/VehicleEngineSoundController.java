@@ -136,6 +136,7 @@ final class VehicleEngineSoundController {
         float power = Mth.clamp(state.enginePower, 0f, 1f);
         float previous = session.initialized ? session.prevPower : power;
         boolean riding = listener.getVehicle() == entity;
+        float listenerMix = riding ? profile.interiorMix() : profile.exteriorMix();
         double dx = state.posX - listener.getX();
         double dy = state.posY - listener.getY();
         double dz = state.posZ - listener.getZ();
@@ -154,6 +155,15 @@ final class VehicleEngineSoundController {
         }
         session.prevPower = power;
         session.initialized = true;
+
+        // A four-band piston profile has a full-weight band centred at throttle zero. Without this
+        // explicit gate an unmanned aircraft keeps its idle layer at maximum volume forever, which
+        // is exactly the "engine still roaring after dismount" symptom. Stop layers as soon as the
+        // authoritative engine power returns to idle; the one-shot stop cue above still fires.
+        if (power <= ACTIVE_THRESHOLD) {
+            stopLayers(session);
+            return;
+        }
 
         if (state.lowFuelAlert && power > 0.05f) {
             if (session.sputterCooldown-- <= 0) {
@@ -180,7 +190,7 @@ final class VehicleEngineSoundController {
             if (key.isEmpty()) {
                 continue;
             }
-            session.addCandidate(key, weight, RpmMixer.volume(band, weight),
+            session.addCandidate(key, weight, RpmMixer.volume(band, weight) * listenerMix,
                     RpmMixer.pitch(band, power) * config.soundPitch());
         }
 

@@ -31,8 +31,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * Eight-screen garage shell: 800×450 CONTAIN scene, shared title/tab strip, three tab pages and
@@ -54,6 +57,7 @@ public final class VehicleGarageScreen extends Screen {
     private OreWidget root;
     private GarageTabBar tabBar;
     private OreWidget activePage;
+    private WarehouseTabBuilder warehouseTab;
     private GarageFeedbackBar feedbackBar;
     private final Map<Integer, OreWidget> pages = new HashMap<>();
     private String selectedDefId = "";
@@ -81,8 +85,10 @@ public final class VehicleGarageScreen extends Screen {
     @Override
     protected void init() {
         garageContext = garageContext == null ? new GarageContext() : garageContext;
-        ScreenEvents.beforeExtract(this).register((screen, extractor, mouseX, mouseY, tickDelta) ->
-                garageContext.bindExtractor(extractor, tickDelta));
+        ScreenEvents.beforeExtract(this).register((screen, extractor, mouseX, mouseY, tickDelta) -> {
+            garageContext.bindExtractor(extractor, tickDelta);
+            submitMaterialTooltip(extractor, mouseX, mouseY);
+        });
         SceneModel scene = SceneBuilder.create(800f, 450f)
                 .preferredGuiScale(2)
                 .padding(Space.NONE)
@@ -144,7 +150,10 @@ public final class VehicleGarageScreen extends Screen {
                 yield settings.page();
             }
             case 2 -> new AboutTabBuilder(context).page();
-            default -> new WarehouseTabBuilder(this, context).page();
+            default -> {
+                warehouseTab = new WarehouseTabBuilder(this, context);
+                yield warehouseTab.page();
+            }
         };
     }
 
@@ -158,6 +167,7 @@ public final class VehicleGarageScreen extends Screen {
             root.removeChild(activePage);
         }
         pages.remove(target);
+        warehouseTab = null;
         activePage = buildPage(target);
         root.addChild(activePage);
         promoteFeedback();
@@ -188,6 +198,7 @@ public final class VehicleGarageScreen extends Screen {
             root.removeChild(activePage);
         }
         pages.clear();
+        warehouseTab = null;
         activePage = buildPage(tab);
         root.addChild(activePage);
         promoteFeedback();
@@ -197,12 +208,24 @@ public final class VehicleGarageScreen extends Screen {
         if (payload == null) {
             return;
         }
+        String previousDef = selectedDefId;
+        String previousInstance = selectedInstanceId;
         this.state = payload;
         ensureSelection();
+        boolean selectionChanged = !previousDef.equals(selectedDefId)
+                || !previousInstance.equals(selectedInstanceId);
         if (root != null) {
-            refreshPage();
-            if (tabBar != null) {
-                tabBar.setCurrent(tab);
+            // A fuel/health delta is not a selection change: update the warehouse in place so the
+            // user's auto-rotation phase and manual drag survive hold-to-refuel and every state
+            // refresh. Only switching vehicles (or another tab) rebuilds the preview.
+            if (!GarageViewLogic.shouldRebuildWarehousePage(selectionChanged, tab,
+                    warehouseTab != null)) {
+                warehouseTab.update();
+            } else {
+                refreshPage();
+                if (tabBar != null) {
+                    tabBar.setCurrent(tab);
+                }
             }
         }
         if (listModal != null && listModal.isOpen()) {
@@ -220,6 +243,22 @@ public final class VehicleGarageScreen extends Screen {
         if (showNextResult) {
             showNextResult = false;
             showResult(payload);
+        }
+    }
+
+    /** Native 26.2 ItemStack tooltip for unlock/maintenance material and fuel slots. */
+    private void submitMaterialTooltip(GuiGraphicsExtractor extractor, int mouseX, int mouseY) {
+        ItemStack stack = null;
+        if (unlockModal != null && unlockModal.modal().isOpen()) {
+            stack = unlockModal.hoveredMaterial();
+        }
+        if ((stack == null || stack.isEmpty())
+                && maintenanceModal != null && maintenanceModal.modal().isOpen()) {
+            stack = maintenanceModal.hoveredMaterial();
+        }
+        if (stack != null && !stack.isEmpty()) {
+            Minecraft minecraft = Minecraft.getInstance();
+            extractor.setTooltipForNextFrame(minecraft.font, stack, mouseX, mouseY);
         }
     }
 

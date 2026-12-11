@@ -1151,7 +1151,9 @@ public final class DefinitionLoader {
                     optFloat(object, "distant_start", LoopSoundProfile.DEFAULT_DISTANT_START),
                     optFloat(object, "far_distant_start",
                             LoopSoundProfile.DEFAULT_FAR_DISTANT_START),
-                    optFloat(object, "max_distance", LoopSoundProfile.DEFAULT_MAX_DISTANCE));
+                    optFloat(object, "max_distance", LoopSoundProfile.DEFAULT_MAX_DISTANCE),
+                    optFloat(object, "interior_mix", 1f),
+                    optFloat(object, "exterior_mix", 1f));
         } catch (IllegalArgumentException exception) {
             throw soundInvalid(exception);
         }

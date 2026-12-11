@@ -475,6 +475,27 @@ unifiedH   = top - bottom
 - 服务端按实例持久化 `actuatorFlags`（4 位门 + 灯光 + 起落架），重连/重启恢复；客户端只做视觉插值，不写状态。
 - 整个 `actuators` 段可省略；省略时零执行器、零额外 payload 字段。未知键记录 `event=vehicle.unknown_field`，非法值以 `ACTUATORS_INVALID` 隔离整包。
 
+#### 4.5.6.1 灯光定义（`lights/*.json`，可选）
+
+`actuators.lights.definition_file` 指向的 JSON 由 `LightDefinition` 解析；支持根数组、`{"lights":[...]}` 包装或单个对象。
+
+| 字段 | 类型/默认 | 约束 | 语义 |
+| :--- | :--- | :--- | :--- |
+| `objectName` | string / 必填 | ≤128；精确匹配模型对象名（可含 `&`） | 灯具所在的 mesh/cube/bone 对象 |
+| `emissive` | boolean / `false` | — | 是否用纯白加色重绘该对象的灯面 |
+| `color` | string / `FFFFFF` | 6 位 RGB | 灯面、flare 与 beam 颜色 |
+| `center` | float[3] / 可省略 | 模型空间坐标 | 组件 `pos` 的参照中心；省略时组件相对灯具对象局部中心 |
+| `brightnessAnimations[]` | array / 空 | ≤8 项 | `visibility`/`inhibitor`/`translation` 条件链 |
+| `blendableComponents[]` | array / 空 | ≤8 项 | 每个光斑/光锥组件 |
+| `blendableComponents[].pos` | float[3] | — | 组件锚点（模型空间）；与 `center` 差值作为灯具对象局部偏移 |
+| `blendableComponents[].axis` | float[3] / `[0,1,0]` | 非零向量 | 光斑朝向门控与光锥方向 |
+| `blendableComponents[].flareWidth/Height` | float / `0` | ≥0 | 光斑尺寸；为 0 时不画光斑 |
+| `blendableComponents[].beamDiameter/beamLength` | float / `0` | ≥0 | 光锥直径/长度；**任一为 0 即不发射光锥**（航行灯/频闪灯只保留光斑） |
+
+- 灯具可挂在任意活动骨骼下；客户端在 `BBModelRenderer` 的对象局部变换内绘制，位置、朝向随门/起落架/动画骨骼同步。
+- 光斑与光锥使用平台自有 GPL-3.0 `ADDITIVE` 发光管线（`GlowRenderTypes`），不写 raw OpenGL，不注册 `Light`/`ParticleType` 等同步 registry。
+- 所有写入 QUADS 顶点的几何必须按 4 顶点/面组织；禁止把三角形混入同一缓冲。
+
 #### 4.5.7 渲染扩展（`render`，可选）
 
 ```jsonc
@@ -510,6 +531,8 @@ unifiedH   = top - bottom
     "distant_start": 24.0,
     "far_distant_start": 64.0,
     "max_distance": 140.0,
+    "interior_mix": 1.0,
+    "exterior_mix": 1.0,
     "bands": [
       { "center": 0.2, "width": 0.3, "pitch_min": 0.9, "pitch_max": 1.2, "volume": 0.8,
         "exterior": "pw610f_2000_out", "interior": "pw610f_2000_in",
@@ -531,6 +554,7 @@ unifiedH   = top - bottom
 | `bands[].pitch_min` / `pitch_max` | float / `1.0`、`1.0` | `[0.01,8]` | 转速音高映射范围 |
 | `bands[].volume` | float / `1.0` | `[0,4]` | 层音量 |
 | `loop_profile.distant_start` / `far_distant_start` / `max_distance` | float / `24`、`64`、`140` | `[0,512]` | 距离层切换与最大可听距离 |
+| `loop_profile.interior_mix` / `exterior_mix` | float / `1.0`、`1.0` | `[0,2]` | 座舱内/外部监听音量乘数（CA 活塞机内舱约 0.2×） |
 | `sound.assets[]` | array / 空 | ≤ **64** 项；`key` 匹配 `^[a-z0-9_.-]+$`（≤64）；`file` 位于 `sounds/**/*.ogg` | 客户端动态流式加载的 OGG 资产 |
 
 - OGG 必须为合法 Ogg Vorbis（魔数 `OggS`），**单文件 ≤ 1 MiB、单包合计 ≤ 8 MiB**；超限以 `SOUND_INVALID` 隔离。
@@ -563,6 +587,33 @@ unifiedH   = top - bottom
 - 配置 `0.0` 时地面前后输入严格不产生水平位移；直升机在地面工作转速下也不得自行前滑。
 - 与 legacy `properties` 可共存：`properties` 提供 26 个 IA 键，`physics.ground_taxi_speed` 由平台单独读取；两者同时存在时都生效。
 - 现代 v4 `physics` 仅含 `engine_reaction_speed` / `ground_taxi_speed` 时是合法新形态，不输出 `event=vehicle.deprecated_field field=physics`。
+
+#### 4.5.11 直升机自动油门与敏捷度（`properties` 平台扩展键）
+
+这些键与 26 个 IA 物理键同处 `properties` 对象；未声明时使用默认值，对固定翼/其它机型无影响。
+
+```jsonc
+"properties": {
+  "helicopterAutoThrottle": 1.0,
+  "helicopterSpinUpSeconds": 2.5,
+  "helicopterTiltResponse": 1.35,
+  "helicopterStrafeSpeed": 0.045,
+  "helicopterForwardBoost": 1.2,
+  "yawSpeed": 2.15,
+  "pitchSpeed": 1.5
+}
+```
+
+| 字段 | 类型/默认 | 约束 | 语义 |
+| :--- | :--- | :--- | :--- |
+| `helicopterAutoThrottle` | float / `0.0` | `0`/`1` | `1`：有驾驶员时油门从 0 平滑升至 100%，无人时目标为 0 |
+| `helicopterSpinUpSeconds` | float / `2.5` | `[0.05,30]` | 自动油门 0→100% 的爬升时长（秒） |
+| `helicopterTiltResponse` | float / `1.0` | `[0.1,4]` | pitch/roll 姿态响应倍率（仅 `HELICOPTER`） |
+| `helicopterStrafeSpeed` | float / `0.0` | `[0,1]` | 横向移动速度系数；`0` 保持原版仅前飞 |
+| `helicopterForwardBoost` | float / `1.0` | `[0.1,4]` | 直升机前飞推力倍率 |
+
+- 油门目标由服务端权威计算并随 `ProxyTelemetryPayload.enginePower/engineTarget` 下发；客户端 HUD、旋翼动画与引擎音效只消费该值。
+- 无人/熄火时客户端在 enginePower 回到 `< 0.02` 后立即停止循环音层，避免低转速层在 throttle=0 时仍满音量播放。
 
 ### 4.6 座位与自定义相机（D17）
 

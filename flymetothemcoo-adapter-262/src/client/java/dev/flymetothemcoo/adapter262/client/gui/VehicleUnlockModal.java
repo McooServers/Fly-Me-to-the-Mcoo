@@ -19,9 +19,11 @@ import dev.hiore.components.OverlayManager;
 import dev.hiore.components.TextAlign;
 import dev.hiore.layout.LayoutStyle;
 import dev.hiore.theme.ButtonVariant;
+import dev.hiore.theme.ControlState;
 import dev.hiore.theme.TypeRole;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.world.item.ItemStack;
 
 /** 320×180 unlock modal (L2, stacked on top of the vehicle list). */
 final class VehicleUnlockModal {
@@ -40,6 +42,8 @@ final class VehicleUnlockModal {
     private final OreModal modal;
     private final dev.hiore.components.OreBox content;
     private final List<OreWidget> built = new ArrayList<>();
+    private final List<OreItemSlot> materialSlots = new ArrayList<>();
+    private final List<ItemStack> materialStacks = new ArrayList<>();
     private DefView def;
 
     VehicleUnlockModal(VehicleGarageScreen screen, ComponentContext context, DefView def) {
@@ -86,6 +90,8 @@ final class VehicleUnlockModal {
             content.removeChild(widget);
         }
         built.clear();
+        materialSlots.clear();
+        materialStacks.clear();
         if (def == null) {
             return;
         }
@@ -115,6 +121,8 @@ final class VehicleUnlockModal {
                     MATERIAL_SIZE, MATERIAL_SIZE);
             content.addChild(slot);
             built.add(slot);
+            materialSlots.add(slot);
+            materialStacks.add(GuiItemHelper.stackFor(material.itemOrTag()));
         }
 
         int experience = screen.experienceLevel();
@@ -152,6 +160,16 @@ final class VehicleUnlockModal {
         GaragePlacement.button(craft, 165f, 134f, 148f, 20f);
         content.addChild(craft);
         built.add(craft);
+    }
+
+    /** Native item tooltip source for the material row; null when the pointer is elsewhere. */
+    ItemStack hoveredMaterial() {
+        for (int i = 0; i < materialSlots.size(); i++) {
+            if (materialSlots.get(i).state() == ControlState.HOVER) {
+                return materialStacks.get(i);
+            }
+        }
+        return null;
     }
 
     private OreLabel label(String text, float x, float y, float width, TypeRole role) {
