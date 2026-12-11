@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.18（2026-12-11）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.19（2026-12-11）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -80,6 +80,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 - 与 FR-04 一致，预览格实时检测背包并按红/绿显示所需数量；**仅当本次所需全部材料在背包中充足时**才启用“修复载具”或“加注燃料”按钮；点击后服务端一次性原子扣除单次所需全部材料并**立即修复/加注**（默认单次修复与加注所需数量均为 1，默认燃料为煤炭或木炭，但物品种类与数量均允许载具包自定义）。**每 1 个有效燃料物品默认为 +1 燃料**（`fuel_value` 可覆盖）；燃料容量与每 1 单位燃料可飞行距离（`fuel_system.capacity` / `fuel_system.blocks_per_fuel`）均由载具包配置。
 - **按住连发加注**：单击维持原有“一次 +1 燃料”行为；按住 `加注燃料` 超过 `0.4 s` 后每 `2` tick 发送一次加注请求（10 次/秒），持续消耗背包燃料直至加满或燃料耗尽。服务端为 `ACTION_REFUEL` 使用专用令牌桶（15 burst / 12 次每秒），其余 GUI 请求保持 8 burst / 5 次每秒，`requestId` 重放窗口对所有动作共享。
 - 耐久归零**不摧毁载具**，降为最低耐久并失去动力（滑行停稳，必须维修恢复，D6）；**主动销毁功能已弃用**（D9 修订）。
+- **低燃料 / 低耐久屏幕告警**：除客户端告警音外，阈值触发时在屏幕顶部居中渲染脉冲告警横幅——低燃料为琥珀黄、低耐久为赤红，均带实时剩余百分比；两类同时触发时垂直堆叠。横幅由实例级「低燃料警报」/「低耐久警报」开关控制，**关闭角落数值 HUD 时仍显示**；角落 HUD 开启时对应行同步脉冲高亮。
 
 ### FR-06 召唤与收纳
 
@@ -129,12 +130,14 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 - **包配置尾迹**：`trails` 由载具包声明本地发射点（`x/y/z`）、最低速度 `min_speed`、间隔 `interval`、寿命 `lifetime` 与散布 `spread`；AIR 用于翼尖、GROUND 用于车轮，只生成原版 `ParticleTypes.FIREWORK`，兼容 IA `length`/`size`/`rotate`/`gray` 字段。
 - **引擎音效（IA 套件，客户端本地）**：移植 Immersive Aircraft 的 GPL-3.0 螺旋桨/引擎录音（`propeller*`、`woosh`、`warship`、`engine_start*`），按 `enginePower`/`engineTarget` 以脉冲方式播放，油门越高脉冲越密、音量/音高越强，加力提升；载具包可用可选 `sound` 块选择 `engine`/`engine_start` 预设、`volume`（0–2）与 `pitch`（0.25–2），缺省按 `flight_profile` 选取。**客户端只使用未注册的 `SoundEvent.createVariableRangeEvent` + 本地 `sounds.json`，绝不注册 `SoundEvent`**；未装客户端保持静音。
 - **上下车鞍具音**：管理代理的 Happy Ghast 原版挽具上下车音被抑制，改装客户端播放原版马鞍音（上车 `1.0`、下车 `0.85` 音高）。
-- **真实服务器位置平滑（FR-09 客户端侧）**：`ProxyTelemetryPayload` 携带服务端权威 `(x,y,z)`；客户端以每 tick 恒定速度步进并按 20% 折叠预测误差（误差 > 6 格视为传送直接吸附），拦截原版 6.67 Hz 追踪插值并以 20 Hz 写入代理实体，驾驶员与旁观者均无节拍性快慢抖动；服务端不再覆盖骑手 `yRot`，客户端只在载具转向时每 tick 至多应用一次 `deltaYaw` 并移除 ±105° 相机硬钳制。
+- **真实服务器位置平滑（FR-09 客户端侧）**：`ProxyTelemetryPayload` 携带服务端权威 `(x,y,z)` 与单调 `serverTick`；客户端以 `serverTick` 驱动 `VehiclePoseBuffer` 快照回放缓冲（目标延迟 `3.0` tick、进度死区 `0.5–5.5` tick），并以 MC 26.2 `xo`/`xOld` 双字段锁步写入代理实体，消除 10 Hz 到达抖动导致的转向停顿/突进。在此基础上以每 tick 恒定速度步进并按 20% 折叠预测误差（误差 > 6 格视为传送直接吸附），拦截原版 6.67 Hz 追踪插值并以 20 Hz 写入代理实体，驾驶员与旁观者均无节拍性快慢抖动；服务端不再覆盖骑手 `yRot`，客户端只在载具转向时每 tick 至多应用一次 `deltaYaw` 并移除 ±105° 相机硬钳制。
+- **持续加注日志防刷屏**：按住连发 `ACTION_REFUEL` 时，客户端与服务端的每次加注日志均降级为 `DEBUG`；拒绝、状态切换与异常等关键事件仍保留 `INFO`/`WARN` 结构化日志。
 
 ### FR-09 跨客户端可见性、代理实体与统一碰撞箱
 
 - 代理实体：AIR 为幼年 `minecraft:happy_ghast` + 红色发光；GROUND 为 `minecraft:minecart` + 黄色发光（D3）。
 - 代理实体必须无 AI、无重力、静音、无敌、持久化、`noPhysics`，仅承载 1 名驾驶员且拦截非 owner 及原版骑乘/喂养/拴绳/繁殖交互。
+- **非 owner 交互提示本地化**：拦截右键他人载具时，服务端返回 `Component.translatableWithFallback` 提示；装 Mod 客户端按 `zh_cn`/`en_us` 本地化，纯原版客户端无对应翻译键时回退中文可读文本，不出现原始键名或英文硬编码。
 - **统一碰撞箱（D17）**：识别载具包声明的碰撞箱（复用 IA `BoundingBoxDescriptor`）并通过 Mixin 直接覆写/映射到原版代理实体的 `dimensions`/`AABB`（统一 `HappyGhast` 与 `Minecart` 控制器接口），减少服务端额外碰撞计算，并需结合原版同步机制（如 `LivingEntity` 的 `scale` 属性等）实测对齐未装客户端视角碰撞表现，防止误放方块将载具卡入方块掉血。无 mod 客户端看到“原版代理实体 + 映射后的统一碰撞箱”。
 - 装 mod 客户端识别代理实体并隐藏原版模型，改为渲染对应载具定义的 `.bbmodel`（**不得按代理实体类型硬编码单一模型**）；驾驶员仍由原版玩家渲染。
 - **定义标识同步**：原版 scoreboard tags 不会同步给客户端，服务端仅在内部用 tags/UUID 关联实例；客户端必须通过原版同步元数据或轻量网络映射获取每个代理实体对应的载具定义 ID。
@@ -294,3 +297,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-11 | 0.16 | Playtest Round 2：新增选择/召唤记忆与设置页双向键位（10 个 `KeyMapping`、2×5 `OreKeybind`、ESC 取消捕获）；维护弹窗按住连发加注与专用 refuel 令牌桶；HUD 改为字体实测紧凑列宽并将“血量”统一为“耐久”；接入包驱动按速度碰撞伤害（`collision_safe_speed` / `collision_damage_scale`、超线性公式、0.5s 冷却、原版音效粒子）；收纳/召唤跨维度清理全部重复代理、块未加载不误判 STORED、复活僵尸代理一律清除 |
 | 2026-12-11 | 0.17 | Playtest Round 3：`ProxyTelemetryPayload` 新增权威 `(x,y,z)` 并以 20 Hz 速度积分 + 30% 误差折叠平滑（拦截原版 6.67 Hz 插值、`setOldPosAndRot` 与客户端重力移动）；服务端不再覆盖骑手 `yRot`、移除 ±105° 相机钳制且每 tick 至多应用一次转向；抑制 Happy Ghast 挽具上下车音并播放原版马鞍音；地面高度改为屋顶安全的向下支撑扫描（heightmap 快路径）；载具包 `trails` 映射原版烟花尾迹（AIR/GROUND、IA `length` 兼容）；新增五层节流原版引擎声 |
 | 2026-12-11 | 0.18 | Playtest Round 4：3D 预览改为按模型真实 AABB 中心/包围球自动居中与容器自适应（仓库 520×388、卡片 98×98 共用一套公式，移除卡片右移 hack 与仓库固定 56/1.9 缩放）；`SeatTransform` 共享座位矩阵并让乘客在 `setOldPosAndRot` 恢复上一 tick 座位，消除 20 Hz 相机与载具相对振荡（误差折叠降为 20%）；引擎声改为移植 IA GPL-3.0 音效套件（9 个 `.ogg` + `sounds.json`），载具包可选 `sound` 块（`engine`/`engine_start`/`volume`/`pitch`，缺省按 `flight_profile`），客户端使用未注册 variable-range `SoundEvent`，零同步 registry 污染 |
+| 2026-12-11 | 0.19 | Playtest Round 5/6：`ProxyTelemetryPayload` 新增单调 `serverTick` 并驱动客户端 `VehiclePoseBuffer` 回放（3.0 tick 延迟、0.5–5.5 死区），`xo`/`xOld` 双字段锁步消除 20 Hz 撕裂，持续加注日志双端降为 `DEBUG`；新增顶部居中低燃料/低耐久脉冲告警横幅（琥珀黄/赤红、实时百分比、双告警垂直堆叠、受实例开关控制且关闭角落 HUD 仍显示）与角落 HUD 对应行脉冲高亮；右键非 owner 载具改用 `Component.translatableWithFallback`，装 Mod 端双语本地化、纯原版客户端回退中文可读文本 |

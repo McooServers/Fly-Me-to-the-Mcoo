@@ -876,7 +876,7 @@ reload 请求
 | C2S | `flymetothemcoo:sync_request` | `SyncRequestPayload` | 手动按钮，≤ 1 次/5 s | `requestId` | 触发 Manifest 重发与缺失资产重新排队 |
 | S2C | `flymetothemcoo:proxy_config` | `ProxyConfigPayload` | tracking 建立/重绑时一次 | `entityId`、`definitionId`、`modelSha256`、`hitbox`、座位/相机、`yawSpeed`/`pitchSpeed`、类型、toggles 能力、`trails[]`（≤ 16）、`sound`（engine/engine_start/volume/pitch） | 仅追踪者与 owner；`canSend`；trails 每项 7 字段（3×float + minSpeed + interval + lifetime + spread）；sound 两个预设键 + 2×float |
 | S2C | `flymetothemcoo:proxy_remove` | `ProxyRemovePayload` | 移除/收纳/删除时 | `entityId`、`reason` | reason ∈ `STORE`/`D13`/`TRACKING`/`DESPAWN` |
-| S2C | `flymetothemcoo:proxy_telemetry` | `ProxyTelemetryPayload` | ≤ 10 Hz（每 tracking viewer） | `entityId`、**权威 `x/y/z`（3×double）**、yaw/pitch/roll、enginePower/engineTarget、pressingXYZ、velocityXYZ、onGround、flags | 74 B payload 基线；无 viewer 不构建 |
+| S2C | `flymetothemcoo:proxy_telemetry` | `ProxyTelemetryPayload` | ≤ 10 Hz（每 tracking viewer） | `entityId`、`serverTick`（VarInt，单调服务端 tick 戳）、**权威 `x/y/z`（3×double）**、yaw/pitch/roll、enginePower/engineTarget、pressingXYZ、velocityXYZ、onGround、flags | 当前实测 77 B payload / 111 B raw（≤ 112 B 预算），仍严格保持 10 Hz；`serverTick` 用于客户端快照环回放平滑；无 viewer 不构建 |
 | C2S | `flymetothemcoo:control` | `ControlPayload` | ≤ 20 Hz；服务端上限 25 包/s | `seq`、`throttle`、`steer`、`pitch`、`brake` | 轴值 ∈ `[-1,1]`；`seq` 单调；4 tick 无输入自动 idle |
 | S2C | `flymetothemcoo:hud` | `HudPayload` | ≤ 10 Hz（仅驾驶员） | `speed`、`fuel/maxFuel`、`health/maxHealth`、`powered`、`flags` | flags：低燃料/低耐久/加力/模拟飞行接管 |
 | C2S | `flymetothemcoo:gui_request` | `GuiRequestPayload` | GUI 事件；令牌桶 8 burst / 5 Hz 补充 | `requestId`、`action`、`defId`、`instanceId`、`toggle`、`value` | 无 `DESTROY`；`requestId` 30 s 去重 |
@@ -1023,7 +1023,7 @@ DIMENSION_NOT_ALLOWED
 | 单 payload | `registerLarge` ≤ 8 MiB；Manifest ≤ 512 KiB；字符串/集合按 §6.2 | 服务端拒绝构造/发送并记错误 |
 
 - 全服 1 MiB/tick 预算直接回应 T5 §7.4 的“100 客户端同时冷加入”风险；T5 已实测单客户端冷加入 8 资产 317,213 B、4 tick、峰值 108,040 B/tick，单玩家预算足够，新增全局上限防止多玩家叠加打满出口带宽。
-- 稳态预算（T5 实测，100 驾驶员）：C2S `ControlPayload` 约 **0.74 KB/s/人**，S2C `HudPayload + ProxyTelemetryPayload` 约 **1.6 KB/s/人**（含新增 3×double 权威坐标后约 +0.24 KB/s）；新增字段必须保持同量级，不得把大对象塞进 10/20 Hz 通道。
+- 稳态预算（T5 实测，100 驾驶员）：C2S `ControlPayload` 约 **0.74 KB/s/人**，S2C `HudPayload + ProxyTelemetryPayload` 约 **1.6 KB/s/人**（含新增 3×double 权威坐标后约 +0.24 KB/s）；Round 5 新增 `serverTick` 后 `ProxyTelemetryPayload` 实测 **77 B payload / 111 B raw**（≤ 112 B 预算），仍严格保持 10 Hz；新增字段必须保持同量级，不得把大对象塞进 10/20 Hz 通道。
 - 距离/归属：`GuiRequestPayload` 的实例操作校验 `owner == player`；`SUMMON` 额外校验玩家所在维度、脚下方块、目标空间与距离（≤ 16 格，可配置）；`ControlPayload` 只接受当前骑乘该代理的 owner。
 - `ProxyTelemetryPayload` 只发给 tracking viewer；无 viewer 时不构造对象（T5 热路径优化）。
 

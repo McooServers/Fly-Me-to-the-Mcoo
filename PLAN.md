@@ -15,9 +15,9 @@
 - **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Playtest Round 6 低燃料/低耐久屏幕告警与右键提示汉化已完成，下一阶段 Phase 6 待启动
 - **定位策略**：Stage 0、Phase 1–4 与 **Phase 5**（平台 jar 零内置第三方模型、仅加载 `packs/*.zip`、剥离历史开发探针、100 实例 tick 与 100 客户端冷加入压测、四端发布矩阵与 GPL/LGPL 合规审计）均已通过单测与实机验收，证据见 `docs/evidence/Phase5-release-verification.md`。
 - **双线并行边界**：
-  - **FlyMe 侧（当前主线）**：Phase 5 已收口，基线发布 jar 为 `flymetothemcoo-26.27.41+26.2-standalone.jar`；Playtest Round 2（选择记忆、收纳一致性、HUD 列宽/耐久、按速度碰撞伤害、连发加注、双向键位）、Round 3（20 Hz 权威位置平滑、地面相机去抖、鞍具音替换、屋顶/桥/洞穴防传送、包配置烟花尾迹、五层节流引擎声）、Round 4（3D 预览按真实包围球自动居中/自适应、乘客上一 tick 座位锁步消除 20 Hz 相机抖动、IA GPL 引擎音效套件与 `sound` 包配置）与 Round 5（同时恢复 `xo`/`xOld` 双位置对消除模型与相机 20 Hz 前后撕扯、服务端 tick 快照回放消除 10 Hz 到达抖动导致的转向停顿/突进、持续加注界面与服务端日志降级 debug）与 Round 6（关闭角落 HUD 仍显示的顶部居中低燃料/低耐久脉冲告警横幅、燃料/耐久行同步脉冲亮色、右键非 owner 载具提示汉化且纯原版客户端回退中文）已完成，下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
+  - **FlyMe 侧（当前主线）**：Phase 5 已收口，最新通过实机验收的发布 jar 为 `flymetothemcoo-26.27.46+26.2-standalone.jar`；Playtest Round 2（选择记忆、收纳一致性、HUD 列宽/耐久、按速度碰撞伤害、连发加注、双向键位）、Round 3（20 Hz 权威位置平滑、地面相机去抖、鞍具音替换、屋顶/桥/洞穴防传送、包配置烟花尾迹、节流引擎声；Round 4 已替换为 IA 音效套件）、Round 4（3D 预览按真实包围球自动居中/自适应、乘客上一 tick 座位锁步消除 20 Hz 相机抖动、IA GPL 引擎音效套件与 `sound` 包配置）与 Round 5（同时恢复 `xo`/`xOld` 双位置对消除模型与相机 20 Hz 前后撕扯、服务端 tick 快照回放消除 10 Hz 到达抖动导致的转向停顿/突进、持续加注界面与服务端日志降级 debug）与 Round 6（关闭角落 HUD 仍显示的顶部居中低燃料/低耐久脉冲告警横幅、燃料/耐久行同步脉冲亮色、右键非 owner 载具提示汉化且纯原版客户端回退中文）已完成并实机验收通过，主仓文档与 GitHub Wiki 已同步至 `26.27.46+26.2`（待总控统一提交推送），下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
   - **HiOre 侧（已完成发版）**：HiOre `26.53.62+26.2` 已发版并接入，在 E1–E6（`OreBox`/`FitPolicy.CONTAIN`/`OreModal` 多层自定义弹窗/`OreItemSlot` 单数与 ARGB 着色/`OreIconButton`+外部纹理/`HiOreScreenRegistry`+`OreModSwitcherDrawer`）基础上修复被动 `POINTER_MOVE` 悬停同步、`OreInteractive` 首帧禁用闪烁并新增每场景 `preferredGuiScale(int)`。
-- **同步状态**：Round 6 变更已完成并通过全部 Gradle 门禁，已提交并推送至 `origin/main`。
+- **同步状态**：Round 5/6 变更已完成并通过全部 Gradle 门禁与实机验收，主仓文档与 GitHub Wiki 已同步至 `26.27.46+26.2` 并推送至 `origin/main`。
 
 ---
 
