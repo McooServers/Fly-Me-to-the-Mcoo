@@ -30,7 +30,19 @@ import org.lwjgl.glfw.GLFW;
 /** 320×180 maintenance modal: repair the hull, then refuel with the pack's accepted fuels. */
 final class VehicleMaintenanceModal {
     private static final float WIDTH = 320f;
-    private static final float HEIGHT = 180f;
+    private static final float HEIGHT = 224f;
+    static final float SLOT_LEFT = 8f;
+    static final float SLOT_PITCH = 29f;
+    static final float SLOT_SIZE = 22f;
+    static final int MAX_SINGLE_ROW_MATERIALS = 10;
+    static final float REPAIR_SLOT_TOP = 67f;
+    static final float REPAIR_BUTTON_TOP = 95f;
+    static final float FUEL_SLOT_TOP = 154f;
+    static final float REFUEL_BUTTON_TOP = 182f;
+
+    static float contentBottom() {
+        return HEIGHT - 20f;
+    }
     /** 0.4 s hold before repeating; a quick click keeps the original single-refuel behavior. */
     private static final int HOLD_THRESHOLD_TICKS = 8;
     private static final int HOLD_REPEAT_INTERVAL_TICKS = 2;
@@ -66,17 +78,18 @@ final class VehicleMaintenanceModal {
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.maintenance.title", "载具维护")),
                 content, WIDTH, HEIGHT);
         modal.setCloseOnBackdropClick(true);
+        modal.setOnClose(screen::onModalClosed);
         // Persistent widgets: every server refresh only updates their enabled state and slots.
         // Recreating them would destroy the PRESSED state and break hold-to-refuel mid-hold.
         repairButton = new OreButton(context, ButtonVariant.PRIMARY, ControlSize.MD,
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.maintenance.repair", "修复载具")),
                 this::onRepairClick);
-        GaragePlacement.button(repairButton, 165f, 68f, 148f, 20f);
+        GaragePlacement.button(repairButton, 8f, REPAIR_BUTTON_TOP, 305f, 20f);
         content.addChild(repairButton);
         refuelButton = new OreButton(context, ButtonVariant.PRIMARY, ControlSize.MD,
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.maintenance.refuel", "加注燃料")),
                 this::onRefuelClick);
-        GaragePlacement.button(refuelButton, 165f, 134f, 148f, 20f);
+        GaragePlacement.button(refuelButton, 8f, REFUEL_BUTTON_TOP, 305f, 20f);
         content.addChild(refuelButton);
         rebuild();
     }
@@ -203,35 +216,26 @@ final class VehicleMaintenanceModal {
             chrome.setData(null, null);
             repairButton.setEnabled(false);
             refuelButton.setEnabled(false);
-            GaragePlacement.button(repairButton, 165f, 68f, 148f, 20f);
-            GaragePlacement.button(refuelButton, 165f, 134f, 148f, 20f);
+            GaragePlacement.button(repairButton, 8f, REPAIR_BUTTON_TOP, 305f, 20f);
+            GaragePlacement.button(refuelButton, 8f, REFUEL_BUTTON_TOP, 305f, 20f);
             return;
         }
         chrome.setData(def, instance);
 
-        float slotY = 67f;
-        float slotX = 8f;
-        for (MatView material : def.repairMaterials()) {
-            addSlot(material, slotX, slotY);
-            slotX += 29f;
-            if (slotX > 140f) {
-                break;
-            }
+        int repairCount = Math.min(def.repairMaterials().size(), MAX_SINGLE_ROW_MATERIALS);
+        for (int index = 0; index < repairCount; index++) {
+            addSlot(def.repairMaterials().get(index), SLOT_LEFT + index * SLOT_PITCH,
+                    REPAIR_SLOT_TOP);
         }
         repairButton.setEnabled(GarageViewLogic.canRepair(instance, def));
-        GaragePlacement.button(repairButton, 165f, 68f, 148f, 20f);
+        GaragePlacement.button(repairButton, 8f, REPAIR_BUTTON_TOP, 305f, 20f);
 
-        slotY = 133f;
-        slotX = 8f;
-        for (FuelView fuel : def.fuels()) {
-            addFuelSlot(fuel, slotX, slotY);
-            slotX += 29f;
-            if (slotX > 140f) {
-                break;
-            }
+        int fuelCount = Math.min(def.fuels().size(), MAX_SINGLE_ROW_MATERIALS);
+        for (int index = 0; index < fuelCount; index++) {
+            addFuelSlot(def.fuels().get(index), SLOT_LEFT + index * SLOT_PITCH, FUEL_SLOT_TOP);
         }
         refuelButton.setEnabled(GarageViewLogic.canRefuel(instance, def));
-        GaragePlacement.button(refuelButton, 165f, 134f, 148f, 20f);
+        GaragePlacement.button(refuelButton, 8f, REFUEL_BUTTON_TOP, 305f, 20f);
     }
 
     private void addSlot(MatView material, float x, float y) {
@@ -273,7 +277,7 @@ final class VehicleMaintenanceModal {
             place(healthBar, 59f, 36f, 200f, 5f);
             addChild(healthBar);
             fuelBar = new GarageBarWidget(context, 0xFFE0A020);
-            place(fuelBar, 59f, 102f, 200f, 5f);
+            place(fuelBar, 59f, 123f, 200f, 5f);
             addChild(fuelBar);
         }
 
@@ -316,11 +320,11 @@ final class VehicleMaintenanceModal {
             float maxFuel = instance == null ? def.fuelCapacity() : instance.maxFuel();
             String fuelText = Math.round(fuel) + " / " + Math.round(maxFuel);
             text(ctx, GarageTexts.tr("flymetothemcoo.gui.maintenance.remaining_fuel",
-                    "剩余燃料："), x + 8f, y + 100f, TypeRole.LABEL, TEXT_SECONDARY);
-            text(ctx, fuelText, x + 313f - textWidth(fuelText, TypeRole.CAPTION), y + 100f,
+                    "剩余燃料："), x + 8f, y + 121f, TypeRole.LABEL, TEXT_SECONDARY);
+            text(ctx, fuelText, x + 313f - textWidth(fuelText, TypeRole.CAPTION), y + 121f,
                     TypeRole.CAPTION, TEXT_SECONDARY);
             text(ctx, GarageTexts.tr("flymetothemcoo.gui.maintenance.required_fuel",
-                    "所需燃料："), x + 8f, y + 115f, TypeRole.LABEL, TEXT_SECONDARY);
+                    "所需燃料："), x + 8f, y + 136f, TypeRole.LABEL, TEXT_SECONDARY);
         }
     }
 }

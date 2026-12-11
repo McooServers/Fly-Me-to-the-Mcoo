@@ -146,3 +146,48 @@
 2. **非 quad mesh 面（已修复）**：5 款模型共 126 个三角面（每机型 0–40 个），修复前被跳过造成破洞；修复后按退化四边形 `(v0,v1,v2,v2)` 渲染，>4 多边形走扇形三角化（本次模型无 >4 面）。
 3. **`physics` 兼容字段（已修复）**：`physics.engine_reaction_speed` 现代形态不再产生 `deprecated_field`，专用服 7 包加载 0 条；旧版 `physics` 物理键仍保留迁移告警。
 4. **本地测试服 world 锁（环境问题，已确认不再复现）**：Wave 3 首次重启曾被上一轮遗留服务端进程锁定 `world` 目录；Wave 4 运行前确认无 KnotServer 残留，`Done (0.301s)` 后 `stop` 优雅退出，返回码 0，未再出现锁文件。环境中仅剩用户自己的 Minecraft 客户端 `javaw.exe`，与测试服无关。
+## 7. Playtest Round 7（2026-12-11，`26.31.54+26.2`）
+
+> 9 项实机反馈修复的代码/单测/构建/专用服加载证据。GUI 布局本轮由几何单测锁定，未重新截图；视觉验收以坐标契约与既有 1600×900 截图基线为准。
+
+### 7.1 构建与测试端替换
+
+| 项目 | 值 |
+| --- | --- |
+| 构建命令 | `./gradlew :flymetothemcoo-adapter-262:clean :flymetothemcoo-adapter-262:standaloneJar --offline` |
+| 产物 | `flymetothemcoo-adapter-262/build/libs/flymetothemcoo-26.31.54+26.2-standalone.jar` |
+| 体积 | 1,482,203 字节 |
+| SHA-256 | `8db841ba0c0ba411836d78c4fdc3e46310a0816afc37db56d77f9738003f2c83` |
+| 测试服 jar | `.research/live-test-server/mods/flymetothemcoo-26.31.54+26.2.jar`（同哈希；旧 `26.30.48` 已删除） |
+| 测试客户端 jar | `.research/live-test-client/mods/flymetothemcoo-26.31.54+26.2.jar`（同哈希；旧 `26.30.48` 已删除） |
+
+### 7.2 九项修复与验证
+
+1. **12 区块可视距离**：新增 `ProxyRenderDistance`（192 格单一事实源）、`ChunkMapMixin`（仅对带 `flymetothemcoo:proxy` 标签的实体把服务端 `addEntity` 的追踪范围提升到 192）与 `EntityRenderDistanceMixin`（客户端 `shouldRenderAtSqrDistance` 仅对托管代理返回 192 格内可见）。单测：代理 80→192、512 保持 512；非代理 80 不变；191.99/192 可见、192.01 不可见。
+2. **鼠标转向细粒度**：`DefinitionLoader` 默认 `camera.mouse_flight.deadzone` 由 `0.05`（9°）降至 `0.005`（0.9°）；新增纯 Java `MouseSteering`，1° 误差输出 `0.05`、20° 满舵、连续线性无台阶；`AirPhysicsSolver` 在 1% 输入下 80 tick 内每 tick 偏航增量 `< 0.5°` 且最大跳变 `< 0.05°`。
+3. **地面滑行速度配置化**：新增 `physics.ground_taxi_speed`（m/s，`[0,20]`，缺省回退 `pushSpeed`）；`AirPhysicsSolver` 的 `applyGroundTaxi` 以每 tick 最多 `0.02` 格平滑收敛，稳态不随 `groundFriction` 漂移。单测：3.0/4.5 m/s 配置 60 tick 后为 `3.0±0.1`/`4.5±0.1`；直升机 0.0；未配置旧包仍保留 `pushSpeed` 行为。
+4. **长矛防下马**：`javap` 核实 26.2 调用链 `KineticWeapon.damageEntities → LivingEntity.stabAttack(..., dismount) → Entity.isPassenger() → Entity.stopRiding()`；新增 `LivingEntitySpearMixin` 仅把代理骑手的 `isPassenger()` 拦截为 false，伤害/击退不变；纯逻辑单测覆盖玩家代理/普通载具/非玩家组合。
+5. **材料单行 10 格与上限**：`PackSecurity.MAX_CRAFT_MATERIALS = MAX_REPAIR_MATERIALS = 10`；`DefinitionLoader` 超过即 `MATERIALS_TOO_MANY`。解锁弹窗 10 槽单行（第 10 槽右缘 291 < 内边界 312；槽底 100 < 解锁按钮顶 107）；维护弹窗增高到 224，修复槽 67–89 < 按钮 95、燃料槽 154–176 < 按钮 182、按钮底 202 ≤ 内容底 204。单测覆盖 10 过/11 拒与全部几何边界。
+6. **载具名称去括号/涂装**：5 个 CA 包的 `manifest.name`、`display.name`、`lang/zh_cn.json`、`lang/en_us.json`（含 description）全部去除括号与 Silver/Black/Stripe/涂装等词；`biplane.zip`、`sky_hopper.zip` 复核无括号。
+7. **弹窗关闭穿透**：根因是 `VehicleCardWidget.pointerUp` 仅判断 `contains`；HiOre 在 MOUSE_DOWN 时移除顶层弹窗，随后 MOUSE_UP 到达下层卡片就会直接激活。改用 `PressGate`（必须先 `pointerDown` 命中），并在 `VehicleGarageScreen` 用 `ModalInputGuard` 覆盖关闭后 2 tick；解锁/维护/统计/列表全部接管 `OreModal.setOnClose`。单测：无 DOWN 的 UP 激活 0 次、正常点击 1 次、关闭窗口 100/101 阻断、102 恢复。
+8. **设置页布局调换**：左列（B）改为“操作 + 模型”，右列（C）为整列 12 键位（6 行 × 2 列）与底部恢复默认按钮；12 键位槽底 244 < 重置按钮顶 262 < 页面底 450；操作末槽底 182 < 模型标题 196。几何单测锁定。
+9. **加力真实 2× 与 7 包数值**：`AirPhysicsSolver` 的 `speedMultiplier` 同时作用于推力与 `maxSpeed`；单测 400 tick 稳态 `v_afterburner/v_normal = 2.0 ± 0.1`，加力油耗 ≥2×；7 包数值见 7.3。
+
+### 7.3 7 包最终数值
+
+| 包 | 中文名 | 地面滑行 (m/s) | 加力 speed/fuel | capacity / blocks_per_fuel / 航程 | craft/repair 材料种数 |
+| --- | --- | ---: | --- | --- | --- |
+| `biplane.zip` | 双翼机 | 3.0 | 2.0 / 2.0 | 100 / 40 / 4,000 格 | 2 / 1 |
+| `sky_hopper.zip` | 竹跃机 | 3.0 | 2.0 / 2.0 | 150 / 30 / 4,500 格 | 2 / 1 |
+| `eclipse_silver.zip` | 日蚀喷气机 | 4.5 | 2.2 / 2.5 | 500 / 20 / 10,000 格 | 7 / 2 |
+| `vulcanair_blackyellow.zip` | 弗尔甘飞机 | 4.5 | 2.0 / 2.0 | 250 / 32 / 8,000 格 | 6 / 1 |
+| `comanche_blackredstripe.zip` | 科曼奇飞机 | 4.5 | 2.0 / 2.0 | 240 / 30 / 7,200 格 | 7 / 1 |
+| `skyhawk_blackred.zip` | 天鹰飞机 | 4.5 | 2.0 / 2.0 | 200 / 32.5 / 6,500 格 | 6 / 1 |
+| `ranger_blackstripe.zip` | 游侠直升机 | 0.0 | 2.0 / 2.0 | 90 / 50 / 4,500 格 | 7 / 1 |
+
+### 7.4 门禁与专用服短跑
+
+- `./gradlew :flymetothemcoo-core:test :flymetothemcoo-adapter-262:test :flymetothemcoo-adapter-262:compileClientJava :flymetothemcoo-adapter-262:verifyReleaseJar docsCheck`：BUILD SUCCESSFUL；core 33 个测试类 139 用例、adapter 30 个测试类 151 用例，`failures=0`、`errors=0`。
+- `verifyReleaseJar OK: flymetothemcoo-26.31.54+26.2-standalone.jar (27 required entries, no HiOre/models/retired probes)`；`docsCheck OK (version=26.31.54+26.2, active_docs=7)`。
+- 专用服短跑：`Done (0.683s)`，`Vehicle definitions reloaded: 7 definition(s), 85 pack asset(s), 0 removed, 0 error(s)`；日志中 `deprecated_field` / `ERROR` / `Exception` 均为 0；`stop` 优雅退出返回码 0，`jps -l` 无残留 `KnotServer`。
+- `git status --short` 未出现 `.zip` / `.ogg` / `.bbmodel` / `.png` 私有资产；按任务要求未执行 `git commit` / `git push`。

@@ -32,8 +32,9 @@ import java.util.function.Supplier;
 import net.minecraft.client.KeyMapping;
 
 /**
- * Settings tab: three equal 178-wide columns with display/experience/feedback groups, the
- * controls group and a zero-scroll 2×5 key-binding grid backed by the vanilla {@link KeyMapping}s.
+ * Settings tab: three 178-wide columns. Column A holds display/experience/feedback, column B
+ * holds the controls and the model diagnostics, and column C is dedicated to the 2×6 key-binding
+ * grid (12 bindings) plus the reset button.
  */
 final class SettingsTabBuilder {
     private static final float LEFT_X = 44f;
@@ -42,14 +43,18 @@ final class SettingsTabBuilder {
     private static final float COL_W = 178f;
     private static final float KEYBIND_GAP = 6f;
     private static final float KEYBIND_CELL_W = (COL_W - KEYBIND_GAP) * 0.5f;
-    private static final float KEYBIND_GRID_Y = 212f;
+    private static final float KEYBIND_GRID_Y = 70f;
     private static final float KEYBIND_ROW_HEIGHT = 29f;
     private static final float KEYBIND_CAPTION_TO_CONTROL = 11f;
     private static final float KEYBIND_HEIGHT = 18f;
+    private static final float RESET_BUTTON_Y = 262f;
+    /** Bottom of the last controls slider; the model block starts below it with a clear gap. */
+    private static final float CONTROLS_LAST_BOTTOM = 182f;
+    private static final float MODEL_HEADING_Y = 196f;
     private static final String[] KEYBIND_FALLBACKS = {
             "Pitch Down / Forward", "Pitch Up / Backward", "Steer Left", "Steer Right",
-            "Throttle Up", "Throttle Down / Brake", "Dismount", "Free Look",
-            "Mouse Control", "Open Garage"};
+            "Throttle Up", "Throttle Down / Brake", "Toggle Lights", "Toggle Landing Gear",
+            "Dismount", "Free Look", "Mouse Control", "Open Garage"};
     private static final VehicleHudState.Corner[] CORNERS = {
             VehicleHudState.Corner.TOP_LEFT, VehicleHudState.Corner.TOP_RIGHT,
             VehicleHudState.Corner.BOTTOM_LEFT, VehicleHudState.Corner.BOTTOM_RIGHT};
@@ -84,6 +89,40 @@ final class SettingsTabBuilder {
             }
         }
         return false;
+    }
+
+    /** Top edge of key-binding cell {@code index} (two cells per row, 12 cells = 6 rows). */
+    static float keybindCellTop(int index) {
+        return KEYBIND_GRID_Y + (index / 2) * KEYBIND_ROW_HEIGHT;
+    }
+
+    /** Bottom edge (caption + control) of key-binding cell {@code index}. */
+    static float keybindCellBottom(int index) {
+        return keybindCellTop(index) + KEYBIND_CAPTION_TO_CONTROL + KEYBIND_HEIGHT;
+    }
+
+    static float resetButtonTop() {
+        return RESET_BUTTON_Y;
+    }
+
+    static float resetButtonBottom() {
+        return RESET_BUTTON_Y + KEYBIND_HEIGHT;
+    }
+
+    static float modelHeadingTop() {
+        return MODEL_HEADING_Y;
+    }
+
+    static float controlsLastBottom() {
+        return CONTROLS_LAST_BOTTOM;
+    }
+
+    static int keybindCount() {
+        return KEYBIND_FALLBACKS.length;
+    }
+
+    static float pageBottom() {
+        return 450f;
     }
 
     /** Kept for the screen tick contract; the 2×2 buttons update immediately. */
@@ -145,8 +184,28 @@ final class SettingsTabBuilder {
                         ClientSettings.SCALE_MIN + value * (ClientSettings.SCALE_MAX
                                 - ClientSettings.SCALE_MIN)),
                 () -> format(ClientSettings.get().lodDistanceScale()));
+        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_e", "模型"),
+                MID_X, MODEL_HEADING_Y);
+        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.preview_rotate", "预览自动旋转"),
+                MID_X, 220f, ClientSettings.get().previewAutoRotate(),
+                ClientSettings.get()::setPreviewAutoRotate);
+        OreButton sync = new OreButton(context, ButtonVariant.SECONDARY, ControlSize.MD,
+                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.settings.sync",
+                        "同步服务端模型")), ClientModelCache::requestManualSync);
+        GaragePlacement.button(sync, MID_X, 246f, COL_W, 20f);
+        page.addChild(sync);
+        diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.version", "定义版本：%s",
+                ClientModelCache.version()), MID_X, 278f);
+        diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.definitions", "定义条目：%s",
+                ClientModelCache.size()), MID_X, 296f);
+        diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.models", "已缓存模型：%s",
+                ClientModelCache.modelCount()), MID_X, 314f);
+        diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.textures", "已缓存纹理：%s",
+                ClientModelCache.textureCount()), MID_X, 332f);
+
+        // Column C: the whole column is the 2×6 key-binding grid plus reset -----------------
         heading(GarageTexts.tr("flymetothemcoo.gui.settings.keybinds", "按键绑定"),
-                MID_X, 192f);
+                RIGHT_X, 40f);
         buildKeybinds();
         OreButton reset = new OreButton(context, ButtonVariant.SECONDARY, ControlSize.MD,
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.settings.reset_keys",
@@ -155,28 +214,8 @@ final class SettingsTabBuilder {
                     VehicleKeyBindings.resetToDefaults();
                     screen.refreshCurrentPage();
                 });
-        GaragePlacement.button(reset, MID_X, 362f, COL_W, KEYBIND_HEIGHT);
+        GaragePlacement.button(reset, RIGHT_X, RESET_BUTTON_Y, COL_W, KEYBIND_HEIGHT);
         page.addChild(reset);
-
-        // Column C --------------------------------------------------------------------------
-        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_e", "模型"),
-                RIGHT_X, 40f);
-        toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.preview_rotate", "预览自动旋转"),
-                RIGHT_X, 64f, ClientSettings.get().previewAutoRotate(),
-                ClientSettings.get()::setPreviewAutoRotate);
-        OreButton sync = new OreButton(context, ButtonVariant.SECONDARY, ControlSize.MD,
-                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.settings.sync",
-                        "同步服务端模型")), ClientModelCache::requestManualSync);
-        GaragePlacement.button(sync, RIGHT_X, 90f, COL_W, 20f);
-        page.addChild(sync);
-        diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.version", "定义版本：%s",
-                ClientModelCache.version()), RIGHT_X, 122f);
-        diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.definitions", "定义条目：%s",
-                ClientModelCache.size()), RIGHT_X, 140f);
-        diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.models", "已缓存模型：%s",
-                ClientModelCache.modelCount()), RIGHT_X, 158f);
-        diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.textures", "已缓存纹理：%s",
-                ClientModelCache.textureCount()), RIGHT_X, 176f);
     }
 
     private void buildKeybinds() {
@@ -184,9 +223,8 @@ final class SettingsTabBuilder {
         for (int index = 0; index < mappings.size(); index++) {
             KeyMapping mapping = mappings.get(index);
             int column = index % 2;
-            int row = index / 2;
-            float x = MID_X + column * (KEYBIND_CELL_W + KEYBIND_GAP);
-            float y = KEYBIND_GRID_Y + row * KEYBIND_ROW_HEIGHT;
+            float x = RIGHT_X + column * (KEYBIND_CELL_W + KEYBIND_GAP);
+            float y = keybindCellTop(index);
             String fallback = index < KEYBIND_FALLBACKS.length
                     ? KEYBIND_FALLBACKS[index] : mapping.getName();
             label(GarageTexts.tr(mapping.getName(), fallback), x, y, KEYBIND_CELL_W);

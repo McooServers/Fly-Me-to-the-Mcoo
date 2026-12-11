@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.20（2026-12-11）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.21（2026-12-11）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -300,3 +300,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-11 | 0.18 | Playtest Round 4：3D 预览改为按模型真实 AABB 中心/包围球自动居中与容器自适应（仓库 520×388、卡片 98×98 共用一套公式，移除卡片右移 hack 与仓库固定 56/1.9 缩放）；`SeatTransform` 共享座位矩阵并让乘客在 `setOldPosAndRot` 恢复上一 tick 座位，消除 20 Hz 相机与载具相对振荡（误差折叠降为 20%）；引擎声改为移植 IA GPL-3.0 音效套件（9 个 `.ogg` + `sounds.json`），载具包可选 `sound` 块（`engine`/`engine_start`/`volume`/`pitch`，缺省按 `flight_profile`），客户端使用未注册 variable-range `SoundEvent`，零同步 registry 污染 |
 | 2026-12-11 | 0.19 | Playtest Round 5/6：`ProxyTelemetryPayload` 新增单调 `serverTick` 并驱动客户端 `VehiclePoseBuffer` 回放（3.0 tick 延迟、0.5–5.5 死区），`xo`/`xOld` 双字段锁步消除 20 Hz 撕裂，持续加注日志双端降为 `DEBUG`；新增顶部居中低燃料/低耐久脉冲告警横幅（琥珀黄/赤红、实时百分比、双告警垂直堆叠、受实例开关控制且关闭角落 HUD 仍显示）与角落 HUD 对应行脉冲高亮；右键非 owner 载具改用 `Component.translatableWithFallback`，装 Mod 端双语本地化、纯原版客户端回退中文可读文本 |
 | 2026-12-11 | 0.20 | Wave 4：新增载具执行器（舱门/灯光/起落架，`L`/`G` 快捷键、服务端 `actuatorFlags` 持久化）、`HELICOPTER` 飞行物理与 `physics.engine_reaction_speed`、包内动态 OGG 循环音效（`sound.loop_profile` + `sound.assets`，零 `SoundEvent` 注册）；`flight_profile` 扩展至五类、单载具面数上限放宽至 3000、协议升级 v4 |
+| 2026-12-11 | 0.21 | Playtest Round 7：新增包驱动 `physics.ground_taxi_speed`（m/s，地面 0 油门精确稳态，未配置回退 `pushSpeed`）；FMM 代理实体服务端追踪与客户端渲染统一放宽至 12 区块（192 格，不影响原版实体）；鼠标模式默认死区降至 0.005 并改为连续线性微调；长矛强制下马对代理骑手拦截；解锁/维护材料单行最多 10 格且超限包拒绝；全部弹窗关闭按钮防点击穿透；设置页改为左列操作+模型、右列 12 键位；7 包名称去括号/涂装并统一加力 ≥2×、续航与滑行数值 |

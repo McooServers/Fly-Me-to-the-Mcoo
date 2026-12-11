@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.2（2026-12-11，Wave 4 增量：协议 v4 / schema v4 / 执行器与动态 OGG 循环音效）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.3（2026-12-11，Playtest Round 7 增量：`physics.ground_taxi_speed`、材料单行 10 槽上限、加力实际倍率与代理可视距离契约）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；HiOre 通用能力扩展见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格只冻结契约，不代表当前 PoC 代码已实现全部条款；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -180,7 +180,7 @@ config/flymetothemcoo/packs/<pack>.zip
 | `id` | string | 是 | — | `<pack_id>:<vehicle_id>`，语法见 §2.4 |
 | `type` | string | 是 | — | `AIR` 或 `GROUND`；必须与 manifest 一致 |
 | `flight_profile` | string | 否 | `AIRPLANE` | `AIRPLANE`/`ROTORCRAFT`/`AIRSHIP`/`QUADCOPTER`/`HELICOPTER`；仅 `AIR` 有效；替代 IA 子类差异（§8/§9） |
-| `display.name` | string | 否 | `id` | 默认显示名；多语言兜底 |
+| `display.name` | string | 否 | `id` | 默认显示名；多语言兜底；**不得含括号或涂装名**（如 `(Silver)`、`（黑红涂装）`），涂装差异只由包文件与预览体现 |
 | `display.name_key` | string | 否 | 空 | i18n 键；必须匹配 `^[a-z0-9_.-]+$` |
 | `display.description` | string | 否 | 空 | 默认简介，长度 ≤ 512 |
 | `display.description_key` | string | 否 | 空 | i18n 键；规则同上 |
@@ -351,7 +351,7 @@ unifiedH   = top - bottom
 | 字段 | 类型 | 默认 | 范围 | 语义 |
 | :--- | :--- | :--- | :--- | :--- |
 | `enabled` | boolean | `false` | — | 是否在 GUI 展示并按实例持久化加力开关 |
-| `speed_multiplier` | float | `1.5` | `1.0`–`5.0` | 开启时推力/最大速度倍率 |
+| `speed_multiplier` | float | `1.5` | `1.0`–`5.0` | 开启时推力/最大速度倍率；实际满油门稳态极速应达到该倍率 ±5%（受阻力与推力上限影响） |
 | `fuel_multiplier` | float | `2.0` | `1.0`–`10.0` | 开启时燃料消耗倍率；燃料系统关闭时忽略 |
 | `max_heat` | float | `0.0` | `0.0`–`100.0` | 预留过热度；v1 解析并忽略，不改变行为 |
 
@@ -549,6 +549,21 @@ unifiedH   = top - bottom
 - 读取优先级：`physics.engine_reaction_speed` > `properties.engine_reaction_speed`。
 - 现代 v4 包中 `physics` **仅含该键**时是合法新形态，不得输出 `event=vehicle.deprecated_field field=physics`；若 `physics` 仍含旧版物理键（如 `engineSpeed`/`rollFactor`），继续按 v1/v2 迁移告警并映射到 `properties`。
 
+#### 4.5.10 地面 0 油门滑行速度（`physics.ground_taxi_speed`）
+
+```jsonc
+"physics": {
+  "engine_reaction_speed": 72.0,
+  "ground_taxi_speed": 4.5
+}
+```
+
+- 单位 **m/s**，范围 `[0,20]`；缺省不写表示沿用旧的 `pushSpeed` 公式，完全兼容旧包。
+- 配置后，地面 0 油门（`engineTarget < 1`）且按前进/后退轴时，服务端将水平前向速度平滑收敛到该值（每 tick 最大变化 `0.02` 格 = `0.4 m/s`），**稳态不受 `groundFriction` / `horizontalDecay` 影响**。
+- 配置 `0.0` 时地面前后输入严格不产生水平位移；直升机在地面工作转速下也不得自行前滑。
+- 与 legacy `properties` 可共存：`properties` 提供 26 个 IA 键，`physics.ground_taxi_speed` 由平台单独读取；两者同时存在时都生效。
+- 现代 v4 `physics` 仅含 `engine_reaction_speed` / `ground_taxi_speed` 时是合法新形态，不输出 `event=vehicle.deprecated_field field=physics`。
+
 ### 4.6 座位与自定义相机（D17）
 
 #### 4.6.1 `passengerPositions`（IA 骨架）
@@ -618,7 +633,7 @@ unifiedH   = top - bottom
 }
 ```
 
-- `materials`：必需，非空数组；每项必须**恰好**包含 `item` 或 `tag` 之一。
+- `materials`：必需，非空数组；**上限 `MAX_CRAFT_MATERIALS = 10`**（GUI 单行最多 10 个材料槽）；超过 10 项整包拒绝 `MATERIALS_TOO_MANY`。每项必须**恰好**包含 `item` 或 `tag` 之一。
 - `item`：完整物品 ID，`^[a-z0-9_.-]+:[a-z0-9_./-]+$`。
 - `tag`：以 `#` 开头的标签 ID，如 `#minecraft:planks`；解析时去掉 `#` 后校验。
 - `count`：int，必需，`≥ 1`。
@@ -636,7 +651,7 @@ unifiedH   = top - bottom
 }
 ```
 
-- `materials`：必需，非空，规则同 `craft.materials`。
+- `materials`：必需，非空，规则同 `craft.materials`；**上限 `MAX_REPAIR_MATERIALS = 10`**（维护弹窗单行最多 10 个材料槽），超过整包拒绝 `MATERIALS_TOO_MANY`。
 - `health_per_batch`：float，必需，`> 0`；单次维修恢复的耐久值，超过 `max_health` 时钳制。
 - 维修一次性扣除单次全部材料并立即恢复；耐久已满时按钮禁用（FR-05）。
 - `instant` 字段为 v2 遗留，v3 忽略并警告。
@@ -893,7 +908,7 @@ unifiedH   = top - bottom
 | v2/v3 字段 | v4 处置 | 警告/错误 |
 | :--- | :--- | :--- |
 | 根 `vehicle.jsonc` 兼作清单（无 manifest） | 视为 `pack_format=0`；从 `id` 前缀推导 `pack_id` | `event=pack.legacy` |
-| `physics` | 映射到 `properties`；两者同时存在时 `properties` 优先。仅含合法新键 `engine_reaction_speed` 的 v4 `physics` 不迁移、不告警 | 含旧物理键时 `event=vehicle.deprecated_field field=physics` |
+| `physics` | 映射到 `properties`；两者同时存在时 `properties` 优先。仅含合法新键 `engine_reaction_speed` / `ground_taxi_speed` 的 v4 `physics` 不迁移、不告警 | 含旧物理键时 `event=vehicle.deprecated_field field=physics` |
 | `model.texture`（单字符串） | 映射到 `model.textures` 单条目 | 警告 |
 | `model.lod`（boolean） | 忽略；使用默认 `lod_distance=48.0` | 警告 |
 | `seats` | 映射到 `passengerPositions` 单布局单座位 | 警告 |
@@ -1427,7 +1442,7 @@ public interface FlightSimControlProvider {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.2`（2026-12-11） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.3`（2026-12-11） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |
@@ -1484,6 +1499,16 @@ public interface FlightSimControlProvider {
 - [ ] 提供 `vehicle.example.jsonc` 与 `schema/vehicle.schema.json`（与本文件字段一致）。
 - [ ] 至少 1 个独立示例载具包（AIR）与 1 个 GROUND 示例包；均以 `.zip` 投放、不内置 jar。
 - [ ] 独立示例包许可声明完整；IA 派生资产保留 GPL-3.0 署名。
+
+### 10.7 Playtest Round 7 — 平台运行时契约（2026-12-11）
+
+- [x] FMM 代理实体服务端追踪与客户端渲染均放宽到 **12 区块（192 格）**；非代理实体保持原版 `clientTrackingRange` 与 `shouldRenderAtSqrDistance`。
+- [x] MC 26.2 长矛 `LivingEntity.stabAttack` 的强制下马分支仅对 FMM 代理骑手返回 false；玩家 R/原版 Shift 下车、服务端收纳、死亡与断线路径不变。
+- [x] 全部 GUI 弹窗关闭按钮消费当前点击周期；底层卡片必须 `pointerDown` 命中后才可 `pointerUp` 激活，关闭后 2 tick 内禁止叠层重开。
+- [x] 解锁/维护材料单行最多 10 槽；`MAX_CRAFT_MATERIALS = MAX_REPAIR_MATERIALS = 10`，第 11 种以 `MATERIALS_TOO_MANY` 拒绝。
+- [x] 设置页左列“操作 + 模型”、右列 12 键位；12 个键位槽底边 < 恢复默认按钮顶边 < 800×450 面板底边。
+- [x] 鼠标转向默认死区 `0.005`；1° 误差输入 `0.05`、20° 满舵；地面滑行由 `ground_taxi_speed` 精确收敛且不受地面摩擦漂移。
+- [x] 7 包名称无括号/涂装名；加力 `speed_multiplier` 实测约 2× 稳态极速（±5%），`fuel_multiplier` 油耗 ≥2×；每包材料种数 ≤10。
 
 ---
 

@@ -43,6 +43,7 @@ final class VehicleStatsModal {
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.stats.title", "载具统计")),
                 content, WIDTH, HEIGHT);
         modal.setCloseOnBackdropClick(true);
+        modal.setOnClose(screen::onModalClosed);
         chrome.setData(def, instance);
     }
 

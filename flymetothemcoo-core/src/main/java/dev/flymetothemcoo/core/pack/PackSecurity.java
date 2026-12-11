@@ -45,6 +45,10 @@ public final class PackSecurity {
     public static final int MAX_PROPELLER_BLURS = 8;
     public static final int MAX_TRANSLUCENT_PARTS = 32;
     public static final int MAX_SOUND_ASSETS = 64;
+    /** The unlock modal renders every craft material on one row; more than 10 cannot fit. */
+    public static final int MAX_CRAFT_MATERIALS = 10;
+    /** The maintenance modal renders every repair material on one row; more than 10 cannot fit. */
+    public static final int MAX_REPAIR_MATERIALS = 10;
     public static final int MAX_BBMODEL_FACES = 3000;
     public static final int MAX_BBMODEL_ELEMENTS = 512;
     public static final int MAX_BBMODEL_BONES = 256;

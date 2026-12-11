@@ -27,6 +27,13 @@ import java.util.List;
 final class VehicleUnlockModal {
     private static final float WIDTH = 320f;
     private static final float HEIGHT = 180f;
+    static final float MATERIAL_LEFT = 8f;
+    static final float MATERIAL_TOP = 78f;
+    static final float MATERIAL_PITCH = 29f;
+    static final float MATERIAL_SIZE = 22f;
+    static final float MATERIAL_LABEL_TOP = 60f;
+    static final float UNLOCK_BUTTON_TOP = 107f;
+    static final int MAX_SINGLE_ROW_MATERIALS = 10;
 
     private final VehicleGarageScreen screen;
     private final ComponentContext context;
@@ -44,6 +51,7 @@ final class VehicleUnlockModal {
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.unlock.title", "载具解锁")),
                 content, WIDTH, HEIGHT);
         modal.setCloseOnBackdropClick(true);
+        modal.setOnClose(screen::onModalClosed);
         rebuild();
     }
 
@@ -92,25 +100,21 @@ final class VehicleUnlockModal {
         }
         wrapLabel(description, 8f, 36f, 304f, TypeRole.BODY, 2);
         add(label(GarageTexts.tr("flymetothemcoo.gui.unlock.required_materials", "所需材料："),
-                8f, 60f, 120f, TypeRole.LABEL));
+                8f, MATERIAL_LABEL_TOP, 120f, TypeRole.LABEL));
 
-        float slotX = 8f;
-        float slotY = 78f;
-        int index = 0;
-        for (MatView material : def.craftMaterials()) {
+        // One row holds up to 10 slots; packs are rejected above that limit server-side. Never
+        // wrap at five slots: the second row would be covered by the unlock button at y=107.
+        int materialCount = Math.min(def.craftMaterials().size(), MAX_SINGLE_ROW_MATERIALS);
+        for (int index = 0; index < materialCount; index++) {
+            MatView material = def.craftMaterials().get(index);
             OreItemSlot slot = new OreItemSlot(context, dev.hiore.components.SlotStyle.STANDARD_18);
             slot.setItem(GuiItemHelper.handleFor(material.itemOrTag(), material.required()));
             slot.setShowSingleCount(true);
             slot.setCountArgb(GarageViewLogic.slotCountColor(material));
-            place(slot, slotX, slotY, 22f, 22f);
+            place(slot, MATERIAL_LEFT + index * MATERIAL_PITCH, MATERIAL_TOP,
+                    MATERIAL_SIZE, MATERIAL_SIZE);
             content.addChild(slot);
             built.add(slot);
-            slotX += 29f;
-            index++;
-            if (index % 5 == 0) {
-                slotX = 8f;
-                slotY += 29f;
-            }
         }
 
         int experience = screen.experienceLevel();
@@ -175,6 +179,16 @@ final class VehicleUnlockModal {
     private static void place(OreWidget widget, float x, float y, float w, float h) {
         widget.style().position(LayoutStyle.Position.ABSOLUTE)
                 .left(x).top(y).width(w).height(h);
+    }
+
+    /** Right edge of the last slot in the single material row. */
+    static float materialSlotRightEdge(int count) {
+        return MATERIAL_LEFT + Math.max(0, count - 1) * MATERIAL_PITCH + MATERIAL_SIZE;
+    }
+
+    /** Bottom edge shared by every material slot. */
+    static float materialSlotBottomEdge() {
+        return MATERIAL_TOP + MATERIAL_SIZE;
     }
 
 }

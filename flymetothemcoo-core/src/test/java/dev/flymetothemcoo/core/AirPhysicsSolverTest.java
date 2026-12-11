@@ -428,6 +428,112 @@ class AirPhysicsSolverTest {
     }
 
     @Test
+    void configuredGroundTaxiSpeedConvergesExactly() {
+        assertGroundTaxiSpeed(VehicleProperties.biplaneDefaults(),
+                VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, 3.0f, 3.0);
+        assertGroundTaxiSpeed(VehicleProperties.biplaneDefaults(),
+                VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, 4.5f, 4.5);
+        assertGroundTaxiSpeed(HELI_PROPS, VehicleDefinition.FLIGHT_PROFILE_HELICOPTER, 0.0f, 0.0);
+    }
+
+    @Test
+    void unconfiguredGroundTaxiKeepsLegacyPushSpeedBehavior() {
+        AirPhysicsSolver legacy = groundTaxiSolver(VehicleProperties.biplaneDefaults(),
+                VehicleDefinition.FLIGHT_PROFILE_AIRPLANE);
+        for (int tick = 0; tick < 60; tick++) {
+            step(legacy, tick, 0f, 0f, 1f, false, 64.0, false, 0f);
+        }
+        assertTrue(legacy.speedMetersPerSecond() > 0.05,
+                "legacy packs without physics.ground_taxi_speed must keep the pushSpeed behavior");
+        assertTrue(legacy.speedMetersPerSecond() < 3.0,
+                "legacy pushSpeed must not be mistaken for the new configured taxi speed");
+    }
+
+    @Test
+    void afterburnerSpeedMultiplierIsReflectedInActualSteadySpeed() {
+        VehicleProperties properties = VehicleProperties.biplaneDefaults()
+                .withOverrides(Map.of("wind", 0f, "glideFactor", 0f, "stabilizer", 0f));
+        AfterburnerConfig boosted = new AfterburnerConfig(true, 2.0f, 2.0f, 0.0f);
+        AirPhysicsSolver normal = levelFlightSolver(properties, AfterburnerConfig.DISABLED);
+        AirPhysicsSolver fast = levelFlightSolver(properties, boosted);
+        float normalFuel = 0f;
+        float fastFuel = 0f;
+        for (int tick = 0; tick < 400; tick++) {
+            step(normal, tick, 1f, 0f, 0f, false, 64.0, false, 0f);
+            step(fast, tick, 1f, 0f, 0f, false, 64.0, true, 0f);
+            normalFuel += normal.lastTickFuelConsumed();
+            fastFuel += fast.lastTickFuelConsumed();
+        }
+        assertTrue(fast.afterburnerActive());
+        double ratio = fast.speedBlocksPerTick() / normal.speedBlocksPerTick();
+        assertEquals(2.0, ratio, 0.1,
+                "configured speed_multiplier=2.0 must reach ~2x actual steady speed, got " + ratio);
+        assertTrue(fastFuel >= normalFuel * 2.0f,
+                "afterburner fuel burn rate must be at least fuel_multiplier (2.0x)");
+    }
+
+    private static void assertGroundTaxiSpeed(VehicleProperties base, String profile,
+                                              float configured, double expected) {
+        AirPhysicsSolver solver = groundTaxiSolver(base, profile, configured);
+        for (int tick = 0; tick < 60; tick++) {
+            step(solver, tick, 0f, 0f, 1f, false, 64.0, false, 0f);
+        }
+        assertEquals(expected, solver.speedMetersPerSecond(), 0.1,
+                profile + " ground_taxi_speed=" + configured);
+    }
+
+    private static AirPhysicsSolver groundTaxiSolver(VehicleProperties base, String profile) {
+        return groundTaxiSolver(base, profile, -1f);
+    }
+
+    private static AirPhysicsSolver groundTaxiSolver(VehicleProperties base, String profile,
+                                                      float configured) {
+        Map<String, Float> overrides = configured < 0f
+                ? Map.of("wind", 0f, "glideFactor", 0f)
+                : Map.of("wind", 0f, "glideFactor", 0f, "groundTaxiSpeed", configured);
+        return new AirPhysicsSolver(base.withOverrides(overrides), profile, MAX_FUEL, 1.5f,
+                true, MAX_HEALTH, 1f, 512.0, 0.0, 64.0, 0.0, 0f, 0f, MAX_FUEL, MAX_HEALTH,
+                AfterburnerConfig.DISABLED);
+    }
+
+    private static AirPhysicsSolver levelFlightSolver(VehicleProperties properties,
+                                                       AfterburnerConfig afterburner) {
+        AirPhysicsSolver solver = new AirPhysicsSolver(properties,
+                VehicleDefinition.FLIGHT_PROFILE_AIRPLANE, 10000f, 1.5f, true,
+                MAX_HEALTH, 1f, 512.0, 0.0, 100.0, 0.0, 0f, 0f, 10000f, MAX_HEALTH,
+                afterburner);
+        VehiclePhysicsState base = solver.state();
+        solver.restore(new VehiclePhysicsState(base.x(), 100.0, base.z(), 0.0, 0.0, 0.0,
+                base.yaw(), base.pitch(), base.roll(), 1.0f, 1.0f, base.engineRotation(),
+                base.fuel(), base.maxFuel(), base.health(), base.maxHealth(), false, true, false,
+                base.pressingX(), base.pressingY(), base.pressingZ()));
+        return solver;
+    }
+
+    @Test
+    void mouseMicroSteeringProducesSmoothSubDegreeYawSteps() {
+        VehicleProperties properties = VehicleProperties.biplaneDefaults()
+                .withOverrides(Map.of("wind", 0f, "glideFactor", 0f, "stabilizer", 0f));
+        AirPhysicsSolver solver = levelFlightSolver(properties, AfterburnerConfig.DISABLED);
+        float previousYaw = solver.yaw();
+        float previousStep = -1f;
+        float maxJump = 0f;
+        for (int tick = 0; tick < 80; tick++) {
+            step(solver, tick, 1f, 0.01f, 0f, false, 64.0, false, 0f);
+            float delta = Math.abs(wrap(solver.yaw() - previousYaw));
+            assertTrue(delta < 0.5f,
+                    "a 1% steering input must never step yaw by 0.5 deg, got " + delta);
+            if (previousStep >= 0f) {
+                maxJump = Math.max(maxJump, Math.abs(delta - previousStep));
+            }
+            previousStep = delta;
+            previousYaw = solver.yaw();
+        }
+        assertTrue(previousStep > 0f, "micro steering must still turn the aircraft");
+        assertTrue(maxJump < 0.05f, "yaw increments must stay smooth, max jump=" + maxJump);
+    }
+
+    @Test
     void collisionDamageIsZeroAtOrBelowSafeSpeedAndGrowsSuperLinearly() {
         assertEquals(0f, VehicleDefinition.computeCollisionDamage(5.0, 5.0f, 3.0f), 0.0001f);
         assertEquals(0f, VehicleDefinition.computeCollisionDamage(4.9, 5.0f, 3.0f), 0.0001f);

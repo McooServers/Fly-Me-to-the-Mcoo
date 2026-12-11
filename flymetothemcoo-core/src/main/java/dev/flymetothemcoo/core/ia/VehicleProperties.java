@@ -32,7 +32,9 @@ public final class VehicleProperties {
         }
         Map<VehicleStat, Float> merged = new LinkedHashMap<>(baseValues);
         for (Map.Entry<String, Float> entry : overrides.entrySet()) {
-            VehicleStat stat = VehicleStat.byName(entry.getKey());
+            VehicleStat stat = "groundTaxiSpeed".equals(entry.getKey())
+                    ? VehicleStat.GROUND_TAXI_SPEED
+                    : VehicleStat.byName(entry.getKey());
             if (stat != null && entry.getValue() != null && Float.isFinite(entry.getValue())) {
                 merged.put(stat, entry.getValue());
             }

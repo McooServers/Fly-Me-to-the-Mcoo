@@ -50,6 +50,12 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private static final float HELICOPTER_HORIZONTAL_POWER_THRESHOLD = 0.8f;
     private static final float HELICOPTER_GROUND_PITCH_RECOVERY = 0.8f;
     private static final float DEGREES_TO_RADIANS = (float) (Math.PI / 180.0);
+    /**
+     * Maximum change of the configured ground-taxi forward speed per tick
+     * (0.02 blocks/tick = 0.4 m/s per tick, i.e. 8 m/s²). The configured steady speed is reached
+     * in about 12 ticks and never overshoots.
+     */
+    private static final double GROUND_TAXI_ACCEL = 0.02;
 
     private final VehicleProperties properties;
     private final String flightProfile;
@@ -61,6 +67,8 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private final float minDurability;
     private final AfterburnerConfig afterburner;
     private final float configuredEngineReactionSpeed;
+    /** {@code physics.ground_taxi_speed} in m/s, or a negative value when not configured. */
+    private final float groundTaxiSpeedMps;
 
     private double maxAltitudeY;
     private double x;
@@ -150,6 +158,9 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         this.afterburner = afterburner == null ? AfterburnerConfig.DISABLED : afterburner;
         this.configuredEngineReactionSpeed = Float.isFinite(engineReactionSpeed)
                 ? Math.max(0f, engineReactionSpeed) : 0f;
+        float configuredTaxiSpeed = this.properties.get(VehicleStat.GROUND_TAXI_SPEED);
+        this.groundTaxiSpeedMps = Float.isFinite(configuredTaxiSpeed) && configuredTaxiSpeed >= 0f
+                ? Math.min(20f, configuredTaxiSpeed) : -1f;
         this.maxAltitudeY = maxAltitudeY;
         this.x = x;
         this.y = y;
@@ -244,8 +255,8 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 
         // 5. Pilot controller.
         if (hasControl) {
-            updateController(throttle, control.brake(), powered, effectivePower, speedMultiplier,
-                    input.pilotHeadYaw());
+            updateController(throttle, pitchInput, control.brake(), powered, effectivePower,
+                    speedMultiplier, input.pilotHeadYaw());
         }
 
         // 6. Absolute Y ceiling (D17) and integration.
@@ -429,8 +440,9 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         pressingZ.decay(0f, 1f - rotationFactor);
     }
 
-    private void updateController(float throttleInput, boolean brake, boolean powered,
-                                  float effectivePower, float speedMultiplier, float pilotHeadYaw) {
+    private void updateController(float throttleInput, float pitchInput, boolean brake,
+                                  boolean powered, float effectivePower, float speedMultiplier,
+                                  float pilotHeadYaw) {
         if (isQuadcopter()) {
             updateQuadcopterController(powered, effectivePower, speedMultiplier, pilotHeadYaw);
             return;
@@ -445,18 +457,20 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         pitch *= 1.0f - properties.getAdditive(VehicleStat.STABILIZER);
 
         if (isAirplane()) {
-            updateAirplaneController(throttleInput, brake, powered, effectivePower, speedMultiplier);
+            updateAirplaneController(throttleInput, pitchInput, brake, powered, effectivePower,
+                    speedMultiplier);
         } else if (isAirship()) {
             updateAirshipController(powered, effectivePower, speedMultiplier);
         } else if (isRotorcraft()) {
-            updateRotorcraftController(powered, effectivePower, speedMultiplier);
+            updateRotorcraftController(pitchInput, powered, effectivePower, speedMultiplier);
         } else if (isHelicopter()) {
-            updateHelicopterController(powered, effectivePower, speedMultiplier);
+            updateHelicopterController(pitchInput, powered, effectivePower, speedMultiplier);
         }
     }
 
-    private void updateAirplaneController(float throttleInput, boolean brake, boolean powered,
-                                          float effectivePower, float speedMultiplier) {
+    private void updateAirplaneController(float throttleInput, float pitchInput, boolean brake,
+                                          boolean powered, float effectivePower,
+                                          float speedMultiplier) {
         float brakeStrength = Math.max(0f, -throttleInput);
         if (brake) {
             brakeStrength = 1f;
@@ -484,8 +498,17 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             thrust *= GROUND_THRUST_SCALE;
         }
         if (onGround && engineTarget < 1f) {
-            thrust = properties.get(VehicleStat.PUSH_SPEED) / (1f + (float) speedBlocksPerTick() * 5f)
-                    * pressingZ.getSmooth() * (1f - effectivePower);
+            if (groundTaxiSpeedMps >= 0f) {
+                // Pack-driven ground taxi: converge exactly to ground_taxi_speed (m/s), so
+                // groundFriction no longer shifts the steady state. The raw pitch axis is used
+                // (not the smoothed pressingZ) to remove any controller-rate dependent falloff.
+                applyGroundTaxi(pitchInput);
+                thrust = 0f;
+            } else {
+                thrust = properties.get(VehicleStat.PUSH_SPEED)
+                        / (1f + (float) speedBlocksPerTick() * 5f)
+                        * pressingZ.getSmooth() * (1f - effectivePower);
+            }
         }
         velocityX += forwardX * thrust;
         velocityY += forwardY * thrust;
@@ -505,8 +528,8 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         velocityZ += forwardZ * thrust;
     }
 
-    private void updateRotorcraftController(boolean powered, float effectivePower,
-                                             float speedMultiplier) {
+    private void updateRotorcraftController(float pitchInput, boolean powered,
+                                             float effectivePower, float speedMultiplier) {
         if (powered && engineTarget < 1f) {
             engineTarget = clamp(engineTarget + lastRawPitch * GYRODYNE_ENGINE_SPOOL_STEP
                     - GYRODYNE_ENGINE_DECAY, 0f, 1f);
@@ -528,10 +551,15 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                 * properties.get(VehicleStat.ENGINE_SPEED)
                 * Math.sin(pitch * DEGREES_TO_RADIANS)) * speedMultiplier;
         if (onGround && engineTarget < 1f) {
-            float pushZ = pressingZ.getSmooth();
-            thrust = properties.get(VehicleStat.PUSH_SPEED)
-                    / (1f + (float) speedBlocksPerTick() * 5f)
-                    * pushZ * (pushZ > 0f ? 1f : 0.5f) * effectivePower;
+            if (groundTaxiSpeedMps >= 0f) {
+                applyGroundTaxi(pitchInput);
+                thrust = 0f;
+            } else {
+                float pushZ = pressingZ.getSmooth();
+                thrust = properties.get(VehicleStat.PUSH_SPEED)
+                        / (1f + (float) speedBlocksPerTick() * 5f)
+                        * pushZ * (pushZ > 0f ? 1f : 0.5f) * effectivePower;
+            }
         }
         velocityX += forwardX * thrust;
         velocityZ += forwardZ * thrust;
@@ -542,8 +570,8 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
      * thrust follows the collective along the body top axis, and horizontal translation unlocks
      * only at high power so the hover remains stable and controllable.
      */
-    private void updateHelicopterController(boolean powered, float effectivePower,
-                                            float speedMultiplier) {
+    private void updateHelicopterController(float pitchInput, boolean powered,
+                                            float effectivePower, float speedMultiplier) {
         if (powered) {
             engineTarget = 1f;
         }
@@ -556,11 +584,36 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             velocityZ += topZ * verticalThrust;
         }
         if (effectivePower >= HELICOPTER_HORIZONTAL_POWER_THRESHOLD) {
-            float forwardThrust = (float) (Math.pow(effectivePower, 2.0)
-                    * properties.get(VehicleStat.ENGINE_SPEED))
-                    * pressingZ.getSmooth() * speedMultiplier;
-            velocityX += forwardX * forwardThrust;
-            velocityZ += forwardZ * forwardThrust;
+            if (onGround && groundTaxiSpeedMps >= 0f) {
+                // A configured taxi speed owns ground translation. With 0.0 m/s the rotor must
+                // not creep forward on the ground even at working RPM.
+                applyGroundTaxi(pitchInput);
+            } else {
+                float forwardThrust = (float) (Math.pow(effectivePower, 2.0)
+                        * properties.get(VehicleStat.ENGINE_SPEED))
+                        * pressingZ.getSmooth() * speedMultiplier;
+                velocityX += forwardX * forwardThrust;
+                velocityZ += forwardZ * forwardThrust;
+            }
+        }
+    }
+
+    /**
+     * Converges the horizontal forward speed onto {@code ground_taxi_speed} (blocks/second)
+     * without overshoot. Unlike IA's legacy {@code pushSpeed / (1 + speed * 5)} formula, the
+     * steady state is independent of {@code groundFriction}, {@code horizontalDecay} and the
+     * input smoothing constant, so a pack can request an exact m/s value.
+     */
+    private void applyGroundTaxi(float pitchInput) {
+        computeForwardDirection();
+        double targetTick = (groundTaxiSpeedMps / TICKS_PER_SECOND)
+                * clamp(pitchInput, -1f, 1f);
+        double forwardSpeed = velocityX * forwardX + velocityZ * forwardZ;
+        double correction = targetTick - forwardSpeed;
+        if (Math.abs(correction) > 1.0E-7) {
+            double step = clamp(correction, -GROUND_TAXI_ACCEL, GROUND_TAXI_ACCEL);
+            velocityX += forwardX * step;
+            velocityZ += forwardZ * step;
         }
     }
 

@@ -46,6 +46,17 @@ public record VehicleStat(String name, boolean positive, float defaultValue) {
     public static final VehicleStat HORIZONTAL_DECAY = register("horizontalDecay", false, 0.97f);
     public static final VehicleStat VERTICAL_DECAY = register("verticalDecay", false, 0.97f);
 
+    /**
+     * Optional server-authoritative ground taxi speed in blocks/second ({@code physics
+     * .ground_taxi_speed}). Negative means "not configured": the solver keeps IA's legacy
+     * {@code pushSpeed} formula. When configured, the ground 0-throttle steady speed converges
+     * exactly to this value and {@code groundFriction} can no longer shift it.
+     *
+     * <p>Deliberately not registered in {@link #STATS}: the map documents the 26 IA 26.2 keys,
+     * while this is a platform extension parsed from the modern {@code physics} block.</p>
+     */
+    public static final VehicleStat GROUND_TAXI_SPEED = new VehicleStat("groundTaxiSpeed", true, -1.0f);
+
     public static VehicleStat register(String name, boolean positive) {
         return register(name, positive, 0.0f);
     }

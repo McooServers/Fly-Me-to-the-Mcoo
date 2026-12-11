@@ -1,0 +1,57 @@
+package dev.flymetothemcoo.adapter262.client.gui;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+
+/**
+ * Geometry contracts for the three layouts changed in Playtest Round 7. These use the same
+ * constants the widgets place with, so a regression in the coordinates fails a unit test instead
+ * of only showing up as overlapping pixels in a screenshot.
+ */
+class GarageLayoutTest {
+    private static final float MODAL_INNER_RIGHT = 320f - 8f;
+
+    @Test
+    void twelveKeybindsFitInTheRightColumnAboveTheResetButton() {
+        assertEquals(12, SettingsTabBuilder.keybindCount());
+        assertTrue(SettingsTabBuilder.controlsLastBottom() < SettingsTabBuilder.modelHeadingTop(),
+                "controls and model blocks must not overlap in the left column");
+        for (int index = 0; index < SettingsTabBuilder.keybindCount(); index++) {
+            assertTrue(SettingsTabBuilder.keybindCellBottom(index) < SettingsTabBuilder.resetButtonTop(),
+                    "keybind cell " + index + " overlaps the reset button");
+        }
+        assertTrue(SettingsTabBuilder.resetButtonBottom() < SettingsTabBuilder.pageBottom(),
+                "reset button must stay inside the 800x450 page");
+    }
+
+    @Test
+    void tenUnlockMaterialSlotsStayOnOneRowAboveTheUnlockButton() {
+        assertEquals(10, VehicleUnlockModal.MAX_SINGLE_ROW_MATERIALS);
+        assertTrue(VehicleUnlockModal.materialSlotRightEdge(10) <= MODAL_INNER_RIGHT,
+                "the 10th slot must stay inside the unlock modal");
+        assertTrue(VehicleUnlockModal.materialSlotBottomEdge() < VehicleUnlockModal.UNLOCK_BUTTON_TOP,
+                "material slots must not be covered by the unlock button");
+    }
+
+    @Test
+    void tenMaintenanceMaterialAndFuelSlotsStayAboveTheirButtons() {
+        assertEquals(10, VehicleMaintenanceModal.MAX_SINGLE_ROW_MATERIALS);
+        float tenthSlotRight = VehicleMaintenanceModal.SLOT_LEFT
+                + 9 * VehicleMaintenanceModal.SLOT_PITCH + VehicleMaintenanceModal.SLOT_SIZE;
+        assertTrue(tenthSlotRight <= MODAL_INNER_RIGHT,
+                "the 10th maintenance slot must stay inside the modal");
+        assertTrue(VehicleMaintenanceModal.REPAIR_SLOT_TOP
+                        + VehicleMaintenanceModal.SLOT_SIZE
+                        < VehicleMaintenanceModal.REPAIR_BUTTON_TOP,
+                "repair materials must not be covered by the repair button");
+        assertTrue(VehicleMaintenanceModal.FUEL_SLOT_TOP
+                        + VehicleMaintenanceModal.SLOT_SIZE
+                        < VehicleMaintenanceModal.REFUEL_BUTTON_TOP,
+                "fuel slots must not be covered by the refuel button");
+        assertTrue(VehicleMaintenanceModal.REFUEL_BUTTON_TOP + 20f
+                        <= VehicleMaintenanceModal.contentBottom(),
+                "refuel button must stay inside the taller maintenance modal");
+    }
+}

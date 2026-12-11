@@ -11,6 +11,7 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
 import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.VehicleToggle;
+import dev.flymetothemcoo.core.input.ModalInputGuard;
 import dev.hiore.adapter262.HiOreHost;
 import dev.hiore.api.FitPolicy;
 import dev.hiore.components.ComponentContext;
@@ -43,6 +44,8 @@ import net.minecraft.network.chat.Component;
  */
 public final class VehicleGarageScreen extends Screen {
     private static final String MOD_SWITCHER_ID = "flymetothemcoo:garage";
+    /** One mouse click is DOWN + UP in the same frame; two ticks cover the whole cycle. */
+    private static final int MODAL_CLOSE_GUARD_TICKS = 2;
 
     private GuiStatePayload state;
     private int tab;
@@ -59,6 +62,8 @@ public final class VehicleGarageScreen extends Screen {
     private int feedbackTicks;
     private boolean uiBuilt;
     private int lastLangGeneration;
+    private int screenTick;
+    private final ModalInputGuard modalCloseGuard = new ModalInputGuard();
 
     private VehicleListModal listModal;
     private VehicleUnlockModal unlockModal;
@@ -237,6 +242,7 @@ public final class VehicleGarageScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
+        screenTick++;
         // Pack lang assets stream in after the initial GUI snapshot; refresh once they land so a
         // localized vehicle name replaces the display.name fallback without reopening the screen.
         int langGeneration = ClientPackLangOverlay.generation();
@@ -355,9 +361,21 @@ public final class VehicleGarageScreen extends Screen {
         }
     }
 
+    public void onModalClosed() {
+        // Any modal closed by its own X/backdrop consumes the rest of the current click cycle.
+        // We additionally refuse to open a stacked modal for two ticks, which covers the case
+        // where HiOre has already removed the top modal before its MOUSE_UP finishes.
+        modalCloseGuard.onModalClosed(screenTick, MODAL_CLOSE_GUARD_TICKS);
+    }
+
     public void onListClosed() {
         // Keep the reference so a later payload can update a re-opened list, but release the
         // strongly-held card widgets through the modal's own lifecycle.
+        onModalClosed();
+    }
+
+    private boolean isModalCloseGuardActive() {
+        return modalCloseGuard.blocksOpen(screenTick);
     }
 
     public void openAllVehicles() {
@@ -369,12 +387,15 @@ public final class VehicleGarageScreen extends Screen {
     }
 
     private void openList(boolean favoritesOnly) {
+        if (isModalCloseGuardActive()) {
+            return;
+        }
         listModal = new VehicleListModal(this, garageContext.context(), favoritesOnly);
         listModal.open();
     }
 
     public void openUnlock(DefView def) {
-        if (def == null) {
+        if (def == null || isModalCloseGuardActive()) {
             return;
         }
         if (listModal != null) {
@@ -385,12 +406,18 @@ public final class VehicleGarageScreen extends Screen {
     }
 
     public void openMaintenance() {
+        if (isModalCloseGuardActive()) {
+            return;
+        }
         maintenanceModal = new VehicleMaintenanceModal(this, garageContext.context(),
                 selectedDef(), selectedInstance());
         maintenanceModal.open();
     }
 
     public void openStats() {
+        if (isModalCloseGuardActive()) {
+            return;
+        }
         statsModal = new VehicleStatsModal(this, garageContext.context(), selectedDef(),
                 selectedInstance());
         statsModal.open();

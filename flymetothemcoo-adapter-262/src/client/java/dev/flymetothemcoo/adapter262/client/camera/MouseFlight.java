@@ -6,6 +6,7 @@ import dev.flymetothemcoo.adapter262.client.input.VehicleKeyBindings;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import dev.flymetothemcoo.core.ProxyTags;
+import dev.flymetothemcoo.core.input.MouseSteering;
 import net.minecraft.client.Camera;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -23,9 +24,6 @@ import org.joml.Vector3f;
  */
 public final class MouseFlight {
     public static final float CROSSHAIR_HEIGHT = 0.33f;
-
-    private static final float STEERING_ANGLE = 20.0f;
-    private static final float LOOK_AHEAD_TICKS = 8.0f;
 
     public static final KeyMapping MOUSE_CONTROL_KEY = VehicleKeyBindings.MOUSE_CONTROL_KEY;
     public static final KeyMapping FREE_LOOK_KEY = VehicleKeyBindings.FREE_LOOK_KEY;
@@ -195,14 +193,12 @@ public final class MouseFlight {
         float speed = config != null ? config.yawSpeed() : 3.5f;
         float sensitivity = (config != null ? config.mouseFlightSensitivity() : 1.0f)
                 * ClientSettings.get().mouseFlightSensitivity();
-        float deadzone = config != null ? config.mouseFlightDeadzone() : 0.0f;
+        float deadzone = config != null
+                ? config.mouseFlightDeadzone() : MouseSteering.DEFAULT_DEADZONE_FRACTION;
         float vehicleYaw = state != null && state.hasTelemetry ? state.yaw : vehicle.getYRot();
         float pressingX = state != null ? state.pressingInterpolatedX.getSmooth() : 0.0f;
         float error = -Mth.wrapDegrees(targetYaw - vehicleYaw);
-        if (Math.abs(error) <= deadzone * 180.0f) {
-            return 0.0f;
-        }
-        return steeringInput(error, speed * sensitivity, pressingX);
+        return MouseSteering.axisInput(error, deadzone, 180.0f, speed, sensitivity, pressingX);
     }
 
     public static float pitchInput(Entity vehicle, float manualInput) {
@@ -219,18 +215,11 @@ public final class MouseFlight {
                 ? state.config.mouseFlightSensitivity() : 1.0f)
                 * ClientSettings.get().mouseFlightSensitivity();
         float deadzone = state != null && state.config != null
-                ? state.config.mouseFlightDeadzone() : 0.0f;
+                ? state.config.mouseFlightDeadzone() : MouseSteering.DEFAULT_DEADZONE_FRACTION;
         float vehiclePitch = state != null && state.hasTelemetry ? state.pitch : vehicle.getXRot();
         float pressingZ = state != null ? state.pressingInterpolatedZ.getSmooth() : 0.0f;
         float error = targetPitch - vehiclePitch;
-        if (Math.abs(error) <= deadzone * 90.0f) {
-            return 0.0f;
-        }
-        return steeringInput(error, speed * sensitivity, pressingZ);
-    }
-
-    private static float steeringInput(float error, float speed, float input) {
-        return Mth.clamp((error - input * speed * LOOK_AHEAD_TICKS) / STEERING_ANGLE, -1.0f, 1.0f);
+        return MouseSteering.axisInput(error, deadzone, 90.0f, speed, sensitivity, pressingZ);
     }
 
     public static void renderHud(GuiGraphicsExtractor graphics) {

@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.flymetothemcoo.core.VehicleDefinition;
+import dev.flymetothemcoo.core.ia.VehicleStat;
+import dev.flymetothemcoo.core.pack.PackSecurity;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
@@ -160,6 +162,70 @@ class DefinitionLoaderTest {
         assertFuelInvalid("""
                 {"id":"test:negative","fuel_system":{"enabled":true,"blocks_per_fuel":-3}}
                 """);
+    }
+
+    @Test
+    void modernPhysicsParsesGroundTaxiSpeedAndRejectsOutOfRange() {
+        VehicleDefinition taxi = parse("""
+                {"id":"test:taxi","physics":{"ground_taxi_speed":4.5}}
+                """);
+        assertEquals(4.5f, taxi.iaProperties().get(VehicleStat.GROUND_TAXI_SPEED), 0.001f);
+
+        VehicleDefinition legacy = parse("""
+                {"id":"test:no_taxi","physics":{"engine_reaction_speed":36.0}}
+                """);
+        assertEquals(-1f, legacy.iaProperties().get(VehicleStat.GROUND_TAXI_SPEED), 0.001f);
+
+        // CA packs keep the legacy IA `properties` block and add ground_taxi_speed in `physics`.
+        VehicleDefinition mixed = parse("""
+                {"id":"test:taxi_props","properties":{"pushSpeed":0.055},
+                 "physics":{"engine_reaction_speed":72.0,"ground_taxi_speed":4.5}}
+                """);
+        assertEquals(4.5f, mixed.iaProperties().get(VehicleStat.GROUND_TAXI_SPEED), 0.001f);
+        assertEquals(0.055f, mixed.iaProperties().get(VehicleStat.PUSH_SPEED), 0.001f);
+
+        IllegalArgumentException tooFast = assertThrows(IllegalArgumentException.class,
+                () -> parse("""
+                        {"id":"test:taxi_fast","physics":{"ground_taxi_speed":20.1}}
+                        """));
+        assertTrue(tooFast.getMessage().startsWith("PHYSICS_INVALID:"), tooFast.getMessage());
+
+        IllegalArgumentException negative = assertThrows(IllegalArgumentException.class,
+                () -> parse("""
+                        {"id":"test:taxi_negative","physics":{"ground_taxi_speed":-0.1}}
+                        """));
+        assertTrue(negative.getMessage().startsWith("PHYSICS_INVALID:"), negative.getMessage());
+    }
+
+    @Test
+    void craftAndRepairMaterialsAreLimitedToTenSingleRowSlots() {
+        assertMaterialCount("craft", PackSecurity.MAX_CRAFT_MATERIALS, true);
+        assertMaterialCount("craft", PackSecurity.MAX_CRAFT_MATERIALS + 1, false);
+        assertMaterialCount("repair", PackSecurity.MAX_REPAIR_MATERIALS, true);
+        assertMaterialCount("repair", PackSecurity.MAX_REPAIR_MATERIALS + 1, false);
+    }
+
+    private static void assertMaterialCount(String section, int count, boolean accepted) {
+        StringBuilder materials = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            if (i > 0) {
+                materials.append(',');
+            }
+            materials.append("{\"item\":\"minecraft:iron_ingot\",\"count\":1}");
+        }
+        String json = "{\"id\":\"test:materials\",\"" + section
+                + "\":{\"materials\":[" + materials + "]}}";
+        if (accepted) {
+            VehicleDefinition definition = parse(json);
+            int actual = "craft".equals(section)
+                    ? definition.craftMaterials().size()
+                    : definition.repairMaterials().size();
+            assertEquals(count, actual);
+            return;
+        }
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> parse(json));
+        assertTrue(error.getMessage().startsWith("MATERIALS_TOO_MANY:"), error.getMessage());
     }
 
     @Test

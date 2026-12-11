@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
+import dev.flymetothemcoo.core.input.PressGate;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.OreWidget;
 import dev.hiore.components.platform.IModelPreviewHandle;
@@ -36,6 +37,7 @@ final class VehicleCardWidget extends GarageWidget {
     private Runnable onClick;
     private float yaw = -12f;
     private boolean hovered;
+    private final PressGate pressGate = new PressGate();
     private int retryTicks;
 
     VehicleCardWidget(ComponentContext context, String defId, String name, boolean locked,
@@ -70,12 +72,15 @@ final class VehicleCardWidget extends GarageWidget {
 
     @Override
     public boolean pointerDown(float x, float y) {
-        return contains(x, y);
+        return pressGate.pointerDown(onClick != null && contains(x, y));
     }
 
     @Override
     public boolean pointerUp(float x, float y) {
-        if (!contains(x, y) || onClick == null) {
+        // Mirror OreInteractive: only a press that started on this card may activate it. Without
+        // this guard the mouse-up of a modal's close (X) button would reach the card under the
+        // now-removed modal and immediately re-open the unlock dialog.
+        if (!pressGate.pointerUp(contains(x, y)) || onClick == null) {
             return false;
         }
         onClick.run();

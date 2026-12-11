@@ -4,9 +4,12 @@
   "package": "dev.flymetothemcoo.adapter262.mixin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
+    "ChunkMapMixin",
     "EntityDimensionsMixin",
+    "EntityRenderDistanceMixin",
     "HappyGhastSoundMixin",
     "LivingEntityDimensionsMixin",
+    "LivingEntitySpearMixin",
     "PlayerMixin"
   ],
   "injectors": {

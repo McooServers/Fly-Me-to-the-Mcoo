@@ -71,7 +71,8 @@ public final class DefinitionLoader {
      * only carries these keys is the v4 shape, not the legacy v1/v2 physics-properties block, so
      * it must not emit a migration warning.
      */
-    private static final Set<String> MODERN_PHYSICS_KEYS = Set.of("engine_reaction_speed");
+    private static final Set<String> MODERN_PHYSICS_KEYS = Set.of("engine_reaction_speed",
+            "ground_taxi_speed");
 
     private DefinitionLoader() {
     }
@@ -511,6 +512,16 @@ public final class DefinitionLoader {
             if ("engine_reaction_speed".equals(entry.getKey())) {
                 continue;
             }
+            if ("ground_taxi_speed".equals(entry.getKey())) {
+                Number taxiNumber = number(value, "physics.ground_taxi_speed");
+                float taxiSpeed = taxiNumber.floatValue();
+                if (!Float.isFinite(taxiSpeed) || taxiSpeed < 0f || taxiSpeed > 20f) {
+                    throw new IllegalArgumentException(
+                            "PHYSICS_INVALID: ground_taxi_speed must be within [0, 20] m/s");
+                }
+                overrides.put("groundTaxiSpeed", taxiSpeed);
+                continue;
+            }
             if (!value.isJsonPrimitive() || !((JsonPrimitive) value).isNumber()) {
                 unknownKeys.add("properties." + entry.getKey());
                 continue;
@@ -525,6 +536,22 @@ public final class DefinitionLoader {
                 overrides.put(entry.getKey(), number);
             } else {
                 unknownKeys.add("properties." + entry.getKey());
+            }
+        }
+        // A modern pack may keep a legacy IA `properties` block and still declare the platform's
+        // ground_taxi_speed in a separate `physics` block. Read it regardless of which object
+        // supplied the IA stats.
+        if (props != null && root.has("physics") && root.get("physics").isJsonObject()) {
+            JsonObject physics = root.getAsJsonObject("physics");
+            if (physics != props && physics.has("ground_taxi_speed")) {
+                Number taxiNumber = number(physics.get("ground_taxi_speed"),
+                        "physics.ground_taxi_speed");
+                float taxiSpeed = taxiNumber.floatValue();
+                if (!Float.isFinite(taxiSpeed) || taxiSpeed < 0f || taxiSpeed > 20f) {
+                    throw new IllegalArgumentException(
+                            "PHYSICS_INVALID: ground_taxi_speed must be within [0, 20] m/s");
+                }
+                overrides.put("groundTaxiSpeed", taxiSpeed);
             }
         }
         if (schema < 3 && root.has("properties") && physicsHasLegacyFields) {
@@ -700,7 +727,9 @@ public final class DefinitionLoader {
         float pitchOffset = 0f;
         boolean mouseEnabled = fallback.mouseFlightEnabled();
         float sensitivity = 1.0f;
-        float deadzone = 0.05f;
+        // A 0.5 % dead band = 0.9 deg of yaw / 0.45 deg of pitch. IA's historical 5 % (9 deg)
+        // dead band was the visible "minimum steering step" that made runway alignment hard.
+        float deadzone = 0.005f;
 
         if (root.has("passengerPositions") && root.get("passengerPositions").isJsonArray()) {
             JsonArray layouts = root.getAsJsonArray("passengerPositions");
@@ -813,6 +842,12 @@ public final class DefinitionLoader {
             return List.of();
         }
         JsonArray materials = obj.getAsJsonArray("materials");
+        int maxMaterials = "craft".equals(section)
+                ? PackSecurity.MAX_CRAFT_MATERIALS : PackSecurity.MAX_REPAIR_MATERIALS;
+        if (materials.size() > maxMaterials) {
+            throw new IllegalArgumentException("MATERIALS_TOO_MANY: " + section + ".materials has "
+                    + materials.size() + " entries, maximum is " + maxMaterials);
+        }
         List<MaterialRequirement> result = new ArrayList<>();
         for (JsonElement element : materials) {
             JsonObject material = requireObject(element, section + ".materials[]");
