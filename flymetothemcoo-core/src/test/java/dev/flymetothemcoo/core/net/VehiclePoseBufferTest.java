@@ -127,6 +127,43 @@ class VehiclePoseBufferTest {
     }
 
     @Test
+    void rollInterpolatesAcrossTheWrapBoundaryOnTheShortestArc() {
+        VehiclePoseBuffer buffer = new VehiclePoseBuffer();
+        buffer.push(100, 0.0, 64.0, 0.0, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 175.0f);
+        buffer.push(102, 1.0, 64.0, 0.0, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, -175.0f);
+
+        buffer.sample(101.0);
+        assertTrue(Math.abs(Math.abs(buffer.roll()) - 180.0f) < 1.0E-3f,
+                "175 -> -175 must interpolate through +-180, got " + buffer.roll());
+        buffer.sample(102.0);
+        assertEquals(-175.0f, buffer.roll(), 1.0E-4f);
+        buffer.sample(100.0);
+        assertEquals(175.0f, buffer.roll(), 1.0E-4f);
+
+        // The opposite crossing must also stay on the short arc rather than spinning through 0.
+        VehiclePoseBuffer reverse = new VehiclePoseBuffer();
+        reverse.push(200, 0.0, 64.0, 0.0, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, -175.0f);
+        reverse.push(202, 1.0, 64.0, 0.0, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 175.0f);
+        reverse.sample(201.0);
+        assertTrue(Math.abs(Math.abs(reverse.roll()) - 180.0f) < 1.0E-3f,
+                "-175 -> 175 must interpolate through +-180, got " + reverse.roll());
+    }
+
+    @Test
+    void rollExtrapolationUsesTheShortestArcSlope() {
+        VehiclePoseBuffer buffer = new VehiclePoseBuffer();
+        buffer.push(100, 0.0, 64.0, 0.0, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 175.0f);
+        buffer.push(102, 1.0, 64.0, 0.0, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, -175.0f);
+        // Short arc: -350 wraps to +10 over 2 ticks = 5 deg/tick; 2 ticks past the newest frame.
+        buffer.sample(104.0);
+        assertEquals(-165.0f, buffer.roll(), 1.0E-4f,
+                "dead-reckoning must continue the short-arc bank, not spin to +165");
+        // Four-tick cap: -175 + 4 * 5 = -155.
+        buffer.sample(106.0);
+        assertEquals(-155.0f, buffer.roll(), 1.0E-4f);
+    }
+
+    @Test
     void slowServerClockIsAbsorbedByThePllWithoutStalling() {
         VehiclePoseBuffer buffer = new VehiclePoseBuffer();
         int serverTick = 100;

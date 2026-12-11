@@ -9,39 +9,34 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
- * First-person camera attitude and configurable seat camera offset transform ported from
- * ImmersiveAircraft 26.2 {@code VehicleCameraTransform} (GPL-3.0).
+ * First-person cockpit offset transform ported from ImmersiveAircraft 26.2
+ * {@code VehicleCameraTransform} (GPL-3.0).
  *
  * <p>Two camera pipelines are supported:</p>
  * <ul>
  *   <li><b>Synced</b> ({@code attitudeSynced == true}): {@link net.minecraft.client.Camera} already
- *       carries the vehicle view rotation, so this method must not rotate again. It only conjugates
- *       the cockpit offset with the synced view, keeping the final matrix identical to the legacy
- *       IA-derived pipeline.</li>
+ *       carries the {@code R_vehicle = Rz(appliedRoll) * Rx(appliedPitch)} view rotation, so this
+ *       method must not rotate again. It only conjugates the cockpit offset with that exact synced
+ *       view, keeping the final matrix identical to the legacy IA-derived pipeline.</li>
  *   <li><b>Level</b> ({@code attitudeSynced == false}): used when the client setting is off or
  *       MouseFlight is active. The cockpit offset is preserved but no roll/pitch is written to the
  *       camera or the pose stack, giving a level horizon.</li>
  * </ul>
+ *
+ * <p>The applied pitch/roll are deliberately passed in instead of being read from the state:
+ * the split-axis camera may sync only one of them, and re-reading the full attitude here would
+ * double-rotate the world.</p>
  */
 public final class VehicleCameraTransform {
     private VehicleCameraTransform() {
-    }
-
-    /** Level-view entry point: preserves the cockpit offset without any roll/pitch rotation. */
-    public static void apply(
-            PoseStack poseStack,
-            float partialTicks,
-            Entity entity,
-            Entity proxy,
-            float cameraXRot,
-            float cameraYRot) {
-        apply(poseStack, partialTicks, entity, proxy, cameraXRot, cameraYRot, false);
     }
 
     /**
      * Applies the cockpit offset, choosing the same view basis the {@link net.minecraft.client.Camera}
      * uses for the frame.
      *
+     * @param appliedPitch   vehicle pitch actually written into {@code Camera.rotation}, or 0
+     * @param appliedRoll    vehicle roll actually written into {@code Camera.rotation}, or 0
      * @param attitudeSynced true when {@code Camera.rotation} already contains the vehicle attitude
      *                       and applying roll/pitch here would double-rotate the world
      */
@@ -52,6 +47,8 @@ public final class VehicleCameraTransform {
             Entity proxy,
             float cameraXRot,
             float cameraYRot,
+            float appliedPitch,
+            float appliedRoll,
             boolean attitudeSynced) {
         ClientProxyState state = ClientProxyStateRegistry.get(proxy);
         float yaw = state != null ? state.yaw(partialTicks) : proxy.getViewYRot(partialTicks);
@@ -60,7 +57,7 @@ public final class VehicleCameraTransform {
 
         Quaternionf baseView = CameraAttitudeMath.baseViewRotation(cameraXRot, cameraYRot);
         Quaternionf view = attitudeSynced
-                ? CameraAttitudeMath.syncedViewRotation(baseView, pitch, roll)
+                ? CameraAttitudeMath.syncedViewRotation(baseView, appliedPitch, appliedRoll)
                 : baseView;
 
         float eye = entity.getEyeHeight();
@@ -72,6 +69,8 @@ public final class VehicleCameraTransform {
                     state.config.camOffsetZ());
         }
 
+        // The seat offset lives in the physical vehicle frame, not in the (possibly partial)
+        // camera attitude frame, so it always uses the full attitude.
         Quaternionf quaternion = CameraAttitudeMath.vehicleOrientation(yaw, pitch, roll);
         offset.negate().rotate(quaternion);
 

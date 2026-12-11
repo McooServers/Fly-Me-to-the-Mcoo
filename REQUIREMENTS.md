@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.22（2026-12-11）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.23（2026-12-11）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -106,7 +106,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
    - `载具维护弹窗`（`640×360`）：耐久/燃料条、维修材料与燃料预览格（背包红/绿校验）、`修复载具` + `加注燃料`（`PRIMARY`）；
    - `统计信息弹窗`（`640×360`）：单载具累计行驶里程、消耗燃料、维修材料及加注/召唤/维修次数（后续结合数据补图表排版）。
 4. **设置页（`1600×900`）与关于页（`1600×900`）**：设置页采用三栏分隔布局（左栏显示/体验/反馈开关分组；中栏 `操作` 含鼠标控制与三个滑块、`按键绑定` 2×5 网格与 `恢复默认按键`；右栏模型分组含 `同步服务端模型` 按钮）；关于页展示项目简介、开源协议与作者署名。
-   - 设置页真实接入并持久化客户端偏好至 `config/flymetothemcoo/client.json`：HUD 开关与四角、低燃料/低耐久告警音、第一人称载具模型显隐、载具视角姿态同步（`cameraAttitudeSync`，默认开启）、鼠标控制模式默认关闭且可在设置页开启、灵敏度倍率、第三人称距离倍率、LOD 距离倍率、预览自动旋转、操作反馈与上次选择的载具定义 ID；损坏时回退默认值。
+   - 设置页真实接入并持久化客户端偏好至 `config/flymetothemcoo/client.json`：HUD 开关与四角、低燃料/低耐久告警音、第一人称载具模型显隐、载具视角姿态同步（`cameraAttitudeSync`，默认开启）及「摄像机高级设置」弹窗（三轴自由视角总开关、第一/第三人称姿态跟随、Yaw/Pitch/Roll 分轴开关、第三人称 FA Roll 同步与 `K` 快捷键）、鼠标控制模式默认关闭且可在设置页开启、灵敏度倍率、第三人称距离倍率、LOD 距离倍率、预览自动旋转、操作反馈与上次选择的载具定义 ID；损坏时回退默认值。
    - **双向键位**：`俯冲/前进`、`拉升/后退`、`左转`、`右转`、`加油门`、`收油门/刹车`、`脱离载具`、`自由视角`、`鼠标控制开关`、`打开载具机库` 共 10 个 `KeyMapping` 同时出现在原版“选项 → 控制”和设置页 `OreKeybind` 中，两处编辑同一对象并立即写入 `options.txt`。捕获按键时 `ESC` 仅取消捕获、不关闭机库。默认键位 `W/S/A/D/Space/Left Shift/R/Left Alt/M/V`。
    - **选择记忆**：关闭机库或重启客户端后优先恢复上次查看/召唤的载具定义（`client.json` 持久化）；同一定义保留本会话上次实例，若不可用则回退到 ACTIVE 实例、最近使用实例，最后才回退到列表首项。
    - 服务端 `GuiStatePayload` 返回时当前机库界面**原地刷新**，不得重建整屏或关闭已打开弹窗；列表弹窗采用固定 `5×2` 分页与右侧滚动指示，避免 PIP 模型不随 `OreScrollPane` 变换而错位。
@@ -124,7 +124,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 - **燃料系统**：载具包必须显式声明燃料配置（支持单种或多种物品，默认沿用 26.2 原版熔炉燃料 `FuelValues` 校验有效燃料），容量与 `fuel_system.blocks_per_fuel`（每 1 燃料可飞行格数）由载具包配置；动力飞行时按实际移动距离消耗燃料，加注每 1 个燃料物品 +1（`fuel_value` 可覆盖），在 GUI 中加注（D4）。
 - 燃料耗尽或血量归零时失去动力：飞行载具滑行降落且无法起飞，地面载具滑行停稳。
 - **物理与高度限制**：载具包驱动全量 IA 物理参数（含加速度、能耗、各速度最大俯仰角等，按开发逐步梳理裁剪冗余字段）；`flight_profile` 支持 `AIRPLANE`/`ROTORCRAFT`/`AIRSHIP`/`QUADCOPTER`/`HELICOPTER`，直升机由 `HELICOPTER` 专用升力/偏航/地面姿态恢复方程驱动，`physics.engine_reaction_speed`（0–1000）可调引擎响应；**最大飞行高度直接采用绝对 Y 轴高度定义**（D17）。
-- **自定义相机与真实姿态同步（必做，D17）**：移植 IA 相机能力，支持载具包单独声明**第一人称驾驶位/相机坐标**与**第三人称相机距离**；第一人称非 MouseFlight 且开启 `cameraAttitudeSync` 时将载具真实 Roll/Pitch 写入 `Camera` 内部旋转与方向向量（使 `Camera.getViewRotationMatrix` 直接反映普通转弯 Banking Roll，免改源码兼容 Flight Assistant 等 HUD 模组），并统一驾驶舱偏移与视锥裁剪避免重复旋转；关闭开关或启用 MouseFlight 时保持水平视野。
+- **自定义相机、三轴自由视角与真实姿态同步（必做，D17）**：移植 IA 相机能力，支持载具包单独声明**第一人称驾驶位/相机坐标**与**第三人称相机距离**；支持客户端可配置的三轴自由视角（总开关 + `K` 快捷键、第一/第三人称与 Yaw/Pitch/Roll 独立开关，第三人称按机体局部坐标偏移并保留方块碰撞检测），且不改动服务端飞行物理；第一人称非 MouseFlight 且开启 `cameraAttitudeSync`（默认开）或第三人称开启 `thirdPersonRollSync`（默认关）时将载具真实 Roll/Pitch 写入 `Camera` 内部旋转与方向向量（使 `Camera.getViewRotationMatrix` 直接反映普通转弯 Banking Roll，免改源码兼容 Flight Assistant 等 HUD 模组），并统一驾驶舱偏移与视锥裁剪避免重复旋转；`VehiclePoseBuffer` 采用跨 ±180° 最短弧 Roll 插值。
 - **HUD**：使用 Fabric `HudElementRegistry`，固定自上而下五行显示**速度、燃料、耐久、油门、高度**（标签/数值/单位三列按字体实测紧凑列宽左对齐，数值位数变化不跳变），四角任选且可关闭（D10）。
 - **按速度的方块碰撞伤害**：载具包通过 `limits.collision_safe_speed`（格/秒，默认 `5.0`）与 `limits.collision_damage_scale`（默认 `3.0`）配置安全速度与伤害系数；撞击速度不超过安全速度时 **0 伤害**，超过后按 `excess × scale × (1 + excess × 0.08)` 超线性扣除耐久，`0.5 s` 冷却避免贴墙摩擦连续判定。碰撞反馈只使用原版音效与 `ParticleTypes.CRIT`，数值完全由包驱动、代码不得硬编码具体载具。
 - **粒子**：只使用原版粒子，不注册自定义 `ParticleType`（D14）。
@@ -302,3 +302,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-11 | 0.20 | Wave 4：新增载具执行器（舱门/灯光/起落架，`L`/`G` 快捷键、服务端 `actuatorFlags` 持久化）、`HELICOPTER` 飞行物理与 `physics.engine_reaction_speed`、包内动态 OGG 循环音效（`sound.loop_profile` + `sound.assets`，零 `SoundEvent` 注册）；`flight_profile` 扩展至五类、单载具面数上限放宽至 3000、协议升级 v4 |
 | 2026-12-11 | 0.21 | Playtest Round 7：新增包驱动 `physics.ground_taxi_speed`（m/s，地面 0 油门精确稳态，未配置回退 `pushSpeed`）；FMM 代理实体服务端追踪与客户端渲染统一放宽至 12 区块（192 格，不影响原版实体）；鼠标模式默认死区降至 0.005 并改为连续线性微调；长矛强制下马对代理骑手拦截；解锁/维护材料单行最多 10 格且超限包拒绝；全部弹窗关闭按钮防点击穿透；设置页改为左列操作+模型、右列 12 键位；7 包名称去括号/涂装并统一加力 ≥2×、续航与滑行数值 |
 | 2026-12-11 | 0.22 | 模组开发者 API 构件与第一人称 Camera 真实姿态同步：拆出独立纯 Java GPL-3.0-only `flymetothemcoo-api`（`FlyMeApi` `1.0`、`ProviderMetadata`、ABI 安全的只读 `VehicleAttitude`/`VehicleFlightParams`）；解除 `McooFlightSimCompat` 单一 `elytra_flight_simulator` 硬编码，任意已注册 `FlightSimControlProvider` 均可激活与显示开关；新增 `canSend` 门控 `v4/proxy_flight_params` S2C 同步与本地 `groundY`/`agl`；第一人称非 MouseFlight 启用 `cameraAttitudeSync`（默认开启）时写入 `Camera` 内部旋转与方向向量，支持 Flight Assistant 免改源码读取 Roll 且消除重复旋转 |
+| 2026-12-11 | 0.23 | 三轴自由视角与全视角 FA 兼容（纯客户端，不改飞行物理）：新增 `threeAxisFreeCamera` 总开关与 `K` 快捷键、第一/第三人称与 Yaw/Pitch/Roll 分轴开关、第三人称 FA Roll 同步（`thirdPersonRollSync` 默认关）及 `CameraSettingsModal` 弹窗；第三人称启用时按机体局部坐标偏移并执行 `getMaxZoom` 碰撞检测；`VehiclePoseBuffer` 与客户端 Roll 插值改用跨 ±180° 最短弧 |

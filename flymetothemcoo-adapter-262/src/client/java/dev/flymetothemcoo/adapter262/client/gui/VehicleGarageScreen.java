@@ -73,6 +73,7 @@ public final class VehicleGarageScreen extends Screen {
     private VehicleUnlockModal unlockModal;
     private VehicleMaintenanceModal maintenanceModal;
     private VehicleStatsModal statsModal;
+    private CameraSettingsModal cameraSettingsModal;
 
     public VehicleGarageScreen(GuiStatePayload state, int tab) {
         super(Component.literal("Fly Me to the Mcoo"));
@@ -462,6 +463,15 @@ public final class VehicleGarageScreen extends Screen {
         statsModal.open();
     }
 
+    /** Opens the advanced camera modal without rebuilding the settings page underneath it. */
+    void openCameraSettings() {
+        if (isModalCloseGuardActive()) {
+            return;
+        }
+        cameraSettingsModal = new CameraSettingsModal(this, garageContext.context());
+        cameraSettingsModal.open();
+    }
+
     public void openModSwitcher() {
         if (host != null) {
             host.openModSwitcher(MOD_SWITCHER_ID);
@@ -487,8 +497,11 @@ public final class VehicleGarageScreen extends Screen {
      */
     @Override
     public boolean shouldCloseOnEsc() {
-        return !(tab == 1 && settingsPollTarget != null
-                && settingsPollTarget.isCapturingKeybind());
+        boolean settingsCapturing = tab == 1 && settingsPollTarget != null
+                && settingsPollTarget.isCapturingKeybind();
+        boolean cameraCapturing = cameraSettingsModal != null && cameraSettingsModal.isOpen()
+                && cameraSettingsModal.isCapturingKeybind();
+        return !settingsCapturing && !cameraCapturing;
     }
 
     /** Bottom-centre transient result banner; never steals pointer input. */

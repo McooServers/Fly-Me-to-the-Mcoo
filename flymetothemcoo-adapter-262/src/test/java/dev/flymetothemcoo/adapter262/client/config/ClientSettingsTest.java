@@ -67,6 +67,63 @@ class ClientSettingsTest {
     }
 
     @Test
+    void splitAxisCameraDefaultsAndRoundTrip() {
+        ClientSettings defaults = ClientSettings.blankForTest();
+        assertFalse(defaults.threeAxisFreeCamera(), "the master switch defaults off");
+        assertTrue(defaults.firstPersonAttitudeFollow());
+        assertTrue(defaults.thirdPersonAttitudeFollow());
+        assertTrue(defaults.followYaw());
+        assertTrue(defaults.followPitch());
+        assertTrue(defaults.followRoll());
+        assertFalse(defaults.thirdPersonRollSync(),
+                "third-person roll sync stays off to avoid motion sickness by default");
+
+        ClientSettings decoded = ClientSettings.fromJsonForTest(defaults.toJsonForTest());
+        assertFalse(decoded.threeAxisFreeCamera());
+        assertTrue(decoded.firstPersonAttitudeFollow());
+        assertTrue(decoded.thirdPersonAttitudeFollow());
+        assertTrue(decoded.followYaw());
+        assertTrue(decoded.followPitch());
+        assertTrue(decoded.followRoll());
+        assertFalse(decoded.thirdPersonRollSync());
+    }
+
+    @Test
+    void splitAxisCameraFieldsParseAndOldJsonFallsBack() {
+        ClientSettings parsed = ClientSettings.fromJsonForTest("""
+                {"threeAxisFreeCamera":true,"firstPersonAttitudeFollow":false,
+                 "thirdPersonAttitudeFollow":false,"followYaw":false,
+                 "followPitch":false,"followRoll":false,"thirdPersonRollSync":true}
+                """);
+        assertTrue(parsed.threeAxisFreeCamera());
+        assertFalse(parsed.firstPersonAttitudeFollow());
+        assertFalse(parsed.thirdPersonAttitudeFollow());
+        assertFalse(parsed.followYaw());
+        assertFalse(parsed.followPitch());
+        assertFalse(parsed.followRoll());
+        assertTrue(parsed.thirdPersonRollSync());
+
+        ClientSettings roundTrip = ClientSettings.fromJsonForTest(parsed.toJsonForTest());
+        assertTrue(roundTrip.threeAxisFreeCamera());
+        assertFalse(roundTrip.firstPersonAttitudeFollow());
+        assertFalse(roundTrip.thirdPersonAttitudeFollow());
+        assertFalse(roundTrip.followYaw());
+        assertFalse(roundTrip.followPitch());
+        assertFalse(roundTrip.followRoll());
+        assertTrue(roundTrip.thirdPersonRollSync());
+
+        ClientSettings legacy = ClientSettings.fromJsonForTest("{\"cameraAttitudeSync\":false}");
+        assertFalse(legacy.cameraAttitudeSync(), "legacy keys still parse");
+        assertFalse(legacy.threeAxisFreeCamera());
+        assertTrue(legacy.firstPersonAttitudeFollow());
+        assertTrue(legacy.thirdPersonAttitudeFollow());
+        assertTrue(legacy.followYaw());
+        assertTrue(legacy.followPitch());
+        assertTrue(legacy.followRoll());
+        assertFalse(legacy.thirdPersonRollSync());
+    }
+
+    @Test
     void corruptJsonAndUnknownCornerFallBackToDefaults() {
         ClientSettings corrupt = ClientSettings.fromJsonForTest("{not-json");
         assertTrue(corrupt.hudEnabled());

@@ -33,6 +33,13 @@ public final class ClientSettings {
     private boolean alertSoundEnabled = true;
     private boolean firstPersonModelVisible = true;
     private boolean cameraAttitudeSync = true;
+    private boolean threeAxisFreeCamera = false;
+    private boolean firstPersonAttitudeFollow = true;
+    private boolean thirdPersonAttitudeFollow = true;
+    private boolean followYaw = true;
+    private boolean followPitch = true;
+    private boolean followRoll = true;
+    private boolean thirdPersonRollSync = false;
     private boolean mouseFlightDefault = false;
     private boolean previewAutoRotate = false;
     private float mouseFlightSensitivity = 1.0f;
@@ -93,6 +100,13 @@ public final class ClientSettings {
         json.addProperty("alertSoundEnabled", alertSoundEnabled);
         json.addProperty("firstPersonModelVisible", firstPersonModelVisible);
         json.addProperty("cameraAttitudeSync", cameraAttitudeSync);
+        json.addProperty("threeAxisFreeCamera", threeAxisFreeCamera);
+        json.addProperty("firstPersonAttitudeFollow", firstPersonAttitudeFollow);
+        json.addProperty("thirdPersonAttitudeFollow", thirdPersonAttitudeFollow);
+        json.addProperty("followYaw", followYaw);
+        json.addProperty("followPitch", followPitch);
+        json.addProperty("followRoll", followRoll);
+        json.addProperty("thirdPersonRollSync", thirdPersonRollSync);
         json.addProperty("mouseFlightDefault", mouseFlightDefault);
         json.addProperty("previewAutoRotate", previewAutoRotate);
         json.addProperty("mouseFlightSensitivity", mouseFlightSensitivity);
@@ -132,6 +146,15 @@ public final class ClientSettings {
         firstPersonModelVisible = optBoolean(json, "firstPersonModelVisible",
                 firstPersonModelVisible);
         cameraAttitudeSync = optBoolean(json, "cameraAttitudeSync", cameraAttitudeSync);
+        threeAxisFreeCamera = optBoolean(json, "threeAxisFreeCamera", threeAxisFreeCamera);
+        firstPersonAttitudeFollow = optBoolean(json, "firstPersonAttitudeFollow",
+                firstPersonAttitudeFollow);
+        thirdPersonAttitudeFollow = optBoolean(json, "thirdPersonAttitudeFollow",
+                thirdPersonAttitudeFollow);
+        followYaw = optBoolean(json, "followYaw", followYaw);
+        followPitch = optBoolean(json, "followPitch", followPitch);
+        followRoll = optBoolean(json, "followRoll", followRoll);
+        thirdPersonRollSync = optBoolean(json, "thirdPersonRollSync", thirdPersonRollSync);
         mouseFlightDefault = optBoolean(json, "mouseFlightDefault", mouseFlightDefault);
         previewAutoRotate = optBoolean(json, "previewAutoRotate", previewAutoRotate);
         mouseFlightSensitivity = clamp(optFloat(json, "mouseFlightSensitivity",
@@ -231,6 +254,71 @@ public final class ClientSettings {
 
     public void setCameraAttitudeSync(boolean value) {
         cameraAttitudeSync = value;
+        save();
+    }
+
+    /** Master switch for the split-axis free camera (default off keeps legacy behaviour). */
+    public boolean threeAxisFreeCamera() {
+        return threeAxisFreeCamera;
+    }
+
+    public void setThreeAxisFreeCamera(boolean value) {
+        threeAxisFreeCamera = value;
+        save();
+    }
+
+    public boolean firstPersonAttitudeFollow() {
+        return firstPersonAttitudeFollow;
+    }
+
+    public void setFirstPersonAttitudeFollow(boolean value) {
+        firstPersonAttitudeFollow = value;
+        save();
+    }
+
+    public boolean thirdPersonAttitudeFollow() {
+        return thirdPersonAttitudeFollow;
+    }
+
+    public void setThirdPersonAttitudeFollow(boolean value) {
+        thirdPersonAttitudeFollow = value;
+        save();
+    }
+
+    public boolean followYaw() {
+        return followYaw;
+    }
+
+    public void setFollowYaw(boolean value) {
+        followYaw = value;
+        save();
+    }
+
+    public boolean followPitch() {
+        return followPitch;
+    }
+
+    public void setFollowPitch(boolean value) {
+        followPitch = value;
+        save();
+    }
+
+    public boolean followRoll() {
+        return followRoll;
+    }
+
+    public void setFollowRoll(boolean value) {
+        followRoll = value;
+        save();
+    }
+
+    /** Third-person camera matrix mirrors the real roll (independent of the master switch). */
+    public boolean thirdPersonRollSync() {
+        return thirdPersonRollSync;
+    }
+
+    public void setThirdPersonRollSync(boolean value) {
+        thirdPersonRollSync = value;
         save();
     }
 

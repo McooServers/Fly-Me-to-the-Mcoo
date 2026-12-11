@@ -56,6 +56,30 @@ class GarageLayoutTest {
     }
 
     @Test
+    void advancedCameraEntryAndFeedbackStayInsideTheLeftColumn() {
+        assertTrue(SettingsTabBuilder.cameraButtonBottom() < SettingsTabBuilder.feedbackHeadingTop(),
+                "the advanced camera button must not overlap the feedback group");
+        assertTrue(SettingsTabBuilder.leftColumnLastBottom() < SettingsTabBuilder.dividerBottom(),
+                "the left column must stay above the vertical divider bottom");
+        assertTrue(SettingsTabBuilder.dividerBottom() < SettingsTabBuilder.pageBottom(),
+                "the divider must stay inside the 800x450 page");
+    }
+
+    @Test
+    void cameraModalControlsFitInsideItsContent() {
+        assertTrue(CameraSettingsModal.toggleBottom(7) < CameraSettingsModal.separatorTop(),
+                "the eighth toggle must stay above the separator");
+        assertTrue(CameraSettingsModal.separatorTop() < CameraSettingsModal.keybindBottom(),
+                "the separator must stay above the shortcut row");
+        assertTrue(CameraSettingsModal.keybindBottom() < CameraSettingsModal.hintBottom(),
+                "the shortcut box must not overlap the dynamic hints");
+        assertTrue(CameraSettingsModal.hintBottom() < CameraSettingsModal.CONTENT_HEIGHT,
+                "hints must stay inside the modal content");
+        assertTrue(CameraSettingsModal.HEIGHT < 450f,
+                "the modal must fit inside the 800x450 design canvas");
+    }
+
+    @Test
     void ordinaryStateRefreshesDoNotRebuildThePreviewPage() {
         assertTrue(!dev.flymetothemcoo.adapter262.gui.GarageViewLogic
                         .shouldRebuildWarehousePage(false, 0, true),

@@ -2,7 +2,9 @@ package dev.flymetothemcoo.adapter262.client.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.flymetothemcoo.adapter262.client.camera.CameraAttitudeMath;
+import dev.flymetothemcoo.adapter262.client.camera.CameraAttitudeMath.CameraAxesPolicy;
 import dev.flymetothemcoo.adapter262.client.camera.CameraFovAccess;
+import dev.flymetothemcoo.adapter262.client.camera.CameraPolicyResolver;
 import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
 import dev.flymetothemcoo.adapter262.client.camera.VehicleCameraTransform;
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
@@ -22,14 +24,25 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Ported from ImmersiveAircraft 26.2 {@code CameraMixin} (GPL-3.0). Applies per-vehicle
- * third-person distance, MouseFlight pitch offset, and first-person cull-frustum rotation.
+ * Ported from ImmersiveAircraft 26.2 {@code CameraMixin} (GPL-3.0) and extended for the
+ * split-axis free camera. Applies per-vehicle third-person distance/pitch offset, MouseFlight
+ * pitch offset, first-person cull-frustum rotation, split-axis attitude sync and the third-person
+ * body-local anchor with its vanilla {@code getMaxZoom} collision probe.
+ *
+ * <p>MC 26.2 {@code Camera#alignWithEntity} order verified with {@code javap -c}: set rotation from
+ * {@code entity.getViewYRot/getViewXRot}, set the eye-anchor position, then for detached cameras
+ * call {@code move(-getMaxZoom(cameraDistance*scale), 0, 0)}. The redirect below replaces exactly
+ * that call, so the body-local rebuild always starts at the eye anchor and never stacks a second
+ * displacement on top of the vanilla one.</p>
  */
 @Mixin(Camera.class)
 public abstract class CameraMixin implements CameraFovAccess {
+    private static final float VANILLA_THIRD_PERSON_DISTANCE = 4.0f;
+
     @Shadow
     private Quaternionf rotation;
 
@@ -45,16 +58,6 @@ public abstract class CameraMixin implements CameraFovAccess {
     @Shadow
     private int matrixPropertiesDirty;
 
-    @Unique
-    private boolean flyme$attitudeApplied;
-
-    @Shadow
-    protected abstract float calculateFov(float tickDelta);
-
-    @Override
-    public float flyme$getFov(float tickDelta) {
-        return calculateFov(tickDelta);
-    }
     @Shadow
     private Entity entity;
 
@@ -63,6 +66,21 @@ public abstract class CameraMixin implements CameraFovAccess {
 
     @Shadow
     private Frustum cullFrustum;
+
+    @Unique
+    private boolean flyme$attitudeApplied;
+
+    /** Partial tick captured for the redirect, which cannot receive the enclosing method's arg. */
+    @Unique
+    private float flyme$partialTick = 1.0f;
+
+    @Shadow
+    protected abstract float calculateFov(float tickDelta);
+
+    @Override
+    public float flyme$getFov(float tickDelta) {
+        return calculateFov(tickDelta);
+    }
 
     @Shadow
     protected abstract float getMaxZoom(float maxZoom);
@@ -93,6 +111,11 @@ public abstract class CameraMixin implements CameraFovAccess {
         throw new AssertionError();
     }
 
+    @Inject(method = "alignWithEntity", at = @At("HEAD"))
+    private void flyme$capturePartialTick(float tickDelta, CallbackInfo ci) {
+        flyme$partialTick = tickDelta;
+    }
+
     @Inject(method = "alignWithEntity",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Camera;getMaxZoom(F)F"))
     private void flyme$beforeThirdPersonDistance(float tickDelta, CallbackInfo ci) {
@@ -115,48 +138,75 @@ public abstract class CameraMixin implements CameraFovAccess {
         }
     }
 
-    @Inject(method = "alignWithEntity", at = @At("TAIL"))
-    private void flyme$alignWithProxy(float tickDelta, CallbackInfo ci) {
-        if (entity == null) {
+    /**
+     * Replaces vanilla's single {@code move(-getMaxZoom(4), 0, 0)}. At this point the camera is
+     * still at the eye anchor, so the body-local rebuild is a single displacement from the true
+     * anchor with the collision probe running along the already-updated attitude direction.
+     */
+    @Redirect(method = "alignWithEntity",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Camera;move(FFF)V",
+                    ordinal = 0))
+    private void flyme$thirdPersonMove(Camera camera, float x, float y, float z) {
+        if (entity == null || !isDetached()) {
+            move(x, y, z);
             return;
         }
         Entity vehicle = entity.getVehicle();
-        if (isDetached() && vehicle != null) {
-            ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
-            if (state != null && state.config != null && state.config.thirdPersonDistance() > 0.0f) {
-                move(-getMaxZoom(state.config.thirdPersonDistance()
-                                * ClientSettings.get().thirdPersonDistanceScale()),
-                        state.config.thirdPersonYOffset(), 0.0f);
+        ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
+        CameraAxesPolicy policy = flyme$resolvePolicy(vehicle, state);
+        if (policy.syncCameraRotation() && state != null && state.config != null) {
+            flyme$applyThirdPersonRotation(policy, state, flyme$partialTick);
+        }
+        if (!policy.thirdPersonBodyOffset() || state == null || state.config == null) {
+            move(x, y, z);
+            if (state != null && state.config != null
+                    && state.config.thirdPersonDistance() > 0.0f) {
+                float extra = state.config.thirdPersonDistance()
+                        * ClientSettings.get().thirdPersonDistanceScale();
+                move(-getMaxZoom(extra), state.config.thirdPersonYOffset(), 0.0f);
             }
-        } else if (!isDetached() && entity instanceof Player player && player.isLocalPlayer()) {
+            return;
+        }
+        float distance = VANILLA_THIRD_PERSON_DISTANCE
+                + Math.max(0.0f, state.config.thirdPersonDistance())
+                * ClientSettings.get().thirdPersonDistanceScale();
+        move(-getMaxZoom(distance), 0.0f, 0.0f);
+        move(0.0f, state.config.thirdPersonYOffset(), 0.0f);
+    }
+
+    @Inject(method = "alignWithEntity", at = @At("TAIL"))
+    private void flyme$alignWithProxy(float tickDelta, CallbackInfo ci) {
+        if (entity == null || isDetached()) {
+            return;
+        }
+        if (entity instanceof Player player && player.isLocalPlayer()) {
             Entity rootVehicle = entity.getRootVehicle();
-            if (ClientProxyStateRegistry.isManagedProxy(rootVehicle) && MouseFlight.isEnabledFor(rootVehicle)) {
-                setRotation(yRot(), xRot() + MouseFlight.getCameraPitchOffset((Camera) (Object) this, tickDelta));
+            if (ClientProxyStateRegistry.isManagedProxy(rootVehicle)
+                    && MouseFlight.isEnabledFor(rootVehicle)) {
+                setRotation(yRot(), xRot()
+                        + MouseFlight.getCameraPitchOffset((Camera) (Object) this, tickDelta));
             }
         }
         flyme$syncVehicleAttitude(tickDelta);
     }
 
     /**
-     * Writes the real vehicle roll/pitch into the vanilla camera rotation. The view rotation is
-     * left-multiplied by the same {@code Rz(roll) * Rx(pitch)} the legacy pose stack used, so the
-     * world projection (and therefore Frustum) is unchanged while external HUD mods can read the
-     * attitude from {@code Camera.getViewRotationMatrix(...)}. Never runs in third person, during
-     * MouseFlight, or when the client setting is disabled.
+     * Writes the enabled attitude axes into the first-person camera rotation. The view rotation is
+     * left-multiplied by the same {@code Rz(appliedRoll) * Rx(appliedPitch)} the renderer conjugates
+     * the cockpit offset with, so the world projection (and therefore the Frustum) stays
+     * consistent while external HUD mods can read the attitude from
+     * {@code Camera.getViewRotationMatrix(...)}. Never runs in third person, during MouseFlight, on
+     * unmanaged vehicles or when neither axis is enabled.
      */
     @Unique
     private void flyme$syncVehicleAttitude(float partialTick) {
-        if (entity == null) {
+        if (entity == null || isDetached()) {
             return;
         }
         Entity rootVehicle = entity.getRootVehicle();
-        boolean synced = CameraAttitudeMath.shouldSync(
-                isDetached(),
-                entity instanceof Player player && player.isLocalPlayer(),
-                ClientProxyStateRegistry.isManagedProxy(rootVehicle),
-                ClientSettings.get().cameraAttitudeSync(),
-                MouseFlight.isEnabledFor(rootVehicle));
-        if (!synced) {
+        ClientProxyState state = ClientProxyStateRegistry.get(rootVehicle);
+        CameraAxesPolicy policy = flyme$resolvePolicy(rootVehicle, state);
+        if (!policy.syncCameraRotation() || state == null) {
             if (flyme$attitudeApplied) {
                 flyme$attitudeApplied = false;
                 // Rebuild the vanilla rotation from the untouched Euler fields (no residual roll).
@@ -164,23 +214,51 @@ public abstract class CameraMixin implements CameraFovAccess {
             }
             return;
         }
-        ClientProxyState state = ClientProxyStateRegistry.get(rootVehicle);
-        if (state == null || !state.hasTelemetry) {
-            if (flyme$attitudeApplied) {
-                flyme$attitudeApplied = false;
-                setRotation(yRot(), xRot());
-            }
-            return;
-        }
+        float appliedPitch = policy.followPitch() ? state.pitch(partialTick) : 0.0f;
+        float appliedRoll = policy.followRoll() ? state.roll(partialTick) : 0.0f;
         Quaternionf baseRotation = CameraAttitudeMath.baseCameraRotation(xRot(), yRot());
         Quaternionf syncedRotation = CameraAttitudeMath.syncedCameraRotation(
-                baseRotation, state.pitch(partialTick), state.roll(partialTick));
+                baseRotation, appliedPitch, appliedRoll);
         rotation.set(syncedRotation);
         CameraAttitudeMath.updateDirections(rotation, forwards, up, left);
         matrixPropertiesDirty |= 3;
         flyme$attitudeApplied = true;
     }
 
+    /** Rebuilds the third-person camera rotation from the enabled vehicle axes. */
+    @Unique
+    private void flyme$applyThirdPersonRotation(CameraAxesPolicy policy, ClientProxyState state,
+                                                float partialTick) {
+        float baseYaw = policy.followYaw() ? state.yaw(partialTick) : yRot();
+        // The before-hook already added thirdPersonPitchOffset to xRot; using the raw state pitch
+        // here avoids adding that offset twice while still keeping it for the non-following axis.
+        float basePitch = policy.followPitch()
+                ? state.pitch(partialTick) + state.config.thirdPersonPitchOffset()
+                : xRot();
+        float appliedRoll = policy.followRoll() ? state.roll(partialTick) : 0.0f;
+        Quaternionf thirdPersonRotation = CameraAttitudeMath.thirdPersonCameraRotation(
+                basePitch, baseYaw, appliedRoll);
+        rotation.set(thirdPersonRotation);
+        CameraAttitudeMath.updateDirections(rotation, forwards, up, left);
+        matrixPropertiesDirty |= 3;
+    }
+
+    @Unique
+    private CameraAxesPolicy flyme$resolvePolicy(Entity rootVehicle, ClientProxyState state) {
+        boolean localPlayer = entity instanceof Player player && player.isLocalPlayer();
+        boolean managed = ClientProxyStateRegistry.isManagedProxy(rootVehicle);
+        boolean hasTelemetry = state != null && state.hasTelemetry;
+        boolean mouseFlight = MouseFlight.isEnabledFor(rootVehicle);
+        return CameraPolicyResolver.resolve(isDetached(), localPlayer, managed, hasTelemetry,
+                mouseFlight);
+    }
+
+    /**
+     * Rebuilds the first-person cull frustum with the same applied axes the camera itself carries.
+     * Third person needs no override: vanilla {@code Camera#update} prepares its cull frustum from
+     * {@code getViewRotationMatrix(...)} right after {@code alignWithEntity}, so the redirected
+     * rotation is already included.
+     */
     @Inject(method = "update", at = @At("TAIL"))
     private void flyme$updateCullFrustum(DeltaTracker deltaTracker, CallbackInfo ci) {
         if (entity == null || isDetached()) {
@@ -193,16 +271,14 @@ public abstract class CameraMixin implements CameraFovAccess {
 
         float partialTicks = getCameraEntityPartialTicks(deltaTracker);
         ClientProxyState state = ClientProxyStateRegistry.get(rootVehicle);
-        boolean attitudeSynced = state != null && state.hasTelemetry
-                && CameraAttitudeMath.shouldSync(
-                        false,
-                        entity instanceof Player player && player.isLocalPlayer(),
-                        ClientProxyStateRegistry.isManagedProxy(rootVehicle),
-                        ClientSettings.get().cameraAttitudeSync(),
-                        MouseFlight.isEnabledFor(rootVehicle));
+        CameraAxesPolicy policy = flyme$resolvePolicy(rootVehicle, state);
+        float appliedPitch = policy.followPitch() && state != null
+                ? state.pitch(partialTicks) : 0.0f;
+        float appliedRoll = policy.followRoll() && state != null
+                ? state.roll(partialTicks) : 0.0f;
         PoseStack poseStack = new PoseStack();
         VehicleCameraTransform.apply(poseStack, partialTicks, entity, rootVehicle, xRot(), yRot(),
-                attitudeSynced);
+                appliedPitch, appliedRoll, policy.syncCameraRotation());
 
         Matrix4f projection = createProjectionMatrixForCulling().mul(poseStack.last().pose());
         cullFrustum = new Frustum(getViewRotationMatrix(new Matrix4f()), projection);

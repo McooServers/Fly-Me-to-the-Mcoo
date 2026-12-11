@@ -48,6 +48,12 @@ final class SettingsTabBuilder {
     private static final float KEYBIND_CAPTION_TO_CONTROL = 11f;
     private static final float KEYBIND_HEIGHT = 18f;
     private static final float RESET_BUTTON_Y = 262f;
+    /** "摄像机高级设置..." button below the first-person attitude sync toggle. */
+    private static final float CAMERA_BUTTON_Y = 272f;
+    private static final float FEEDBACK_HEADING_Y = 298f;
+    private static final float FEEDBACK_TOGGLE_Y = 322f;
+    private static final float DIVIDER_TOP = 36f;
+    private static final float DIVIDER_HEIGHT = 342f;
     /** Bottom of the last controls slider; the model block starts below it with a clear gap. */
     private static final float CONTROLS_LAST_BOTTOM = 182f;
     private static final float MODEL_HEADING_Y = 196f;
@@ -118,7 +124,29 @@ final class SettingsTabBuilder {
     }
 
     static int keybindCount() {
+        // Kept independent of VehicleKeyBindings static init: the layout test runs without a
+        // Minecraft client and the grid is a fixed 2×6 contract.
         return KEYBIND_FALLBACKS.length;
+    }
+
+    static float cameraButtonTop() {
+        return CAMERA_BUTTON_Y;
+    }
+
+    static float cameraButtonBottom() {
+        return CAMERA_BUTTON_Y + KEYBIND_HEIGHT;
+    }
+
+    static float feedbackHeadingTop() {
+        return FEEDBACK_HEADING_Y;
+    }
+
+    static float leftColumnLastBottom() {
+        return FEEDBACK_TOGGLE_Y + 15f;
+    }
+
+    static float dividerBottom() {
+        return DIVIDER_TOP + DIVIDER_HEIGHT;
     }
 
     static float pageBottom() {
@@ -152,9 +180,15 @@ final class SettingsTabBuilder {
                 "载具视角姿态同步"), LEFT_X, 248f,
                 ClientSettings.get().cameraAttitudeSync(),
                 ClientSettings.get()::setCameraAttitudeSync);
-        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_d", "反馈"), LEFT_X, 282f);
+        OreButton camera = new OreButton(context, ButtonVariant.SECONDARY, ControlSize.MD,
+                new LiteralText(GarageTexts.tr("flymetothemcoo.gui.settings.camera_advanced",
+                        "摄像机高级设置...")), screen::openCameraSettings);
+        GaragePlacement.button(camera, LEFT_X, CAMERA_BUTTON_Y, COL_W, KEYBIND_HEIGHT);
+        page.addChild(camera);
+        heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_d", "反馈"), LEFT_X,
+                FEEDBACK_HEADING_Y);
         toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.feedback", "显示操作结果提示"),
-                LEFT_X, 306f, ClientSettings.get().actionFeedbackVisible(),
+                LEFT_X, FEEDBACK_TOGGLE_Y, ClientSettings.get().actionFeedbackVisible(),
                 ClientSettings.get()::setActionFeedbackVisible);
 
         // Column B --------------------------------------------------------------------------
@@ -223,7 +257,7 @@ final class SettingsTabBuilder {
     }
 
     private void buildKeybinds() {
-        List<KeyMapping> mappings = VehicleKeyBindings.ALL;
+        List<KeyMapping> mappings = VehicleKeyBindings.SETTINGS_GRID_KEYS;
         for (int index = 0; index < mappings.size(); index++) {
             KeyMapping mapping = mappings.get(index);
             int column = index % 2;
@@ -253,8 +287,8 @@ final class SettingsTabBuilder {
      */
     private void refreshKeybindConflicts() {
         Map<Integer, Integer> counts = new HashMap<>();
-        for (KeybindBinding binding : keybindBindings) {
-            int code = VehicleKeyBindings.boundKeyCode(binding.mapping());
+        for (KeyMapping mapping : VehicleKeyBindings.ALL) {
+            int code = VehicleKeyBindings.boundKeyCode(mapping);
             if (code != 0) {
                 counts.merge(code, 1, Integer::sum);
             }
@@ -286,7 +320,7 @@ final class SettingsTabBuilder {
 
     private void addVerticalDivider(float x) {
         OreDivider divider = new OreDivider(context, Orientation.VERTICAL);
-        GaragePlacement.place(divider, x, 36f, 2f, 342f);
+        GaragePlacement.place(divider, x, DIVIDER_TOP, 2f, DIVIDER_HEIGHT);
         page.addChild(divider);
     }
 

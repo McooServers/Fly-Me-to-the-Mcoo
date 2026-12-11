@@ -148,10 +148,11 @@ public final class VehiclePoseBuffer {
     /**
      * Samples the snapshot timeline at {@code t} into the current-pose fields.
      *
-     * <p>Positions interpolate linearly; yaw uses the shortest arc; pitch/roll interpolate
+     * <p>Positions interpolate linearly; yaw and roll use the shortest arc; pitch interpolates
      * linearly. Beyond the newest snapshot the pose is extrapolated for at most
      * {@link #MAX_EXTRAPOLATION_TICKS}, using the transmitted velocity for position and the slope
-     * of the newest two frames for attitude.</p>
+     * of the newest two frames for attitude. Roll uses the shortest arc as well so a bank crossing
+     * +-180 degrees never plays back as a one-frame 360-degree spin.</p>
      */
     public void sample(double t) {
         if (!initialized) {
@@ -179,7 +180,8 @@ public final class VehiclePoseBuffer {
                 currYaw = wrapDegrees((float) (yaws[previous]
                         + wrapDegrees(yaws[index] - yaws[previous]) * alpha));
                 currPitch = lerp(pitches[previous], pitches[index], alpha);
-                currRoll = lerp(rolls[previous], rolls[index], alpha);
+                currRoll = wrapDegrees((float) (rolls[previous]
+                        + wrapDegrees(rolls[index] - rolls[previous]) * alpha));
                 return;
             }
             previous = index;
@@ -198,12 +200,12 @@ public final class VehiclePoseBuffer {
             if (span > 0) {
                 yawRate = wrapDegrees(yaws[latest] - yaws[earlier]) / span;
                 pitchRate = (pitches[latest] - pitches[earlier]) / span;
-                rollRate = (rolls[latest] - rolls[earlier]) / span;
+                rollRate = wrapDegrees(rolls[latest] - rolls[earlier]) / span;
             }
         }
         currYaw = wrapDegrees((float) (yaws[latest] + yawRate * dt));
         currPitch = pitches[latest] + pitchRate * (float) dt;
-        currRoll = rolls[latest] + rollRate * (float) dt;
+        currRoll = wrapDegrees((float) (rolls[latest] + rollRate * dt));
     }
 
     public boolean isInitialized() {

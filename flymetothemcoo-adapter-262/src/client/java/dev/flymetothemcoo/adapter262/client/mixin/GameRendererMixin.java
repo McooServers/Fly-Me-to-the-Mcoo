@@ -1,10 +1,10 @@
 package dev.flymetothemcoo.adapter262.client.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import dev.flymetothemcoo.adapter262.client.camera.CameraAttitudeMath;
+import dev.flymetothemcoo.adapter262.client.camera.CameraAttitudeMath.CameraAxesPolicy;
+import dev.flymetothemcoo.adapter262.client.camera.CameraPolicyResolver;
 import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
 import dev.flymetothemcoo.adapter262.client.camera.VehicleCameraTransform;
-import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import net.minecraft.client.Camera;
@@ -54,15 +54,18 @@ public abstract class GameRendererMixin {
             if (ClientProxyStateRegistry.isManagedProxy(rootVehicle) && flyme$deltaTracker != null) {
                 float partialTicks = mainCamera.getCameraEntityPartialTicks(flyme$deltaTracker);
                 ClientProxyState proxyState = ClientProxyStateRegistry.get(rootVehicle);
-                boolean attitudeSynced = proxyState != null && proxyState.hasTelemetry
-                        && CameraAttitudeMath.shouldSync(
-                                false,
-                                entity instanceof Player player && player.isLocalPlayer(),
-                                true,
-                                ClientSettings.get().cameraAttitudeSync(),
-                                MouseFlight.isEnabledFor(rootVehicle));
+                boolean localPlayer = entity instanceof Player player && player.isLocalPlayer();
+                boolean hasTelemetry = proxyState != null && proxyState.hasTelemetry;
+                boolean mouseFlight = MouseFlight.isEnabledFor(rootVehicle);
+                CameraAxesPolicy policy = CameraPolicyResolver.resolve(false, localPlayer,
+                        true, hasTelemetry, mouseFlight);
+                float appliedPitch = policy.followPitch() && proxyState != null
+                        ? proxyState.pitch(partialTicks) : 0.0f;
+                float appliedRoll = policy.followRoll() && proxyState != null
+                        ? proxyState.roll(partialTicks) : 0.0f;
                 VehicleCameraTransform.apply(poseStack, partialTicks, entity, rootVehicle,
-                        mainCamera.xRot(), mainCamera.yRot(), attitudeSynced);
+                        mainCamera.xRot(), mainCamera.yRot(), appliedPitch, appliedRoll,
+                        policy.syncCameraRotation());
             }
         }
     }

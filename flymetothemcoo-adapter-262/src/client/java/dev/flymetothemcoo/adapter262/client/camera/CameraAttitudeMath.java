@@ -7,7 +7,7 @@ import org.joml.Vector3f;
 import org.joml.Vector3fc;
 
 /**
- * Pure JOML math shared by the first-person camera mixins and their unit tests.
+ * Pure JOML math and policy shared by the camera mixins and their unit tests.
  *
  * <p>The legacy renderer applied the vehicle roll/pitch directly to the projection-side
  * {@code PoseStack} (before the camera view matrix). Sync mode moves exactly that rotation into
@@ -111,6 +111,102 @@ public final class CameraAttitudeMath {
         Matrix4f relative = new Matrix4f().rotation(syncedView)
                 .mul(new Matrix4f().rotation(baseView).invert());
         return (float) Math.atan2(relative.m01(), relative.m00()) * RAD_TO_DEG;
+    }
+
+    /**
+     * Builds the third-person camera rotation from the vehicle attitude and an optional bank.
+     *
+     * <p>The pitch/yaw Euler pair is authoritative for the view direction and roll is applied
+     * around the camera's local view axis ({@code base * Rz(-roll)}), matching how a first-person
+     * camera carries the same bank. JOML's rotation conventions are locked to vanilla
+     * {@code Camera#setRotation}.</p>
+     */
+    public static Quaternionf thirdPersonCameraRotation(float pitchDegrees, float yawDegrees,
+                                                        float rollDegrees) {
+        return baseCameraRotation(pitchDegrees, yawDegrees)
+                .mul(new Quaternionf().rotationZ(-rollDegrees * DEG_TO_RAD));
+    }
+
+    /**
+     * Camera-space displacement used by the third-person body-local follow.
+     *
+     * <p>Matches vanilla {@code Camera#move(float,float,float)}: {@code move(-distance, 0, 0)}
+     * backs the camera up along its local forwards axis, then {@code move(0, yOffset, 0)} raises
+     * it along the locally rolled up axis. The returned vector is the world-space offset from the
+     * eye anchor.</p>
+     */
+    public static Vector3f thirdPersonOffset(float distance, float yOffset, float pitchDegrees,
+                                             float yawDegrees, float rollDegrees) {
+        Quaternionf rotation = thirdPersonCameraRotation(pitchDegrees, yawDegrees, rollDegrees);
+        Vector3f offset = new Vector3f(0.0f, 0.0f, distance).rotate(rotation);
+        offset.add(new Vector3f(0.0f, yOffset, 0.0f).rotate(rotation));
+        return offset;
+    }
+
+    /**
+     * Immutable camera policy resolved once per frame from the client settings.
+     *
+     * <p>This is the single decision point for every camera-attitude write. It intentionally has
+     * no Minecraft dependency so every branch can be exercised by JUnit.</p>
+     *
+     * @param followYaw           the camera yaw tracks the vehicle (or the free-look yaw does not)
+     * @param followPitch         the camera pitch includes the vehicle pitch
+     * @param followRoll          the camera matrix includes the vehicle roll
+     * @param syncCameraRotation  {@code Camera.rotation} must be rebuilt from the vehicle attitude
+     * @param thirdPersonBodyOffset the third-person anchor is recomputed in vehicle-local axes
+     */
+    public record CameraAxesPolicy(boolean followYaw, boolean followPitch, boolean followRoll,
+                                   boolean syncCameraRotation,
+                                   boolean thirdPersonBodyOffset) {
+        /** Fully detached, level vanilla camera. */
+        public static final CameraAxesPolicy NONE =
+                new CameraAxesPolicy(false, false, false, false, false);
+
+        /**
+         * Resolves the effective axes for one camera frame.
+         *
+         * <p>Default settings ({@code threeAxisFreeCamera=false}, {@code cameraAttitudeSync=true},
+         * {@code thirdPersonRollSync=false}) keep the first-person pipeline identical to
+         * {@code 26.33.63+26.2} and leave the third-person horizon level.</p>
+         */
+        public static CameraAxesPolicy resolvePolicy(
+                boolean detached,
+                boolean localPlayer,
+                boolean managed,
+                boolean hasTelemetry,
+                boolean mouseFlight,
+                boolean freeLookDown,
+                boolean threeAxisFreeCamera,
+                boolean firstPersonFollow,
+                boolean thirdPersonFollow,
+                boolean followYawSetting,
+                boolean followPitchSetting,
+                boolean followRollSetting,
+                boolean firstPersonRollSync,
+                boolean thirdPersonRollSync) {
+            if (!localPlayer || !managed || !hasTelemetry || mouseFlight) {
+                // Non-local cameras, unmanaged vehicles, missing telemetry and MouseFlight keep a
+                // level aiming view: never write the vehicle attitude into the camera.
+                return NONE;
+            }
+            if (!detached) {
+                if (threeAxisFreeCamera && firstPersonFollow) {
+                    boolean yaw = !freeLookDown && followYawSetting;
+                    boolean pitch = followPitchSetting;
+                    boolean roll = followRollSetting || firstPersonRollSync;
+                    return new CameraAxesPolicy(yaw, pitch, roll, pitch || roll, false);
+                }
+                // Legacy first-person pipeline: frame the cockpit with the vehicle roll/pitch.
+                boolean roll = firstPersonRollSync;
+                return new CameraAxesPolicy(!freeLookDown, roll, roll, roll, false);
+            }
+            boolean freeActive = threeAxisFreeCamera && thirdPersonFollow && !freeLookDown;
+            boolean yaw = freeActive && followYawSetting;
+            boolean pitch = freeActive && followPitchSetting;
+            boolean roll = (freeActive && followRollSetting) || thirdPersonRollSync;
+            boolean sync = yaw || pitch || roll;
+            return new CameraAxesPolicy(yaw, pitch, roll, sync, freeActive && sync);
+        }
     }
 
     /**

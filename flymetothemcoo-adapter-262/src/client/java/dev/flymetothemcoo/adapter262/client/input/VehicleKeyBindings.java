@@ -1,12 +1,14 @@
 package dev.flymetothemcoo.adapter262.client.input;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import java.util.List;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
 
@@ -32,12 +34,21 @@ public final class VehicleKeyBindings {
     public static final KeyMapping PITCH_UP_KEY = register("pitch_up", GLFW.GLFW_KEY_S);
     public static final KeyMapping STEER_LEFT_KEY = register("steer_left", GLFW.GLFW_KEY_A);
     public static final KeyMapping STEER_RIGHT_KEY = register("steer_right", GLFW.GLFW_KEY_D);
+    public static final KeyMapping TOGGLE_FREE_CAMERA_KEY = register("toggle_free_camera",
+            GLFW.GLFW_KEY_K);
 
-    /** Every FlyMe key binding, in settings-tab display order. */
-    public static final List<KeyMapping> ALL = List.of(
+    /** The twelve bindings shown in the settings tab's fixed 2×6 grid. */
+    public static final List<KeyMapping> SETTINGS_GRID_KEYS = List.of(
             PITCH_DOWN_KEY, PITCH_UP_KEY, STEER_LEFT_KEY, STEER_RIGHT_KEY,
             THROTTLE_UP_KEY, THROTTLE_DOWN_KEY, TOGGLE_LIGHTS_KEY, TOGGLE_LANDING_GEAR_KEY,
             DISMOUNT_KEY, FREE_LOOK_KEY, MOUSE_CONTROL_KEY, OPEN_GARAGE_KEY);
+
+    /** Every FlyMe key binding: the grid plus the advanced-camera shortcut. */
+    public static final List<KeyMapping> ALL = List.of(
+            PITCH_DOWN_KEY, PITCH_UP_KEY, STEER_LEFT_KEY, STEER_RIGHT_KEY,
+            THROTTLE_UP_KEY, THROTTLE_DOWN_KEY, TOGGLE_LIGHTS_KEY, TOGGLE_LANDING_GEAR_KEY,
+            DISMOUNT_KEY, FREE_LOOK_KEY, MOUSE_CONTROL_KEY, OPEN_GARAGE_KEY,
+            TOGGLE_FREE_CAMERA_KEY);
 
     private VehicleKeyBindings() {
     }
@@ -53,6 +64,18 @@ public final class VehicleKeyBindings {
                 continue;
             }
             ClientGuiState.requestOpen(client);
+        }
+        while (TOGGLE_FREE_CAMERA_KEY.consumeClick()) {
+            if (!accepts || client.player == null) {
+                continue;
+            }
+            boolean enabled = !ClientSettings.get().threeAxisFreeCamera();
+            ClientSettings.get().setThreeAxisFreeCamera(enabled);
+            if (ClientSettings.get().actionFeedbackVisible()) {
+                client.player.sendOverlayMessage(Component.translatable(enabled
+                        ? "flymetothemcoo.camera.free.on"
+                        : "flymetothemcoo.camera.free.off"));
+            }
         }
     }
 

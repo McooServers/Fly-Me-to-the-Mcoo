@@ -733,7 +733,9 @@ public final class ClientProxyStateRegistry {
         }
 
         public float roll(float partialTicks) {
-            return Mth.lerp(partialTicks, prevRoll, roll);
+            // Shortest arc, matching the replay buffer: a bank crossing +-180 degrees must not
+            // spin 360 degrees through zero between two ticks.
+            return Mth.rotLerp(partialTicks, prevRoll, roll);
         }
 
         public double posX(float partialTicks) {

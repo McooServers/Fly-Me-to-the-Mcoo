@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mojang.math.Axis;
+import dev.flymetothemcoo.adapter262.client.camera.CameraAttitudeMath.CameraAxesPolicy;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -227,6 +228,285 @@ class CameraAttitudeMathTest {
                 "the client setting must be enabled");
         assertFalse(CameraAttitudeMath.shouldSync(false, true, true, true, true),
                 "MouseFlight keeps a level aiming view");
+    }
+
+    @Test
+    void defaultPolicyKeepsLegacyFirstPersonAndLevelThirdPerson() {
+        CameraAxesPolicy legacy = policy(false, false, false, false, true, true,
+                true, true, true, true, false);
+        assertTrue(legacy.followYaw());
+        assertTrue(legacy.followPitch());
+        assertTrue(legacy.followRoll());
+        assertTrue(legacy.syncCameraRotation(),
+                "26.33.63 first-person roll/pitch sync must remain the default");
+        assertFalse(legacy.thirdPersonBodyOffset());
+
+        CameraAxesPolicy level = policy(false, false, false, false, true, true,
+                true, true, true, false, false);
+        assertTrue(level.followYaw());
+        assertFalse(level.followPitch());
+        assertFalse(level.followRoll());
+        assertFalse(level.syncCameraRotation(),
+                "disabling the first-person roll sync must return a level camera");
+
+        CameraAxesPolicy third = policy(true, false, false, false, true, true,
+                true, true, true, true, false);
+        assertFalse(third.syncCameraRotation(), "default third person stays level");
+        assertFalse(third.thirdPersonBodyOffset());
+
+        CameraAxesPolicy thirdFa = policy(true, false, false, false, true, true,
+                true, true, true, false, true);
+        assertFalse(thirdFa.followYaw());
+        assertFalse(thirdFa.followPitch());
+        assertTrue(thirdFa.followRoll());
+        assertTrue(thirdFa.syncCameraRotation(),
+                "thirdPersonRollSync must expose the real roll even with the master switch off");
+        assertFalse(thirdFa.thirdPersonBodyOffset(),
+                "roll-only FA compatibility must not move the vanilla anchor");
+    }
+
+    @Test
+    void splitAxisPolicyResolvesEveryFirstPersonBranch() {
+        CameraAxesPolicy all = policy(false, false, false, true, true, true,
+                true, true, true, true, false);
+        assertTrue(all.followYaw());
+        assertTrue(all.followPitch());
+        assertTrue(all.followRoll());
+        assertTrue(all.syncCameraRotation());
+
+        CameraAxesPolicy yawOff = policy(false, false, false, true, true, true,
+                false, true, true, false, false);
+        assertFalse(yawOff.followYaw(), "the yaw switch must really detach yaw");
+        assertTrue(yawOff.followPitch());
+        assertTrue(yawOff.followRoll());
+
+        CameraAxesPolicy rollOff = policy(false, false, false, true, true, true,
+                true, true, false, false, false);
+        assertFalse(rollOff.followRoll());
+        assertTrue(rollOff.followPitch());
+        assertTrue(rollOff.syncCameraRotation());
+
+        CameraAxesPolicy pitchOnly = policy(false, false, false, true, true, true,
+                false, true, false, false, false);
+        assertFalse(pitchOnly.followYaw());
+        assertTrue(pitchOnly.followPitch());
+        assertFalse(pitchOnly.followRoll());
+        assertTrue(pitchOnly.syncCameraRotation());
+
+        CameraAxesPolicy yawOnly = policy(false, false, false, true, true, true,
+                true, false, false, false, false);
+        assertTrue(yawOnly.followYaw());
+        assertFalse(yawOnly.syncCameraRotation(),
+                "yaw alone flows through the player view, not the Camera rotation");
+
+        CameraAxesPolicy freeLook = policy(false, false, true, true, true, true,
+                true, true, true, false, false);
+        assertFalse(freeLook.followYaw(), "free look always keeps the player yaw");
+        assertTrue(freeLook.followPitch());
+        assertTrue(freeLook.followRoll());
+
+        CameraAxesPolicy masterOff = policy(false, false, false, false, true, true,
+                false, false, false, false, false);
+        assertTrue(masterOff.followYaw(),
+                "with the master switch off the legacy first-person yaw stays in charge");
+        assertFalse(masterOff.syncCameraRotation());
+    }
+
+    @Test
+    void thirdPersonPolicyFollowsOnlyEnabledAxes() {
+        CameraAxesPolicy all = policy(true, false, false, true, true, true,
+                true, true, true, true, false);
+        assertTrue(all.followYaw());
+        assertTrue(all.followPitch());
+        assertTrue(all.followRoll());
+        assertTrue(all.syncCameraRotation());
+        assertTrue(all.thirdPersonBodyOffset());
+
+        CameraAxesPolicy yawOnly = policy(true, false, false, true, true, true,
+                true, false, false, true, false);
+        assertTrue(yawOnly.followYaw());
+        assertFalse(yawOnly.followPitch());
+        assertFalse(yawOnly.followRoll());
+        assertTrue(yawOnly.syncCameraRotation());
+        assertTrue(yawOnly.thirdPersonBodyOffset());
+
+        CameraAxesPolicy none = policy(true, false, false, true, true, true,
+                false, false, false, true, false);
+        assertFalse(none.syncCameraRotation());
+        assertFalse(none.thirdPersonBodyOffset());
+
+        CameraAxesPolicy followOff = policy(true, false, false, true, true, false,
+                true, true, true, true, false);
+        assertFalse(followOff.syncCameraRotation(),
+                "thirdPersonAttitudeFollow=false disables the three-axis follow");
+        assertFalse(followOff.thirdPersonBodyOffset());
+
+        CameraAxesPolicy freeLook = policy(true, false, true, true, true, true,
+                true, true, true, true, false);
+        assertFalse(freeLook.syncCameraRotation(),
+                "free look suspends the third-person follow so the player can orbit");
+        assertFalse(freeLook.thirdPersonBodyOffset());
+
+        CameraAxesPolicy faOnly = policy(true, false, false, false, true, true,
+                true, true, true, true, true);
+        assertFalse(faOnly.followYaw());
+        assertFalse(faOnly.followPitch());
+        assertTrue(faOnly.followRoll());
+        assertTrue(faOnly.syncCameraRotation());
+        assertFalse(faOnly.thirdPersonBodyOffset());
+    }
+
+    @Test
+    void policyRequiresLocalManagedTelemetryAndNoMouseFlight() {
+        assertAllFalse(CameraAxesPolicy.resolvePolicy(false, false, true, true, false, false,
+                true, true, true, true, true, true, true, true));
+        assertAllFalse(CameraAxesPolicy.resolvePolicy(false, true, false, true, false, false,
+                true, true, true, true, true, true, true, true));
+        assertAllFalse(CameraAxesPolicy.resolvePolicy(false, true, true, true, true, false,
+                true, true, true, true, true, true, true, true));
+        assertAllFalse(CameraAxesPolicy.resolvePolicy(false, true, true, false, false, false,
+                true, true, true, true, true, true, true, true));
+        CameraAxesPolicy noFirstSync = CameraAxesPolicy.resolvePolicy(false, true, true, true,
+                false, false, false, true, true, true, true, true, false, false);
+        assertFalse(noFirstSync.syncCameraRotation());
+        assertFalse(noFirstSync.followPitch());
+        assertFalse(noFirstSync.followRoll());
+        assertAllFalse(CameraAxesPolicy.resolvePolicy(true, true, true, false, false, false,
+                true, true, true, true, true, true, true, true));
+    }
+
+    @Test
+    void firstPersonPartialAxesCarryExactlyOneRotation() {
+        Quaternionf baseView = CameraAttitudeMath.baseViewRotation(5f, 40f);
+
+        Quaternionf rollOnly = CameraAttitudeMath.syncedViewRotation(baseView, 0f, 25f);
+        assertEquals(25f, CameraAttitudeMath.extractRoll(rollOnly, baseView), EPSILON);
+        Quaternionf baseCamera = baseView.conjugate(new Quaternionf());
+        Quaternionf rollCamera = CameraAttitudeMath.syncedCameraRotation(baseCamera, 0f, 25f);
+        Vector3f baseForward = new Vector3f(0f, 0f, -1f).rotate(baseCamera);
+        Vector3f rollForward = new Vector3f(0f, 0f, -1f).rotate(rollCamera);
+        assertEquals(baseForward.x, rollForward.x, EPSILON,
+                "roll alone must not change the camera facing direction");
+        assertEquals(baseForward.y, rollForward.y, EPSILON);
+        assertEquals(baseForward.z, rollForward.z, EPSILON);
+
+        Quaternionf pitchOnly = CameraAttitudeMath.syncedViewRotation(baseView, 15f, 0f);
+        assertEquals(0f, CameraAttitudeMath.extractRoll(pitchOnly, baseView), EPSILON,
+                "pitch alone must not leak any roll");
+        Quaternionf pitchCamera = CameraAttitudeMath.syncedCameraRotation(baseCamera, 15f, 0f);
+        Vector3f pitchForward = new Vector3f(0f, 0f, -1f).rotate(pitchCamera);
+        assertTrue(Math.abs(pitchForward.y - baseForward.y) > 0.01f,
+                "pitch alone must actually tilt the camera");
+
+        Quaternionf both = CameraAttitudeMath.syncedViewRotation(baseView, 15f, 25f);
+        assertEquals(25f, CameraAttitudeMath.extractRoll(both, baseView), EPSILON,
+                "the full pipeline applies the roll exactly once");
+    }
+
+    @Test
+    void firstPersonPoseConjugationUsesTheAppliedViewExactlyOnce() {
+        float cameraPitch = 5f;
+        float cameraYaw = 40f;
+        float appliedPitch = 15f;
+        float appliedRoll = -25f;
+        Vector3f eyeOffset = new Vector3f(0.2f, 1.5f, -0.4f);
+
+        Quaternionf baseView = CameraAttitudeMath.baseViewRotation(cameraPitch, cameraYaw);
+        Quaternionf view = CameraAttitudeMath.syncedViewRotation(
+                baseView, appliedPitch, appliedRoll);
+        Quaternionf camera = CameraAttitudeMath.syncedCameraRotation(
+                baseView.conjugate(new Quaternionf()), appliedPitch, appliedRoll);
+        assertQuaternionEquals(view, camera.conjugate(new Quaternionf()),
+                "the pose basis must be the exact camera basis");
+
+        Matrix4f v = new Matrix4f().rotation(view);
+        Matrix4f translation = new Matrix4f().translation(eyeOffset);
+        Matrix4f pose = new Matrix4f(v).mul(translation)
+                .mul(new Matrix4f(v).invert());
+        Matrix4f total = pose.mul(v);
+        Matrix4f expected = new Matrix4f(v).mul(translation);
+        assertMatrixEquals(expected, total,
+                "the camera view must be applied once, not again by the cockpit conjugation");
+        assertEquals(appliedRoll, CameraAttitudeMath.extractRoll(view, baseView), EPSILON,
+                "the split-axis pipeline must expose exactly the applied roll");
+    }
+
+    @Test
+    void thirdPersonRotationKeepsTheViewDirectionAndExposesRoll() {
+        for (float yaw : new float[] {0f, 37f, -120f}) {
+            for (float pitch : new float[] {0f, 15f, -22f}) {
+                for (float roll : new float[] {0f, 25f, -45f}) {
+                    Quaternionf baseCamera = CameraAttitudeMath.baseCameraRotation(pitch, yaw);
+                    Quaternionf camera = CameraAttitudeMath.thirdPersonCameraRotation(
+                            pitch, yaw, roll);
+                    Vector3f expected = new Vector3f(0f, 0f, -1f).rotate(baseCamera);
+                    Vector3f actual = new Vector3f(0f, 0f, -1f).rotate(camera);
+                    assertEquals(expected.x, actual.x, EPSILON,
+                            "pitch/yaw direction yaw=" + yaw + " pitch=" + pitch);
+                    assertEquals(expected.y, actual.y, EPSILON);
+                    assertEquals(expected.z, actual.z, EPSILON);
+
+                    Quaternionf baseView = CameraAttitudeMath.baseViewRotation(pitch, yaw);
+                    Quaternionf view = camera.conjugate(new Quaternionf());
+                    assertEquals(roll, CameraAttitudeMath.extractRoll(view, baseView), EPSILON,
+                            "third-person view must expose roll=" + roll);
+                }
+            }
+        }
+    }
+
+    @Test
+    void thirdPersonBodyOffsetIsBuiltFromRolledLocalAxes() {
+        float distance = 7f;
+        float yOffset = 1.4f;
+        float pitch = 18f;
+        float yaw = -63f;
+        float roll = 32f;
+        Quaternionf rotation = CameraAttitudeMath.thirdPersonCameraRotation(pitch, yaw, roll);
+        Vector3f forward = new Vector3f(0f, 0f, -1f).rotate(rotation);
+        Vector3f up = new Vector3f(0f, 1f, 0f).rotate(rotation);
+        Vector3f expected = new Vector3f(forward).mul(-distance)
+                .add(new Vector3f(up).mul(yOffset));
+
+        Vector3f actual = CameraAttitudeMath.thirdPersonOffset(
+                distance, yOffset, pitch, yaw, roll);
+        assertEquals(expected.x, actual.x, EPSILON, "x");
+        assertEquals(expected.y, actual.y, EPSILON, "y");
+        assertEquals(expected.z, actual.z, EPSILON, "z");
+        assertTrue(Math.abs(actual.x) + Math.abs(actual.z) > 0.0f,
+                "a five-axis attitude must produce a rotated horizontal offset");
+    }
+
+    @Test
+    void zeroRollThirdPersonCameraRestoresTheLevelHorizon() {
+        Quaternionf rotation = CameraAttitudeMath.thirdPersonCameraRotation(0f, 0f, 0f);
+        Vector3f up = new Vector3f(0f, 1f, 0f).rotate(rotation);
+        assertEquals(0f, up.x, EPSILON);
+        assertEquals(1f, up.y, EPSILON);
+        assertEquals(0f, up.z, EPSILON);
+
+        Vector3f offset = CameraAttitudeMath.thirdPersonOffset(4f, 1f, 0f, 0f, 0f);
+        assertEquals(0f, offset.x, EPSILON);
+        assertEquals(1f, offset.y, EPSILON);
+        assertEquals(-4f, offset.z, EPSILON,
+                "yaw 0 faces +Z, so the camera sits at -Z with a level horizon");
+    }
+
+    private static CameraAxesPolicy policy(boolean detached, boolean mouseFlight,
+                                           boolean freeLook, boolean threeAxis,
+                                           boolean firstFollow, boolean thirdFollow,
+                                           boolean yaw, boolean pitch, boolean roll,
+                                           boolean firstSync, boolean thirdSync) {
+        return CameraAxesPolicy.resolvePolicy(detached, true, true, true, mouseFlight, freeLook,
+                threeAxis, firstFollow, thirdFollow, yaw, pitch, roll, firstSync, thirdSync);
+    }
+
+    private static void assertAllFalse(CameraAxesPolicy policy) {
+        assertFalse(policy.followYaw());
+        assertFalse(policy.followPitch());
+        assertFalse(policy.followRoll());
+        assertFalse(policy.syncCameraRotation());
+        assertFalse(policy.thirdPersonBodyOffset());
     }
 
     private static void assertForward(float yaw, float xRot, float expectedX, float expectedY,
