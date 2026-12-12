@@ -69,16 +69,20 @@ public record VehicleStat(String name, boolean positive, float defaultValue) {
     public static final VehicleStat HELICOPTER_DESCENT_SPEED =
             new VehicleStat("helicopterDescentSpeed", true, 4.5f);
 
-    private static final Map<String, VehicleStat> PLATFORM_STATS = Map.of(
-            HELICOPTER_AUTO_THROTTLE.name(), HELICOPTER_AUTO_THROTTLE,
-            HELICOPTER_SPIN_UP_SECONDS.name(), HELICOPTER_SPIN_UP_SECONDS,
-            HELICOPTER_TILT_RESPONSE.name(), HELICOPTER_TILT_RESPONSE,
-            HELICOPTER_STRAFE_SPEED.name(), HELICOPTER_STRAFE_SPEED,
-            HELICOPTER_FORWARD_BOOST.name(), HELICOPTER_FORWARD_BOOST,
-            HELICOPTER_BRAKE_ACCELERATION.name(), HELICOPTER_BRAKE_ACCELERATION,
-            HELICOPTER_ATTITUDE_DAMPING.name(), HELICOPTER_ATTITUDE_DAMPING,
-            HELICOPTER_CLIMB_SPEED.name(), HELICOPTER_CLIMB_SPEED,
-            HELICOPTER_DESCENT_SPEED.name(), HELICOPTER_DESCENT_SPEED);
+    public static final VehicleStat SPACESHIP_FORWARD_SPEED = new VehicleStat("spaceshipForwardSpeed", true, 45f);
+    public static final VehicleStat SPACESHIP_REVERSE_SPEED = new VehicleStat("spaceshipReverseSpeed", true, 10f);
+    public static final VehicleStat SPACESHIP_STRAFE_SPEED = new VehicleStat("spaceshipStrafeSpeed", true, 10f);
+    public static final VehicleStat SPACESHIP_VERTICAL_SPEED = new VehicleStat("spaceshipVerticalSpeed", true, 8f);
+    public static final VehicleStat SPACESHIP_ACCELERATION = new VehicleStat("spaceshipAcceleration", true, 42f);
+    public static final VehicleStat SPACESHIP_BRAKING = new VehicleStat("spaceshipBraking", true, 36f);
+
+    private static final Map<String, VehicleStat> PLATFORM_STATS = java.util.stream.Stream.of(
+            HELICOPTER_AUTO_THROTTLE, HELICOPTER_SPIN_UP_SECONDS, HELICOPTER_TILT_RESPONSE, HELICOPTER_STRAFE_SPEED,
+            HELICOPTER_FORWARD_BOOST, HELICOPTER_BRAKE_ACCELERATION, HELICOPTER_ATTITUDE_DAMPING,
+            HELICOPTER_CLIMB_SPEED, HELICOPTER_DESCENT_SPEED,
+            SPACESHIP_FORWARD_SPEED, SPACESHIP_REVERSE_SPEED, SPACESHIP_STRAFE_SPEED, SPACESHIP_VERTICAL_SPEED,
+            SPACESHIP_ACCELERATION, SPACESHIP_BRAKING)
+            .collect(java.util.stream.Collectors.toUnmodifiableMap(VehicleStat::name, stat -> stat));
 
     /**
      * Optional server-authoritative ground taxi speed in blocks/second ({@code physics

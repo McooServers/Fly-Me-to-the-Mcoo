@@ -134,22 +134,21 @@ public final class ProxyModelRenderer<T extends Entity>
     @Override
     public void submit(ProxyRenderState<T> state, PoseStack matrixStack,
                        SubmitNodeCollector collector, CameraRenderState cameraState) {
+        Minecraft client = Minecraft.getInstance();
+        boolean firstPersonPilot = state.proxy && client.options.getCameraType().isFirstPerson()
+                && client.player != null && client.getCameraEntity() == client.player
+                && state.entity != null && state.entity.getFirstPassenger() == client.player;
+        BBModel model = state.proxy && state.modelId != null ? BBModelLoader.get(state.modelId) : null;
+        if (firstPersonPilot && model != null && model.meta.hideInFirstPerson) {
+            return;
+        }
         if (state.proxy && state.proxyState != null && state.proxyState.wingWake != null) {
             WingWakeRenderer.submit(state.proxyState.wingWake, state, matrixStack, collector, cameraState.pos);
         }
-        Minecraft client = Minecraft.getInstance();
-        if (state.proxy && !ClientSettings.get().firstPersonModelVisible()
-                && client.options.getCameraType().isFirstPerson()
-                && state.entity != null
-                && state.entity.getFirstPassenger() == client.player) {
-            return;
-        }
-        if (!state.proxy || state.modelId == null) {
-            submitFallback(state.fallbackState, matrixStack, collector, cameraState);
+        if (firstPersonPilot && !ClientSettings.get().firstPersonModelVisible()) {
             return;
         }
 
-        BBModel model = BBModelLoader.get(state.modelId);
         if (model == null || model.root.isEmpty()) {
             submitFallback(state.fallbackState, matrixStack, collector, cameraState);
             return;

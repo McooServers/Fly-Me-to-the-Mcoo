@@ -162,7 +162,8 @@ final class WingWakeRenderer {
             rawY = sample.y - state.y;
             rawZ = sample.z - state.z;
             float life = (float) Math.clamp(age / ribbon.emitter.lifetime(), 0.0, 1.0);
-            float speedDetail = smooth(14, 32, sample.speed);
+            boolean centerline = ribbon.centerlineVortex;
+            float speedDetail = centerline ? smooth(6, 20, sample.speed) : smooth(14, 32, sample.speed);
             float rollUp = speedDetail * smooth(3, 10, age);
             float dispersion = speedDetail * smooth(4, 19, age);
             float billow = 0.5f + 0.5f * (float) Math.sin(age * 0.37 - time * 0.10 + ribbon.handedness * 0.9);
@@ -170,6 +171,9 @@ final class WingWakeRenderer {
             // samples as the air, with a restrained change in density as each patch disperses.
             width = 0.105f + 0.14f * life + dispersion * (0.26f + 0.18f * billow)
                     + (1f - cameraDetail) * 0.035f;
+            if (centerline) {
+                width *= 0.58f;
+            }
             textureV = 0.05f + life * speedDetail * 0.88f;
             float disturbance = dispersion * (0.10f + ribbon.emitter.spread());
             float drift = disturbance * (float) Math.sin(age * 0.44 + time * 0.13) * ribbon.handedness;
@@ -181,13 +185,15 @@ final class WingWakeRenderer {
                     * (1f - smooth(64, WingWake.MAX_LENGTH, length));
             float curlDetail = ribbon.handedness != 0f && ribbon.emitter.interval() <= 3 ? cameraDetail : 0f;
             float visibleRoll = rollUp * curlDetail;
-            alpha = Math.round(fade * (226f - 28f * visibleRoll + (billow - 0.5f) * dispersion * 58f));
+            float bodyAlpha = centerline ? 155f : 226f;
+            alpha = Math.round(fade * (bodyAlpha - 28f * visibleRoll + (billow - 0.5f) * dispersion * 58f));
             curlAlpha = 0;
             curlWidthScale = 0.72f + 0.25f * visibleRoll;
             curlV = Math.min(1f, textureV + 0.13f * visibleRoll);
             if (visibleRoll > 0f) {
-                // Mirrored rotation produces downwash between the two vortex cores.
-                double phase = ribbon.handedness * (age * 0.79 / ribbon.emitter.interval() + time * 0.12);
+                // Wing vortices rotate in opposite directions. The centerline has a single helix.
+                float twist = centerline ? 1.08f : 0.79f;
+                double phase = ribbon.handedness * (age * twist / ribbon.emitter.interval() + time * 0.12);
                 float radius = rollUp * ribbon.radius * (0.72f + life * 0.5f);
                 float sideways = radius * (float) Math.cos(phase);
                 float vertical = radius * (float) Math.sin(phase);

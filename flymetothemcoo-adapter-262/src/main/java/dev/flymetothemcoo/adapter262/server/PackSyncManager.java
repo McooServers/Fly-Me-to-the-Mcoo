@@ -109,6 +109,9 @@ public final class PackSyncManager {
         int axes = SERVER_FEATURES | VehicleProtocol.FEATURE_CONTROL_AXES;
         if ((capabilities & VehicleProtocol.CAPABILITY_BODY_AXES) != 0) axes |= VehicleProtocol.FEATURE_BODY_AXES;
         if ((capabilities & VehicleProtocol.CAPABILITY_ROTOR_AXES) != 0) axes |= VehicleProtocol.FEATURE_ROTOR_AXES;
+        if ((capabilities & VehicleProtocol.CAPABILITY_SPACESHIP_AXES) != 0) {
+            axes |= VehicleProtocol.FEATURE_SPACESHIP_AXES;
+        }
         return axes;
     }
 

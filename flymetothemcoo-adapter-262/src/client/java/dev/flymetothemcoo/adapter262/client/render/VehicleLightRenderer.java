@@ -93,12 +93,13 @@ public final class VehicleLightRenderer {
             return null;
         }
         LightsConfig lights = proxyState.actuatorConfig.lights();
-        if (!lights.enabled() || !proxyState.lightsOn()) {
+        if (!lights.enabled()) {
             return null;
         }
         List<LightDefinition> definitions = ClientModelCache.lightsFor(
                 proxyState.config.actuators().lights().lightsSha256());
-        if (definitions.isEmpty()) {
+        if (definitions.isEmpty() || (!proxyState.lightsOn()
+                && definitions.stream().noneMatch(LightDefinition::independent))) {
             return null;
         }
         Minecraft client = Minecraft.getInstance();
@@ -126,6 +127,7 @@ public final class VehicleLightRenderer {
         private final int packedLight;
         private final float time;
         private final float darkness;
+        private final float flightSpeedMps;
         private final LodSelection selection;
         private final ModelPartContext context;
         private final ModelPartRenderHandler parts;
@@ -141,6 +143,9 @@ public final class VehicleLightRenderer {
             this.packedLight = packedLight;
             this.time = time;
             this.darkness = darkness;
+            this.flightSpeedMps = proxyState.hasLiveTelemetry() && !proxyState.onGround
+                    ? 20f * (float) Math.sqrt(proxyState.vx * proxyState.vx
+                        + proxyState.vy * proxyState.vy + proxyState.vz * proxyState.vz) : 0f;
             this.selection = selection;
             this.context = context;
             this.parts = parts;
@@ -177,9 +182,12 @@ public final class VehicleLightRenderer {
                     ? 0L : Minecraft.getInstance().level.getGameTime();
 
             for (LightDefinition light : matches) {
+                if (!proxyState.lightsOn() && !light.independent()) {
+                    continue;
+                }
                 LightEvaluator.applyAnimations(light.brightnessAnimations(), BRIGHTNESS,
                         proxyState.lightsOn(), proxyState.lightState.nearGround(),
-                        proxyState.lightState.terrainDistance(), fuelRatio, deployed, moving, tick);
+                        proxyState.lightState.terrainDistance(), fuelRatio, deployed, moving, tick, flightSpeedMps);
                 float brightness = BRIGHTNESS.brightness;
                 if (!(brightness > 0.01f)) {
                     continue;

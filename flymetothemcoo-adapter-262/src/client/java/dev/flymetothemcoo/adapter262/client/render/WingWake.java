@@ -29,9 +29,13 @@ public final class WingWake {
     private boolean boundsComputed;
 
     public WingWake(List<TrailEmitterConfig> emitters) {
+        this(emitters, false);
+    }
+
+    public WingWake(List<TrailEmitterConfig> emitters, boolean spaceship) {
         ribbons = new Ribbon[emitters.size()];
         for (int i = 0; i < ribbons.length; i++) {
-            ribbons[i] = new Ribbon(emitters.get(i));
+            ribbons[i] = new Ribbon(emitters.get(i), spaceship);
         }
     }
 
@@ -143,6 +147,7 @@ public final class WingWake {
 
     static final class Ribbon {
         final TrailEmitterConfig emitter;
+        final boolean centerlineVortex;
         final float handedness;
         final float radius;
         final boolean inRange;
@@ -152,10 +157,11 @@ public final class WingWake {
         int run;
         boolean emitting;
 
-        Ribbon(TrailEmitterConfig emitter) {
+        Ribbon(TrailEmitterConfig emitter, boolean spaceship) {
             this.emitter = emitter;
-            handedness = Math.signum(emitter.x());
-            radius = Math.clamp(Math.abs(emitter.x()) * 0.112f, 0.16f, 0.80f);
+            centerlineVortex = spaceship && emitter.x() == 0f;
+            handedness = centerlineVortex ? 1f : Math.signum(emitter.x());
+            radius = centerlineVortex ? 0.45f : Math.clamp(Math.abs(emitter.x()) * 0.112f, 0.16f, 0.80f);
             inRange = distanceSquared(emitter.x(), emitter.y(), emitter.z(), 0, 0, 0) < MAX_LENGTH * MAX_LENGTH;
             // Two spare points bracket expiry and leave room for a new run between regular samples.
             buffer = new Sample[emitter.lifetime() / emitter.interval() + 2];

@@ -110,6 +110,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private final float helicopterStrafeSpeed;
     private final float helicopterForwardBoost;
     private final HelicopterAssist helicopterAssist;
+    private final SpaceshipLimits spaceshipLimits;
 
     private double maxAltitudeY;
     private double x;
@@ -227,6 +228,13 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         this.helicopterForwardBoost = Float.isFinite(forward)
                 ? Math.max(0.1f, Math.min(4f, forward)) : 1f;
         this.helicopterAssist = isHelicopter() ? new HelicopterAssist(this.properties) : null;
+        this.spaceshipLimits = isSpaceship() ? new SpaceshipLimits(
+                spaceshipStat(VehicleStat.SPACESHIP_FORWARD_SPEED, .5f, 55f),
+                spaceshipStat(VehicleStat.SPACESHIP_REVERSE_SPEED, .5f, 55f),
+                spaceshipStat(VehicleStat.SPACESHIP_STRAFE_SPEED, .5f, 55f),
+                spaceshipStat(VehicleStat.SPACESHIP_VERTICAL_SPEED, .5f, 30f),
+                spaceshipStat(VehicleStat.SPACESHIP_ACCELERATION, 1f, 100f),
+                spaceshipStat(VehicleStat.SPACESHIP_BRAKING, 1f, 100f)) : null;
         this.maxAltitudeY = maxAltitudeY;
         this.x = x;
         this.y = y;
@@ -253,6 +261,8 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                     VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER;
             case VehicleDefinition.FLIGHT_PROFILE_HELICOPTER ->
                     VehicleDefinition.FLIGHT_PROFILE_HELICOPTER;
+            case VehicleDefinition.FLIGHT_PROFILE_SPACESHIP ->
+                    VehicleDefinition.FLIGHT_PROFILE_SPACESHIP;
             default -> VehicleDefinition.FLIGHT_PROFILE_AIRPLANE;
         };
     }
@@ -277,7 +287,8 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         boolean hasControl = input.hasControl() && (!control.advanced() || supportsAdvanced);
         boolean nextAdvanced = hasControl && control.advanced();
         boolean bodyAxes = nextAdvanced && control.bodyAxes() && !onGround
-                && (isAirplane() || (isHelicopter() && control.rotorAxes()));
+                && (isAirplane() || (isHelicopter() && control.rotorAxes())
+                    || (isSpaceship() && control.spaceshipAxes()));
         if (bodyAxes && bodyAttitude == null) {
             bodyAttitude = AircraftAttitude.from(yaw, pitch, roll);
         } else if (!bodyAxes) {
@@ -303,8 +314,12 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         }
         // 1. Engine power, rotation and fuel burn (EngineVehicle.tick).
         boolean powered = isPowered();
+        boolean spaceshipFlight = spaceshipLimits != null && hasControl && powered && !inWater && !inLava;
         if (!hasControl || !powered) {
             engineTarget = 0f;
+        }
+        if (spaceshipLimits != null) {
+            engineTarget = spaceshipFlight && (!onGround || throttle > 0f) ? 1f : 0f;
         }
         float acceleration = Math.max(MIN_ACCELERATION, properties.get(VehicleStat.ACCELERATION));
         enginePower.setSteps(engineReactionSpeed() / acceleration);
@@ -340,7 +355,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             helicopterAssist.reset();
         }
         // 2. Roll interpolation and immersion.
-        if (!assistAirborne && !bodyAxes) {
+        if (spaceshipLimits == null && !assistAirborne && !bodyAxes) {
             updateRoll(control);
         }
         if (inWater) {
@@ -359,10 +374,15 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         boolean lateralManeuver = bodyAxes && control.rotorAxes()
                 && effectivePower >= HELICOPTER_HORIZONTAL_POWER_THRESHOLD
                 && (control.lateral() != 0 || lateralBrakeTicks > 0);
-        updateVelocity(inWater, inLava, effectivePower, assist, lateralManeuver, calibratedRoll);
+        if (spaceshipFlight && effectivePower > 0f) {
+            updateSpaceship(control, throttle, effectivePower, speedMultiplier);
+        } else {
+            updateVelocity(inWater, inLava, spaceshipLimits == null ? effectivePower : 0f,
+                    assist, lateralManeuver, calibratedRoll);
+        }
 
         // 5. Pilot controller.
-        if (hasControl) {
+        if (hasControl && spaceshipLimits == null) {
             if (assist) {
                 updateAssistedHelicopter(control, throttle, pitchInput, effectivePower, speedMultiplier);
             } else {
@@ -507,7 +527,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 
         // Convert power to the flight direction (profile-specific).
         // Assisted flight corrects each horizontal component in the helicopter's own frame.
-        if (!calibratedRoll && !isQuadcopter() && (!assist || onGround)) {
+        if (!calibratedRoll && !isQuadcopter() && !isSpaceship() && (!assist || onGround)) {
             convertPower(lateralManeuver);
         }
 
@@ -658,6 +678,56 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         yaw = attitude.yaw();
         pitch = attitude.pitch();
         roll = attitude.roll();
+    }
+
+    private record SpaceshipLimits(float forward, float reverse, float strafe, float vertical, float acceleration,
+                                   float braking) {}
+
+    private float spaceshipStat(VehicleStat stat, float min, float max) {
+        float value = properties.get(stat);
+        return Float.isFinite(value) ? clamp(value, min, max) : stat.defaultValue();
+    }
+
+    private void updateSpaceship(VehicleInput control, float vertical, float power, float boost) {
+        float yawRate = properties.get(VehicleStat.YAW_SPEED);
+        if (bodyAttitude != null) {
+            stepBodyAttitude(yawRate * control.yaw(), properties.get(VehicleStat.PITCH_SPEED) * control.pitch(),
+                    AdvancedControls.rollRate(properties.get(VehicleStat.ROLL_FACTOR)) * control.roll());
+        } else {
+            yaw = wrapDegrees(yaw + yawRate * (advanced ? control.yaw() : -control.steer()));
+            pitch *= .8f;
+            roll *= .8f;
+        }
+
+        float drive = onGround ? 0f : control.spaceshipAxes() ? control.longitudinal() : control.pitch();
+        double forwardLimit = Math.min(MAX_AIR_SPEED_MPS, spaceshipLimits.forward() * boost);
+        double longitudinal = drive * (drive >= 0f ? forwardLimit : spaceshipLimits.reverse()) / TICKS_PER_SECOND;
+        double bearing = Math.toRadians(yaw);
+        double elevation = bodyAttitude == null ? 0.0 : Math.toRadians(pitch);
+        double bank = bodyAttitude == null ? 0.0 : Math.toRadians(roll);
+        double lateral = onGround ? 0.0 : control.lateral() * spaceshipLimits.strafe() / TICKS_PER_SECOND;
+        double sinHeading = Math.sin(bearing), cosHeading = Math.cos(bearing);
+        double sinPitch = Math.sin(elevation), cosPitch = Math.cos(elevation);
+        double sinRoll = Math.sin(bank), cosRoll = Math.cos(bank);
+        double horizontal = longitudinal * Math.cos(elevation);
+        double targetX = -sinHeading * horizontal - lateral * (cosHeading * cosRoll - sinHeading * sinPitch * sinRoll);
+        double targetZ = cosHeading * horizontal - lateral * (sinHeading * cosRoll + cosHeading * sinPitch * sinRoll);
+        double targetY = vertical * spaceshipLimits.vertical() / TICKS_PER_SECOND
+                - longitudinal * sinPitch - lateral * cosPitch * sinRoll;
+        double requestedSpeed = Math.sqrt(targetX * targetX + targetY * targetY + targetZ * targetZ);
+        double cap = forwardLimit / TICKS_PER_SECOND;
+        double authority = (requestedSpeed > cap ? cap / requestedSpeed : 1.0) * power;
+        double dx = targetX * authority - velocityX;
+        double dy = targetY * authority - velocityY;
+        double dz = targetZ * authority - velocityZ;
+        boolean braking = velocityX * dx + velocityY * dy + velocityZ * dz < 0;
+        double change = (braking ? spaceshipLimits.braking() : spaceshipLimits.acceleration()) * power
+                / (TICKS_PER_SECOND * TICKS_PER_SECOND);
+        double difference = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        double scale = difference > change ? change / difference : 1.0;
+        velocityX += dx * scale;
+        velocityY += dy * scale;
+        velocityZ += dz * scale;
     }
 
     private void updateSimpleAttitude() {
@@ -1179,6 +1249,10 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 
     private boolean isHelicopter() {
         return VehicleDefinition.FLIGHT_PROFILE_HELICOPTER.equals(flightProfile);
+    }
+
+    private boolean isSpaceship() {
+        return VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(flightProfile);
     }
 
 @Override

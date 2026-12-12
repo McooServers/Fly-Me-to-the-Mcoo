@@ -1,0 +1,123 @@
+{
+  "schema_version": 4,
+  "id": "aerobatics:droplet",
+  "type": "AIR",
+  "flight_profile": "SPACESHIP",
+  "display": {
+    "name": "Droplet / \u6c34\u6ef4"
+  },
+  "model": {
+    "file": "test_droplet.bbmodel",
+    "textures": [
+      {
+        "name": "test_droplet.png",
+        "file": "test_droplet.png"
+      }
+    ]
+  },
+  "properties": {
+    "engineSpeed": 0.04,
+    "verticalSpeed": 0.035,
+    "yawSpeed": 2.6,
+    "pitchSpeed": 2,
+    "rollFactor": 30,
+    "wind": 0,
+    "spaceshipForwardSpeed": 45,
+    "spaceshipReverseSpeed": 10,
+    "spaceshipStrafeSpeed": 10,
+    "spaceshipVerticalSpeed": 8,
+    "spaceshipAcceleration": 54,
+    "spaceshipBraking": 48
+  },
+  "altitude": {
+    "max_y": 300
+  },
+  "hitbox": {
+    "width": 2,
+    "height": 2
+  },
+  "passengerPositions": [
+    [
+      {
+        "x": 0,
+        "y": 0.43,
+        "z": 0.44
+      }
+    ]
+  ],
+  "camera": {
+    "first_person": {
+      "eye_height": 1.1,
+      "z": 1.7
+    },
+    "third_person": {
+      "distance": 4.5,
+      "y_offset": 0.6
+    }
+  },
+  "sound": {
+    "engine": "",
+    "engine_start": "",
+    "volume": 0
+  },
+  "research": {
+    "levels": 0
+  },
+  "craft": {
+    "materials": [
+      {
+        "item": "minecraft:heavy_core",
+        "count": 64
+      },
+      {
+        "item": "minecraft:redstone",
+        "count": 32
+      }
+    ]
+  },
+  "repair": {
+    "materials": [
+      {
+        "item": "minecraft:bamboo",
+        "count": 1
+      }
+    ],
+    "health_per_batch": 50
+  },
+  "fuel_system": {
+    "enabled": true,
+    "capacity": 1000,
+    "blocks_per_fuel": 100,
+    "accepted": "minecraft:coal"
+  },
+  "limits": {
+    "max_owned": 4,
+    "max_health": 100,
+    "min_durability": 1,
+    "allowed_dimensions": [
+      "minecraft:the_end"
+    ]
+  },
+  "afterburner": {
+    "enabled": true,
+    "speed_multiplier": 1.2222222222222223,
+    "fuel_multiplier": 2.0
+  },
+  "trails": [
+    {
+      "x": 0,
+      "y": 1.125,
+      "z": -1.95,
+      "min_speed": 6,
+      "interval": 1,
+      "lifetime": 24,
+      "spread": 0.025
+    }
+  ],
+  "actuators": {
+    "lights": {
+      "enabled": true,
+      "definition_file": "lights/droplet.json"
+    }
+  }
+}

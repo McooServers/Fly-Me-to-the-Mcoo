@@ -54,10 +54,13 @@ public final class VehicleInputSender {
         }
         boolean autoDrive = DevHooks.flag("flymetothemcoo.autodrive");
         ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
+        boolean spaceship = state != null && state.flightParams != null && isSpaceship(state.flightParams);
+        boolean spaceshipControl = spaceship && state.controlId != null
+                && axesAvailable(state.flightParams, true, spaceshipChannel());
         boolean claimed = false;
         if (!autoDrive && supportsProvider(state) && FlyMeApi.hasRegisteredFlightSimProvider()) {
             boolean live = state.hasLiveProfile();
-            boolean axes = live && axesAvailable(state.flightParams, axesChannel());
+            boolean axes = live && axesAvailable(state.flightParams, axesChannel(), spaceshipControl);
             claimed = McooFlightSimCompat.sampleIfActive(
                     buildContext(minecraft, vehicle, state.config, state),
                     axes ? SAMPLE_SINK : SIMPLE_SINK, live);
@@ -65,14 +68,18 @@ public final class VehicleInputSender {
             McooFlightSimCompat.reset();
         }
         MouseFlight.syncCameraOverride(minecraft);
-        if (!claimed) {
-            sampleNative(vehicle, autoDrive);
+        if (!claimed || (SAMPLE_SINK.spaceship && !spaceshipControl)
+                || (spaceship && SAMPLE_SINK.advanced && !SAMPLE_SINK.spaceship)) {
+            sampleNative(vehicle, autoDrive, spaceship, spaceshipControl);
         }
         if (SAMPLE_SINK.advanced) {
             var axes = new VehicleNetworking.ControlAxesPayload(sequence++,
                     state.controlId, SAMPLE_SINK.throttle, SAMPLE_SINK.horizontal,
                     SAMPLE_SINK.pitch, SAMPLE_SINK.roll, SAMPLE_SINK.brake);
-            if (SAMPLE_SINK.rotor && rotorChannel()
+            if (spaceshipControl && SAMPLE_SINK.spaceship) {
+                ClientPlayNetworking.send(new VehicleNetworking.ControlSpaceshipAxesPayload(axes,
+                        SAMPLE_SINK.longitudinal, SAMPLE_SINK.lateral, SAMPLE_SINK.spaceshipBody));
+            } else if (SAMPLE_SINK.rotor && rotorChannel()
                     && VehicleDefinition.FLIGHT_PROFILE_HELICOPTER.equals(state.flightParams.flightProfile())) {
                 ClientPlayNetworking.send(new VehicleNetworking.ControlRotorAxesPayload(axes, SAMPLE_SINK.lateral));
             } else {
@@ -85,7 +92,7 @@ public final class VehicleInputSender {
         T5TrafficProbe.onInputSent();
     }
 
-    private static Entity pilotVehicle(Minecraft client) {
+    static Entity pilotVehicle(Minecraft client) {
         LocalPlayer player = client.player;
         Entity vehicle = player == null ? null : player.getVehicle();
         return vehicle != null && !vehicle.isRemoved() && vehicle.level() == client.level
@@ -109,9 +116,18 @@ public final class VehicleInputSender {
                 && ClientPlayNetworking.canSend(VehicleNetworking.ControlRotorAxesPayload.TYPE);
     }
 
+    private static boolean spaceshipChannel() {
+        return ClientHandshake.spaceshipAxesNegotiated()
+                && ClientPlayNetworking.canSend(VehicleNetworking.ControlSpaceshipAxesPayload.TYPE);
+    }
+
+    static boolean isSpaceship(VehicleNetworking.ProxyFlightParamsPayload params) {
+        return VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(params.flightProfile());
+    }
+
     private static boolean axesAvailable(VehicleNetworking.ProxyFlightParamsPayload params,
-                                         boolean negotiated) {
-        return negotiated && AdvancedControls.supported(params.flightProfile(),
+                                         boolean negotiated, boolean spaceshipAxes) {
+        return negotiated && (!isSpaceship(params) || spaceshipAxes) && AdvancedControls.supported(params.flightProfile(),
                 params.yawSpeed(), params.pitchSpeed(), params.rollFactor());
     }
 
@@ -121,19 +137,19 @@ public final class VehicleInputSender {
             return Optional.empty();
         }
         return Optional.of(capabilities(state.config.instanceId(), state.flightParams, axesChannel(),
-                ClientHandshake.bodyAxesNegotiated(), rotorChannel()));
+                ClientHandshake.bodyAxesNegotiated(), rotorChannel(), spaceshipChannel()));
     }
 
     static FlightControlCapabilities capabilities(String id,
             VehicleNetworking.ProxyFlightParamsPayload params, boolean negotiated) {
-        return capabilities(id, params, negotiated, false, false);
+        return capabilities(id, params, negotiated, false, false, false);
     }
 
     private static FlightControlCapabilities capabilities(String id,
             VehicleNetworking.ProxyFlightParamsPayload params, boolean negotiated, boolean bodyAxes,
-            boolean rotorAxes) {
+            boolean rotorAxes, boolean spaceshipAxes) {
         String profile = params.flightProfile();
-        if (!axesAvailable(params, negotiated)) {
+        if (!axesAvailable(params, negotiated, spaceshipAxes)) {
             return new FlightControlCapabilities(id, profile, false, 0, 0, 0, 0, 0, false);
         }
         boolean airplane = VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(profile);
@@ -141,10 +157,10 @@ public final class VehicleInputSender {
         return new FlightControlCapabilities(id, profile, true, params.yawSpeed(), params.pitchSpeed(),
                 AdvancedControls.rollRate(params.rollFactor()), (rotor || bodyAxes && airplane) ? 180f
                         : AdvancedControls.pitchLimit(profile), rotor ? 180f : AdvancedControls.rollLimit(profile),
-                rotor || airplane);
+                rotor || airplane || isSpaceship(params));
     }
 
-    private static void sampleNative(Entity vehicle, boolean autoDrive) {
+    private static void sampleNative(Entity vehicle, boolean autoDrive, boolean spaceship, boolean spaceshipControl) {
         // Use the FlyMe rebindable mappings (defaults coincide with vanilla WASD) so the garage
         // key-binding editor and vanilla Controls edit the same KeyMapping objects.
         float manualSteer = autoDrive ? 0f : axis(VehicleKeyBindings.STEER_LEFT_KEY,
@@ -155,8 +171,30 @@ public final class VehicleInputSender {
                 VehicleKeyBindings.THROTTLE_DOWN_KEY);
         boolean brake = !autoDrive && VehicleKeyBindings.THROTTLE_DOWN_KEY.isDown();
 
-        float steer = autoDrive ? 0f : MouseFlight.yawInput(vehicle, manualSteer);
-        float pitch = autoDrive ? 0f : MouseFlight.pitchInput(vehicle, manualPitch);
+        if (spaceshipControl) {
+            if (!autoDrive && VehicleKeyBindings.acceptsPilotInput(Minecraft.getInstance())) {
+                var pad = McooFlightSimCompat.spaceshipTravelInput();
+                if (pad != null) {
+                    if (!held(VehicleKeyBindings.STEER_LEFT_KEY, VehicleKeyBindings.STEER_RIGHT_KEY)) {
+                        manualSteer = -pad.yaw();
+                    }
+                    if (!held(VehicleKeyBindings.PITCH_DOWN_KEY, VehicleKeyBindings.PITCH_UP_KEY)) {
+                        manualPitch = pad.longitudinal();
+                    }
+                    if (!held(VehicleKeyBindings.THROTTLE_UP_KEY, VehicleKeyBindings.THROTTLE_DOWN_KEY)) {
+                        throttle = pad.vertical();
+                    }
+                }
+            }
+            float strafe = autoDrive ? 0f : axis(VehicleKeyBindings.STRAFE_RIGHT_KEY,
+                    VehicleKeyBindings.STRAFE_LEFT_KEY);
+            SAMPLE_SINK.setSpaceshipAxes(throttle, -manualSteer, 0f, 0f, manualPitch, strafe);
+            SAMPLE_SINK.spaceshipBody = false;
+            return;
+        }
+
+        float steer = spaceship || autoDrive ? manualSteer : MouseFlight.yawInput(vehicle, manualSteer);
+        float pitch = spaceship || autoDrive ? manualPitch : MouseFlight.pitchInput(vehicle, manualPitch);
 
         SAMPLE_SINK.set(throttle, steer, pitch, brake);
     }
@@ -192,6 +230,10 @@ public final class VehicleInputSender {
         return value;
     }
 
+    private static boolean held(KeyMapping first, KeyMapping second) {
+        return first.isDown() || second.isDown();
+    }
+
     /** Managed by the server registry, or still carrying the proxy marker before config arrives. */
     public static boolean isProxy(Entity entity) {
         return ClientProxyStateRegistry.isManagedProxy(entity)
@@ -207,6 +249,9 @@ public final class VehicleInputSender {
         private boolean brake;
         private boolean advanced;
         private boolean rotor;
+        private boolean spaceship;
+        private boolean spaceshipBody;
+        private float longitudinal;
         private float lateral;
 
         @Override
@@ -224,6 +269,7 @@ public final class VehicleInputSender {
             this.brake = brake;
             advanced = true;
             rotor = false;
+            spaceship = false;
             lateral = 0f;
         }
 
@@ -232,6 +278,16 @@ public final class VehicleInputSender {
             setAxes(throttle, yaw, pitch, roll, false);
             rotor = true;
             this.lateral = lateral;
+        }
+
+        @Override
+        public void setSpaceshipAxes(float vertical, float yaw, float pitch, float roll, float longitudinal,
+                                     float strafe) {
+            setAxes(vertical, yaw, pitch, roll, false);
+            spaceship = true;
+            spaceshipBody = true;
+            this.longitudinal = longitudinal;
+            lateral = strafe;
         }
     }
 }

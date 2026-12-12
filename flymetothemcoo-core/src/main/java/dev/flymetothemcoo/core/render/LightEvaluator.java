@@ -40,6 +40,13 @@ public final class LightEvaluator {
     public static float variable(String name, boolean lightsOn, boolean nearGround,
                                  float terrainDistance, float fuelRatio, boolean gearDeployed,
                                  boolean gearMoving, long tick) {
+        return variable(name, lightsOn, nearGround, terrainDistance, fuelRatio,
+                gearDeployed, gearMoving, tick, 0f);
+    }
+
+    private static float variable(String name, boolean lightsOn, boolean nearGround,
+                                  float terrainDistance, float fuelRatio, boolean gearDeployed,
+                                  boolean gearMoving, long tick, float flightSpeedMps) {
         if (name == null || name.isEmpty()) {
             return 0f;
         }
@@ -49,6 +56,7 @@ public final class LightEvaluator {
                  "engines_on", "engines_running" -> lightsOn ? 1f : 0f;
             case "taxi_light", "landing_light" -> lightsOn && nearGround ? 1f : 0f;
             case "terrain_distance" -> clampFinite(Math.max(0f, terrainDistance));
+            case "flight_speed" -> clamp01(clampFinite(flightSpeedMps) / 8f);
             case "fuel" -> clamp01(fuelRatio);
             case "electric_power" -> lightsOn ? 14f : 12f;
             case "gear_setpoint" -> gearDeployed ? 0f : 1f;
@@ -87,6 +95,15 @@ public final class LightEvaluator {
                                        Brightness result, boolean lightsOn, boolean nearGround,
                                        float terrainDistance, float fuelRatio,
                                        boolean gearDeployed, boolean gearMoving, long tick) {
+        applyAnimations(animations, result, lightsOn, nearGround, terrainDistance,
+                fuelRatio, gearDeployed, gearMoving, tick, 0f);
+    }
+
+    public static void applyAnimations(List<LightDefinition.BrightnessAnimation> animations,
+                                       Brightness result, boolean lightsOn, boolean nearGround,
+                                       float terrainDistance, float fuelRatio,
+                                       boolean gearDeployed, boolean gearMoving, long tick,
+                                       float flightSpeedMps) {
         result.reset();
         if (animations == null || animations.isEmpty()) {
             return;
@@ -96,7 +113,7 @@ public final class LightEvaluator {
                 continue;
             }
             float raw = variable(animation.variable(), lightsOn, nearGround, terrainDistance,
-                    fuelRatio, gearDeployed, gearMoving, tick);
+                    fuelRatio, gearDeployed, gearMoving, tick, flightSpeedMps);
             if (animation.negated()) {
                 raw = 1f - raw;
             }

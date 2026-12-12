@@ -22,6 +22,7 @@ public final class LightDefinition {
 
     private final String objectName;
     private final boolean emissive;
+    private final boolean independent;
     private final int colorRgb;
     private final float[] center;
     private final List<BrightnessAnimation> brightnessAnimations;
@@ -30,8 +31,15 @@ public final class LightDefinition {
     public LightDefinition(String objectName, boolean emissive, int colorRgb, float[] center,
                            List<BrightnessAnimation> brightnessAnimations,
                            List<BlendableComponent> blendableComponents) {
+        this(objectName, emissive, false, colorRgb, center, brightnessAnimations, blendableComponents);
+    }
+
+    private LightDefinition(String objectName, boolean emissive, boolean independent, int colorRgb, float[] center,
+                            List<BrightnessAnimation> brightnessAnimations,
+                            List<BlendableComponent> blendableComponents) {
         this.objectName = normalizeObjectName(objectName);
         this.emissive = emissive;
+        this.independent = independent;
         if (colorRgb < 0 || colorRgb > 0xFFFFFF) {
             throw new IllegalArgumentException("LIGHTS_INVALID: color must be a 24-bit RGB value");
         }
@@ -47,6 +55,10 @@ public final class LightDefinition {
 
     public boolean emissive() {
         return emissive;
+    }
+
+    public boolean independent() {
+        return independent;
     }
 
     public int colorRgb() {
@@ -206,12 +218,13 @@ public final class LightDefinition {
         Map<String, Object> object = StrictJson.requireObject(value, "lights[" + index + "]");
         String objectName = requireString(object, "objectName", "object_name", "lights[" + index + "]");
         boolean emissive = booleanValue(object.get("emissive"), false, "emissive");
+        boolean independent = booleanValue(object.get("independent"), false, "independent");
         int color = readColor(object);
         float[] center = object.containsKey("center")
                 ? readVector(object.get("center"), 3, "center") : null;
         List<BrightnessAnimation> animations = readAnimations(object, index, warnings);
         List<BlendableComponent> components = readComponents(object, index);
-        return new LightDefinition(objectName, emissive, color, center, animations, components);
+        return new LightDefinition(objectName, emissive, independent, color, center, animations, components);
     }
 
     private static List<BrightnessAnimation> readAnimations(Map<String, Object> object, int index,

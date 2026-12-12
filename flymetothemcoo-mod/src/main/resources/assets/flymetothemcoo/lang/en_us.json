@@ -26,6 +26,8 @@
   "key.category.flymetothemcoo.controls": "Fly Me to the Mcoo",
   "key.flymetothemcoo.open_garage": "Open vehicle garage",
   "key.flymetothemcoo.throttle_up": "Throttle up",
+  "key.flymetothemcoo.strafe_left": "Spaceship strafe left",
+  "key.flymetothemcoo.strafe_right": "Spaceship strafe right",
   "key.flymetothemcoo.throttle_down": "Throttle down / brake",
   "key.flymetothemcoo.dismount": "Dismount vehicle",
   "key.flymetothemcoo.toggle_lights": "Toggle lights",

@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.14（2026-12-12，翼尖尾迹扩散）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.15（2026-12-12，航天器飞行剖面）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；HiOre 通用能力扩展见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格只冻结契约，不代表当前 PoC 代码已实现全部条款；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -179,7 +179,7 @@ config/flymetothemcoo/packs/<pack>.zip
 | `schema_version` | int | 是 | `4` | 平台 v4；`1`/`2`/`3` 迁移，`>4` 拒绝 |
 | `id` | string | 是 | — | `<pack_id>:<vehicle_id>`，语法见 §2.4 |
 | `type` | string | 是 | — | `AIR` 或 `GROUND`；必须与 manifest 一致 |
-| `flight_profile` | string | 否 | `AIRPLANE` | `AIRPLANE`/`ROTORCRAFT`/`AIRSHIP`/`QUADCOPTER`/`HELICOPTER`；仅 `AIR` 有效；替代 IA 子类差异（§8/§9） |
+| `flight_profile` | string | 否 | `AIRPLANE` | `AIRPLANE`/`ROTORCRAFT`/`AIRSHIP`/`QUADCOPTER`/`HELICOPTER`/`SPACESHIP`；仅 `AIR` 有效（§8/§9） |
 | `display.name` | string | 否 | `id` | 默认显示名；多语言兜底；**不得含括号或涂装名**（如 `(Silver)`、`（黑红涂装）`），涂装差异只由包文件与预览体现 |
 | `display.name_key` | string | 否 | 空 | i18n 键；必须匹配 `^[a-z0-9_.-]+$` |
 | `display.description` | string | 否 | 空 | 默认简介，长度 ≤ 512 |
@@ -391,7 +391,7 @@ unifiedH   = top - bottom
 | `length`（IA 兼容） | number / 仅当无 `lifetime` | 钳制 `length/2` 到 `[2,100]` | IA 旧尾迹寿命回退 |
 
 - `AIRPLANE` 仅在离地且遥测有效时采样，通过复用 IA 历史环形缓冲和连片几何，沿真实飞行路径留下渐隐带面。近端用同帧平滑姿态贴合翼尖。以 14–32 m/s 平滑增加下游扩散和卷绕的可见程度。凝结雾从近翼处的细窄带逐步变宽，柔边透明纹理随下游位置推进，卷绕层与主雾迹部分重叠。横向偏移符号决定左右卷绕方向，两侧相反。尾迹随飞行速度和 `lifetime` 延长，显示长度上限 72 格。下游有轻微下沉、扰动与淡出。距离机身约 36–48 格时淡出卷绕细节，96 格外清理尾迹。触地或低于起效速度后让已有轨迹自然消散。瞬移、重绑和换维度时不跨位置接线。
-- 尾迹为客户端视觉效果。使用现有 `proxy_config`、`proxy_flight_params` 和姿态遥测，协议与包格式无需迁移。不注册粒子或其他同步内容。非固定翼 AIR 保留原版粒子尾迹，GROUND 仅接地时发射车轮粒子。
+- `SPACESHIP` 复用带状尾迹，`x: 0` 的发射点在下游形成单股螺旋涡流。尾迹为客户端视觉效果，使用现有 `proxy_config`、`proxy_flight_params` 和姿态遥测。其他 AIR 类型继续使用原版尾迹粒子，GROUND 仅接地时发射车轮粒子。
 - 非对象条目、`x/y/z` 非有限数值、负 `min_speed`/`spread` 或超过 16 项一律以 `TRAILS_INVALID` 拒绝整个包，保证原子切换。
 
 #### 4.5.5 引擎音效（`sound`，客户端本地）
@@ -484,6 +484,7 @@ unifiedH   = top - bottom
 | :--- | :--- | :--- | :--- |
 | `objectName` | string / 必填 | ≤128；精确匹配模型对象名（可含 `&`） | 灯具所在的 mesh/cube/bone 对象 |
 | `emissive` | boolean / `false` | — | 是否用纯白加色重绘该对象的灯面 |
+| `independent` | boolean / `false` | — | 局部灯具独立于机身灯开关，亮度仍服从该灯具的动画 |
 | `color` | string / `FFFFFF` | 6 位 RGB | 灯面、flare 与 beam 颜色 |
 | `center` | float[3] / 可省略 | 模型空间坐标 | 组件 `pos` 的参照中心；省略时组件相对灯具对象局部中心 |
 | `brightnessAnimations[]` | array / 空 | ≤8 项 | `visibility`/`inhibitor`/`translation` 条件链 |
@@ -494,10 +495,13 @@ unifiedH   = top - bottom
 | `blendableComponents[].beamDiameter/beamLength` | float / `0` | ≥0 | 光锥直径/长度；**任一为 0 即不发射光锥**（航行灯/频闪灯只保留光斑） |
 
 - 灯具可挂在任意活动骨骼下；客户端在 `BBModelRenderer` 的对象局部变换内绘制，位置、朝向随门/起落架/动画骨骼同步。
+- 亮度动画变量 `flight_speed` 在接地或无有效遥测时为 0。空中速度从 0 增至 8 m/s 时，变量从 0 线性增至 1。灯面网格可在常规模型纹理中使用完全透明的像素，只在加色灯面绘制时可见。
 - 光斑与光锥使用平台自有 GPL-3.0 `ADDITIVE` 发光管线（`GlowRenderTypes`），不写 raw OpenGL，不注册 `Light`/`ParticleType` 等同步 registry。
 - 所有写入 QUADS 顶点的几何必须按 4 顶点/面组织；禁止把三角形混入同一缓冲。
 
 #### 4.5.7 渲染扩展（`render`，可选）
+
+`.bbmodel` 的 `meta.fly_hide_in_first_person: true` 使驾驶员在第一人称中隐藏自己的机身、机身灯和尾迹。第三人称及其他观察者继续渲染。
 
 ```jsonc
 "render": {
@@ -645,6 +649,29 @@ unifiedH   = top - bottom
 - 调校时以 `d = v²/(2a)` 从参考速度和目标减速度计算距离。目标减速度可表示轮刹，或具备反推的机型在落地全刹时的综合效果。两种机型共用同一刹车输入。
 - 抬轮参考速度取正常标称极速 `engineSpeed × 500` 的 70% 与 IA 翼升力平飞参考 `2 / lift` 的 105% 中较大值，限制在 `[8, 35] m/s`。`lift` 不为正时只使用标称极速。液体与离地后沿用 IA 飞行解算，地面高差与碰撞仍由服务端解析。
 - 替换载具包并执行 `/flymetothemcoo reload` 后，新召唤的载具使用新的距离。已召唤的载具可收纳后重新召唤来应用配置。
+
+#### 4.5.13 航天器（`SPACESHIP`）
+
+基础控制帧的油门控制垂直速度，转向轴控制偏航，前后轴控制沿水平航向的推进与倒车。落地时正垂直输入启动起飞。飞行中释放推进或升降后，服务端将对应速度目标收至零。失去驾驶权、燃料/耐久不可用或进入液体后交回已有重力与阻力逻辑。
+
+包可在 `properties` 逐项设置数值。以下为缺省值，越界值按表中范围限制。
+
+| 键 | 默认 | 范围 | 单位 |
+| --- | ---: | ---: | --- |
+| `spaceshipForwardSpeed` | 45 | 0.5–55 | m/s |
+| `spaceshipReverseSpeed` | 10 | 0.5–55 | m/s |
+| `spaceshipStrafeSpeed` | 10 | 0.5–55 | m/s |
+| `spaceshipVerticalSpeed` | 8 | 0.5–30 | m/s |
+| `spaceshipAcceleration` | 42 | 1–100 | m/s² |
+| `spaceshipBraking` | 36 | 1–100 | m/s² |
+
+`afterburner.speed_multiplier` 提升正向速度目标，倒车和升降的目标不变。速度仍受平台 55 m/s 上限约束。水平方向的余速纳入加减速，转头时速度不会瞬间改变。
+
+协议 v4 增加可选 `CAPABILITY_SPACESHIP_AXES` 位 7 和 `FEATURE_SPACESHIP_AXES` 位 9。协商后使用 `control_spaceship_axes`，帧沿用三轴载荷字段并追加纵向、横向两个 `[-1,1]` float 与一个机身轴布尔标记。普通和特技模式均可通过 Z/C 横移。特技推进与横移沿机身轴，垂直输入沿世界 Y 轴。旧客户端沿用基础帧。该通道与其他飞控共用序号、驾驶身份和限频校验。
+
+Fly 客户端在驾驶位且游戏接受飞行输入时优先分发载具按键。当前接管方可通过 `priorityKeyMappings()` 声明自己的注册键位。可选的 `spaceshipTravelInput()` 允许输入模组在普通模式提供升降、偏航和前后推进。
+
+需要扩展飞控的载具包应为 `yawSpeed`、`pitchSpeed` 和 `rollFactor` 提供正值。姿态轴无法启用时退回基础控制帧。
 
 ### 4.6 座位与自定义相机（D17）
 

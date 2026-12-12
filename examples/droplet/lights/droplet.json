@@ -1,0 +1,15 @@
+[
+  {
+    "objectName": "tail_ring",
+    "emissive": true,
+    "independent": true,
+    "color": "9DD8FF",
+    "brightnessAnimations": [
+      {
+        "variable": "flight_speed",
+        "animationType": "visibility",
+        "clampMax": 0.46
+      }
+    ]
+  }
+]

@@ -1,5 +1,7 @@
 package dev.flymetothemcoo.api;
 
+import java.util.List;
+
 /**
  * Service-provider hook implemented by external client-side flight-simulation mods.
  *
@@ -19,4 +21,18 @@ public interface FlightSimControlProvider {
      * @return true to commit the last valid input written during this call
      */
     boolean sample(FlightSimContext context, VehicleInputSink sink);
+
+    /** Registered Minecraft key mapping IDs to prioritize while this provider owns the controls. */
+    default List<String> priorityKeyMappings() {
+        return List.of();
+    }
+
+    /**
+     * Optional controller axes for native spaceship travel while no provider claims the flight
+     * sample. Return null when no controller is in use, or an array containing exactly three
+     * normalized values in order: vertical, yaw, longitudinal. Positive means up, right, forward.
+     */
+    default float[] spaceshipTravelInput() {
+        return null;
+    }
 }
