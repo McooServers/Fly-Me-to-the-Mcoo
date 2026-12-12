@@ -32,7 +32,9 @@ class HelicopterAssistTest {
             hold(solver, 75, 0f, 0f, direction);
             double speed = direction * solver.state().velocityZ() * 20.0;
             assertTrue(speed > 10.0 && speed < 19.0, "retain the pack's forward speed range");
-            int recovery = 0;
+            boolean braked = false;
+            float brakePeak = 0f;
+            float rebound = -1000f;
             for (int tick = 0; tick < 65; tick++) {
                 hold(solver, 1, 0f, 0f, 0f);
                 double next = direction * solver.state().velocityZ() * 20.0;
@@ -45,14 +47,19 @@ class HelicopterAssistTest {
                 }
                 if (tick == 39) {
                     assertTrue(speed > 0.75, "retain a little forward momentum after two seconds");
+                    assertTrue(speed < 3.5, "the flare must also keep the stop distance bounded");
                 }
-                if (recovery == 0 && pitch < -5f
-                        || recovery == 1 && pitch > 0.12f
-                        || recovery == 2 && pitch < -0.01f) {
-                    recovery++;
+                if (pitch < -5f) {
+                    braked = true;
+                }
+                if (braked) {
+                    brakePeak = Math.min(brakePeak, pitch);
+                    rebound = Math.max(rebound, pitch);
                 }
             }
-            assertEquals(3, recovery, "expect braking tilt and two diminishing corrections");
+            assertTrue(braked, "release must build a visible counter-tilt from the residual speed");
+            assertTrue(brakePeak < -5f, "the brake peak must stay visible, got " + brakePeak);
+            assertTrue(rebound < 0.5f, "no repeated nodding after the brake peak, got " + rebound);
             assertTrue(speed < 0.1 && Math.abs(solver.pitch()) < 0.1f);
         }
     }
@@ -66,7 +73,11 @@ class HelicopterAssistTest {
             assertTrue(direction * solver.roll() < -5f);
             assertTrue(Math.abs(solver.yaw()) < 5f);
             hold(solver, 7, 0f, 0f, 0f);
-            assertTrue(direction * solver.roll() > 2f, "bank back into the remaining lateral drift");
+            assertTrue(direction * solver.roll() < -3f,
+                    "release must still be unloading the bank instead of snapping level");
+            hold(solver, 11, 0f, 0f, 0f);
+            assertTrue(direction * solver.roll() > 1.0f,
+                    "bank back into the remaining lateral drift");
             hold(solver, 40, 0f, 0f, 0f);
             assertTrue(Math.abs(solver.yaw()) < 7f, "yaw rate should run out on its own");
             assertTrue(solver.speedMetersPerSecond() < 0.2);
@@ -125,6 +136,130 @@ class HelicopterAssistTest {
         double initialY = tuned.y();
         hold(tuned, 35, 1f, 0f, 0f);
         assertTrue(tuned.y() < initialY, "climb assist must not lift an unpowered rotorcraft");
+    }
+
+    @Test
+    void releaseRateAndBrakeSwingStayBoundedAndMirrored() {
+        float[] pitchSwing = new float[2];
+        float[] pitchFirstDelta = new float[2];
+        float[] rollSwing = new float[2];
+        float[] rollFirstDelta = new float[2];
+        for (int i = 0; i < 2; i++) {
+            float direction = i == 0 ? 1f : -1f;
+            var pitchSolver = airborne(PROPERTIES, 0f, 0f, 0f, 0.0, 1f);
+            hold(pitchSolver, 75, 0f, 0f, direction);
+            float pitchBefore = direction * pitchSolver.pitch();
+            float pitchPrevious = pitchBefore;
+            float pitchPeak = pitchBefore;
+            float pitchMaxDelta = 0f;
+            float pitchFirst = 0f;
+            for (int tick = 0; tick < 60; tick++) {
+                hold(pitchSolver, 1, 0f, 0f, 0f);
+                float pitch = direction * pitchSolver.pitch();
+                if (tick == 0) {
+                    pitchFirst = Math.abs(pitch - pitchPrevious);
+                }
+                pitchMaxDelta = Math.max(pitchMaxDelta, Math.abs(pitch - pitchPrevious));
+                pitchPrevious = pitch;
+                pitchPeak = Math.min(pitchPeak, pitch);
+            }
+            assertTrue(pitchFirst < 1.2f,
+                    "release must start without a nose snap, first=" + pitchFirst);
+            assertTrue(pitchMaxDelta < 3.8f,
+                    "release pitch rate must stay bounded, max=" + pitchMaxDelta);
+            pitchSwing[i] = pitchBefore - pitchPeak;
+            pitchFirstDelta[i] = pitchFirst;
+            assertTrue(pitchSwing[i] < 40f,
+                    "counter-tilt swing must stay below the old 50 degree flip, got "
+                            + pitchSwing[i]);
+
+            var rollSolver = airborne(PROPERTIES, 0f, 0f, 0f, 0.0, 1f);
+            hold(rollSolver, 10, 0f, direction, 0f);
+            float rollBefore = direction * rollSolver.roll();
+            float rollPrevious = rollBefore;
+            float rollPeak = rollBefore;
+            float rollMaxDelta = 0f;
+            float rollFirst = 0f;
+            for (int tick = 0; tick < 50; tick++) {
+                hold(rollSolver, 1, 0f, 0f, 0f);
+                float roll = direction * rollSolver.roll();
+                if (tick == 0) {
+                    rollFirst = Math.abs(roll - rollPrevious);
+                }
+                rollMaxDelta = Math.max(rollMaxDelta, Math.abs(roll - rollPrevious));
+                rollPrevious = roll;
+                rollPeak = Math.min(rollPeak, roll);
+            }
+            assertTrue(rollFirst < 0.9f,
+                    "lateral release must start without a bank snap, first=" + rollFirst);
+            assertTrue(rollMaxDelta < 1.9f,
+                    "lateral release rate must stay bounded, max=" + rollMaxDelta);
+            rollSwing[i] = rollBefore - rollPeak;
+            rollFirstDelta[i] = rollFirst;
+            assertTrue(rollSwing[i] < 16f,
+                    "counter-bank swing must stay gentle, got " + rollSwing[i]);
+        }
+        assertEquals(pitchSwing[0], pitchSwing[1], 0.2f, "W and S must mirror");
+        assertEquals(pitchFirstDelta[0], pitchFirstDelta[1], 0.05f, "W and S onset must mirror");
+        assertEquals(rollSwing[0], rollSwing[1], 0.2f, "A and D must mirror");
+        assertEquals(rollFirstDelta[0], rollFirstDelta[1], 0.05f, "A and D onset must mirror");
+    }
+
+    @Test
+    void shortTapAndImmediateReversalStayContinuous() {
+        var tap = airborne(PROPERTIES, 0f, 0f, 0f, 0.0, 1f);
+        hold(tap, 6, 0f, 0f, 1f);
+        double tapSpeed = tap.state().velocityZ() * 20.0;
+        float previous = tap.pitch();
+        float maxDelta = 0f;
+        for (int tick = 0; tick < 65; tick++) {
+            hold(tap, 1, 0f, 0f, 0f);
+            maxDelta = Math.max(maxDelta, Math.abs(tap.pitch() - previous));
+            previous = tap.pitch();
+            assertTrue(tap.state().velocityZ() * 20.0 <= tapSpeed + 1.0E-7,
+                    "a short tap must not gain speed after release");
+        }
+        assertTrue(maxDelta < 3.8f, "short-tap recovery must stay smooth, max=" + maxDelta);
+        assertTrue(Math.abs(tap.pitch()) < 0.1f && tap.speedMetersPerSecond() < 0.1);
+
+        var reversal = airborne(PROPERTIES, 0f, 0f, 0f, 0.0, 1f);
+        previous = reversal.pitch();
+        maxDelta = 0f;
+        for (int tick = 0; tick < 140; tick++) {
+            float input = tick < 35 ? 1f : tick < 70 ? -1f : 0f;
+            hold(reversal, 1, 0f, 0f, input);
+            float delta = Math.abs(reversal.pitch() - previous);
+            maxDelta = Math.max(maxDelta, delta);
+            previous = reversal.pitch();
+            assertTrue(Float.isFinite(reversal.pitch()) && Float.isFinite(reversal.roll()),
+                    "immediate reversal must not produce a non-finite pose");
+        }
+        assertTrue(maxDelta < 3.5f, "held-side reversal must remain continuous, max=" + maxDelta);
+        assertTrue(Math.abs(reversal.pitch()) < 0.1f);
+    }
+
+    @Test
+    void lateralReversalInForwardFlightKeepsBankRateContinuous() {
+        for (float direction : new float[] {1f, -1f}) {
+            var solver = airborne(PROPERTIES, 0f, 0f, 0f, 0.0, 1f);
+            hold(solver, 75, 0f, 0f, 1f);
+            hold(solver, 19, 0f, direction, 1f);
+            float bankBefore = solver.roll();
+            hold(solver, 1, 0f, direction, 1f);
+            float precedingRate = solver.roll() - bankBefore;
+            assertTrue(direction * solver.roll() < -5f);
+
+            for (int tick = 0; tick < 20; tick++) {
+                bankBefore = solver.roll();
+                hold(solver, 1, 0f, -direction, 1f);
+                float bankRate = solver.roll() - bankBefore;
+                assertTrue(Math.abs(bankRate) < 3.5f, "bank rate stays bounded during reversal");
+                assertTrue(Math.abs(bankRate - precedingRate) < 0.91f,
+                        "bank rate changes gradually when steering crosses neutral");
+                precedingRate = bankRate;
+            }
+            assertTrue(direction * solver.roll() > 5f, "airframe reaches the commanded bank");
+        }
     }
 
     private static AirPhysicsSolver airborne(VehicleProperties props, float yaw, float pitch, float roll,

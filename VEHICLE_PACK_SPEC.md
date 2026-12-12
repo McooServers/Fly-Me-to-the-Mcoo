@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.3（2026-12-11，Playtest Round 7 增量：`physics.ground_taxi_speed`、材料单行 10 槽上限、加力实际倍率与代理可视距离契约）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.4（2026-12-12，普通直升机姿态限速与松杆反倾制动）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；HiOre 通用能力扩展见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格只冻结契约，不代表当前 PoC 代码已实现全部条款；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -612,13 +612,15 @@ unifiedH   = top - bottom
 | `helicopterStrafeSpeed` | float / `0.0` | `[0,1]` | 横向移动速度系数；`0` 保持原版仅前飞 |
 | `helicopterForwardBoost` | float / `1.0` | `[0.1,4]` | 直升机前飞推力倍率 |
 | `helicopterBrakeAcceleration` | float / `10.0` | `[2,24]` m/s² | 松开前后或侧移操控时，速度反馈额外提供的最大制动加速度 |
-| `helicopterAttitudeDamping` | float / `0.48` | `[0.35,0.85]` | 松杆后俯仰与侧倾的阻尼比；数值越大，回摆越小 |
+| `helicopterAttitudeDamping` | float / `0.90` | `[0.35,0.95]` | 松杆参考模型的阻尼比；默认近临界，数值越低回摆越明显 |
 | `helicopterClimbSpeed` | float / `5.5` | `[0.5,16]` m/s | 普通模式满输入目标爬升率 |
 | `helicopterDescentSpeed` | float / `4.5` | `[0.5,16]` m/s | 普通模式满输入目标下降率 |
 
-上述四个新键仅用于 `HELICOPTER` 普通模式，缺省采用表中值，超界数值限制到最近端点。旧包加载后使用相同的默认辅助，无需迁移 schema。动力达到 80% 后，带驾驶员且处在干燥环境的普通直升机由服务端按下列规则计算。
+上述平台扩展键仅用于 `HELICOPTER` 普通模式，缺省采用表中值，超界数值限制到最近端点。旧包加载后使用相同的默认辅助，无需迁移 schema。动力达到 80% 后，带驾驶员且处在干燥环境的普通直升机由服务端按下列规则计算。
 
-- 空中前后和侧向输入控制各轴目标速度，目标与已有的 `engineSpeed`、`helicopterForwardBoost`、`helicopterStrafeSpeed` 和 `horizontalDecay` 有关。松杆后按各轴余速反倾制动，目标反倾最多 20°。速度接近 3 m/s 时逐步撤掉反倾，保留低速减速。俯仰与侧倾带阻尼回正，制动速度反馈不会把该轴推向反方向。普通俯仰的角速度响应频率为 0.24 rad/tick，侧倾为 0.44 rad/tick。纵向松杆时使用配置制动上限的 65%，让抬头、回摆和速度衰减更从容。禁用一个平移轴的载具保留该轴的动力限制。
+- 空中前后和侧向输入控制各轴目标速度，取决于 `engineSpeed`、`helicopterForwardBoost`、`helicopterStrafeSpeed` 和 `horizontalDecay`。普通俯仰和侧倾共享相同的姿态速率限制。每轴实际角速度上限为 **3.45°/tick**，角速度每 tick 最多变化 **0.90°/tick**。按住时分别用 0.24 和 0.44 的响应系数跟随目标倾角，反打时从当前角速度开始过渡。
+- 松杆时从当前姿态和角速度建立二阶参考。参考角速度与角加速度分别限制为 **3°/tick** 和 **0.60°/tick²**，实际姿态跟随参考角速度加 **0.35/tick** 的角度误差修正。反倾目标由余速决定，最大 **15°**，约 16 m/s 达到满倾角。参考角穿过中立位后逐步建立制动，纵向与侧向分别使用包配置制动上限的 **85%** 和 **100%**。速度接近 3 m/s 时逐步卸载反倾，低速减速继续收敛到悬停。
+- 松杆参考模型的默认阻尼为 0.90，接近临界阻尼。`helicopterAttitudeDamping`（0.35–0.95）可调，较低值允许更明显的回摆。参考角和实际角进入小死区后收平。该模型用于有动力的空中普通操控。
 - 启用侧移的包在低速保留 22% 的偏航响应。根据机身前后速度，从 4 m/s 到 18 m/s 平滑过渡至全偏航并逐步减弱侧移。偏航速率连续变化。未配置侧移时维持完整偏航权限。
 - 升降输入按比例设置目标垂直速度，松键时目标回到零。普通模式的垂直速度由辅助控制，垂直加速度上限为 12 m/s²，倾斜时按旋翼的垂直分量降低响应。正常重力、高度限制及平台总速上限继续生效。地面起飞同样可使用升降辅助；地面水平滑行仍由 `ground_taxi_speed` 控制。
 - 旋翼方向在 `HELICOPTER` 上采用随航向旋转的局部轴，竖直分量只取决于俯仰和侧倾。低动力、液体中和高级三轴路径沿用原有输入与动力计算。驾驶权失效时清理辅助状态。
@@ -1499,7 +1501,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.3`（2026-12-11） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.4`（2026-12-12） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |

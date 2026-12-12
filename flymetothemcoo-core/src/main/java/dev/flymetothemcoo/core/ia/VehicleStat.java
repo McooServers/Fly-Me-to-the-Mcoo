@@ -63,7 +63,7 @@ public record VehicleStat(String name, boolean positive, float defaultValue) {
     public static final VehicleStat HELICOPTER_BRAKE_ACCELERATION =
             new VehicleStat("helicopterBrakeAcceleration", true, 10f);
     public static final VehicleStat HELICOPTER_ATTITUDE_DAMPING =
-            new VehicleStat("helicopterAttitudeDamping", false, 0.48f);
+            new VehicleStat("helicopterAttitudeDamping", false, 0.90f);
     public static final VehicleStat HELICOPTER_CLIMB_SPEED =
             new VehicleStat("helicopterClimbSpeed", true, 5.5f);
     public static final VehicleStat HELICOPTER_DESCENT_SPEED =

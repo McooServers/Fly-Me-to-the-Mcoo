@@ -63,9 +63,9 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private static final float HELICOPTER_SPEED_ROLL_BONUS_DEGREES = 24.0f;
     private static final float HELICOPTER_MAX_ATTITUDE_DEGREES = AdvancedControls.ROTOR_LIMIT;
     private static final float HELICOPTER_PITCH_FOLLOW = 0.20f;
-    private static final float HELICOPTER_BRAKE_TILT = 20f;
-    private static final double HELICOPTER_LONGITUDINAL_BRAKE_SCALE = 0.65;
-    private static final float HELICOPTER_BRAKE_TILT_SPEED_MPS = 18f;
+    private static final float HELICOPTER_BRAKE_TILT = 15f;
+    private static final double HELICOPTER_LONGITUDINAL_BRAKE_SCALE = 0.85;
+    private static final float HELICOPTER_BRAKE_TILT_SPEED_MPS = 16f;
     private static final float HELICOPTER_SETTLE_SPEED_MPS = 3f;
     private static final float HELICOPTER_HOVER_BANK = 14f;
     private static final float HELICOPTER_HOVER_YAW_SHARE = 0.22f;
@@ -842,21 +842,24 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         double strafe = helicopterStrafeSpeed * effectivePower * speedMultiplier * (1.0 - 0.7 * blend);
         double lateralTarget = steer * Math.min(MAX_AIR_SPEED_BLOCKS_PER_TICK, strafe * 0.9 / drag);
         double forwardStep = assistedAxisStep(forwardSpeed, forwardTarget, drive, pitch,
-                HELICOPTER_LONGITUDINAL_BRAKE_SCALE);
-        double lateralStep = assistedAxisStep(lateralSpeed, lateralTarget, strafe, -roll, 1.0);
+                helicopterAssist.pitchReference(), HELICOPTER_LONGITUDINAL_BRAKE_SCALE);
+        double lateralStep = assistedAxisStep(lateralSpeed, lateralTarget, strafe, -roll,
+                -helicopterAssist.rollReference(), 1.0);
         velocityX += forwardX * forwardStep + rightX * lateralStep;
         velocityZ += forwardZ * forwardStep + rightZ * lateralStep;
     }
 
     private double assistedAxisStep(double speed, double target, double thrust, float tilt,
-                                    double brakeScale) {
+                                    float brakeTilt, double brakeScale) {
         if (thrust <= 0.0) {
             return 0.0;
         }
         if (target == 0.0) {
-            // Apply braking as the disc tilts against the motion. Attitude can overshoot
-            // slightly during recovery without pushing the airframe back in the opposite direction.
-            double tiltAuthority = clamp(-Math.signum(speed) * tilt / HELICOPTER_BRAKE_TILT, 0.0, 1.0);
+            // Apply braking as the shaped release command tilts against the motion. The actual
+            // attitude follows this reference, so the brake builds and washes out continuously
+            // instead of stepping to the configured limit on the first released tick.
+            double tiltAuthority = clamp(-Math.signum(speed) * brakeTilt / HELICOPTER_BRAKE_TILT,
+                    0.0, 1.0);
             // Wash the braking tilt out near hover while damping the last of the drift.
             double hoverDamping = 1.0 - Math.min(1.0, Math.abs(speed) * TICKS_PER_SECOND
                     / HELICOPTER_SETTLE_SPEED_MPS);
