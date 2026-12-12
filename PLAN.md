@@ -11,13 +11,13 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-12
-- **当前版本**：`26.37.68+26.2`（唯一事实源 `gradle.properties`，在 `26.36.68+26.2` 上扩展飞行附属 API 1.2。HiOre 依赖 **`26.53.62+26.2`**）
+- **当前版本**：`26.37.69+26.2`（唯一事实源 `gradle.properties`，修复机库预览旋翼动画跳变。HiOre 依赖 **`26.53.62+26.2`**）
 - **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Wave 4 民用航空适配与 Playtest Round 7–8 修复已完成，下一阶段 Phase 6 待启动
 - **定位策略**：Stage 0、Phase 1–4 与 **Phase 5**（平台 jar 零内置第三方模型、仅加载 `packs/*.zip`、剥离历史开发探针、100 实例 tick 与 100 客户端冷加入压测、四端发布矩阵与 GPL/LGPL 合规审计）均已通过单测与实机验收，证据见 `docs/evidence/Phase5-release-verification.md`。
 - **双线并行边界**：
-  - **FlyMe 侧（当前主线）**：Phase 5 已收口，发布构件包括 `flymetothemcoo-26.37.68+26.2-standalone.jar`、独立 `flymetothemcoo-api-26.37.68+26.2.jar`、源码与 API Javadoc。附属接入见 [API 1.2 指南](docs/wiki/Flight-Control-API.md)。下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
+  - **FlyMe 侧（当前主线）**：Phase 5 已收口，发布构件包括 `flymetothemcoo-26.37.69+26.2-standalone.jar`、独立 `flymetothemcoo-api-26.37.69+26.2.jar`、源码与 API Javadoc。附属接入见 [API 1.2 指南](docs/wiki/Flight-Control-API.md)。下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
   - **HiOre 侧（已完成发版）**：HiOre `26.53.62+26.2` 已发版并接入，在 E1–E6（`OreBox`/`FitPolicy.CONTAIN`/`OreModal` 多层自定义弹窗/`OreItemSlot` 单数与 ARGB 着色/`OreIconButton`+外部纹理/`HiOreScreenRegistry`+`OreModSwitcherDrawer`）基础上修复被动 `POINTER_MOVE` 悬停同步、`OreInteractive` 首帧禁用闪烁并新增每场景 `preferredGuiScale(int)`。
-- **同步状态**：API 1.2 增加驾驶状态、飞行包线与 HUD 面板控制，普通飞控默认参与采样。验收记录见 `docs/evidence/flight-status-api-1.2.md`。
+- **同步状态**：API 1.2 增加驾驶状态、飞行包线与 HUD 面板控制，普通飞控默认参与采样。验收记录见 `docs/evidence/flight-status-api-1.2.md`。机库动画修复见 `docs/evidence/preview-animation-clock.md`。
 
 ---
 
@@ -102,3 +102,4 @@
 | 2026-12-12 | 完成 **客户端命令根与服务端管理命令遮蔽修复**（版本 `26.35.68+26.2`）：客户端本地命令根由 `flymetothemcoo` 改为独立 `/fmtm`（`garage`/`mouseflight`/`hud`），消除 Fabric 客户端命令在本地拦截 `/flymetothemcoo give`、`list`、`reload`、`summon`、`store`、`remove` 的问题；服务端 `give`/`remove`/`summon`/`store` 末位 ID 参数改为 greedy string 并在 `core.CommandInput` 统一 `trim`/成对引号剥离，`give` 增加定义 ID 补全，`example_biplane:biplane` 与带引号形式均可用；新增 `ClientCommandRootTest`、`AdminCommandArgumentsTest`、`CommandInputTest` 回归 |
 | 2026-12-12 | 飞行附属 **API 1.1**（`26.36.68+26.2`）开放自主 Provider、可协商三轴输入与会话镜头覆盖，保留 1.0 接口和协议 v4 旧帧。单测、实机和新旧双向兼容结果见 `docs/evidence/flight-control-api-1.1.md` |
 | 2026-12-12 | 飞行附属 **API 1.2**（`26.37.68+26.2`）增加驾驶状态、HUD 数值面板控制、包线查询和免开关采样。测试与双向兼容见 `docs/evidence/flight-status-api-1.2.md` |
+| 2026-12-12 | 机库旋翼动画（`26.37.69+26.2`）改用本地单调时钟，主舞台和卡片按帧推进。验证见 `docs/evidence/preview-animation-clock.md` |

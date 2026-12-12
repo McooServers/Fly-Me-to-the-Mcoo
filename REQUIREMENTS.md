@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.28（2026-12-12）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.29（2026-12-12）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -96,7 +96,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
    - 顶栏（高 `40px`）：最左 `☰` 展开按钮对接 **HiOre 跨 Mod 全局 GUI 切换器**（MASA 风格，玩家仅需绑定一个 HiOre 快捷键即可在所有 HiOre 前端 mod 间切换），标题 `Fly Me to the Mcoo!`，最右关闭按钮 `×`。
    - 标签栏（高 `40px`）：固定三个标签（各 `180×40`，左图标 + 文本 + 底部 `3px` 绿高亮条）——**`仓库`、`设置`、`关于`**。
 2. **仓库页（`1600×900`）**：
-   - 左侧 `1099×795` 无边框 3D 预览区（`OreModelPreview.setChromeVisible(false)`），右侧竖排功能图标按钮：**全部载具**、**数据统计**、**收藏列表**、刻意拉大间距以突出的**工具（维护）**，以及右下角**收藏 `☆`**。
+   - 左侧 `1099×795` 无边框 3D 预览区（`OreModelPreview.setChromeVisible(false)`），右侧竖排功能图标按钮：**全部载具**、**数据统计**、**收藏列表**、刻意拉大间距以突出的**工具（维护）**，以及右下角**收藏 `☆`**。预览的旋翼和螺旋桨按模型动画连续转动，预览视角可保持固定。
    - 右侧 `410×787` 管理区：载具名称、简介与性能预览、剩余耐久/剩余燃料进度条（`OreProgressBar`）、按实例保存的便捷开关区（`OreToggle`：`加力模式`、`低燃料警报`、`低耐久警报`），底部 `召唤载具`（绿 `PRIMARY`）与 `收纳载具`（红 `DANGER`）。
 3. **5 个模态弹窗（支持多层叠加）**：
    - `全部载具弹窗`（`1280×720`）与 `收藏载具弹窗`（`1280×720`）：5 列载具卡片滚动网格（未解锁带锁图标 🔒），弹窗底部提供搜索框与 `AIR`/`GROUND` 过滤；
@@ -311,3 +311,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-12 | 0.26 | 客户端命令根独立与 ID 参数修复：客户端本地命令根由 `flymetothemcoo` 改为 `/fmtm`（`garage`/`mouseflight`/`hud`），避免 Fabric 客户端命令在本地遮蔽服务端 `give`/`list`/`reload`/`summon`/`store`/`remove`；服务端末位 ID 参数改为 greedy string 并在 core `CommandInput` 统一 trim/成对引号剥离，`give` 增加定义 ID 补全 |
 | 2026-12-12 | 0.27 | 飞行附属 API 1.1 支持自主激活、独立三轴能力协商及临时 Camera，旧 Provider、普通操纵与原版连接维持兼容 |
 | 2026-12-12 | 0.28 | API 1.2 补充驾驶状态、临时隐藏数值面板与飞行包线，取消普通飞控逐实例激活条件 |
+| 2026-12-12 | 0.29 | 机库预览独立按帧推进模型动画，旋翼保持连续转动，不受世界 tick 及视角自动旋转设置影响 |

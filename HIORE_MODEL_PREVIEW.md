@@ -61,3 +61,4 @@ HiOre（hiore-components / hiore-adapter-262，LGPL-3.0-only）
 2. **缩放与裁剪**：PIP 绝对矩形必须按 `OreGuiScale.renderScale` 换算；无边框（`setChromeVisible(false)`）下由控件矩形裁剪兜底，不得溢出遮挡相邻控件。
 3. **热路径与容错**：`renderBackground` 不每帧分配对象、不改布局；单模型未就绪或渲染抛异常时只回退占位并限次记录日志，不得中断整帧。
 4. **生命周期**：模型热加载或定义删除时，客户端模型缓存替换/失效对应 handle，控件下一帧自动切换新模型或占位；HiOre 不管理底层 GPU/模型资源生命周期。
+5. **模型动画时钟**：FlyMe 在绘制每帧 PIP 时，以预览渲染器建立后的客户端单调时间换算动画 tick（20 tick/s）。主舞台与卡片共用此时钟，保留模型声明的转轴、方向和速率。世界 tick 与 HiOre 帧内插值不参与模型动画。

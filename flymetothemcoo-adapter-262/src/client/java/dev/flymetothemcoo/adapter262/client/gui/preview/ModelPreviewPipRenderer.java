@@ -16,6 +16,9 @@ import net.minecraft.util.LightCoordsUtil;
  * the user view rotation and zoom before submitting the ported BlockBench geometry.
  */
 public final class ModelPreviewPipRenderer extends PictureInPictureRenderer<ModelPreviewState> {
+    private static final double NANOS_PER_ANIMATION_TICK = 50_000_000.0;
+    private static final long ANIMATION_START_NANOS = System.nanoTime();
+
     @Override
     public Class<ModelPreviewState> getRenderStateClass() {
         return ModelPreviewState.class;
@@ -39,12 +42,13 @@ public final class ModelPreviewPipRenderer extends PictureInPictureRenderer<Mode
         poseStack.translate(-state.handle().model().centerX(), -state.handle().model().centerY(),
                 -state.handle().model().centerZ());
 
-        float time = minecraft.level != null
-                ? minecraft.level.getGameTime() + state.partialTick()
-                : state.partialTick();
+        // The preview clock is local to the renderer. A world's accumulated tick count can
+        // jump on sync, and converting a large count to float erases the render fraction.
+        long elapsedNanos = System.nanoTime() - ANIMATION_START_NANOS;
+        float animationTime = (float) (elapsedNanos / NANOS_PER_ANIMATION_TICK);
         DeferredRenderBuffer buffer = new DeferredRenderBuffer();
         BBModelRenderer.renderModel(state.handle().model(), poseStack, buffer,
-                LightCoordsUtil.FULL_BRIGHT, time, true);
+                LightCoordsUtil.FULL_BRIGHT, animationTime, true);
         poseStack.popPose();
         buffer.submit(collector);
     }
