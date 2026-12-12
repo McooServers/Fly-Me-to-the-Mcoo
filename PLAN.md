@@ -18,7 +18,7 @@
   - **FlyMe 侧（当前主线）**：Phase 5 已收口，发行附件包括 `flymetothemcoo-26.40.78+26.2.jar`、独立 `flymetothemcoo-api-26.40.78+26.2.jar`、源码与 API Javadoc。附属接入见 [API 1.2 指南](docs/wiki/Flight-Control-API.md)。下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
   - **HiOre 侧（已完成发版）**：HiOre `26.53.62+26.2` 已发版并接入，在 E1–E6（`OreBox`/`FitPolicy.CONTAIN`/`OreModal` 多层自定义弹窗/`OreItemSlot` 单数与 ARGB 着色/`OreIconButton`+外部纹理/`HiOreScreenRegistry`+`OreModSwitcherDrawer`）基础上修复被动 `POINTER_MOVE` 悬停同步、`OreInteractive` 首帧禁用闪烁并新增每场景 `preferredGuiScale(int)`。
 - **发行范围**：`26.40.78+26.2` 汇总 `26.40.75` 至 `26.40.78` 的鼠标回中调校，停手约 0.15 秒触发，触发后用 1 秒渐增力度，峰值为 24°/s。安装包、开发构件、对应源码和示例载具见 [GitHub Releases](https://github.com/McooServers/Fly-Me-to-the-Mcoo/releases)。验收记录见[鼠标回中](docs/evidence/mouse-flight-recenter.md)。
-- **固定翼起降**：`26.41.78+26.2` 支持载具包分别设置起飞滑跑与落地刹车距离，六架固定翼完成逐包调校。七包装载、跑道测量与垂直起飞回归见[固定翼跑道测试](docs/evidence/fixed-wing-runway.md)。
+- **固定翼起降**：`26.41.78+26.2` 支持载具包分别设置起飞滑跑与落地刹车距离。日蚀标称全刹 45 格，五架固定翼螺旋桨机以接地速度和轮刹减速度重新调校。七包装载、跑道测量与垂直起飞回归见[固定翼跑道测试](docs/evidence/fixed-wing-runway.md)。
 
 ---
 

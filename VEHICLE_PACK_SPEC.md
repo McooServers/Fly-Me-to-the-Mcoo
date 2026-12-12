@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.11（2026-12-12，固定翼起降距离）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.12（2026-12-12，固定翼落地制动标定）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；HiOre 通用能力扩展见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格只冻结契约，不代表当前 PoC 代码已实现全部条款；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -633,7 +633,7 @@ unifiedH   = top - bottom
 ```jsonc
 "physics": {
   "takeoff_roll_distance": 90,
-  "landing_brake_distance": 80
+  "landing_brake_distance": 45
 }
 ```
 
@@ -641,6 +641,7 @@ unifiedH   = top - bottom
 
 - `takeoff_roll_distance` 是静止、直线、干燥平地上，以全油门滑跑至抬轮速度的标称距离。服务端按 `a = v²/(2d)` 计算加速度，引擎起转中的可用推力仍限制加速。达到抬轮速度时自动抬头，驾驶员可用俯冲输入延后离地。加力只在离地后改变起飞后的推力，滑跑基准使用正常推力。已有地速、转向、阻挡和逐 tick 积分会影响实跑结果。
 - `landing_brake_distance` 是在抬轮参考速度触地后立即全刹至停稳的标称距离。落地后持续按住刹车，服务端以 `a = v²/(2d)` 对水平速度减速。以不同速度触地时，实际距离随触地速度平方变化。触地后收油且未持续刹车时，高于滑行档的余速以全刹的 25% 衰减（未指定滑行速度时以 5 m/s 分界）。熄火或无人接管时，地面自动全刹。低速主动滑行继续由 `ground_taxi_speed` 驱动。
+- 调校时以 `d = v²/(2a)` 从参考速度和目标减速度计算距离。目标减速度可表示轮刹，或具备反推的机型在落地全刹时的综合效果。两种机型共用同一刹车输入。
 - 抬轮参考速度取正常标称极速 `engineSpeed × 500` 的 70% 与 IA 翼升力平飞参考 `2 / lift` 的 105% 中较大值，限制在 `[8, 35] m/s`。`lift` 不为正时只使用标称极速。液体与离地后沿用 IA 飞行解算，地面高差与碰撞仍由服务端解析。
 - 替换载具包并执行 `/flymetothemcoo reload` 后，新召唤的载具使用新的距离。已召唤的载具可收纳后重新召唤来应用配置。
 
@@ -1522,7 +1523,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.11`（2026-12-12） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.12`（2026-12-12） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |
