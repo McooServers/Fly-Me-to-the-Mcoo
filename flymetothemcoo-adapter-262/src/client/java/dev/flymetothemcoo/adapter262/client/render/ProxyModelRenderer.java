@@ -17,6 +17,7 @@ import dev.flymetothemcoo.core.actuator.LandingGearConfig;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
@@ -49,6 +50,16 @@ public final class ProxyModelRenderer<T extends Entity>
         ProxyRenderState<T> state = new ProxyRenderState<>();
         state.fallbackState = ((EntityRenderer<?, ?>) fallback).createRenderState();
         return state;
+    }
+
+    @Override
+    public boolean shouldRender(T entity, Frustum frustum, double cameraX, double cameraY, double cameraZ) {
+        if (super.shouldRender(entity, frustum, cameraX, cameraY, cameraZ)) {
+            return true;
+        }
+        ClientProxyState state = ClientProxyStateRegistry.get(entity);
+        return state != null && state.wingWake != null && state.wingWake.hasTrail()
+                && state.wingWake.isVisible(frustum, cameraX, cameraY, cameraZ);
     }
 
     @Override
@@ -123,6 +134,9 @@ public final class ProxyModelRenderer<T extends Entity>
     @Override
     public void submit(ProxyRenderState<T> state, PoseStack matrixStack,
                        SubmitNodeCollector collector, CameraRenderState cameraState) {
+        if (state.proxy && state.proxyState != null && state.proxyState.wingWake != null) {
+            WingWakeRenderer.submit(state.proxyState.wingWake, state, matrixStack, collector, cameraState.pos);
+        }
         Minecraft client = Minecraft.getInstance();
         if (state.proxy && !ClientSettings.get().firstPersonModelVisible()
                 && client.options.getCameraType().isFirstPerson()

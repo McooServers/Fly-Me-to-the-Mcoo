@@ -1,7 +1,9 @@
 package dev.flymetothemcoo.adapter262.client.state;
 
 import com.mojang.math.Axis;
+import dev.flymetothemcoo.adapter262.client.render.WingWake;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
+import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
@@ -13,13 +15,10 @@ import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
 /**
- * Spawns pack-configured vanilla {@code ParticleTypes.FIREWORK} trails on modded clients.
- *
- * <p>Uses only vanilla particles (Iron Rule 1 / D14). Emitters are local offsets rotated by the
- * same yaw/pitch/roll convention as the world renderer and the seat transform.</p>
+ * Samples fixed-wing wakes and spawns the legacy vanilla trails for other flight profiles and wheels.
  */
 final class VehicleTrailController {
-    private static final double MAX_DISTANCE_SQ = 96.0 * 96.0;
+    private static final double MAX_DISTANCE_SQ = WingWake.VIEW_DISTANCE * WingWake.VIEW_DISTANCE;
     /** Main-thread scratch objects: zero hot-path allocation besides the particles themselves. */
     private static final Matrix4f TRANSFORM = new Matrix4f();
     private static final Vector4f LOCAL = new Vector4f();
@@ -32,26 +31,37 @@ final class VehicleTrailController {
         if (level == null || states.isEmpty()) {
             return;
         }
-        Entity camera = client.player != null ? client.player : client.getCameraEntity();
+        Entity camera = client.getCameraEntity();
         if (camera == null) {
             return;
         }
         for (Map.Entry<Integer, ClientProxyState> entry : states.entrySet()) {
             ClientProxyState state = entry.getValue();
-            if (!state.hasTelemetry || !state.posInitialized
-                    || state.config == null || state.config.trails().isEmpty()) {
-                continue;
-            }
             Entity entity = level.getEntity(entry.getKey());
-            if (entity == null || entity.isRemoved()) {
+            if (!state.hasTelemetry || !state.posInitialized || state.config == null
+                    || state.config.trails().isEmpty() || entity == null || entity.isRemoved()) {
+                state.wingWake = null;
                 continue;
             }
             double dx = state.posX - camera.getX();
             double dy = state.posY - camera.getY();
             double dz = state.posZ - camera.getZ();
             if (dx * dx + dy * dy + dz * dz > MAX_DISTANCE_SQ) {
+                state.wingWake = null;
                 continue;
             }
+            boolean fixedWing = state.config.airplane() && state.flightParams != null
+                    && VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(state.flightParams.flightProfile());
+            if (fixedWing) {
+                if (state.wingWake == null && state.hasLiveTelemetry() && !state.onGround) {
+                    state.wingWake = new WingWake(state.config.trails());
+                }
+                if (state.wingWake != null) {
+                    state.wingWake.tick(state);
+                }
+                continue;
+            }
+            state.wingWake = null;
             double speedMps = Math.sqrt(state.vx * state.vx + state.vy * state.vy
                     + state.vz * state.vz) * 20.0;
             for (TrailEmitterConfig emitter : state.config.trails()) {

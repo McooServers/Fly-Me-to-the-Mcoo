@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.12（2026-12-12，固定翼落地制动标定）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.13（2026-12-12，固定翼翼尖尾迹）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；HiOre 通用能力扩展见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格只冻结契约，不代表当前 PoC 代码已实现全部条款；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -371,7 +371,7 @@ unifiedH   = top - bottom
 
 | 字段 | IA 结构 | v1 处置 |
 | :--- | :--- | :--- |
-| `trails` | `TrailDescriptor[]`：`x,y,z,size,rotate,gray,length` | 解析为不可变 `TrailEmitterConfig` 并同步到装 mod 客户端，生成**原版** `ParticleTypes.FIREWORK` 尾迹（AIR 翼尖 / GROUND 车轮）；`size`/`rotate`/`gray` 忽略，`length` 作为 `lifetime` 回退 |
+| `trails` | `TrailDescriptor[]`：`x,y,z,size,rotate,gray,length` | 解析为不可变 `TrailEmitterConfig` 并同步到装 mod 客户端；固定翼渲染带状尾迹，其他机型沿用原版尾迹粒子。`size`/`rotate`/`gray` 忽略，`length` 作为 `lifetime` 回退 |
 | `inventorySlots` | IA `VehicleInventoryDescription` 槽位数组 | 解析容忍；v1 不创建库存/武器槽 |
 | `weaponMounts` | IA 武器挂点数组 | 解析容忍；v1 不安装武器 |
 | `upgrades` | IA 升级槽数据 | 解析容忍；v1 不启用升级 |
@@ -384,13 +384,14 @@ unifiedH   = top - bottom
 | 字段 | 类型/默认 | 约束 | 说明 |
 | :--- | :--- | :--- | :--- |
 | `x`,`y`,`z` | number / 必填 | 有限数值 | 本地发射点偏移（格） |
-| `min_speed` | number / AIR `4.0`、GROUND `2.0` | ≥ 0（格/秒） | 达到该速度才喷射 |
-| `interval` | int / `1` | 钳制 `[1,20]` 客户端 tick | 喷射间隔 |
+| `min_speed` | number / AIR `4.0`、GROUND `2.0` | ≥ 0（格/秒） | 形成新尾迹的最低速度 |
+| `interval` | int / `1` | 钳制 `[1,20]` 客户端 tick | 采样或粒子发射间隔 |
 | `lifetime` | int / `20` | 钳制 `[2,100]` tick | 决定视觉尾迹长度 |
-| `spread` | number / `0.04` | 钳制 `[0,1]` 格 | 随机散布半径 |
+| `spread` | number / `0.04` | 钳制 `[0,1]` 格 | 固定翼下游扰动幅度，其他尾迹的粒子散布半径 |
 | `length`（IA 兼容） | number / 仅当无 `lifetime` | 钳制 `length/2` 到 `[2,100]` | IA 旧尾迹寿命回退 |
 
-- GROUND 载具仅在 `onGround` 时生成轮迹；AIR 载具不需要接地判定。
+- `AIRPLANE` 仅在离地且遥测有效时采样，通过复用 IA 历史环形缓冲和连片几何，沿真实飞行路径留下渐隐带面。机头端用同帧平滑姿态贴合翼尖。横向偏移符号决定左右卷绕方向，两侧相反。以 14–32 m/s 平滑提高下游卷绕的可见程度，近翼处仍是细线。尾迹随飞行速度和 `lifetime` 延长，显示长度上限 72 格。下游有轻微下沉、扰动与淡出。距离机身约 36–48 格时淡出卷绕细节，96 格外清理尾迹。触地或低于起效速度后让已有轨迹自然消散。瞬移、重绑和换维度时不跨位置接线。
+- 尾迹为客户端视觉效果。使用现有 `proxy_config`、`proxy_flight_params` 和姿态遥测，协议与包格式无需迁移。不注册粒子或其他同步内容。非固定翼 AIR 保留原版粒子尾迹，GROUND 仅接地时发射车轮粒子。
 - 非对象条目、`x/y/z` 非有限数值、负 `min_speed`/`spread` 或超过 16 项一律以 `TRAILS_INVALID` 拒绝整个包，保证原子切换。
 
 #### 4.5.5 引擎音效（`sound`，客户端本地）
@@ -1381,7 +1382,7 @@ root {
 | `entity/VehicleEntity` | 载具基类、乘客/座位、伤害、同步数据 | 解耦移植 | `core/ia/VehicleSimulation` + `adapter-262/server/VehicleRuntime`、`ProxyEntityController` | 去掉自定义 `EntityType`、`EntityDataAccessor`、物品/NBT；音效改由客户端预设播放；位置与旋转只由服务端 `ProxyEntityController` 写入代理实体 |
 | `entity/InventoryVehicleEntity` | 库存、摩擦力、重力、伤害 | 解耦移植 | `core/ia/VehicleSimulation` | 删除库存/升级/武器槽；保留 `applyFriction`、重力、ground/water/lava 摩擦与伤害系数 |
 | `entity/EngineVehicle` | 引擎、油门、燃料、螺旋桨、警告 | 解耦移植 | `core/ia/VehicleSimulation` | 燃料从 IA 的 boiler 槽数组改为平台标量 `fuel`（§4.7.4）；音效改由客户端 `sound` 预设复刻 IA 脉冲节奏；删除 HUD/警告、creative 特判 |
-| `entity/AircraftEntity` | 滑翔、升力、风、滚转、尾迹钩子 | 解耦移植 | `core/ia/VehicleSimulation` | 保留 glide/lift/wind/roll 公式；尾迹渲染改为平台原版粒子策略（D14），不移植 IA 自定义粒子 |
+| `entity/AircraftEntity` | 滑翔、升力、风、滚转、尾迹钩子 | 解耦移植 | `core/ia/VehicleSimulation`、客户端 `WingWake` | 保留 glide/lift/wind/roll 公式；固定翼移植 IA 带状尾迹并解耦实体与渲染入口 |
 | `entity/AirplaneEntity` | 固定翼推力/最大速度/刹车 | 解耦移植 | `core/ia/VehicleSimulation` | 保留 `engineSpeed × 500` 最大速度、`pow(enginePower,2)` 推力、地面 0.75 推力系数 |
 | `entity/Rotorcraft` | 旋翼水平推进与偏航 | 解耦移植 | `VehicleSimulation` + `flight_profile=ROTORCRAFT` | 以 `flight_profile` + `verticalSpeed` 数据选择，不创建子类 |
 | `entity/BiplaneEntity` | 双翼机特化、尾迹宽度 | 不移植为子类 | `VehicleSimulation` + 包数据 | 差异全部参数化（engineSpeed/lift/rollFactor/trails）；不得出现 `if (id == biplane)` |
@@ -1402,7 +1403,7 @@ root {
 | `entity/misc/VehicleProperties` | 基础值 + 升级倍率 | 解耦移植 | `core/ia/VehicleProperties` | 删除 `getTotalUpgrade`/升级倍率；`get`/`getAdditive` 语义保持（平台无升级，倍率恒 1） |
 | `entity/misc/BoundingBoxDescriptor` | 碰撞箱描述与编解码 | 直接复用 | `core/ia/BoundingBoxDescriptor` | 增加 `UnifiedHitbox` 包络/钳制；编解码不再走 IA 网络，改由 Manifest/ProxyConfig 承载 |
 | `entity/misc/PassengerPositionDescriptor` | 座位/相机偏移 | 解耦移植 | `core/ia/SeatCameraConfig` | v1 只取索引 0 座位；`yaw/pitch/roll` 角度保留；`posture` 保留字段 |
-| `entity/misc/TrailDescriptor` | 尾迹描述 | 解耦移植 | `core/ia/TrailEmitterConfig` / `VehicleDefinition.trails` | 映射原版 `ParticleTypes.FIREWORK`（D14）；AIR 翼尖与 GROUND 车轮共用；IA `length` 兼容 |
+| `entity/misc/TrailDescriptor` | 尾迹描述 | 解耦移植 | `core/ia/TrailEmitterConfig` / `VehicleDefinition.trails` | 固定翼带状尾迹与原版粒子尾迹共用声明；IA `length` 兼容 |
 | `entity/misc/WeaponMount` | 武器挂点矩阵 | 不移植 | 无 | 武器禁用；字段仅在定义中容忍 |
 | `entity/inventory/VehicleInventoryDescription` | 库存/武器/升级槽 | 不移植 | 无 | 平台不提供容器 GUI；字段容忍但忽略 |
 | `AircraftStats` | 自定义 `CUSTOM_STAT` 注册 | 不移植 | `VehicleInstance.stats`（SavedData） | 铁律一：禁止注册 `CUSTOM_STAT`；统计改为实例字段 |
@@ -1452,7 +1453,7 @@ root {
 | `AircraftStats` / `CUSTOM_STAT` | registry 污染（铁律一） | `VehicleInstance.stats` 持久化字段 |
 | `screen/VehicleScreenHandler` / `MenuType` | 会注册菜单类型；GUI 全走 HiOre | HiOre 8 屏 GUI（`GUI_DESIGN_MAPPING.md`） |
 | `network/NetworkManager` / IA 自定义网络 | 与平台协议 v4 冲突 | 平台 `VehicleProtocol` + `VehicleNetworking` |
-| IA 自定义 `ParticleType` / 粒子 / 尾迹渲染 | D14 仅原版粒子；注册 `ParticleType` 属铁律一禁止 | 平台 `VehicleTrailController` 使用原版 `ParticleTypes.FIREWORK`，发射点来自 `trails` |
+| IA 自定义 `ParticleType` / 粒子 | D14 仅原版粒子；注册 `ParticleType` 属铁律一禁止 | 固定翼用客户端半透明尾迹几何，其他尾迹用原版 `ParticleTypes.FIREWORK`，发射点来自 `trails` |
 | IA 自定义 HUD/仪表盘（`client/OverlayRenderer`、`hud/*`） | D10 仅轻量三值 HUD，HiOre/Fabric 承载 | 平台 `VehicleHud`（速度/燃料/耐久） |
 
 ---
@@ -1523,7 +1524,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.12`（2026-12-12） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.13`（2026-12-12） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |

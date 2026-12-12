@@ -1,19 +1,18 @@
 package dev.flymetothemcoo.core.ia;
 
 /**
- * One pack-configured vanilla firework trail emitter ({@code VEHICLE_PACK_SPEC.md} §4.9).
+ * One pack-configured visual trail emitter ({@code VEHICLE_PACK_SPEC.md} §4.5.4).
  *
  * <p>Offsets are local vehicle-space coordinates, rotated by the smoothed yaw/pitch/roll before
- * spawning, so the same schema works for AIR wingtips and GROUND wheels. Only vanilla
- * {@code ParticleTypes.FIREWORK} is ever used; no registry content is created.</p>
+ * sampling, so the same schema works for fixed-wing ribbons and vanilla particle trails.</p>
  *
  * @param x        local offset X in blocks
  * @param y        local offset Y in blocks
  * @param z        local offset Z in blocks
  * @param minSpeed minimum speed in blocks/second for this emitter to fire
- * @param interval spawn interval in client ticks (1..20)
- * @param lifetime firework particle lifetime in ticks (2..100)
- * @param spread   random position jitter radius in blocks (0..1)
+ * @param interval sample or spawn interval in client ticks (1..20)
+ * @param lifetime visual lifetime in ticks (2..100)
+ * @param spread   wake perturbation or particle jitter in blocks (0..1)
  */
 public record TrailEmitterConfig(float x, float y, float z, float minSpeed, int interval,
                                  int lifetime, float spread) {

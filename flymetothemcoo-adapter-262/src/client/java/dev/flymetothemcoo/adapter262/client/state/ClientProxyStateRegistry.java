@@ -19,6 +19,7 @@ import dev.flymetothemcoo.adapter262.client.net.ClientHandshake;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
 import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
+import dev.flymetothemcoo.adapter262.client.render.WingWake;
 import dev.flymetothemcoo.adapter262.proxy.EntityProxyAccess;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.ProxyModelRegistry;
@@ -398,6 +399,9 @@ public final class ClientProxyStateRegistry {
             state = new ClientProxyState();
             STATES.put(payload.entityId(), state);
         }
+        if (state.config != null && !state.config.trails().equals(payload.trails())) {
+            state.wingWake = null;
+        }
         state.config = payload;
         state.flightLimits = null;
         try {
@@ -576,7 +580,7 @@ public final class ClientProxyStateRegistry {
         }
     }
 
-    /** Particle trails, engine audio and saddle transitions; runs after entity ticks. */
+    /** Vehicle trails, engine audio and saddle transitions; runs after entity ticks. */
     private static void tickEffects(Minecraft client) {
         if (client.level == null) {
             VehicleEngineSoundController.stopAll(client);
@@ -701,6 +705,7 @@ public final class ClientProxyStateRegistry {
 
     public static final class ClientProxyState {
         public ProxyConfigPayload config;
+        public WingWake wingWake;
         public boolean hasTelemetry;
         public UUID controlId;
         private int telemetryTick;
