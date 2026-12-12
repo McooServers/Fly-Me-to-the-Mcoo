@@ -11,7 +11,7 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-12
-- **当前版本**：`26.40.74+26.2`（唯一事实源 `gradle.properties`，鼠标拖动转向在松手后平滑归中。HiOre 依赖 **`26.53.62+26.2`**）
+- **当前版本**：`26.40.75+26.2`（唯一事实源 `gradle.properties`，鼠标拖动松手后从零逐渐建立回中力度。HiOre 依赖 **`26.53.62+26.2`**）
 - **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Wave 4 民用航空适配与 Playtest Round 7–8 修复已完成，下一阶段 Phase 6 待启动
 - **定位策略**：Stage 0、Phase 1–4 与 **Phase 5**（平台 jar 零内置第三方模型、仅加载 `packs/*.zip`、剥离历史开发探针、100 实例 tick 与 100 客户端冷加入压测、四端发布矩阵与 GPL/LGPL 合规审计）均已通过单测与实机验收，证据见 `docs/evidence/Phase5-release-verification.md`。
 - **双线并行边界**：
@@ -108,3 +108,4 @@
 | 2026-12-12 | 普通直升机（`26.38.72+26.2`）的俯仰和侧倾在按键、反打与松键时共享角速度和角加速度限制。松杆时随余速建立反倾制动并收平。验证见 `docs/evidence/helicopter-attitude-response.md` |
 | 2026-12-12 | 合入 Aerobatics 机身轴旋转、直升机独立横移与机身俯仰镜头（`26.40.73+26.2`）。联调证据见 `docs/evidence/aerobatics-body-controls.md`、`docs/evidence/helicopter-aerobatics.md` 与 `docs/evidence/fixed-wing-camera-baseline.md`。 |
 | 2026-12-12 | 鼠标飞行（`26.40.74+26.2`）在停止拖动后逐帧将准星向机头回中。验证见 `docs/evidence/mouse-flight-recenter.md`。 |
+| 2026-12-12 | 鼠标回中（`26.40.75+26.2`）从零平滑起步，最大力度减半。验证见 `docs/evidence/mouse-flight-recenter.md`。 |

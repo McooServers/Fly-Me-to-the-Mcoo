@@ -15,8 +15,9 @@ public final class MouseSteering {
     public static final float LOOK_AHEAD_TICKS = 8.0f;
     /** 0.5 % of the axis span = 0.9 deg yaw / 0.45 deg pitch. */
     public static final float DEFAULT_DEADZONE_FRACTION = 0.005f;
-    private static final double AIM_RETURN_RESPONSE = 8.0;
-    private static final double AIM_RETURN_MAX_DEGREES_PER_SECOND = 180.0;
+    public static final double AIM_RETURN_RAMP_SECONDS = 0.60;
+    private static final double AIM_RETURN_RESPONSE = 4.0;
+    private static final double AIM_RETURN_MAX_DEGREES_PER_SECOND = 90.0;
     private static final float AIM_CENTER_EPSILON = 0.05f;
 
     private MouseSteering() {
@@ -64,19 +65,34 @@ public final class MouseSteering {
         return Math.max(0.0f, yawSpeedDegreesPerTick) * clamp(smoothedInput, -1.0f, 1.0f);
     }
 
-    /** Amount to subtract from the aim so it returns smoothly along the original side of the nose. */
-    public static float aimReturnStep(float errorDegrees, float initialSide, double seconds) {
-        if (!Float.isFinite(errorDegrees) || !Double.isFinite(seconds) || seconds <= 0.0) {
+    /**
+     * Amount to subtract from the aim so it returns smoothly along the original side of the nose.
+     * {@code returnAge} is the time since the idle delay ended, at the start of this step.
+     */
+    public static float aimReturnStep(float errorDegrees, float initialSide, double returnAge, double seconds) {
+        if (!Float.isFinite(errorDegrees) || !Double.isFinite(returnAge) || returnAge < 0.0
+                || !Double.isFinite(seconds) || seconds <= 0.0) {
             return 0.0f;
         }
+        double effectiveSeconds = returnAge >= AIM_RETURN_RAMP_SECONDS ? seconds
+                : aimReturnIntegral(returnAge + seconds) - aimReturnIntegral(returnAge);
         float distance = Math.abs(errorDegrees);
-        double maxStep = AIM_RETURN_MAX_DEGREES_PER_SECOND * seconds;
+        double maxStep = AIM_RETURN_MAX_DEGREES_PER_SECOND * effectiveSeconds;
         // An error also changes sign across the yaw seam, as much as 180 degrees away.
         if (distance <= AIM_CENTER_EPSILON || (initialSide * errorDegrees <= 0f && distance <= maxStep)) {
             return errorDegrees;
         }
-        double step = Math.min(distance * -Math.expm1(-AIM_RETURN_RESPONSE * seconds), maxStep);
+        double step = Math.min(distance * -Math.expm1(-AIM_RETURN_RESPONSE * effectiveSeconds), maxStep);
         return Math.copySign((float) step, errorDegrees);
+    }
+
+    private static double aimReturnIntegral(double age) {
+        double progress = age / AIM_RETURN_RAMP_SECONDS;
+        // The integral of smoothstep starts flat, then grows linearly once full strength is reached.
+        if (progress >= 1.0) {
+            return age - 0.5 * AIM_RETURN_RAMP_SECONDS;
+        }
+        return age * progress * progress * (1.0 - 0.5 * progress);
     }
 
     private static float clamp(float value, float min, float max) {

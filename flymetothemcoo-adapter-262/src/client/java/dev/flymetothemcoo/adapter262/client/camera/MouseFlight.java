@@ -38,7 +38,7 @@ public final class MouseFlight {
     private static boolean defaultApplied;
     private static float targetYaw;
     private static float targetPitch;
-    private static double aimReturnDelay = AIM_RETURN_DELAY_SECONDS;
+    private static double aimIdleSeconds;
     private static float returnYawSide;
     private static float returnPitchSide;
 
@@ -117,6 +117,13 @@ public final class MouseFlight {
         if (!Double.isFinite(elapsedSeconds) || elapsedSeconds <= 0) {
             return;
         }
+        double frameTime = Math.min(elapsedSeconds, 0.05);
+        double previousIdleSeconds = aimIdleSeconds;
+        aimIdleSeconds = Math.min(previousIdleSeconds + frameTime,
+                AIM_RETURN_DELAY_SECONDS + MouseSteering.AIM_RETURN_RAMP_SECONDS);
+        if (aimIdleSeconds <= AIM_RETURN_DELAY_SECONDS) {
+            return;
+        }
 
         ClientProxyState state = ClientProxyStateRegistry.get(activeProxy);
         float yaw = player.getYRot();
@@ -125,20 +132,15 @@ public final class MouseFlight {
         float vehiclePitch = state != null && state.hasTelemetry ? state.pitch : activeProxy.getXRot();
         float yawError = Mth.wrapDegrees(yaw - vehicleYaw);
         float pitchError = pitch - Mth.clamp(vehiclePitch, -90.0f, 90.0f);
-        double frameTime = Math.min(elapsedSeconds, 0.05);
-        if (aimReturnDelay > 0) {
-            double waitingTime = Math.min(frameTime, aimReturnDelay);
-            aimReturnDelay -= waitingTime;
-            frameTime -= waitingTime;
-            if (aimReturnDelay > 0) {
-                return;
-            }
+        if (previousIdleSeconds <= AIM_RETURN_DELAY_SECONDS) {
+            frameTime -= AIM_RETURN_DELAY_SECONDS - previousIdleSeconds;
             returnYawSide = Math.signum(yawError);
             returnPitchSide = Math.signum(pitchError);
         }
 
-        float yawStep = MouseSteering.aimReturnStep(yawError, returnYawSide, frameTime);
-        float pitchStep = MouseSteering.aimReturnStep(pitchError, returnPitchSide, frameTime);
+        double returnAge = Math.max(0.0, previousIdleSeconds - AIM_RETURN_DELAY_SECONDS);
+        float yawStep = MouseSteering.aimReturnStep(yawError, returnYawSide, returnAge, frameTime);
+        float pitchStep = MouseSteering.aimReturnStep(pitchError, returnPitchSide, returnAge, frameTime);
         if (yawStep == yawError) {
             returnYawSide = 0f;
         }
@@ -151,7 +153,7 @@ public final class MouseFlight {
     }
 
     private static void resetAimReturn() {
-        aimReturnDelay = AIM_RETURN_DELAY_SECONDS;
+        aimIdleSeconds = 0.0;
     }
 
     public static void setEnabled(Minecraft client, LocalPlayer player, boolean value) {
