@@ -8,7 +8,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本 **26.40.78+26.2**
+当前版本 **26.42.79+26.2**
 
 ## Aerobatics 兼容
 
@@ -30,8 +30,9 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - **可配置维度限制**：`allowed_dimensions` 决定载具可以在哪些维度召唤，默认仅主世界。
 - **撞击安全速度**：低速碰撞不扣耐久；超过包内安全速度后按超速量递增扣耐久，载具**永不永久
   销毁**，耐久见底只会停机，可维修恢复。
-- **包配置烟花尾迹**：`trails` 可给 AIR 翼尖或 GROUND 车轮配置原版烟花粒子发射点，速度达标才
-  喷射，长度与散布均由载具包决定。
+- **固定翼起降**由载具包的 `physics.takeoff_roll_distance` 和 `physics.landing_brake_distance`
+  分别配置，服务器负责计算实际滑跑与落地全刹。
+- **翼尖凝结雾**由装 Mod 的客户端沿固定翼航迹绘制。低速时贴着翼尖，高速时拉长，逐渐变宽、卷绕并散开。
 - **节流引擎声**：移植 Immersive Aircraft 的螺旋桨/引擎录音，油门越高脉冲越密、音高与音量随
   动力上扬；载具包可用 `sound` 块选择音色或静音。仅装 Mod 的客户端可听，不注册任何同步音效。
 - **低燃料 / 低耐久屏幕告警**：低于阈值时屏幕顶部居中显示脉冲高亮横幅（低燃料琥珀黄、低耐久
@@ -61,7 +62,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 安装
 
-发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.40.78+26.2.jar`。请以 Releases 页面
+发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.42.79+26.2.jar`。请以 Releases 页面
 实际提供的文件名为准。
 
 ### 服务端
@@ -97,6 +98,8 @@ Releases 附带两个可直接使用的示例包：
 把 `.zip` **原样**放入 `config/flymetothemcoo/packs/`，执行 `/flymetothemcoo reload`。不要解压，
 也不要多套一层文件夹。完整的从零制作教程（目录结构、字段字典、Blockbench、物理调校与排错）
 见 [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)。
+
+升级后可替换示例包以使用预设起降距离。载具包热加载后，收纳并重新召唤已有固定翼可应用新参数。
 
 ---
 
