@@ -172,6 +172,33 @@ class AdvancedControlsTest {
         }
     }
 
+    @Test
+    void helicopterBodyAxesAndHeadingRelativeStrafeAreIndependent() {
+        var solver = airborne("HELICOPTER", 90);
+        for (int i = 0; i < 20; i++) {
+            step(solver, VehicleInput.rotor(i, 0, 0, 0, 0, 0.5f));
+        }
+        assertAttitude(solver, 90, 0, 0);
+        assertEquals(-0.15, solver.vz(), 1e-6);
+        assertEquals(0, solver.vx(), 1e-6);
+        for (int i = 0; i < 8; i++) {
+            step(solver, VehicleInput.rotor(i, 0, 0, 0, 0, 0));
+        }
+        assertEquals(0, solver.vz(), 1e-6);
+        for (int i = 0; i < 32; i++) {
+            step(solver, VehicleInput.rotor(i, 0, 0, -1, 0, 0.5f));
+        }
+        assertTrue(solver.pitch() < -90);
+        for (int i = 0; i < 32; i++) {
+            step(solver, VehicleInput.rotor(i, 0, 0, 1, 0, 0));
+        }
+        assertAttitude(solver, 90, 0, 0);
+        for (int i = 0; i < 23; i++) {
+            step(solver, VehicleInput.rotor(i, 0, 0, 0, 1, 0));
+        }
+        assertTrue(solver.roll() > 90);
+    }
+
     private static AirPhysicsSolver grounded(String profile) {
         return new AirPhysicsSolver(PROPS, profile, 100, 0, false, 100, 1, 512,
                 0, 64, 0, 0, 0, 100, 100, AfterburnerConfig.DISABLED);

@@ -11,7 +11,7 @@ import dev.flymetothemcoo.core.ia.VehicleStat;
 import dev.flymetothemcoo.core.physics.AdvancedControls;
 import java.util.UUID;
 
-/** One transient, server-thread input stream shared by both control payloads of a runtime. */
+/** One transient, server-thread input stream shared by all control payloads of a runtime. */
 final class VehicleControlBuffer {
     enum Result { ACCEPTED, NO_SESSION, NOT_PILOT, WRONG_INSTANCE, UNSUPPORTED, INVALID_AXES, STALE }
 
@@ -20,12 +20,14 @@ final class VehicleControlBuffer {
 
     private final VehicleInstance instance;
     private final boolean supportsAxes;
+    private final boolean helicopter;
     private VehicleInput latest = EMPTY;
     private int remaining;
 
     VehicleControlBuffer(VehicleInstance instance, VehicleDefinition definition) {
         this.instance = instance;
         VehicleProperties properties = definition.iaProperties();
+        helicopter = VehicleDefinition.FLIGHT_PROFILE_HELICOPTER.equals(definition.flightProfile());
         supportsAxes = definition.type() == VehicleType.AIR && definition.flightSimulator().supported()
                 && AdvancedControls.supported(definition.flightProfile(),
                 properties.get(VehicleStat.YAW_SPEED), properties.get(VehicleStat.PITCH_SPEED),
@@ -46,15 +48,18 @@ final class VehicleControlBuffer {
             if (!supportsAxes || (features & VehicleProtocol.FEATURE_CONTROL_AXES) == 0) {
                 return Result.UNSUPPORTED;
             }
+            if (input.rotorAxes() && (!helicopter || (features & VehicleProtocol.FEATURE_ROTOR_AXES) == 0)) {
+                return Result.UNSUPPORTED;
+            }
         }
         if (!axis(input.throttle()) || !axis(input.steer()) || !axis(input.pitch())
-                || !axis(input.yaw()) || !axis(input.roll())) {
+                || !axis(input.yaw()) || !axis(input.roll()) || !axis(input.lateral())) {
             return Result.INVALID_AXES;
         }
         if (input.seq() <= latest.seq()) {
             return Result.STALE;
         }
-        latest = input;
+        latest = (features & VehicleProtocol.FEATURE_BODY_AXES) != 0 ? input.withBodyAxes() : input;
         // Apply the first sample immediately, then tolerate up to four missing client ticks.
         remaining = 1 + INPUT_TIMEOUT_TICKS;
         return Result.ACCEPTED;
@@ -64,7 +69,9 @@ final class VehicleControlBuffer {
         if (pilotFeatures == 0 || !active()) {
             reset();
         } else if (remaining == 0
-                || (latest.advanced() && (pilotFeatures & VehicleProtocol.FEATURE_CONTROL_AXES) == 0)) {
+                || (latest.advanced() && (pilotFeatures & VehicleProtocol.FEATURE_CONTROL_AXES) == 0)
+                || (latest.rotorAxes() ? (pilotFeatures & VehicleProtocol.FEATURE_ROTOR_AXES) == 0
+                        : latest.bodyAxes() && (pilotFeatures & VehicleProtocol.FEATURE_BODY_AXES) == 0)) {
             // Expiry and renegotiation neutralize the controls but keep the replay boundary.
             if (latest.advanced() || !latest.isIdle()) {
                 latest = VehicleInput.idle(latest.seq());

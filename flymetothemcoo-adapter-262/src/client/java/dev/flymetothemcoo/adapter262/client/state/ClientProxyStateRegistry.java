@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.state;
 
+import dev.flymetothemcoo.core.physics.AircraftAttitude;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ActuatorSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.DoorSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.GearSync;
@@ -799,17 +800,28 @@ public final class ClientProxyStateRegistry {
         public final InterpolatedFloat pressingInterpolatedZ = new InterpolatedFloat(6.0f);
 
         public float yaw(float partialTicks) {
+            var pose = blendNearPole(partialTicks);
+            if (pose != null) return pose.yaw();
             return Mth.wrapDegrees(Mth.rotLerp(partialTicks, prevYaw, yaw));
         }
 
         public float pitch(float partialTicks) {
-            return Mth.lerp(partialTicks, prevPitch, pitch);
+            var pose = blendNearPole(partialTicks);
+            if (pose != null) return pose.pitch();
+            return Mth.wrapDegrees(Mth.rotLerp(partialTicks, prevPitch, pitch));
         }
 
         public float roll(float partialTicks) {
+            var pose = blendNearPole(partialTicks);
+            if (pose != null) return pose.roll();
             // Shortest arc, matching the replay buffer: a bank crossing +-180 degrees must not
             // spin 360 degrees through zero between two ticks.
             return Mth.wrapDegrees(Mth.rotLerp(partialTicks, prevRoll, roll));
+        }
+
+        private AircraftAttitude.Angles blendNearPole(float t) {
+            return AircraftAttitude.nearEulerPole(prevYaw, prevPitch, prevRoll, yaw, pitch, roll)
+                    ? AircraftAttitude.blend(prevYaw, prevPitch, prevRoll, yaw, pitch, roll, t) : null;
         }
 
         public double posX(float partialTicks) {

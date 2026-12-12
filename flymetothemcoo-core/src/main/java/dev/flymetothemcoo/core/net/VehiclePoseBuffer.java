@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.core.net;
 
+import dev.flymetothemcoo.core.physics.AircraftAttitude;
 /**
  * Pure-Java authoritative pose snapshot buffer with a jitter-tolerant playback clock.
  *
@@ -150,8 +151,8 @@ public final class VehiclePoseBuffer {
     /**
      * Samples the snapshot timeline at {@code t} into the current-pose fields.
      *
-     * <p>Positions interpolate linearly; yaw and roll use the shortest arc; pitch interpolates
-     * linearly. Beyond the newest snapshot the pose is extrapolated for at most
+     * <p>Positions interpolate linearly; attitude angles use the shortest arc.
+     * Beyond the newest snapshot the pose is extrapolated for at most
      * {@link #MAX_EXTRAPOLATION_TICKS}, using the transmitted velocity for position and the slope
      * of the newest two frames for attitude. Roll uses the shortest arc as well so a bank crossing
      * +-180 degrees never plays back as a one-frame 360-degree spin.</p>
@@ -181,9 +182,11 @@ public final class VehiclePoseBuffer {
                 currZ = lerp(zs[previous], zs[index], alpha);
                 currYaw = wrapDegrees((float) (yaws[previous]
                         + wrapDegrees(yaws[index] - yaws[previous]) * alpha));
-                currPitch = lerp(pitches[previous], pitches[index], alpha);
+                currPitch = wrapDegrees((float) (pitches[previous]
+                        + wrapDegrees(pitches[index] - pitches[previous]) * alpha));
                 currRoll = wrapDegrees((float) (rolls[previous]
                         + wrapDegrees(rolls[index] - rolls[previous]) * alpha));
+                blendNearPole(previous, index, alpha);
                 return;
             }
             previous = index;
@@ -196,18 +199,30 @@ public final class VehiclePoseBuffer {
         float yawRate = 0.0f;
         float pitchRate = 0.0f;
         float rollRate = 0.0f;
+        int earlier = (latest - 1 + CAPACITY) % CAPACITY;
+        int span = 0;
         if (count >= 2) {
-            int earlier = (latest - 1 + CAPACITY) % CAPACITY;
-            int span = serverTicks[latest] - serverTicks[earlier];
+            span = serverTicks[latest] - serverTicks[earlier];
             if (span > 0) {
                 yawRate = wrapDegrees(yaws[latest] - yaws[earlier]) / span;
-                pitchRate = (pitches[latest] - pitches[earlier]) / span;
+                pitchRate = wrapDegrees(pitches[latest] - pitches[earlier]) / span;
                 rollRate = wrapDegrees(rolls[latest] - rolls[earlier]) / span;
             }
         }
         currYaw = wrapDegrees((float) (yaws[latest] + yawRate * dt));
-        currPitch = pitches[latest] + pitchRate * (float) dt;
+        currPitch = wrapDegrees(pitches[latest] + pitchRate * (float) dt);
         currRoll = wrapDegrees((float) (rolls[latest] + rollRate * dt));
+        if (span > 0) blendNearPole(earlier, latest, 1 + dt / span);
+    }
+
+    private void blendNearPole(int from, int to, double amount) {
+        if (!AircraftAttitude.nearEulerPole(yaws[from], pitches[from], rolls[from],
+                yaws[to], pitches[to], rolls[to])) return;
+        var pose = AircraftAttitude.blend(yaws[from], pitches[from], rolls[from],
+                yaws[to], pitches[to], rolls[to], amount);
+        currYaw = pose.yaw();
+        currPitch = pose.pitch();
+        currRoll = pose.roll();
     }
 
     public boolean isInitialized() {

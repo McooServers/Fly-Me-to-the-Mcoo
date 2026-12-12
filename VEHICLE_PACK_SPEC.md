@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.4（2026-12-12，普通直升机姿态限速与松杆反倾制动）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.5（2026-12-12，Aerobatics 机身轴与镜头兼容）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；HiOre 通用能力扩展见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格只冻结契约，不代表当前 PoC 代码已实现全部条款；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -1101,6 +1101,7 @@ reload 请求
 | S2C | `v4/proxy_telemetry` | `ProxyTelemetryPayload` | ≤ 10 Hz（每 tracking viewer） | `entityId`、`serverTick`、权威 `x/y/z`、yaw/pitch/roll、enginePower/engineTarget、pressingXYZ、velocityXYZ、onGround、flags、`actuatorFlags` | 在 112 B 预算内保持 10 Hz；`actuatorFlags` 为 VarInt，仅门/灯光/起落架状态 |
 | C2S | `v4/control` | `ControlPayload` | ≤ 20 Hz；服务端上限 25 包/s | `seq`、`throttle`、`steer`、`pitch`、`brake` | 轴值 ∈ `[-1,1]`；`seq` 单调；4 tick 无输入自动 idle |
 | C2S | `v4/control_axes` | `ControlAxesPayload` | 与 control 共享频率和序号，每 tick 二选一 | seq (VarInt)、instanceId (UUID)、throttle/yaw/pitch/roll (4 × float)、brake (boolean) | §9.2；双端协商，服务端校验有限值、范围、实例、驾驶权和剖面 |
+| C2S | `v4/control_rotor_axes` | `ControlRotorAxesPayload` | 三种输入帧共享频率与序号，每 tick 至多一帧 | `ControlAxesPayload` 原布局后接 lateral (float) | §9.2；仅协商后用于 `HELICOPTER`，横移输入须有限且在 [-1,1] |
 | C2S | `v4/actuator_action` | `ActuatorActionPayload` | 事件驱动；每玩家 ≤ 4 次/s | `entityId`、`action`、`targetIndex`、`requestId` | action ∈ 开门/全关/灯光/起落架；服务端校验归属、射线距离、requestId 去重 |
 | S2C | `v4/hud` | `HudPayload` | ≤ 10 Hz（旧客户端驾驶员） | 速度、油量、耐久、动力、加力、告警、旧模拟飞行位、目标功率、高度 | 与旧遥测配对发送 |
 | S2C | `v4/pilot_telemetry` | `PilotTelemetryPayload` | ≤ 10 Hz（支持该通道的驾驶员） | 实例 UUID、代理遥测、HUD | 替代两条旧帧，详见 §9.2 |
@@ -1486,6 +1487,9 @@ public interface VehiclePhysicsSolverFactory {
 6. `v4/pilot_telemetry` 只给支持该通道的驾驶员，以实例 UUID、原有 `ProxyTelemetryPayload` 和 `HudPayload` 组成同 tick 的一帧，代替该驾驶员的两帧（至多 10 Hz）。其余追踪者仍只收到公开遥测，旧客户端继续收原帧。客户端按实体、实例和驾驶位匹配。状态按姿态回放时钟和 `partialTick` 选最近已到达的离散样本，不预测资源值。旧服无带身份的帧时不公开驾驶状态。`powerAvailable()` 对应服务端燃料和耐久许可，`powered()` 表示许可成立且同帧平滑引擎功率大于零。会话结束恢复数值面板，保留玩家配置。
 7. `v4/proxy_flight_limits` 随配置按 `canSend` 同步实体 ID、实例 UUID、失速参考、平台极速、绝对 Y 上限、普通模式最大俯仰和滚转、碰撞安全速度和地面滑行速度。速度用 m/s，角度用度，Y 用格。旧服或不适用项为 `NaN`。高级姿态限制仍以 `currentControlCapabilities()` 为准。
 8. `limits.stall_speed` 是可选的固定翼失速告警参考值，单位 m/s，必须有限且在 `(0, 55]`。未声明不估算。该字段不改变物理、包版本或现有默认值。包内非法值按单包隔离处理。
+9. 在高级轴能力上另行协商 Hello bit5 与 Ack bit7 后，空中的 `AIRPLANE` 对 `v4/control_axes` 使用机身局部轴角速度，支持连续俯仰与横滚。服务端仍以已验证输入驱动四元数姿态，按原遥测格式同步角度。缺少机身轴能力时，姿态限幅按上文第 4 条执行。
+10. 在高级轴能力上另行协商 Hello bit6 与 Ack bit8 并可发送 `v4/control_rotor_axes` 后，`HELICOPTER` 可使用 `setRotorAxes`。空中机身轴支持连续俯仰与横滚。横移正值向航向右侧，工作转速下满输入目标为 6 m/s，单 tick 横向速度改变量上限为 0.045 blocks/tick。接近水平而松开横移后短暂减速。旧高级 Sink 的默认方法退回 `setAxes`，沿用对应剖面限幅。
+11. Camera 句柄支持 `setThirdPersonOffset`、`setViewPitchOffset` 与 `setViewPitchLocked`。临时位置偏移按当前镜头基底处理，横向和高度限 ±8 格、距离限 ±16 格，合成位移沿视觉碰撞路径裁剪。视线俯仰限 ±80°。锁定相对机身俯仰需请求跟随俯仰，前视取镜像，水平环顾仍可用。调用、仲裁与释放范围同第 5 条。
 
 ### 9.3 GROUND 占位与 Phase 6 边界
 
@@ -1501,7 +1505,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.4`（2026-12-12） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.5`（2026-12-12） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |

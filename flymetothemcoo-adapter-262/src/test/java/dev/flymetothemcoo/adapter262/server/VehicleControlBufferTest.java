@@ -31,6 +31,8 @@ class VehicleControlBufferTest {
             VehicleProtocol.CAPABILITY_HAS_FLIGHT_SIM);
     private static final int ADVANCED = PackSyncManager.negotiatedFeatures(true,
             VehicleProtocol.CAPABILITY_CONTROL_AXES);
+    private static final int ROTOR = PackSyncManager.negotiatedFeatures(true,
+            VehicleProtocol.CAPABILITY_CONTROL_AXES | VehicleProtocol.CAPABILITY_ROTOR_AXES);
     private static final VehicleDefinition PLANE = definition(VehicleType.AIR, "AIRPLANE", true);
     private final UUID pilot = UUID.randomUUID();
     private final VehicleInstance instance = new VehicleInstance(UUID.randomUUID(), PLANE.id(),
@@ -45,6 +47,31 @@ class VehicleControlBufferTest {
                 false, 100f, 0f, 0, List.of(), List.of(), 100f, 0f, 256, 1, 0, null,
                 false, null, null, List.of(), null, "", "", List.of(), "", "", Map.of(),
                 profile, null, new FlightSimulatorConfig(supported), null, List.of(), Map.of(), 0f);
+    }
+
+    @Test
+    void helicopterPayloadSharesTheSequenceAndRequiresNegotiationAndValidAxes() {
+        var helicopter = new VehicleControlBuffer(instance, definition(VehicleType.AIR, "HELICOPTER", true));
+        var payload = new dev.flymetothemcoo.adapter262.VehicleNetworking.ControlRotorAxesPayload(
+                new ControlAxesPayload(1, target, 0.2f, 0, 0.3f, -0.4f, false), 0.7f);
+        var bytes = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+        try {
+            var codec = dev.flymetothemcoo.adapter262.VehicleNetworking.ControlRotorAxesPayload.CODEC;
+            codec.encode(bytes, payload);
+            var command = codec.decode(bytes).toInput();
+            assertFalse(bytes.isReadable());
+            assertEquals(0.7f, command.lateral());
+            assertEquals(Result.UNSUPPORTED, buffer.submit(pilot, true, ROTOR, target, command));
+            assertEquals(Result.UNSUPPORTED, helicopter.submit(pilot, true, ADVANCED, target, command));
+            assertEquals(Result.INVALID_AXES, helicopter.submit(pilot, true, ROTOR, target,
+                    VehicleInput.rotor(1, 0, 0, 0, 0, Float.NaN)));
+            assertEquals(Result.ACCEPTED, helicopter.submit(pilot, true, ROTOR, target, command));
+            assertEquals(command, helicopter.next(ROTOR));
+            assertEquals(Result.STALE, helicopter.submit(pilot, true, ROTOR, target, roll));
+            assertTrue(helicopter.next(ADVANCED).isIdle());
+        } finally {
+            bytes.release();
+        }
     }
 
     @Test

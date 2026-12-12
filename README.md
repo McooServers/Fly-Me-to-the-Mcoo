@@ -8,7 +8,11 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本 **26.37.69+26.2**
+当前版本 **26.40.73+26.2**
+
+## Aerobatics 兼容
+
+兼容的 Aerobatics 客户端附属可启用固定翼机身轴、直升机连续旋转与独立横移，以及临时镜头调整。多人模式请在服务器和玩家客户端安装支持对应能力的 FlyMe 版本，并在玩家客户端安装 Aerobatics。载具包需允许飞控接管，横移键位可在客户端重绑。
 
 ---
 

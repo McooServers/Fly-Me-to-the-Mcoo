@@ -189,6 +189,26 @@ public final class McooFlightSimCompat {
         return camera == null ? null : camera.options;
     }
 
+    public record ThirdPersonOffset(float right, float up, float distance) {
+        private static final ThirdPersonOffset ZERO = new ThirdPersonOffset(0, 0, 0);
+
+        public boolean isZero() {
+            return right == 0 && up == 0 && distance == 0;
+        }
+    }
+
+    public static ThirdPersonOffset thirdPersonOffset() {
+        return camera == null ? ThirdPersonOffset.ZERO : camera.offset;
+    }
+
+    public static float viewPitchOffset() {
+        return camera == null || viewPitchLocked() ? 0f : camera.viewPitch;
+    }
+
+    public static boolean viewPitchLocked() {
+        return camera != null && camera.options.followPitch() && camera.lockViewPitch;
+    }
+
     public static void reset() {
         instance = null;
         candidate = null;
@@ -208,7 +228,47 @@ public final class McooFlightSimCompat {
         }
     }
 
-    private record CameraLease(String ownerId, CameraFollowOptions options) implements CameraOverrideHandle {
+    private static final class CameraLease implements CameraOverrideHandle {
+        private final String ownerId;
+        private final CameraFollowOptions options;
+        private ThirdPersonOffset offset = ThirdPersonOffset.ZERO;
+        private float viewPitch;
+        private boolean lockViewPitch;
+
+        private CameraLease(String ownerId, CameraFollowOptions options) {
+            this.ownerId = ownerId;
+            this.options = options;
+        }
+
+        @Override
+        public boolean setViewPitchOffset(float down) {
+            if (Thread.currentThread() != samplingThread || candidate != this || !Float.isFinite(down)) return false;
+            viewPitch = Math.clamp(down, -80f, 80f);
+            return true;
+        }
+
+        @Override
+        public boolean setViewPitchLocked(boolean locked) {
+            if (Thread.currentThread() != samplingThread || candidate != this) return false;
+            lockViewPitch = locked;
+            return true;
+        }
+
+        @Override
+        public boolean setThirdPersonOffset(float right, float up, float distance) {
+            if (Thread.currentThread() != samplingThread || candidate != this
+                    || !Float.isFinite(right) || !Float.isFinite(up) || !Float.isFinite(distance)) {
+                return false;
+            }
+            right = Math.clamp(right, -8f, 8f);
+            up = Math.clamp(up, -8f, 8f);
+            distance = Math.clamp(distance, -16f, 16f);
+            if (offset.right() != right || offset.up() != up || offset.distance() != distance) {
+                offset = new ThirdPersonOffset(right, up, distance);
+            }
+            return true;
+        }
+
         @Override
         public void close() {
             if (camera == this) {
@@ -258,20 +318,25 @@ public final class McooFlightSimCompat {
         private float horizontal;
         private float pitch;
         private float roll;
+        private float lateral;
+        private boolean rotor;
         private boolean brake;
 
         @Override
         public void set(float throttle, float steer, float pitch, boolean brake) {
-            stage(throttle, steer, pitch, 0f, brake, false);
+            stage(throttle, steer, pitch, 0f, brake, false, false, 0f);
         }
 
-        final void stage(float power, float turn, float tilt, float bank, boolean braking, boolean axes) {
+        final void stage(float power, float turn, float tilt, float bank, boolean braking, boolean axes,
+                         boolean rotorAxes, float lateralInput) {
             if (owner != Thread.currentThread()) {
                 return;
             }
             valid = !axes || (Float.isFinite(power) && Float.isFinite(turn)
-                    && Float.isFinite(tilt) && Float.isFinite(bank));
+                    && Float.isFinite(tilt) && Float.isFinite(bank) && Float.isFinite(lateralInput));
             advanced = axes;
+            rotor = rotorAxes;
+            lateral = clamp(lateralInput);
             throttle = clamp(power);
             horizontal = clamp(turn);
             pitch = clamp(tilt);
@@ -280,7 +345,9 @@ public final class McooFlightSimCompat {
         }
 
         void commit(VehicleInputSink target) {
-            if (advanced) {
+            if (rotor) {
+                ((AdvancedVehicleInputSink) target).setRotorAxes(throttle, horizontal, pitch, roll, lateral);
+            } else if (advanced) {
                 ((AdvancedVehicleInputSink) target).setAxes(throttle, horizontal, pitch, roll, brake);
             } else {
                 target.set(throttle, horizontal, pitch, brake);
@@ -298,7 +365,12 @@ public final class McooFlightSimCompat {
     private static final class AxesInput extends StagedInput implements AdvancedVehicleInputSink {
         @Override
         public void setAxes(float throttle, float yaw, float pitch, float roll, boolean brake) {
-            stage(throttle, yaw, pitch, roll, brake, true);
+            stage(throttle, yaw, pitch, roll, brake, true, false, 0f);
+        }
+
+        @Override
+        public void setRotorAxes(float throttle, float yaw, float pitch, float roll, float lateral) {
+            stage(throttle, yaw, pitch, roll, false, true, true, lateral);
         }
     }
 }

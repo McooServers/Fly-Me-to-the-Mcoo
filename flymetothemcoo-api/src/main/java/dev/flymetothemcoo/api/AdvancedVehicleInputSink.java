@@ -20,4 +20,19 @@ public interface AdvancedVehicleInputSink extends VehicleInputSink {
      * @param brake full airplane brake, ignored by rotor profiles
      */
     void setAxes(float throttle, float yaw, float pitch, float roll, boolean brake);
+
+    /**
+     * Stages helicopter body rates and independent heading-relative translation.
+     * Lateral input ranges from full left (-1) to full right (+1). The platform
+     * can apply this optional path when helicopter capabilities advertise continuous pitch.
+     *
+     * @param throttle normalized collective input
+     * @param yaw normalized body yaw input, positive to the right
+     * @param pitch normalized body pitch input, positive nose down
+     * @param roll normalized body roll input, positive right-wing down
+     * @param lateral normalized heading-relative strafe input
+     */
+    default void setRotorAxes(float throttle, float yaw, float pitch, float roll, float lateral) {
+        setAxes(throttle, yaw, pitch, roll, false);
+    }
 }

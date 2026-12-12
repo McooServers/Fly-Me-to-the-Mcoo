@@ -7,6 +7,7 @@ import dev.flymetothemcoo.adapter262.client.camera.CameraFovAccess;
 import dev.flymetothemcoo.adapter262.client.camera.CameraPolicyResolver;
 import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
 import dev.flymetothemcoo.adapter262.client.camera.VehicleCameraTransform;
+import dev.flymetothemcoo.adapter262.client.compat.McooFlightSimCompat;
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
@@ -16,6 +17,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
@@ -61,6 +65,9 @@ public abstract class CameraMixin implements CameraFovAccess {
 
     @Shadow
     private Entity entity;
+
+    @Shadow
+    private Level level;
 
     @Shadow
     private Vec3 position;
@@ -128,7 +135,10 @@ public abstract class CameraMixin implements CameraFovAccess {
         if (state == null || state.config == null) {
             return;
         }
-        if (Math.abs(state.config.thirdPersonPitchOffset()) > 1.0E-4f) {
+        if (flyme$lockViewPitch(vehicle, state)) {
+            boolean front = Minecraft.getInstance().options.getCameraType().isMirrored();
+            setRotation(yRot(), (front ? -1f : 1f) * state.pitch(tickDelta));
+        } else if (Math.abs(state.config.thirdPersonPitchOffset()) > 1.0E-4f) {
             setRotation(yRot(), xRot() + state.config.thirdPersonPitchOffset());
         }
         if (entity instanceof Player player && player.isLocalPlayer()
@@ -171,8 +181,38 @@ public abstract class CameraMixin implements CameraFovAccess {
         float distance = VANILLA_THIRD_PERSON_DISTANCE
                 + Math.max(0.0f, state.config.thirdPersonDistance())
                 * ClientSettings.get().thirdPersonDistanceScale();
+        var offset = McooFlightSimCompat.thirdPersonOffset();
+        if (!offset.isZero()) {
+            float back = Math.max(0.25f, distance + offset.distance());
+            float height = state.config.thirdPersonYOffset() + offset.up();
+            float right = offset.right();
+            Vec3 delta = new Vec3(forwards).scale(-back)
+                    .add(new Vec3(up).scale(height))
+                    .subtract(new Vec3(left).scale(right));
+            float clearance = flyme$offsetClearance(delta);
+            move(-back * clearance, height * clearance, right * clearance);
+            return;
+        }
         move(-getMaxZoom(distance), 0.0f, 0.0f);
         move(0.0f, state.config.thirdPersonYOffset(), 0.0f);
+    }
+
+    /** The same eight visual probes as vanilla zoom, along the entire requested displacement. */
+    @Unique
+    private float flyme$offsetClearance(Vec3 delta) {
+        double distanceSquared = delta.lengthSqr();
+        double fraction = 1;
+        for (int corner = 0; corner < 8; corner++) {
+            Vec3 start = position.add((corner & 1) == 0 ? -0.1 : 0.1,
+                    (corner & 2) == 0 ? -0.1 : 0.1, (corner & 4) == 0 ? -0.1 : 0.1);
+            var hit = level.clip(new ClipContext(start, start.add(delta.scale(fraction)),
+                    ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, entity));
+            if (hit.getType() != HitResult.Type.MISS) {
+                double progress = hit.getLocation().subtract(start).dot(delta) / distanceSquared;
+                fraction = Math.clamp(progress, 0, fraction);
+            }
+        }
+        return (float) fraction;
     }
 
     @Inject(method = "alignWithEntity", at = @At("TAIL"))
@@ -215,8 +255,10 @@ public abstract class CameraMixin implements CameraFovAccess {
             }
             return;
         }
-        float appliedPitch = policy.followPitch() ? state.pitch(partialTick) : 0.0f;
+        float appliedPitch = policy.followPitch()
+                ? state.pitch(partialTick) + McooFlightSimCompat.viewPitchOffset() : 0.0f;
         float appliedRoll = policy.followRoll() ? state.roll(partialTick) : 0.0f;
+        if (flyme$lockViewPitch(rootVehicle, state)) setRotation(yRot(), 0f);
         Quaternionf baseRotation = CameraAttitudeMath.baseCameraRotation(xRot(), yRot());
         Quaternionf syncedRotation = CameraAttitudeMath.syncedCameraRotation(
                 baseRotation, appliedPitch, appliedRoll);
@@ -236,8 +278,10 @@ public abstract class CameraMixin implements CameraFovAccess {
         float baseYaw = policy.followYaw() ? state.yaw(partialTick) + (front ? 180f : 0f) : yRot();
         // The before-hook already added thirdPersonPitchOffset to xRot; using the raw state pitch
         // here avoids adding that offset twice while still keeping it for the non-following axis.
-        float basePitch = policy.followPitch()
+        float basePitch = flyme$lockViewPitch(entity.getVehicle(), state) ? direction * state.pitch(partialTick)
+                : policy.followPitch()
                 ? direction * state.pitch(partialTick) + state.config.thirdPersonPitchOffset()
+                        + McooFlightSimCompat.viewPitchOffset()
                 : xRot();
         float appliedRoll = policy.followRoll() ? direction * state.roll(partialTick) : 0.0f;
         Quaternionf thirdPersonRotation = CameraAttitudeMath.thirdPersonCameraRotation(
@@ -245,6 +289,12 @@ public abstract class CameraMixin implements CameraFovAccess {
         rotation.set(thirdPersonRotation);
         CameraAttitudeMath.updateDirections(rotation, forwards, up, left);
         matrixPropertiesDirty |= 3;
+    }
+
+    @Unique
+    private boolean flyme$lockViewPitch(Entity vehicle, ClientProxyState state) {
+        return state.hasTelemetry && entity instanceof Player player && player.isLocalPlayer()
+                && ClientProxyStateRegistry.isManagedProxy(vehicle) && McooFlightSimCompat.viewPitchLocked();
     }
 
     @Unique
@@ -277,7 +327,7 @@ public abstract class CameraMixin implements CameraFovAccess {
         ClientProxyState state = ClientProxyStateRegistry.get(rootVehicle);
         CameraAxesPolicy policy = flyme$resolvePolicy(rootVehicle, state);
         float appliedPitch = policy.followPitch() && state != null
-                ? state.pitch(partialTicks) : 0.0f;
+                ? state.pitch(partialTicks) + McooFlightSimCompat.viewPitchOffset() : 0.0f;
         float appliedRoll = policy.followRoll() && state != null
                 ? state.roll(partialTicks) : 0.0f;
         PoseStack poseStack = new PoseStack();

@@ -3,6 +3,7 @@ package dev.flymetothemcoo.adapter262.client.mixin;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.flymetothemcoo.adapter262.client.camera.CameraAttitudeMath.CameraAxesPolicy;
 import dev.flymetothemcoo.adapter262.client.camera.CameraPolicyResolver;
+import dev.flymetothemcoo.adapter262.client.compat.McooFlightSimCompat;
 import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
 import dev.flymetothemcoo.adapter262.client.camera.VehicleCameraTransform;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
@@ -60,7 +61,7 @@ public abstract class GameRendererMixin {
                 CameraAxesPolicy policy = CameraPolicyResolver.resolve(false, localPlayer,
                         true, hasTelemetry, mouseFlight);
                 float appliedPitch = policy.followPitch() && proxyState != null
-                        ? proxyState.pitch(partialTicks) : 0.0f;
+                        ? proxyState.pitch(partialTicks) + McooFlightSimCompat.viewPitchOffset() : 0.0f;
                 float appliedRoll = policy.followRoll() && proxyState != null
                         ? proxyState.roll(partialTicks) : 0.0f;
                 VehicleCameraTransform.apply(poseStack, partialTicks, entity, rootVehicle,
