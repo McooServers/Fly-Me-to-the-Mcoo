@@ -38,6 +38,7 @@ public final class VehicleNetworking {
     public static void register() {
         PayloadTypeRegistry.serverboundPlay().register(ControlPayload.TYPE, ControlPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ControlAxesPayload.TYPE, ControlAxesPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ControlRotorAxesPayload.TYPE, ControlRotorAxesPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(DismountPayload.TYPE, DismountPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ActuatorActionPayload.TYPE,
                 ActuatorActionPayload.CODEC);
@@ -238,6 +239,25 @@ public final class VehicleNetworking {
 
         public VehicleInput toInput() {
             return VehicleInput.axes(seq, throttle, yaw, pitch, roll, brake);
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** The helicopter uses the same sequence stream, with one additional signed command. */
+    public record ControlRotorAxesPayload(ControlAxesPayload axes, float lateral) implements CustomPacketPayload {
+        public static final Type<ControlRotorAxesPayload> TYPE = new Type<>(VehicleProtocol.v4("control_rotor_axes"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ControlRotorAxesPayload> CODEC =
+                StreamCodec.of((buffer, payload) -> {
+                    ControlAxesPayload.CODEC.encode(buffer, payload.axes);
+                    buffer.writeFloat(payload.lateral);
+                }, buffer -> new ControlRotorAxesPayload(ControlAxesPayload.CODEC.decode(buffer), buffer.readFloat()));
+
+        public VehicleInput toInput() {
+            return VehicleInput.rotor(axes.seq(), axes.throttle(), axes.yaw(), axes.pitch(), axes.roll(), lateral);
         }
 
         @Override

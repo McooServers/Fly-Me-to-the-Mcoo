@@ -11,7 +11,7 @@ package dev.flymetothemcoo.api;
  * @param yawRate full right yaw in degrees per server tick
  * @param pitchRate full nose-down rate in degrees per server tick
  * @param rollRate full right bank rate in degrees per server tick
- * @param pitchLimit absolute pitch limit, or 180 for a fixed wing with negotiated body axes
+ * @param pitchLimit absolute pitch limit, or 180 when continuous body pitch is available
  * @param rollLimit absolute bank limit, or 180 for continuous roll reported in [-180, 180)
  * @param continuousRoll whether roll can pass through inverted flight
  * @since 1.1

@@ -310,5 +310,6 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-12 | 0.25 | 上机动态脱离键提示与原版音符盒告警音：通过 `HudOverlayMessageMixin` 拦截受管代理 `mount.onboard` 提示替换为 `按 [自定义键] 脱离载具`，同步修复空中/地面脱离提示改用实际按键名；停用低燃料刺耳 `sputter` 循环音，统一采用原版 `NOTE_BLOCK_BELL`（低燃料）与 `NOTE_BLOCK_PLING`（低耐久）独立触发 |
 | 2026-12-12 | 0.26 | 客户端命令根独立与 ID 参数修复：客户端本地命令根由 `flymetothemcoo` 改为 `/fmtm`（`garage`/`mouseflight`/`hud`），避免 Fabric 客户端命令在本地遮蔽服务端 `give`/`list`/`reload`/`summon`/`store`/`remove`；服务端末位 ID 参数改为 greedy string 并在 core `CommandInput` 统一 trim/成对引号剥离，`give` 增加定义 ID 补全 |
 | 2026-12-12 | 0.27 | 飞行附属 API 1.1 支持自主激活、独立三轴能力协商及临时 Camera，旧 Provider、普通操纵与原版连接维持兼容 |
+| 2026-12-12 | 0.28 | 双端协商直升机特技输入后，空中按机身轴连续俯仰及横滚。独立横移沿航向右轴，满输入目标 6 m/s，每 tick 速度变化至多 0.045 blocks/tick，松手后在近水平姿态短暂减速。只在空中且达到工作转速时生效。服务端沿用驾驶位、实例、序号和范围校验。 |
 | 2026-12-12 | 0.28 | API 1.2 补充驾驶状态、临时隐藏数值面板与飞行包线，取消普通飞控逐实例激活条件 |
 | 2026-12-12 | 0.29 | 机库预览独立按帧推进模型动画，旋翼保持连续转动，不受世界 tick 及视角自动旋转设置影响 |

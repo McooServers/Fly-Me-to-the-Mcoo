@@ -306,20 +306,25 @@ public final class McooFlightSimCompat {
         private float horizontal;
         private float pitch;
         private float roll;
+        private float lateral;
+        private boolean rotor;
         private boolean brake;
 
         @Override
         public void set(float throttle, float steer, float pitch, boolean brake) {
-            stage(throttle, steer, pitch, 0f, brake, false);
+            stage(throttle, steer, pitch, 0f, brake, false, false, 0f);
         }
 
-        final void stage(float power, float turn, float tilt, float bank, boolean braking, boolean axes) {
+        final void stage(float power, float turn, float tilt, float bank, boolean braking, boolean axes,
+                         boolean rotorAxes, float lateralInput) {
             if (owner != Thread.currentThread()) {
                 return;
             }
             valid = !axes || (Float.isFinite(power) && Float.isFinite(turn)
-                    && Float.isFinite(tilt) && Float.isFinite(bank));
+                    && Float.isFinite(tilt) && Float.isFinite(bank) && Float.isFinite(lateralInput));
             advanced = axes;
+            rotor = rotorAxes;
+            lateral = clamp(lateralInput);
             throttle = clamp(power);
             horizontal = clamp(turn);
             pitch = clamp(tilt);
@@ -328,7 +333,9 @@ public final class McooFlightSimCompat {
         }
 
         void commit(VehicleInputSink target) {
-            if (advanced) {
+            if (rotor) {
+                ((AdvancedVehicleInputSink) target).setRotorAxes(throttle, horizontal, pitch, roll, lateral);
+            } else if (advanced) {
                 ((AdvancedVehicleInputSink) target).setAxes(throttle, horizontal, pitch, roll, brake);
             } else {
                 target.set(throttle, horizontal, pitch, brake);
@@ -346,7 +353,12 @@ public final class McooFlightSimCompat {
     private static final class AxesInput extends StagedInput implements AdvancedVehicleInputSink {
         @Override
         public void setAxes(float throttle, float yaw, float pitch, float roll, boolean brake) {
-            stage(throttle, yaw, pitch, roll, brake, true);
+            stage(throttle, yaw, pitch, roll, brake, true, false, 0f);
+        }
+
+        @Override
+        public void setRotorAxes(float throttle, float yaw, float pitch, float roll, float lateral) {
+            stage(throttle, yaw, pitch, roll, false, true, true, lateral);
         }
     }
 }

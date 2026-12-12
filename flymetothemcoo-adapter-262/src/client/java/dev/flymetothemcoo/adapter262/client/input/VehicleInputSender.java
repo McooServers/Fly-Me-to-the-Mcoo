@@ -69,9 +69,15 @@ public final class VehicleInputSender {
             sampleNative(vehicle, autoDrive);
         }
         if (SAMPLE_SINK.advanced) {
-            ClientPlayNetworking.send(new VehicleNetworking.ControlAxesPayload(sequence++,
+            var axes = new VehicleNetworking.ControlAxesPayload(sequence++,
                     state.controlId, SAMPLE_SINK.throttle, SAMPLE_SINK.horizontal,
-                    SAMPLE_SINK.pitch, SAMPLE_SINK.roll, SAMPLE_SINK.brake));
+                    SAMPLE_SINK.pitch, SAMPLE_SINK.roll, SAMPLE_SINK.brake);
+            if (SAMPLE_SINK.rotor && rotorChannel()
+                    && VehicleDefinition.FLIGHT_PROFILE_HELICOPTER.equals(state.flightParams.flightProfile())) {
+                ClientPlayNetworking.send(new VehicleNetworking.ControlRotorAxesPayload(axes, SAMPLE_SINK.lateral));
+            } else {
+                ClientPlayNetworking.send(axes);
+            }
         } else {
             ClientPlayNetworking.send(new VehicleNetworking.ControlPayload(sequence++,
                     SAMPLE_SINK.throttle, SAMPLE_SINK.horizontal, SAMPLE_SINK.pitch, SAMPLE_SINK.brake));
@@ -98,6 +104,11 @@ public final class VehicleInputSender {
                 && ClientPlayNetworking.canSend(VehicleNetworking.ControlAxesPayload.TYPE);
     }
 
+    private static boolean rotorChannel() {
+        return ClientHandshake.rotorAxesNegotiated()
+                && ClientPlayNetworking.canSend(VehicleNetworking.ControlRotorAxesPayload.TYPE);
+    }
+
     private static boolean axesAvailable(VehicleNetworking.ProxyFlightParamsPayload params,
                                          boolean negotiated) {
         return negotiated && AdvancedControls.supported(params.flightProfile(),
@@ -110,24 +121,27 @@ public final class VehicleInputSender {
             return Optional.empty();
         }
         return Optional.of(capabilities(state.config.instanceId(), state.flightParams, axesChannel(),
-                ClientHandshake.bodyAxesNegotiated()));
+                ClientHandshake.bodyAxesNegotiated(), rotorChannel()));
     }
 
     static FlightControlCapabilities capabilities(String id,
             VehicleNetworking.ProxyFlightParamsPayload params, boolean negotiated) {
-        return capabilities(id, params, negotiated, false);
+        return capabilities(id, params, negotiated, false, false);
     }
 
     private static FlightControlCapabilities capabilities(String id,
-            VehicleNetworking.ProxyFlightParamsPayload params, boolean negotiated, boolean bodyAxes) {
+            VehicleNetworking.ProxyFlightParamsPayload params, boolean negotiated, boolean bodyAxes,
+            boolean rotorAxes) {
         String profile = params.flightProfile();
         if (!axesAvailable(params, negotiated)) {
             return new FlightControlCapabilities(id, profile, false, 0, 0, 0, 0, 0, false);
         }
         boolean airplane = VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(profile);
+        boolean rotor = rotorAxes && VehicleDefinition.FLIGHT_PROFILE_HELICOPTER.equals(profile);
         return new FlightControlCapabilities(id, profile, true, params.yawSpeed(), params.pitchSpeed(),
-                AdvancedControls.rollRate(params.rollFactor()), bodyAxes && airplane ? 180f : AdvancedControls.pitchLimit(profile),
-                AdvancedControls.rollLimit(profile), airplane);
+                AdvancedControls.rollRate(params.rollFactor()), (rotor || bodyAxes && airplane) ? 180f
+                        : AdvancedControls.pitchLimit(profile), rotor ? 180f : AdvancedControls.rollLimit(profile),
+                rotor || airplane);
     }
 
     private static void sampleNative(Entity vehicle, boolean autoDrive) {
@@ -192,6 +206,8 @@ public final class VehicleInputSender {
         private float roll;
         private boolean brake;
         private boolean advanced;
+        private boolean rotor;
+        private float lateral;
 
         @Override
         public void set(float throttle, float steer, float pitch, boolean brake) {
@@ -207,6 +223,15 @@ public final class VehicleInputSender {
             this.roll = roll;
             this.brake = brake;
             advanced = true;
+            rotor = false;
+            lateral = 0f;
+        }
+
+        @Override
+        public void setRotorAxes(float throttle, float yaw, float pitch, float roll, float lateral) {
+            setAxes(throttle, yaw, pitch, roll, false);
+            rotor = true;
+            this.lateral = lateral;
         }
     }
 }

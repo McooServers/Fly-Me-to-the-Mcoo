@@ -67,7 +67,7 @@ public final class ClientHandshake {
 
     private static int computeCapabilities() {
         int caps = VehicleProtocol.CAPABILITY_HAS_HUD | VehicleProtocol.CAPABILITY_CONTROL_AXES
-                | VehicleProtocol.CAPABILITY_BODY_AXES;
+                | VehicleProtocol.CAPABILITY_BODY_AXES | VehicleProtocol.CAPABILITY_ROTOR_AXES;
         if (HiOreSupport.isAvailable()) {
             caps |= VehicleProtocol.CAPABILITY_HAS_HIORE | VehicleProtocol.CAPABILITY_HAS_GUI;
         }
@@ -158,6 +158,11 @@ public final class ClientHandshake {
     public static boolean bodyAxesNegotiated() {
         return controlAxesNegotiated() && (capabilities & VehicleProtocol.CAPABILITY_BODY_AXES) != 0
                 && (features & VehicleProtocol.FEATURE_BODY_AXES) != 0;
+    }
+
+    public static boolean rotorAxesNegotiated() {
+        return controlAxesNegotiated() && (capabilities & VehicleProtocol.CAPABILITY_ROTOR_AXES) != 0
+                && (features & VehicleProtocol.FEATURE_ROTOR_AXES) != 0;
     }
 
     public static State state() {
