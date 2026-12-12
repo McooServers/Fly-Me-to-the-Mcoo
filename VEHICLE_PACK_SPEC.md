@@ -364,7 +364,7 @@ unifiedH   = top - bottom
 ```
 
 - `supported`：boolean；`AIR` 默认 `true`，`GROUND` 默认 `false` 且强制 `false`。
-- 仅当 `supported=true`、载具为 `AIR`、客户端检测到旧模拟器或按实例开关激活的 Provider 时，GUI 才显示“模拟飞行”开关；开关状态按实例持久化。自主 Provider 见 §9.2。
+- 仅 `AIR` 且 `supported=true` 时允许飞控。API 1.2 客户端默认尝试已注册的飞控，由附属决定是否接管。机库不显示模拟飞行开关，旧存档位与旧客户端数据布局保留。见 §9.2。
 - 平台只提供开关持久化与客户端控制接管接口（§9.2），不内置该 mod，也不硬依赖其类。
 
 #### 4.5.4 IA 前向兼容保留字段
@@ -762,6 +762,7 @@ unifiedH   = top - bottom
 | `max_health` | float | `100.0` | `1.0`–`100000.0` | 满耐久 |
 | `min_durability` | float | `1.0` | `0.0`–`max_health` | 血量归零后的最低耐久（D6）；`health ≤ min_durability` 即失去动力 |
 | `allowed_dimensions` | string/array | `["minecraft:overworld"]` | 1+ 个合法维度 ID | 允许召唤的维度；支持单个字符串或非空数组 |
+| `stall_speed` | float | 未声明 | `(0, 55]` m/s | 固定翼可选的失速告警参考，仅供仪表读取，详见 §9.2 |
 | `collision_safe_speed` | float | `5.0` | `>= 0`（格/秒） | 安全撞击速度；不超过该速度的方块撞击造成 **0 耐久伤害** |
 | `collision_damage_scale` | float | `3.0` | `>= 0` | 超出安全速度后每超出 1 格/秒的耐久伤害基数 |
 
@@ -1088,7 +1089,9 @@ reload 请求
 | C2S | `v4/control` | `ControlPayload` | ≤ 20 Hz；服务端上限 25 包/s | `seq`、`throttle`、`steer`、`pitch`、`brake` | 轴值 ∈ `[-1,1]`；`seq` 单调；4 tick 无输入自动 idle |
 | C2S | `v4/control_axes` | `ControlAxesPayload` | 与 control 共享频率和序号，每 tick 二选一 | seq (VarInt)、instanceId (UUID)、throttle/yaw/pitch/roll (4 × float)、brake (boolean) | §9.2；双端协商，服务端校验有限值、范围、实例、驾驶权和剖面 |
 | C2S | `v4/actuator_action` | `ActuatorActionPayload` | 事件驱动；每玩家 ≤ 4 次/s | `entityId`、`action`、`targetIndex`、`requestId` | action ∈ 开门/全关/灯光/起落架；服务端校验归属、射线距离、requestId 去重 |
-| S2C | `v4/hud` | `HudPayload` | ≤ 10 Hz（仅驾驶员） | `speed`、`fuel/maxFuel`、`health/maxHealth`、`powered`、`flags` | flags：低燃料/低耐久/加力/模拟飞行接管/灯光/起落架 |
+| S2C | `v4/hud` | `HudPayload` | ≤ 10 Hz（旧客户端驾驶员） | 速度、油量、耐久、动力、加力、告警、旧模拟飞行位、目标功率、高度 | 与旧遥测配对发送 |
+| S2C | `v4/pilot_telemetry` | `PilotTelemetryPayload` | ≤ 10 Hz（支持该通道的驾驶员） | 实例 UUID、代理遥测、HUD | 替代两条旧帧，详见 §9.2 |
+| S2C | `v4/proxy_flight_limits` | `ProxyFlightLimitsPayload` | 随配置 | 实体、实例、飞行包线 | 按通道能力发送，详见 §9.2 |
 | C2S | `v4/gui_request` | `GuiRequestPayload` | GUI 事件；令牌桶 8 burst / 5 Hz 补充 | `requestId`、`action`、`defId`、`instanceId`、`toggle`、`value` | 无 `DESTROY`；`requestId` 30 s 去重 |
 | S2C | `v4/gui_state` | `GuiStatePayload` | 由请求/状态变化触发 | `requestId`、`experienceLevel`、`resultCode`、`messageKey`、`definitions[]`、`instances[]`、`unlockedDefIds`、`submittedCraftDefIds`、`favoriteDefIds` | 只发玩家本人可见数据；实例含 `actuatorFlags` |
 
@@ -1460,18 +1463,21 @@ public interface VehiclePhysicsSolverFactory {
 - `VehicleRuntime` 只依赖 `VehiclePhysicsSolver`；`VehicleSimulation` 可作为 `AIRPLANE` 的首个实现，Phase 3 重命名/包装为接口实现，调用方不改。
 - 服务端权威不变：求解器只在服务端主线程运行；客户端不上传位置/速度，只发送 `ControlPayload` 或协商后的 `ControlAxesPayload`。
 
-### 9.2 飞行附属 API 1.1
+### 9.2 飞行附属 API 1.2
 
-1. 客户端主线程每 tick 在握手通过、本地驾驶、AIR 且 `flight_simulator.supported` 时采样。自主 `IndependentFlightSimControlProvider` 需要有效遥测（距上次接收不超过 10 个客户端 tick）和真实剖面，按 `isActive(context)` 判断；之后才尝试开启实例 `toggles.flightSimulator` 的普通 Provider。各组按注册顺序，首个返回 true 且写入有效输入者胜出。失败丢弃暂存输入和临时 Camera 请求，全部失败回退原生。旧模拟器检测仍兼容 `elytra_flight_simulator`。
+1. 客户端主线程每 tick 在握手通过、本地驾驶、AIR 且 `flight_simulator.supported` 时采样。自主 `IndependentFlightSimControlProvider` 需要有效遥测（距上次接收不超过 10 个客户端 tick）和真实剖面，按 `isActive(context)` 判断；之后尝试所有普通 Provider，忽略旧实例开关。各组按注册顺序，首个返回 true 且写入有效输入者胜出。失败丢弃暂存输入和临时 Camera 请求，全部失败回退原生。旧模拟器检测仍兼容 `elytra_flight_simulator`。
 2. API 1.0 的 `VehicleInputSink.set` 和 `v4/control` 原样保留。高级模式要求 Hello 能力 bit4 和 Ack 特性 bit6、Fabric 可发送 `v4/control_axes` 且服务端允许该实例。新帧不传位置、速度、姿态，不支持时不暴露高级 Sink。两通道共享驾驶员校验、限流、单调 seq 与超时，切回旧帧即退出高级模式。
 3. `AdvancedVehicleInputSink.setAxes` 各轴均为 [-1,1] 无量纲输入。正 yaw 向右（MC yaw 增）、正 pitch 低头、正 roll 右倾。空中独立角速度按包的 yawSpeed、pitchSpeed、rollFactor / 10（度/tick），三者均须有限且为正；零输入无主动旋转，风、地面回正和动力约束仍有效。地面可转向，俯仰与横滚保留接地保护。高级模式禁用自动压坡和俯仰稳定器。
 4. AIRPLANE 允许连续横滚，显示角归一至 [-180°,180°)，俯仰 ±75°，油门每 tick 改变目标功率 0.1 × 输入，零保持，负值减速，brake 全刹。HELICOPTER、ROTORCRAFT 限俯仰和横滚各 ±48°，油门为垂直推力，零不追加升降，沿用剖面动力与升力，ROTORCRAFT 用油门预旋（未满转时每 tick 改变 0.05 × 油门 − 0.035），brake 不参与。无纵向翻转和自动悬停。其他剖面只支持旧输入。
 5. Camera 请求限当前 Provider 的 sample 调用与本地实例，只有胜出者生效。同一时刻单持有者，显式 close、落选、失效、下机、换车、断线或换世界时释放。临时策略复用现有 Camera 与 FA 同步路径，抑制 MouseFlight，不写入 client.json，释放后读取最新偏好。
+6. `v4/pilot_telemetry` 只给支持该通道的驾驶员，以实例 UUID、原有 `ProxyTelemetryPayload` 和 `HudPayload` 组成同 tick 的一帧，代替该驾驶员的两帧（至多 10 Hz）。其余追踪者仍只收到公开遥测，旧客户端继续收原帧。客户端按实体、实例和驾驶位匹配。状态按姿态回放时钟和 `partialTick` 选最近已到达的离散样本，不预测资源值。旧服无带身份的帧时不公开驾驶状态。`powerAvailable()` 对应服务端燃料和耐久许可，`powered()` 表示许可成立且同帧平滑引擎功率大于零。会话结束恢复数值面板，保留玩家配置。
+7. `v4/proxy_flight_limits` 随配置按 `canSend` 同步实体 ID、实例 UUID、失速参考、平台极速、绝对 Y 上限、普通模式最大俯仰和滚转、碰撞安全速度和地面滑行速度。速度用 m/s，角度用度，Y 用格。旧服或不适用项为 `NaN`。高级姿态限制仍以 `currentControlCapabilities()` 为准。
+8. `limits.stall_speed` 是可选的固定翼失速告警参考值，单位 m/s，必须有限且在 `(0, 55]`。未声明不估算。该字段不改变物理、包版本或现有默认值。包内非法值按单包隔离处理。
 
 ### 9.3 GROUND 占位与 Phase 6 边界
 
 - 当前 v3 允许 `type=GROUND` 包、矿车代理、黄色发光、经济/制造/召唤/维修/加注与统一碰撞箱；**完整地面操控物理留 Phase 6**。
-- Phase 6 之前，GROUND 实例可召唤但默认静止/滑行（无升力/风），GUI 隐藏“模拟飞行”和“加力”以外的飞行相关开关（加力仅当包启用）。
+- Phase 6 之前，GROUND 实例可召唤但默认静止/滑行（无升力/风），GUI 不显示模拟飞行开关，加力仅当包启用。
 - `GROUND` 不注册任何新实体/物品；仍使用 `minecraft:minecart` 代理，符合铁律一。
 
 ---

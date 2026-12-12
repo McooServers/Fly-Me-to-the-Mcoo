@@ -68,7 +68,7 @@ public final class VehicleHud implements HudElement {
         Font font = minecraft.font;
         float pulse = pulseAlpha(System.currentTimeMillis());
         renderAlertBanners(extractor, font, payload, pulse);
-        if (!ClientSettings.get().hudEnabled()) {
+        if (!ClientSettings.get().hudEnabled() || !VehicleHudState.panelVisible()) {
             return;
         }
         VehicleHudState.Corner corner = VehicleHudState.corner();
@@ -86,7 +86,7 @@ public final class VehicleHud implements HudElement {
                         String.format(Locale.ROOT, "%.1f", payload.speed()),
                         tr("hud.flymetothemcoo.unit.mps", "m/s"), SPEED_COLOR),
                 new Row(tr("hud.flymetothemcoo.fuel", "Fuel"),
-                        Integer.toString(percent(payload.fuel(), payload.maxFuel())),
+                        payload.maxFuel() > 0f ? Integer.toString(percent(payload.fuel(), payload.maxFuel())) : "—",
                         percent, fuelColor),
                 new Row(tr("hud.flymetothemcoo.health", "Durability"),
                         Integer.toString(percent(payload.health(), payload.maxHealth())),

@@ -28,6 +28,7 @@ import dev.flymetothemcoo.api.FlightControlCapabilities;
 import dev.flymetothemcoo.api.FlyMeApi;
 import dev.flymetothemcoo.api.VehicleAttitude;
 import dev.flymetothemcoo.api.VehicleFlightParams;
+import dev.flymetothemcoo.api.VehicleStatus;
 import dev.flymetothemcoo.api.internal.ClientQueryBackend;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import java.util.Optional;
@@ -170,6 +171,16 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
      * The registry clears its tracked states on disconnect, so queries naturally become empty.
      */
     private static final class ClientQueryBridge implements ClientQueryBackend {
+        @Override
+        public Optional<VehicleStatus> currentVehicleStatus() {
+            return VehicleHudState.currentStatus();
+        }
+
+        @Override
+        public void setVehicleHudPanelVisible(boolean visible) {
+            VehicleHudState.setPanelVisible(visible);
+        }
+
         @Override
         public Optional<FlightControlCapabilities> currentControlCapabilities() {
             return VehicleInputSender.currentCapabilities(Minecraft.getInstance());

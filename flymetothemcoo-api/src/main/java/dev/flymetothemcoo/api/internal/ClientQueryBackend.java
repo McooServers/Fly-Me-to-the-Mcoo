@@ -5,6 +5,7 @@ import dev.flymetothemcoo.api.CameraOverrideHandle;
 import dev.flymetothemcoo.api.FlightControlCapabilities;
 import dev.flymetothemcoo.api.VehicleAttitude;
 import dev.flymetothemcoo.api.VehicleFlightParams;
+import dev.flymetothemcoo.api.VehicleStatus;
 import java.util.Optional;
 
 /**
@@ -32,6 +33,18 @@ public interface ClientQueryBackend {
      * @param instanceId server-issued UUID string
      */
     Optional<VehicleFlightParams> vehicleFlightParams(String instanceId);
+
+    /** {@return pilot-only status on the client replay clock} */
+    default Optional<VehicleStatus> currentVehicleStatus() {
+        return Optional.empty();
+    }
+
+    /**
+     * Changes the session visibility of the numeric HUD only.
+     * @param visible whether the panel may render for this pilot session
+     */
+    default void setVehicleHudPanelVisible(boolean visible) {
+    }
 
     /** {@return capabilities for the active pilot session} */
     default Optional<FlightControlCapabilities> currentControlCapabilities() {

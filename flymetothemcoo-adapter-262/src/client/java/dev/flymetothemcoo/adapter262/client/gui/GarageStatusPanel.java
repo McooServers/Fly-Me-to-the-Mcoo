@@ -38,10 +38,10 @@ final class GarageStatusPanel extends GarageWidget {
                 .left(X).top(Y).width(WIDTH).height(HEIGHT);
     }
 
-    void setState(DefView def, InstView instance, boolean flightSimVisible) {
+    void setState(DefView def, InstView instance) {
         this.def = def;
         this.instance = instance;
-        this.rows = buildRows(def, flightSimVisible);
+        this.rows = buildRows(def);
     }
 
     List<ToggleRow> rows() {
@@ -49,17 +49,12 @@ final class GarageStatusPanel extends GarageWidget {
     }
 
     /** Row offsets are local to this panel (page offset 6 must be added by the caller). */
-    static List<ToggleRow> buildRows(DefView def, boolean flightSimVisible) {
+    static List<ToggleRow> buildRows(DefView def) {
         List<ToggleRow> rows = new ArrayList<>();
         float y = 231f;
         if (def != null && def.hasAfterburner()) {
             rows.add(new ToggleRow(VehicleToggle.AFTERBURNER,
                     GarageTexts.tr("flymetothemcoo.gui.toggle.afterburner", "加力模式"), y));
-            y += 26f;
-        }
-        if (flightSimVisible) {
-            rows.add(new ToggleRow(VehicleToggle.FLIGHT_SIMULATOR,
-                    GarageTexts.tr("flymetothemcoo.gui.toggle.flight_sim", "模拟飞行"), y));
             y += 26f;
         }
         rows.add(new ToggleRow(VehicleToggle.LOW_FUEL_ALERT,

@@ -1,6 +1,5 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
-import dev.flymetothemcoo.adapter262.client.compat.McooFlightSimCompat;
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
 import dev.flymetothemcoo.adapter262.gui.GarageViewLogic;
@@ -87,9 +86,7 @@ final class WarehouseTabBuilder {
         }
 
         status = new GarageStatusPanel(context);
-        boolean flightSim = def != null && "AIR".equalsIgnoreCase(def.type())
-                && McooFlightSimCompat.usesInstanceToggle();
-        status.setState(def, instance, flightSim);
+        status.setState(def, instance);
         page.addChild(status);
 
         for (GarageStatusPanel.ToggleRow row : status.rows()) {
@@ -98,7 +95,7 @@ final class WarehouseTabBuilder {
                     .left(638f).top(row.y() + 6f).width(28f).height(15f);
             toggle.setOn(instance != null && switch (row.toggle()) {
                 case AFTERBURNER -> instance.toggles().afterburner();
-                case FLIGHT_SIMULATOR -> instance.toggles().flightSimulator();
+                case FLIGHT_SIMULATOR -> false; // Legacy wire slot, no row.
                 case LOW_FUEL_ALERT -> instance.toggles().lowFuelAlert();
                 case LOW_HEALTH_ALERT -> instance.toggles().lowHealthAlert();
             });
@@ -138,13 +135,11 @@ final class WarehouseTabBuilder {
     void update() {
         DefView def = screen.selectedDef();
         InstView instance = screen.selectedInstance();
-        boolean flightSim = def != null && "AIR".equalsIgnoreCase(def.type())
-                && McooFlightSimCompat.usesInstanceToggle();
-        status.setState(def, instance, flightSim);
+        status.setState(def, instance);
         for (ToggleBinding binding : toggleBindings) {
             binding.widget().setOn(instance != null && switch (binding.toggle()) {
                 case AFTERBURNER -> instance.toggles().afterburner();
-                case FLIGHT_SIMULATOR -> instance.toggles().flightSimulator();
+                case FLIGHT_SIMULATOR -> false; // Legacy wire slot, no row.
                 case LOW_FUEL_ALERT -> instance.toggles().lowFuelAlert();
                 case LOW_HEALTH_ALERT -> instance.toggles().lowHealthAlert();
             });

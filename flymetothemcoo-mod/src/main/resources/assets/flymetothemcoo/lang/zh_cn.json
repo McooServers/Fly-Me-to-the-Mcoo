@@ -88,7 +88,6 @@
   "flymetothemcoo.gui.warehouse.fuel_remaining": "剩余燃料",
   "flymetothemcoo.gui.warehouse.per_second": "格/秒",
   "flymetothemcoo.gui.toggle.afterburner": "加力模式",
-  "flymetothemcoo.gui.toggle.flight_sim": "模拟飞行",
   "flymetothemcoo.gui.toggle.low_fuel": "低燃料警报",
   "flymetothemcoo.gui.toggle.low_health": "低耐久警报",
   "flymetothemcoo.gui.settings.group_a": "显示",

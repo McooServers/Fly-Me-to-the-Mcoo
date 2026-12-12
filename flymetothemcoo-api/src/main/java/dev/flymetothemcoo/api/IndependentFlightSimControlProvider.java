@@ -2,7 +2,7 @@ package dev.flymetothemcoo.api;
 
 /**
  * An opt-in provider with its own activation switch. On each eligible client tick the platform
- * tries independent providers in registration order before any enabled per-instance providers.
+ * tries independent providers in registration order before ordinary providers.
  * A failed or declined sample allows the next provider to try.
  *
  * @since 1.1
@@ -13,7 +13,7 @@ public interface IndependentFlightSimControlProvider extends FlightSimControlPro
      * {@link FlyMeApi#currentControlCapabilities()} to check the resolved profile and channel.
      *
      * @param context this tick's read-only snapshot
-     * @return whether to try this provider, regardless of the instance toggle
+     * @return whether to try this provider, independent of ordinary providers
      */
     boolean isActive(FlightSimContext context);
 

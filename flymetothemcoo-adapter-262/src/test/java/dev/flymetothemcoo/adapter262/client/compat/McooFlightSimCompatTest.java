@@ -29,7 +29,7 @@ class McooFlightSimCompatTest {
         assertTrue(McooFlightSimCompat.registerProvider(provider));
         assertTrue(McooFlightSimCompat.isAvailable(),
                 "a provider from any mod id, not only elytra_flight_simulator, must activate "
-                        + "the warehouse toggle and input takeover");
+                        + "the client flight-sim capability");
         assertTrue(McooFlightSimCompat.unregisterProvider(provider));
     }
 
@@ -149,7 +149,7 @@ class McooFlightSimCompatTest {
     }
 
     @Test
-    void activationRequiresInstalledAirSupportedAndEnabledToggle() {
+    void activationRequiresProviderAndSupportedAirButNoToggle() {
         assertTrue(McooFlightSimCompat.isActive(true, true, true, true));
         assertFalse(McooFlightSimCompat.isActive(false, true, true, true),
                 "external mod not installed");
@@ -157,8 +157,8 @@ class McooFlightSimCompatTest {
                 "GROUND must never activate flight simulation");
         assertFalse(McooFlightSimCompat.isActive(true, true, false, true),
                 "definition must declare support");
-        assertFalse(McooFlightSimCompat.isActive(true, true, true, false),
-                "per-instance toggle must be enabled");
+        assertTrue(McooFlightSimCompat.isActive(true, true, true, false));
+        assertFalse(McooFlightSimCompat.usesInstanceToggle());
         assertEquals("elytra_flight_simulator", McooFlightSimCompat.MOD_ID);
     }
 

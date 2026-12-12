@@ -88,7 +88,6 @@
   "flymetothemcoo.gui.warehouse.fuel_remaining": "Remaining fuel",
   "flymetothemcoo.gui.warehouse.per_second": "blocks/s",
   "flymetothemcoo.gui.toggle.afterburner": "Afterburner",
-  "flymetothemcoo.gui.toggle.flight_sim": "Flight simulator",
   "flymetothemcoo.gui.toggle.low_fuel": "Low fuel alert",
   "flymetothemcoo.gui.toggle.low_health": "Low durability alert",
   "flymetothemcoo.gui.settings.group_a": "Display",

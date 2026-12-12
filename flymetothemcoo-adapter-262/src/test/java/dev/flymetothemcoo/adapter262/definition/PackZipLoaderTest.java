@@ -655,6 +655,25 @@ class PackZipLoaderTest {
         return new byte[] {'O', 'g', 'g', 'S', (byte) seed, (byte) (seed + 1), 0, 0};
     }
 
+    @Test
+    void stallAdvisoryIsOptionalValidatedAndNeverChangesLift(@TempDir Path root) throws Exception {
+        Path pack = root.resolve("flight.zip");
+        writeV1Pack(pack, vehicleV3());
+        var initial = PackZipLoader.loadZip(pack, LOGGER).value().definition().iaProperties();
+        assertTrue(Float.isNaN(initial.get(VehicleStat.STALL_SPEED)));
+        String advisory = vehicleV3().replace("\"limits\": {", "\"limits\": { \"stall_speed\": 6.25,");
+        writeV1Pack(pack, advisory);
+        var properties = PackZipLoader.loadZip(pack, LOGGER).value().definition().iaProperties();
+        assertEquals(6.25f, properties.get(VehicleStat.STALL_SPEED));
+        assertEquals(initial.get(VehicleStat.LIFT), properties.get(VehicleStat.LIFT));
+        for (String invalid : new String[]{"0", "-1", "55.1", "1e99", "\"bad\""}) {
+            writeV1Pack(pack, advisory.replace("6.25,", invalid + ","));
+            assertFalse(PackZipLoader.loadZip(pack, LOGGER).succeeded(), invalid);
+        }
+        writeV1Pack(pack, advisory.replace("AIRPLANE", "HELICOPTER"));
+        assertFalse(PackZipLoader.loadZip(pack, LOGGER).succeeded());
+    }
+
     private static void writeV1Pack(Path pack, String vehicleJson) throws Exception {
         Map<String, byte[]> entries = new LinkedHashMap<>();
         entries.put("manifest.jsonc", manifestV1().getBytes(StandardCharsets.UTF_8));

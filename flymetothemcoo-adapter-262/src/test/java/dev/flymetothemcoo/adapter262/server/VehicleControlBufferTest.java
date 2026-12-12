@@ -15,6 +15,7 @@ import dev.flymetothemcoo.core.VehicleInstance;
 import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.ia.FlightSimulatorConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
+import dev.flymetothemcoo.core.ia.VehicleStat;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolverRegistry;
 import io.netty.buffer.Unpooled;
@@ -44,6 +45,26 @@ class VehicleControlBufferTest {
                 false, 100f, 0f, 0, List.of(), List.of(), 100f, 0f, 256, 1, 0, null,
                 false, null, null, List.of(), null, "", "", List.of(), "", "", Map.of(),
                 profile, null, new FlightSimulatorConfig(supported), null, List.of(), Map.of(), 0f);
+    }
+
+    @Test
+    void advertisedLimitsMatchTheSimpleSolverAndDistinguishAbsentTaxiSpeed() {
+        var limits = VehicleRuntime.flightLimits(5, target, PLANE);
+        assertEquals(55f, limits.maxSpeed());
+        assertEquals(256, limits.maxAltitude());
+        assertEquals(75f, limits.maxPitch());
+        assertEquals(Math.abs(PLANE.iaProperties().get(VehicleStat.ROLL_FACTOR)),
+                limits.maxRoll());
+        assertEquals(PLANE.collisionSafeSpeed(), limits.collisionSafeSpeed());
+        assertTrue(Float.isNaN(limits.stallSpeed()));
+        assertTrue(Float.isNaN(limits.groundTaxiSpeed()));
+        var heli = VehicleRuntime.flightLimits(6, target, definition(VehicleType.AIR, "HELICOPTER", false));
+        assertEquals(45f, heli.maxPitch());
+        assertTrue(heli.maxRoll() >= 46f && heli.maxRoll() <= 48f);
+        var ground = VehicleRuntime.flightLimits(7, target, definition(VehicleType.GROUND, "", false));
+        assertTrue(Float.isNaN(ground.maxSpeed()));
+        assertTrue(Double.isNaN(ground.maxAltitude()));
+        assertTrue(Float.isNaN(ground.maxRoll()));
     }
 
     @Test

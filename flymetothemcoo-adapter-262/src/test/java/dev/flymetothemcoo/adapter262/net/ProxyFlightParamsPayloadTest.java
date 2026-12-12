@@ -3,9 +3,14 @@ package dev.flymetothemcoo.adapter262.net;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.PilotTelemetryPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import java.util.UUID;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -67,13 +72,29 @@ class ProxyFlightParamsPayloadTest {
         assertEquals("AIRSHIP", payload.flightProfile());
     }
 
-    private static <T extends ProxyFlightParamsPayload> T roundTrip(
+    @Test
+    void statusEnvelopePreservesBothFramesAndLimitsHaveTheirOwnChannel() {
+        UUID id = UUID.randomUUID();
+        var hud = new HudPayload(12.5f, 5, 100, 75, 100, true, true, true, false, false, 0.8f, 80);
+        var pose = new ProxyTelemetryPayload(42, 123, 1, 80, 3, 90, -5, 12, 0.25f, 0.8f,
+                0, 0, 0, 0, 0, 0, false, true, true, false, false, 48);
+        var frame = new PilotTelemetryPayload(id, pose, hud);
+        assertEquals("flymetothemcoo:v4/pilot_telemetry", frame.type().id().toString());
+        assertEquals(frame, roundTrip(PilotTelemetryPayload.CODEC, frame));
+        var limits = new ProxyFlightLimitsPayload(42, id, Float.NaN, 55, 333.25, 75, 30, 8, 0);
+        assertEquals("flymetothemcoo:v4/proxy_flight_limits", limits.type().id().toString());
+        assertEquals(limits, roundTrip(ProxyFlightLimitsPayload.CODEC, limits));
+    }
+
+    private static <T> T roundTrip(
             StreamCodec<RegistryFriendlyByteBuf, T> codec, T payload) {
         ByteBuf raw = Unpooled.buffer();
         try {
             RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(raw, RegistryAccess.EMPTY);
             codec.encode(buffer, payload);
-            return codec.decode(buffer);
+            T result = codec.decode(buffer);
+            assertEquals(0, buffer.readableBytes());
+            return result;
         } finally {
             raw.release();
         }

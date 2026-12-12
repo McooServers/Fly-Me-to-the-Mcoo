@@ -1,6 +1,10 @@
-# 飞行附属开发指南 · API 1.1
+# 飞行附属开发指南 · API 1.2
 
-适用于 Fly Me to the Mcoo `26.36.68+26.2` 起的 Minecraft Java 26.2 客户端。需要 Java 25。服务器和客户端都安装支持独立三轴的主模组时，附属可以直接控制偏航、俯仰、横滚。只需要 HUD 数据的附属可以继续使用 1.0 的 `FlyMeApi.currentVehicleAttitude()` 和 `currentVehicleFlightParams()`，无需注册 Provider。
+适用于 Fly Me to the Mcoo `26.37.68+26.2` 起的 Minecraft Java 26.2 客户端，使用 Java 25。
+
+**从 1.0 或 1.1 迁移时先检查普通飞控的启停逻辑。** API 1.2 取消机库的逐实例「模拟飞行」开关。只要驾驶允许飞控的载具，普通 `FlightSimControlProvider` 就能收到采样。自动驾驶断开时请返回 `false`。若以前依靠机库开关来避免接管，现在需要由附属自行判断。旧接口签名和控制帧保持兼容。
+
+只读仪表不必注册飞控。需要读取驾驶员状态和飞行包线时，请将服务端也更新到 `26.37.68+26.2` 或更高版本。
 
 ## 接入
 
@@ -8,13 +12,86 @@
 
 ```groovy
 dependencies {
-    compileOnly files('libs/flymetothemcoo-api-26.36.68+26.2.jar')
+    compileOnly files('libs/flymetothemcoo-api-26.37.68+26.2.jar')
 }
 ```
 
-主模组运行时已提供 API。请勿把它再次打进附属，也无需引用 `adapter262` 或 `core`。源码包和 Javadoc 包与独立 API JAR 同名，分别带 `-sources` 和 `-javadoc` 后缀。API 按 GPL-3.0-only 发布。使用 1.1 新类型的附属应声明主模组最低版本，或在加载这些类之前用 `FlyMeApi.apiVersion()` 做兼容判断。旧 1.0 Provider 仍可原样运行。
+主模组运行时已提供 API。不要把 API 再打进附属，无需引用 `adapter262` 或 `core`。源码和 Javadoc 构件分别带 `-sources` 和 `-javadoc` 后缀。许可为 GPL-3.0-only。
 
-## 最小示例
+必需依赖可在 `fabric.mod.json` 约束主模组版本。软依赖应先检查平台是否安装，再调用 `FlyMeApi.apiVersion()` 判断运行时版本，最后加载引用 1.2 类型的适配类。避免在通用入口的静态字段、父类或方法签名里直接引用可选类型。
+
+## 驾驶状态与 HUD
+
+`FlyMeApi.currentVehicleStatus()` 和 `FlyMeApi.vehicleStatus(instanceId)` 返回 `Optional<VehicleStatus>`。只有本机正在驾驶的受管实例才有状态，按 ID 查询也只匹配这架载具。查看附近载具的公开姿态仍可用 `vehicleAttitude(instanceId)`。状态读取与飞控是否注册、是否接管、包是否允许飞控、玩家是否显示面板均无关。
+
+| 方法 | 读数 |
+| --- | --- |
+| `instanceId()`、`definitionId()` | 实例 UUID 字符串与载具包定义 ID |
+| `throttle()`、`engineTarget()` | 同一个服务端目标功率，范围 0–1。与内置 HUD 一致，显示百分比时乘 100 |
+| `enginePower()` | 平滑后的引擎功率，范围 0 到 1，可能滞后于油门，也可能在断油后短暂残留 |
+| `powered()`、`powerAvailable()` | `powered()` 表示引擎正在出力，要求动力可用且同帧引擎功率大于零。`powerAvailable()` 只看服务端燃料和耐久许可，停机待命时也可能为真 |
+| `fuel()`、`maxFuel()`、`fuelRatio()` | 燃料、容量和限制在 0–1 的比例。无有效容量时为 `NaN` |
+| `health()`、`maxHealth()`、`healthRatio()` | 耐久、最大耐久和限制在 0–1 的比例。未知值为 `NaN` |
+| `afterburner()`、`lowFuelAlert()`、`lowHealthAlert()` | 加力生效状态与服务端已按实例偏好过滤的两个告警位 |
+| `gearDeployed()`、`lightsOn()`、`autodrive()` | 起落架放下指令、灯光开关、平台开发自动驾驶占用。无对应能力时为 `false` |
+| `serverTick()`、`partialTick()` | 本次读取的服务端样本时刻与客户端插值分数。状态随 10 Hz 姿态回放时间选帧，燃料、耐久和开关保留离散读数 |
+
+下机、收纳、换世界、断线、协议不可用、超过 10 个客户端 tick 未收到遥测时，本地驾驶的三个 `currentVehicle…` 查询都为空。首次绑定前和旧服务器只发无实例标记的 HUD 时，状态查询也为空。旧服可继续使用已有的姿态、物理参数和原生 HUD。
+
+下面的例子适合在客户端每 tick 更新一次。仪表需要显示时再渲染 `status`。调用 `update(false)` 或 `disable()` 即可恢复面板。鞘翅滑翔和步行时读不到驾驶状态，附属可以继续绘制自己的基础仪表。
+
+```java
+import dev.flymetothemcoo.api.FlyMeApi;
+import dev.flymetothemcoo.api.VehicleStatus;
+
+public final class PilotOverlay {
+    private VehicleStatus status;
+
+    public void update(boolean showFlightInstruments) {
+        status = showFlightInstruments ? FlyMeApi.currentVehicleStatus().orElse(null) : null;
+        FlyMeApi.setVehicleHudPanelVisible(status == null);
+    }
+
+    public float throttlePercent() {
+        return status == null ? Float.NaN : status.throttle() * 100f;
+    }
+
+    public void disable() {
+        update(false);
+    }
+}
+```
+
+`setVehicleHudPanelVisible(false)` 仅隐藏当前驾驶会话的五行数值，顶部警报、提示音与 MouseFlight 准星保持原有行为。传入 `true` 解除隐藏，仍尊重玩家的 HUD 开关和位置。换车、下机或断线自动释放，无需写配置。同一会话多个附属调用时以最后一次为准。
+
+## 飞行包线
+
+通过 `FlyMeApi.currentVehicleFlightParams()` 或 `FlyMeApi.vehicleFlightParams(instanceId)` 读取。新字段由服务端随配置同步。旧服、未知值和不适用的字段返回 `NaN`，使用前请检查 `Float.isFinite` 或 `Double.isFinite`。
+
+| 方法 | 单位和来源 |
+| --- | --- |
+| `stallSpeed()` | 固定翼包的可选 `limits.stall_speed`，单位 m/s，范围为大于 0 且不超过 55。仅供告警，缺省不推算，不改变升力或失速物理 |
+| `maxSpeed()` | AIR 的服务端硬上限 55 m/s。载具实际可达速度取决于动力和阻力 |
+| `maxAltitude()` | `altitude.max_y`，绝对世界 Y，单位为格。离地高度另读 `agl()` |
+| `maxPitch()`、`maxRoll()` | 普通模式的最大俯仰幅度和自动压坡幅度，单位为度。直升机取速度曲线的上界，独立三轴另看 `currentControlCapabilities()` |
+| `collisionSafeSpeed()`、`groundTaxiSpeed()` | 碰撞安全速度和包声明的地面滑行速度，单位 m/s。滑行速度显式配置 0 时返回 0，未配置时返回 `NaN` |
+
+姿态里的速度是格/tick。与上表比较前，把所需方向的速度换算为格/秒（正常服速乘 20）。平台没有逐台引擎的数量、型号和故障数据。
+
+## 普通飞控输入
+
+`VehicleInputSink.set(throttle, steer, pitch, brake)` 的三个浮点轴范围为 `[-1, 1]`。越界会限幅，非有限值归零。以下为默认键位。
+
+| 参数 | 行为 |
+| --- | --- |
+| `throttle` | 正值对应 `Space`，负值对应左 `Shift`。有动力的固定翼每 tick 将目标功率加上 `0.1 × throttle` 并限制在 0–1。零保持，负值还会按幅度减速 |
+| `steer` | 正值对应 `A` 向左，负值对应 `D` 向右。普通模式保留自动压坡，四旋翼使用侧移 |
+| `pitch` | 正值对应 `W` 低头或前进，负值对应 `S` 抬头或后退。支持地面滑行的剖面用此轴前后移动 |
+| `brake` | 固定翼在地面和空中都可全力制动，制动本身不改变目标功率。左 `Shift` 同时收油并刹车。其他剖面忽略此位 |
+
+直升机、旋翼机、飞艇和四旋翼的 `throttle` 用于升降，正升负降。直升机按配置起转，飞艇和四旋翼有动力时目标功率为 1。普通旋翼机未满转时用正 `pitch` 预旋。自动油门应根据剖面和 `engineTarget()` 反馈生成输入。
+
+## 自主飞控与镜头示例
 
 在附属客户端初始化时调用一次 `FlyMeApi.registerFlightSimProvider(provider)`。下面的类可以只用 API JAR 编译。附属在每个采样周期前更新自己的开关和摇杆值。示例只在固定翼上申请三轴和镜头，关闭时让出控制权。
 
@@ -56,8 +133,8 @@ public final class DemoControls implements IndependentFlightSimControlProvider {
 ## 采样和回退
 
 - 注册和注销可跨线程调用。查询、激活、采样、镜头申请与释放都在客户端主线程执行。客户端每个 tick 末尾至多发送一帧控制，通常为 20 Hz。不要在回调中阻塞、保存 Sink 或跨线程写入。
-- 必须已通过握手、正在驾驶受管 AIR 载具且包允许 `flight_simulator.supported`。自主 Provider 还需要当前实例的真实飞行剖面和新鲜遥测。超过 10 个客户端 tick 没有遥测就停止自主接管。HUD 首包抵达前油量、耐久及上限可能为零。
-- 按注册顺序先尝试 `isActive` 返回 true 的自主 Provider，再尝试已开启实例「模拟飞行」开关的普通 Provider。只安装自主 Provider 不会增加这个开关。每次调用独立暂存，最后一次写入决定输入类型和数值。返回 false、异常、未写入或最后一帧高级输入含非有限值时丢弃本次尝试。首个提交成功者独占该 tick，全部失败时使用原生键鼠。
+- 必须已通过握手、正在驾驶受管 AIR 载具且包允许 `flight_simulator.supported`。所有 Provider 均需新鲜遥测，自主 Provider 还需要当前实例的真实飞行剖面。平台开发自动驾驶启用时暂停采样。HUD 首包抵达前油量、耐久及上限可能为零。
+- 按注册顺序先尝试 `isActive` 返回 true 的自主 Provider，再按注册顺序尝试普通 Provider。无需逐实例开关。每次调用独立暂存，最后一次写入决定输入类型和数值。返回 false、异常、未写入或最后一帧高级输入含非有限值时丢弃本次尝试。首个提交成功者独占该 tick，全部失败时在同一个 tick 使用原生键鼠。
 - `currentControlCapabilities()` 为空表示当前没有可查询的驾驶会话。若返回 `independentAxes() == false`，例如旧服、未协商新通道、剖面不支持或参数不足，只提供基础 Sink。附属可明确调用 `set`，也可以返回 false 交回平台。平台不会把 Roll 转成 steer。
 - 已接管的自主 Provider 落选、关闭、注销、换车、下机、断线或换维度时，平台自动释放镜头并调用一次 `onControlLost()`，可在此清空附属的控制状态。注销使用 `FlyMeApi.unregisterFlightSimProvider(provider)`，注册变化在采样时生效。
 

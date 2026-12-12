@@ -1,17 +1,20 @@
 package dev.flymetothemcoo.adapter262.client.hud;
 
+import dev.flymetothemcoo.adapter262.DevHooks;
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.PilotTelemetryPayload;
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
+import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
+import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
+import dev.flymetothemcoo.api.VehicleStatus;
+import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 
-/**
- * Client-side HUD snapshot. Only the latest server payload is rendered; stale values disappear
- * after a short timeout so a disconnect does not leave a frozen HUD on screen.
- */
+/** Pilot HUD, including the fallback for servers that only send untagged HUD frames. */
 public final class VehicleHudState {
     public enum Corner {
         TOP_LEFT,
@@ -66,6 +69,7 @@ public final class VehicleHudState {
         }
     }
 
+    private static final PilotHudSession PILOT = new PilotHudSession();
     private static final long STALE_MILLIS = 2500L;
 
     private static volatile VehicleNetworking.HudPayload payload;
@@ -74,6 +78,43 @@ public final class VehicleHudState {
     private static volatile Corner corner = Corner.BOTTOM_RIGHT;
 
     private VehicleHudState() {
+    }
+
+    public static void acceptPilot(ClientProxyState state, PilotTelemetryPayload frame) {
+        PILOT.bind(state.config.entityId(), state.controlId);
+        if (PILOT.accept(frame)) {
+            accept(frame.hud());
+        }
+    }
+
+    public static void setPanelVisible(boolean visible) {
+        ClientProxyState state = ClientProxyStateRegistry.currentPilot();
+        if (state == null) {
+            PILOT.clear();
+            return;
+        }
+        PILOT.bind(state.config.entityId(), state.controlId);
+        PILOT.setPanelVisible(visible);
+    }
+
+    static boolean panelVisible() {
+        if (PILOT.panelVisible()) {
+            return true;
+        }
+        ClientProxyState state = ClientProxyStateRegistry.currentPilot();
+        return state == null || !PILOT.matches(state.config.entityId(), state.controlId);
+    }
+
+    public static Optional<VehicleStatus> currentStatus() {
+        ClientProxyState state = ClientProxyStateRegistry.currentPilot();
+        if (state == null || !PILOT.matches(state.config.entityId(), state.controlId)
+                || !hasMountedPayload()) {
+            return Optional.empty();
+        }
+        float partialTick = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+        PilotTelemetryPayload frame = PILOT.sample(state.poseBuffer.playbackTick(partialTick));
+        return frame == null ? Optional.empty() : Optional.of(PilotHudSession.status(frame,
+                state.config.definitionId(), partialTick, DevHooks.flag("flymetothemcoo.autodrive")));
     }
 
     public static void accept(VehicleNetworking.HudPayload next) {
@@ -110,16 +151,41 @@ public final class VehicleHudState {
         player.playSound(alert.event(), alert.volume(), alert.pitch());
     }
 
-    public static VehicleNetworking.HudPayload payload() {
+    private static boolean hasMountedPayload() {
         if (payload == null || System.currentTimeMillis() - updatedAt > STALE_MILLIS) {
-            return null;
+            return false;
         }
         LocalPlayer player = Minecraft.getInstance().player;
         return player != null && player.getVehicle() != null
-                && player.getVehicle().getUUID().equals(mountedProxy) ? payload : null;
+                && player.getVehicle().getUUID().equals(mountedProxy);
+    }
+
+    public static VehicleNetworking.HudPayload payload() {
+        if (!hasMountedPayload()) {
+            return null;
+        }
+        ClientProxyState state = ClientProxyStateRegistry.currentPilot();
+        if (state == null) {
+            return null;
+        }
+        if (PILOT.matches(state.config.entityId(), state.controlId)) {
+            float partialTick = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+            PilotTelemetryPayload sample = PILOT.sample(state.poseBuffer.playbackTick(partialTick));
+            if (sample != null) {
+                return sample.hud();
+            }
+        }
+        return payload; // Older servers have no instance-stamped envelope.
+    }
+
+    public static void clearInstance(int entityId, UUID instanceId) {
+        if (PILOT.matches(entityId, instanceId)) {
+            clear();
+        }
     }
 
     public static void clear() {
+        PILOT.clear();
         payload = null;
         mountedProxy = null;
     }

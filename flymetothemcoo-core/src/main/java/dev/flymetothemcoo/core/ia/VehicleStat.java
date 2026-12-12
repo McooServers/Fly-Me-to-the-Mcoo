@@ -78,6 +78,9 @@ public record VehicleStat(String name, boolean positive, float defaultValue) {
      */
     public static final VehicleStat GROUND_TAXI_SPEED = new VehicleStat("groundTaxiSpeed", true, -1.0f);
 
+    /** Optional pack advisory for flight instruments, separate from IA physics properties. */
+    public static final VehicleStat STALL_SPEED = new VehicleStat("stallSpeed", true, Float.NaN);
+
     public static VehicleStat register(String name, boolean positive) {
         return register(name, positive, 0.0f);
     }

@@ -16,9 +16,9 @@ import java.util.Optional;
  *
  * <h2>Control providers</h2>
  * <p>A mod implements {@link FlightSimControlProvider}, registers it once during client
- * initialization, and receives a read-only {@link FlightSimContext} every client tick while its
- * per-instance toggle is active. {@link IndependentFlightSimControlProvider} uses its own switch
- * and has priority. Providers may only write axes through {@link VehicleInputSink}; the
+ * initialization, and receives a read-only {@link FlightSimContext} on eligible client ticks.
+ * Ordinary providers are enabled by default on supported AIR vehicles.
+ * {@link IndependentFlightSimControlProvider} uses its own switch and has priority. Providers may only write axes through {@link VehicleInputSink}; the
  * platform clamps them and the server remains authoritative. If no provider claims a tick, the
  * platform's native keyboard/MouseFlight input is used.</p>
  *
@@ -35,7 +35,7 @@ import java.util.Optional;
  */
 public final class FlyMeApi {
     /** Current API contract version. */
-    public static final String API_VERSION = "1.1";
+    public static final String API_VERSION = "1.2";
 
     // Publish one immutable snapshot per registration change, shared by all sampling ticks.
     private static volatile List<ProviderEntry> providers = List.of();
@@ -192,6 +192,57 @@ public final class FlyMeApi {
             return nonNull(backend.requestCameraOverride(ownerId, instanceId, options));
         } catch (RuntimeException exception) {
             return Optional.empty();
+        }
+    }
+
+    /**
+     * Read on the client thread. The snapshot follows the same 10 Hz replay clock as attitude
+     * and is available independently of control providers, the HUD and flight-simulator support.
+     * @return local pilot HUD data, or empty before a stamped sample, on old servers or off-vehicle
+     * @since 1.2
+     */
+    public static Optional<VehicleStatus> currentVehicleStatus() {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null) {
+            return Optional.empty();
+        }
+        try {
+            return nonNull(backend.currentVehicleStatus());
+        } catch (RuntimeException exception) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * The server sends fuel and durability only to the pilot. Spectated instances stay private.
+     * @param instanceId server-issued vehicle instance UUID string
+     * @return the current pilot sample only if its instance matches
+     * @since 1.2
+     */
+    public static Optional<VehicleStatus> vehicleStatus(String instanceId) {
+        if (instanceId == null || instanceId.isBlank()) {
+            return Optional.empty();
+        }
+        Optional<VehicleStatus> status = currentVehicleStatus();
+        return status.isPresent() && instanceId.equals(status.get().instanceId())
+                ? status : Optional.empty();
+    }
+
+    /**
+     * Temporarily suppress just the five numeric rows for the local pilot. Call on the client
+     * thread and release with true when disabling your overlay. Banners, sounds, MouseFlight
+     * and saved player preferences are unaffected. Leaving the seat resets the override.
+     * @param visible true to respect normal HUD settings, false to hide the numeric panel
+     * @since 1.2
+     */
+    public static void setVehicleHudPanelVisible(boolean visible) {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend != null) {
+            try {
+                backend.setVehicleHudPanelVisible(visible);
+            } catch (RuntimeException ignored) {
+                // Client teardown can race an optional overlay's final release.
+            }
         }
     }
 

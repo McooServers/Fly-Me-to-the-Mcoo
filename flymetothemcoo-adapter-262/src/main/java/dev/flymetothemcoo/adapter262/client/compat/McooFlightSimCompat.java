@@ -67,26 +67,15 @@ public final class McooFlightSimCompat {
         return isInstalled() || FlyMeApi.hasRegisteredFlightSimProvider();
     }
 
-    /** An independent provider alone must not add a redundant switch to the warehouse. */
+    /** Legacy adapter entry point. API 1.2 never shows the per-instance toggle. */
     public static boolean usesInstanceToggle() {
-        if (isInstalled()) {
-            return true;
-        }
-        for (ProviderEntry entry : FlyMeApi.flightSimProviderSnapshot()) {
-            if (!(entry.provider() instanceof IndependentFlightSimControlProvider)) {
-                return true;
-            }
-        }
         return false;
     }
 
-    /**
-     * Original activation predicate for simple providers: provider available + AIR +
-     * supported + per-instance flight-simulator toggle.
-     */
+    /** The old argument is retained for binary callers. Pack permission still applies. */
     public static boolean isActive(boolean available, boolean air, boolean supported,
-                                   boolean toggle) {
-        return available && air && supported && toggle;
+                                   boolean ignoredToggle) {
+        return available && air && supported;
     }
 
     /** @return true when the provider was newly registered. */
@@ -99,14 +88,20 @@ public final class McooFlightSimCompat {
         return FlyMeApi.unregisterFlightSimProvider(provider);
     }
 
-    /** Original bridge for callers that already checked the instance toggle. */
+    /** Compatibility overload for basic providers. */
     public static boolean sampleIfActive(FlightSimContext context, VehicleInputSink sink) {
-        return sampleIfActive(context, sink, true, false);
+        return sampleIfActive(context, sink, false);
     }
 
-    /** The caller has checked handshake, pilot, AIR and pack support. */
+    /** Compatibility overload for 1.1 adapter callers. Instance toggles no longer gate input. */
     public static boolean sampleIfActive(FlightSimContext context, VehicleInputSink sink,
-                                         boolean instanceToggle, boolean liveProfile) {
+                                         boolean ignoredToggle, boolean liveProfile) {
+        return sampleIfActive(context, sink, liveProfile);
+    }
+
+    /** The caller has checked handshake, pilot, AIR, telemetry and pack support. */
+    public static boolean sampleIfActive(FlightSimContext context, VehicleInputSink sink,
+                                         boolean liveProfile) {
         if (sampling) {
             return false;
         }
@@ -126,7 +121,7 @@ public final class McooFlightSimCompat {
                 releaseWinner();
             }
             if ((liveProfile && tryGroup(providers, context, sink, true, true))
-                    || (instanceToggle && tryGroup(providers, context, sink, false, liveProfile))) {
+                    || tryGroup(providers, context, sink, false, liveProfile)) {
                 return true;
             }
             reset();

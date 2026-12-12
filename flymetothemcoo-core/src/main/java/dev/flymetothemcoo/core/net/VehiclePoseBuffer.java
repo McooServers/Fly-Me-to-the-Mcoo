@@ -57,6 +57,7 @@ public final class VehiclePoseBuffer {
     private int count;
     private boolean initialized;
     private double playbackTick;
+    private double previousPlaybackTick;
 
     private double currX;
     private double currY;
@@ -141,6 +142,7 @@ public final class VehiclePoseBuffer {
         } else if (lead < DEADBAND_LOW) {
             step -= Math.min(PLL_MAX_ADJUST, (TARGET_DELAY_TICKS - lead) * PLL_GAIN);
         }
+        previousPlaybackTick = playbackTick;
         playbackTick += step;
         sample(playbackTick);
     }
@@ -219,6 +221,12 @@ public final class VehiclePoseBuffer {
     /** Current replay-clock position in authoritative server-tick space. */
     public double playbackTick() {
         return playbackTick;
+    }
+
+    /** Server time of the rendered pose, including the real jitter-corrected replay step. */
+    public double playbackTick(float partialTick) {
+        return previousPlaybackTick + (playbackTick - previousPlaybackTick)
+                * Math.clamp(partialTick, 0f, 1f);
     }
 
     /** True when the last {@link #stepClientTick()} re-anchored instead of interpolating. */
@@ -321,6 +329,7 @@ public final class VehiclePoseBuffer {
     }
 
     private void copyCurrentToPrevious() {
+        previousPlaybackTick = playbackTick;
         prevX = currX;
         prevY = currY;
         prevZ = currZ;

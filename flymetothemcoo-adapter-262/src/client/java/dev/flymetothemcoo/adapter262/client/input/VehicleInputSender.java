@@ -60,7 +60,7 @@ public final class VehicleInputSender {
             boolean axes = live && axesAvailable(state.flightParams, axesChannel());
             claimed = McooFlightSimCompat.sampleIfActive(
                     buildContext(minecraft, vehicle, state.config, state),
-                    axes ? SAMPLE_SINK : SIMPLE_SINK, state.config.flightSimulatorToggle(), live);
+                    axes ? SAMPLE_SINK : SIMPLE_SINK, live);
         } else {
             McooFlightSimCompat.reset();
         }
@@ -89,8 +89,8 @@ public final class VehicleInputSender {
     }
 
     private static boolean supportsProvider(ClientProxyState state) {
-        return state != null && state.config != null && state.config.airplane()
-                && state.config.flightSimulatorSupported();
+        return state != null && state.config != null && state.hasLiveTelemetry()
+                && state.config.airplane() && state.config.flightSimulatorSupported();
     }
 
     private static boolean axesChannel() {

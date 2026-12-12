@@ -26,7 +26,7 @@ class FlyMeApiTest {
 
     @Test
     void versionIsStableAndFrozen() {
-        assertEquals("1.1", FlyMeApi.API_VERSION);
+        assertEquals("1.2", FlyMeApi.API_VERSION);
         assertEquals(FlyMeApi.API_VERSION, FlyMeApi.apiVersion());
     }
 
@@ -195,6 +195,77 @@ class FlyMeApiTest {
 
     
 
+    @Test
+    void pilotStatusAndPanelFailClosedAndDoNotRequireRegistration() {
+        assertTrue(FlyMeApi.currentVehicleStatus().isEmpty());
+        FlyMeApi.setVehicleHudPanelVisible(false);
+        var snapshot = new VehicleStatus("i", "p:plane", 100, 0.25f,
+                0.75f, 0.2f, 12, 10, -5, 100, true, false, false, true, true, false, false);
+        List<Boolean> visibility = new ArrayList<>();
+        FlyMeApi.bindClientQueryBackend(new ThrowingBackend() {
+            @Override
+            public Optional<VehicleStatus> currentVehicleStatus() {
+                return Optional.of(snapshot);
+            }
+
+            @Override
+            public void setVehicleHudPanelVisible(boolean value) {
+                visibility.add(value);
+            }
+        });
+        assertSame(snapshot, FlyMeApi.currentVehicleStatus().orElseThrow());
+        assertSame(snapshot, FlyMeApi.vehicleStatus("i").orElseThrow());
+        assertTrue(FlyMeApi.vehicleStatus(null).isEmpty());
+        assertTrue(FlyMeApi.vehicleStatus(" ").isEmpty());
+        assertTrue(FlyMeApi.vehicleStatus("another").isEmpty());
+        assertEquals(1f, snapshot.fuelRatio());
+        assertEquals(0f, snapshot.healthRatio());
+        assertEquals(0.75f, snapshot.throttle());
+        assertEquals(snapshot.throttle(), snapshot.engineTarget());
+        assertEquals(0.2f, snapshot.enginePower());
+        FlyMeApi.setVehicleHudPanelVisible(false);
+        FlyMeApi.setVehicleHudPanelVisible(true);
+        assertEquals(List.of(false, true), visibility);
+        FlyMeApi.bindClientQueryBackend(new ThrowingBackend());
+        assertTrue(FlyMeApi.currentVehicleStatus().isEmpty());
+        FlyMeApi.setVehicleHudPanelVisible(true);
+    }
+
+    @Test
+    void engineOutputRequiresAvailabilityAndPositivePowerRegardlessOfTarget() {
+        var stopped = new VehicleStatus("i", "p:plane", 1, 0, 0.8f, 0f, 1, 1, 1, 1,
+                true, false, false, false, false, false, false);
+        assertTrue(stopped.powerAvailable());
+        assertFalse(stopped.powered());
+        var starved = new VehicleStatus("i", "p:plane", 2, 0, 0f, 0.25f, 0, 1, 1, 1,
+                false, false, true, false, false, false, false);
+        assertFalse(starved.powerAvailable());
+        assertFalse(starved.powered());
+        var running = new VehicleStatus("i", "p:plane", 3, 0, 0f, 0.25f, 1, 1, 1, 1,
+                true, false, false, false, false, false, false);
+        assertTrue(running.powerAvailable());
+        assertTrue(running.powered());
+    }
+
+    @Test
+    void unavailableResourcesAndLegacyLimitsStayUnknown() {
+        var snapshot = new VehicleStatus("i", "p:plane", 1, 0,
+                Float.POSITIVE_INFINITY, 2f, 1, 0, Float.NaN, 2,
+                false, false, false, false, false, false, false);
+        assertTrue(Float.isNaN(snapshot.fuelRatio()));
+        assertTrue(Float.isNaN(snapshot.healthRatio()));
+        assertTrue(Float.isNaN(snapshot.throttle()));
+        assertEquals(1f, snapshot.enginePower());
+        var legacy = params("i", 0, 10);
+        assertTrue(Float.isNaN(legacy.stallSpeed()));
+        assertTrue(Float.isNaN(legacy.maxSpeed()));
+        assertTrue(Double.isNaN(legacy.maxAltitude()));
+        assertTrue(Float.isNaN(legacy.maxPitch()));
+        assertTrue(Float.isNaN(legacy.maxRoll()));
+        assertTrue(Float.isNaN(legacy.collisionSafeSpeed()));
+        assertTrue(Float.isNaN(legacy.groundTaxiSpeed()));
+    }
+
     private record FakeBackend(VehicleAttitude attitude, VehicleFlightParams params)
             implements ClientQueryBackend {
         @Override
@@ -220,7 +291,17 @@ class FlyMeApiTest {
         }
     }
 
-    private static final class ThrowingBackend implements ClientQueryBackend {
+    private static class ThrowingBackend implements ClientQueryBackend {
+        @Override
+        public Optional<VehicleStatus> currentVehicleStatus() {
+            throw new IllegalStateException("disconnected");
+        }
+
+        @Override
+        public void setVehicleHudPanelVisible(boolean visible) {
+            throw new IllegalStateException("disconnected");
+        }
+
         @Override
         public Optional<VehicleAttitude> currentVehicleAttitude() {
             throw new IllegalStateException("boom");

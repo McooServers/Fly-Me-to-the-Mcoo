@@ -39,7 +39,7 @@ class IndependentProviderTest {
     }
 
     @Test
-    void independentWinsEvenWithToggleOffAndReleasesToEnabledLegacyProvider() {
+    void independentWinsAndReleasesToOrdinaryProviderRegardlessOfToggle() {
         FlyMeApi.registerFlightSimProvider((context, out) -> {
             out.set(0, -1, 0, false);
             return true;
@@ -54,7 +54,8 @@ class IndependentProviderTest {
         assertTrue(tick("a", true, true));
         assertEquals("simple -1.0", commits.getLast());
         assertNull(McooFlightSimCompat.cameraOverride());
-        assertFalse(tick("a", false, true));
+        assertTrue(tick("a", false, true));
+        assertEquals("simple -1.0", commits.getLast());
         assertEquals(1, pilot.losses);
     }
 
@@ -97,7 +98,7 @@ class IndependentProviderTest {
         Pilot second = new Pilot();
         FlyMeApi.registerFlightSimProvider(first);
         FlyMeApi.registerFlightSimProvider(second);
-        assertEquals(McooFlightSimCompat.isInstalled(), McooFlightSimCompat.usesInstanceToggle());
+        assertFalse(McooFlightSimCompat.usesInstanceToggle());
         assertTrue(tick("a", false, true));
         assertNull(second.handle);
         CameraOverrideHandle stale = first.handle;

@@ -27,6 +27,7 @@ import dev.flymetothemcoo.core.ia.SoundConfig;
 import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.ia.VehicleStat;
+import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
 import dev.flymetothemcoo.core.pack.JsoncStripper;
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import dev.flymetothemcoo.core.render.PropellerBlurConfig;
@@ -256,6 +257,15 @@ public final class DefinitionLoader {
         JsonObject limits = null;
         if (root.has("limits")) {
             limits = requireObject(root, "limits", "limits");
+            if (limits.has("stall_speed")) {
+                float stall = number(limits.get("stall_speed"), "limits.stall_speed").floatValue();
+                if (type != VehicleType.AIR || !VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(flightProfile)
+                        || !Float.isFinite(stall) || stall <= 0f || stall > AirPhysicsSolver.MAX_AIR_SPEED_MPS) {
+                    throw new IllegalArgumentException("LIMITS_INVALID: limits.stall_speed requires "
+                            + "AIRPLANE and a positive speed up to " + AirPhysicsSolver.MAX_AIR_SPEED_MPS + " m/s");
+                }
+                properties = properties.withOverrides(Map.of("stallSpeed", stall));
+            }
             maxHealth = clampFloat(optFloat(limits, "max_health", maxHealth), 1f, 100000f, maxHealth);
             minDurability = clampFloat(optFloat(limits, "min_durability", minDurability), 0f,
                     maxHealth, minDurability);

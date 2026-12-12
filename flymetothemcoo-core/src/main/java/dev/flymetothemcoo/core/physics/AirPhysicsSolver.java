@@ -193,9 +193,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         float spinUpSeconds = this.properties.get(VehicleStat.HELICOPTER_SPIN_UP_SECONDS);
         this.helicopterSpinUpTicks = Float.isFinite(spinUpSeconds)
                 ? Math.max(1f, Math.min(600f, spinUpSeconds * TICKS_PER_SECOND)) : 50f;
-        float tilt = this.properties.get(VehicleStat.HELICOPTER_TILT_RESPONSE);
-        this.helicopterTiltResponse = Float.isFinite(tilt)
-                ? Math.max(0.1f, Math.min(4f, tilt)) : 1f;
+        this.helicopterTiltResponse = tiltResponse(this.properties);
         float strafe = this.properties.get(VehicleStat.HELICOPTER_STRAFE_SPEED);
         this.helicopterStrafeSpeed = Float.isFinite(strafe)
                 ? Math.max(0f, Math.min(1f, strafe)) : 0f;
@@ -273,10 +271,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         } else if (isHelicopter()) {
             // Speed-linked bank: a slow hover stays restrained, while a fast run leans hard into
             // the turn. The sign remains exactly -pressingX (positive steer banks left).
-            float maxHeliRoll = Math.max(properties.get(VehicleStat.ROLL_FACTOR)
-                    * helicopterTiltResponse, HELICOPTER_MIN_ROLL_DEGREES)
-                    + HELICOPTER_SPEED_ROLL_BONUS_DEGREES * speedRatio();
-            maxHeliRoll = (float) clamp(maxHeliRoll, 0.0, HELICOPTER_MAX_ATTITUDE_DEGREES);
+            float maxHeliRoll = helicopterRollLimit(properties, helicopterTiltResponse, speedRatio());
             float targetRoll = -pressingX.getSmooth() * maxHeliRoll * (1.0f - inWaterLevel);
             roll += (targetRoll - roll) * HELICOPTER_ROLL_FOLLOW;
         } else {
@@ -695,10 +690,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
      * A first-order follow keeps the hull heavy instead of snapping between extremes.
      */
     private void updateHelicopterAttitude() {
-        float maxHeliPitch = (HELICOPTER_HOVER_PITCH_DEGREES
-                + HELICOPTER_SPEED_PITCH_BONUS_DEGREES * speedRatio()) * helicopterTiltResponse;
-        maxHeliPitch = clamp(maxHeliPitch, HELICOPTER_HOVER_PITCH_DEGREES,
-                HELICOPTER_MAX_ATTITUDE_DEGREES);
+        float maxHeliPitch = helicopterPitchLimit(helicopterTiltResponse, speedRatio());
         float targetPitch = pressingZ.getSmooth() * maxHeliPitch;
         float follow = pressingZ.getSmooth() == 0f
                 ? HELICOPTER_PITCH_RETURN : HELICOPTER_PITCH_FOLLOW;
@@ -924,6 +916,35 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 @Override
     public double speedBlocksPerTick() {
         return Math.sqrt(velocityX * velocityX + velocityY * velocityY + velocityZ * velocityZ);
+    }
+
+    private static float tiltResponse(VehicleProperties properties) {
+        float tilt = properties.get(VehicleStat.HELICOPTER_TILT_RESPONSE);
+        return Float.isFinite(tilt) ? clamp(tilt, 0.1f, 4f) : 1f;
+    }
+
+    private static float helicopterPitchLimit(float tilt, float speedRatio) {
+        return clamp((HELICOPTER_HOVER_PITCH_DEGREES
+                        + HELICOPTER_SPEED_PITCH_BONUS_DEGREES * speedRatio) * tilt,
+                HELICOPTER_HOVER_PITCH_DEGREES, HELICOPTER_MAX_ATTITUDE_DEGREES);
+    }
+
+    private static float helicopterRollLimit(VehicleProperties properties, float tilt, float speedRatio) {
+        return clamp(Math.max(properties.get(VehicleStat.ROLL_FACTOR) * tilt, HELICOPTER_MIN_ROLL_DEGREES)
+                + HELICOPTER_SPEED_ROLL_BONUS_DEGREES * speedRatio, 0f, HELICOPTER_MAX_ATTITUDE_DEGREES);
+    }
+
+    /** Largest simple-mode pitch target over the full speed range. */
+    public static float simplePitchLimit(String profile, VehicleProperties properties) {
+        return VehicleDefinition.FLIGHT_PROFILE_HELICOPTER.equals(profile)
+                ? helicopterPitchLimit(tiltResponse(properties), 1f) : MAX_PITCH_DEGREES;
+    }
+
+    /** Largest automatic banking target over the full speed range. */
+    public static float simpleRollLimit(String profile, VehicleProperties properties) {
+        return VehicleDefinition.FLIGHT_PROFILE_HELICOPTER.equals(profile)
+                ? helicopterRollLimit(properties, tiltResponse(properties), 1f)
+                : Math.abs(properties.get(VehicleStat.ROLL_FACTOR));
     }
 
     /** Normalised horizontal airspeed used by the helicopter's speed-linked attitude curve. */

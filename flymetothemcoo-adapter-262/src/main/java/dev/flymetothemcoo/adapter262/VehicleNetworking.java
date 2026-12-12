@@ -42,6 +42,8 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.serverboundPlay().register(ActuatorActionPayload.TYPE,
                 ActuatorActionPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(PilotTelemetryPayload.TYPE, PilotTelemetryPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ProxyFlightLimitsPayload.TYPE, ProxyFlightLimitsPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyConfigPayload.TYPE, ProxyConfigPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyTelemetryPayload.TYPE, ProxyTelemetryPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyRemovePayload.TYPE, ProxyRemovePayload.CODEC);
@@ -261,8 +263,8 @@ public final class VehicleNetworking {
 
     /**
      * Lightweight 10 Hz HUD state. {@code afterburner} is raw solver state; the low-fuel/health
-     * alerts already include the owner's per-instance alert toggles. {@code flightSimulator} tells
-     * the client that the external simulator may take over input generation for this instance.
+     * alerts already include the owner's per-instance alert toggles. The legacy
+     * {@code flightSimulator} flag never gates API 1.2 providers.
      */
     public record HudPayload(float speed, float fuel, float maxFuel, float health, float maxHealth,
                              boolean powered, boolean afterburner, boolean lowFuelAlert,
@@ -308,6 +310,55 @@ public final class VehicleNetworking {
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * Pilot-only 10 Hz envelope. Reusing the existing codecs preserves both old channels and
+     * binds HUD data to an exact vehicle and server tick without relying on arrival order.
+     */
+    public record PilotTelemetryPayload(UUID instanceId, ProxyTelemetryPayload telemetry,
+                                        HudPayload hud) implements CustomPacketPayload {
+        public static final Type<PilotTelemetryPayload> TYPE = new Type<>(
+                VehicleProtocol.v4("pilot_telemetry"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PilotTelemetryPayload> CODEC =
+                StreamCodec.of((buffer, payload) -> {
+                    buffer.writeUUID(payload.instanceId);
+                    ProxyTelemetryPayload.CODEC.encode(buffer, payload.telemetry);
+                    HudPayload.CODEC.encode(buffer, payload.hud);
+                }, buffer -> new PilotTelemetryPayload(buffer.readUUID(),
+                        ProxyTelemetryPayload.CODEC.decode(buffer), HudPayload.CODEC.decode(buffer)));
+
+        @Override
+        public Type<PilotTelemetryPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** Static pack envelope. Speeds are m/s, pitch and roll are degrees, altitude is world Y. */
+    public record ProxyFlightLimitsPayload(int entityId, UUID instanceId, float stallSpeed,
+            float maxSpeed, double maxAltitude, float maxPitch, float maxRoll,
+            float collisionSafeSpeed, float groundTaxiSpeed) implements CustomPacketPayload {
+        public static final Type<ProxyFlightLimitsPayload> TYPE = new Type<>(
+                VehicleProtocol.v4("proxy_flight_limits"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ProxyFlightLimitsPayload> CODEC =
+                StreamCodec.of((buffer, payload) -> {
+                    buffer.writeVarInt(payload.entityId);
+                    buffer.writeUUID(payload.instanceId);
+                    buffer.writeFloat(payload.stallSpeed);
+                    buffer.writeFloat(payload.maxSpeed);
+                    buffer.writeDouble(payload.maxAltitude);
+                    buffer.writeFloat(payload.maxPitch);
+                    buffer.writeFloat(payload.maxRoll);
+                    buffer.writeFloat(payload.collisionSafeSpeed);
+                    buffer.writeFloat(payload.groundTaxiSpeed);
+                }, buffer -> new ProxyFlightLimitsPayload(buffer.readVarInt(), buffer.readUUID(),
+                        buffer.readFloat(), buffer.readFloat(), buffer.readDouble(), buffer.readFloat(),
+                        buffer.readFloat(), buffer.readFloat(), buffer.readFloat()));
+
+        @Override
+        public Type<ProxyFlightLimitsPayload> type() {
             return TYPE;
         }
     }

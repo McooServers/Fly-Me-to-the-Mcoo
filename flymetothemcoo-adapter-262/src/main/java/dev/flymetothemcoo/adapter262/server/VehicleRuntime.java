@@ -3,6 +3,8 @@ package dev.flymetothemcoo.adapter262.server;
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ActuatorSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.PilotTelemetryPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
@@ -25,6 +27,7 @@ import dev.flymetothemcoo.core.ia.VehicleStat;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackSecurity;
+import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
 import dev.flymetothemcoo.core.physics.GroundScan;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolver;
@@ -230,6 +233,25 @@ public final class VehicleRuntime {
                 properties.get(VehicleStat.GLIDE_FACTOR),
                 properties.get(VehicleStat.ROLL_FACTOR),
                 properties.get(VehicleStat.MASS));
+    }
+
+    ProxyFlightLimitsPayload buildFlightLimitsPayload() {
+        return flightLimits(proxy.getId(), instance.instanceId(), definition);
+    }
+
+    static ProxyFlightLimitsPayload flightLimits(int entityId, UUID instanceId, VehicleDefinition def) {
+        VehicleProperties properties = def.iaProperties();
+        String profile = def.flightProfile();
+        boolean air = def.type() == VehicleType.AIR;
+        float taxiSpeed = properties.get(VehicleStat.GROUND_TAXI_SPEED);
+        return new ProxyFlightLimitsPayload(entityId, instanceId,
+                air && VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(profile)
+                        ? properties.get(VehicleStat.STALL_SPEED) : Float.NaN,
+                air ? (float) AirPhysicsSolver.MAX_AIR_SPEED_MPS : Float.NaN,
+                air ? def.maxAltitudeY() : Double.NaN,
+                air ? AirPhysicsSolver.simplePitchLimit(profile, properties) : Float.NaN,
+                air ? AirPhysicsSolver.simpleRollLimit(profile, properties) : Float.NaN,
+                def.collisionSafeSpeed(), air && taxiSpeed >= 0f ? taxiSpeed : Float.NaN);
     }
 
     private String lightsSha256() {
@@ -679,27 +701,35 @@ public final class VehicleRuntime {
         if (++telemetryTicker % HUD_INTERVAL != 0) {
             return;
         }
-        if (pilot != null && ServerPlayNetworking.canSend(pilot, HudPayload.TYPE)) {
-            VehicleState state = solver.snapshot();
-            ServerPlayNetworking.send(pilot, new HudPayload(
-                    (float) state.speed(), state.fuel(), state.maxFuel(), state.health(),
-                    state.maxHealth(), state.powered(), solver.afterburnerActive(),
-                    lowFuelAlert(), lowHealthAlert(), flightSimulatorActive(),
-                    solver.engineTarget(), (float) state.y()));
-        }
-
         Collection<ServerPlayer> tracking = PlayerLookup.tracking(proxy);
         if (tracking.isEmpty() && pilot == null) {
             return;
         }
         ProxyTelemetryPayload telemetry = buildTelemetryPayload();
+        boolean combined = pilot != null && ServerPlayNetworking.canSend(pilot, PilotTelemetryPayload.TYPE);
+        if (combined || (pilot != null && ServerPlayNetworking.canSend(pilot, HudPayload.TYPE))) {
+            VehicleState state = solver.snapshot();
+            // The solver keeps a nonzero dummy capacity even without a fuel system.
+            // A zero capacity marks unavailable fuel to API 1.2. Preserve the old HUD contract.
+            boolean showFuel = !combined || definition.fuelEnabled();
+            HudPayload hud = new HudPayload(
+                    (float) state.speed(), showFuel ? state.fuel() : 0f, showFuel ? state.maxFuel() : 0f,
+                    state.health(),
+                    state.maxHealth(), state.powered(), telemetry.afterburner(), telemetry.lowFuelAlert(),
+                    telemetry.lowHealthAlert(), telemetry.flightSimulator(), telemetry.engineTarget(),
+                    (float) state.y());
+            if (combined) {
+                ServerPlayNetworking.send(pilot, new PilotTelemetryPayload(instance.instanceId(), telemetry, hud));
+            } else {
+                ServerPlayNetworking.send(pilot, hud);
+            }
+        }
         for (ServerPlayer viewer : tracking) {
-            if (ServerPlayNetworking.canSend(viewer, ProxyTelemetryPayload.TYPE)) {
+            if (viewer != pilot && ServerPlayNetworking.canSend(viewer, ProxyTelemetryPayload.TYPE)) {
                 ServerPlayNetworking.send(viewer, telemetry);
             }
         }
-        if (pilot != null && !tracking.contains(pilot)
-                && ServerPlayNetworking.canSend(pilot, ProxyTelemetryPayload.TYPE)) {
+        if (pilot != null && !combined && ServerPlayNetworking.canSend(pilot, ProxyTelemetryPayload.TYPE)) {
             ServerPlayNetworking.send(pilot, telemetry);
         }
     }

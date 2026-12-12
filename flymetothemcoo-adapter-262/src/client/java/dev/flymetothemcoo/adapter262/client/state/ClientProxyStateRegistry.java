@@ -3,8 +3,10 @@ package dev.flymetothemcoo.adapter262.client.state;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ActuatorSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.DoorSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.GearSync;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.PilotTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.PropellerBlurSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
@@ -12,6 +14,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
 import dev.flymetothemcoo.adapter262.client.audio.DynamicOggSoundEngine;
 import dev.flymetothemcoo.adapter262.client.compat.McooFlightSimCompat;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
+import dev.flymetothemcoo.adapter262.client.net.ClientHandshake;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
 import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
@@ -77,6 +80,15 @@ public final class ClientProxyStateRegistry {
                 (payload, context) -> context.client().execute(() -> onConfig(context.client(), payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyTelemetryPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onTelemetry(context.client(), payload)));
+        ClientPlayNetworking.registerGlobalReceiver(PilotTelemetryPayload.TYPE,
+                (payload, context) -> context.client().execute(() -> onPilotTelemetry(context.client(), payload)));
+        ClientPlayNetworking.registerGlobalReceiver(ProxyFlightLimitsPayload.TYPE,
+                (payload, context) -> context.client().execute(() -> {
+                    ClientProxyState state = STATES.get(payload.entityId());
+                    if (state != null && payload.instanceId().equals(state.controlId)) {
+                        state.flightLimits = payload;
+                    }
+                }));
         ClientPlayNetworking.registerGlobalReceiver(ProxyFlightParamsPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onFlightParams(payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyRemovePayload.TYPE,
@@ -169,23 +181,28 @@ public final class ClientProxyStateRegistry {
         return Map.copyOf(STATES);
     }
 
-    /**
-     * Read-only API bridge: attitude of the vehicle currently ridden by the local player.
-     *
-     * <p>Must normally be called on the Minecraft client thread. Returns empty when the player is
-     * not riding a managed proxy or before the first authoritative telemetry sample.</p>
-     */
-    public static Optional<VehicleAttitude> currentVehicleAttitude() {
+    /** Shared gate for local status, attitude and flight parameters, independent of providers. */
+    public static ClientProxyState currentPilot() {
         Minecraft client = Minecraft.getInstance();
-        if (client.player == null || client.level == null) {
-            return Optional.empty();
+        if (!ClientHandshake.isOperational() || client.player == null || client.level == null) {
+            return null;
         }
-        Entity vehicle = client.player.getRootVehicle();
+        Entity vehicle = client.player.getVehicle();
+        if (vehicle == null || vehicle.isRemoved() || vehicle.level() != client.level
+                || vehicle.getFirstPassenger() != client.player) {
+            return null;
+        }
         ClientProxyState state = get(vehicle);
-        if (state == null || state.config == null || !state.hasTelemetry || vehicle.isRemoved()) {
+        return state != null && state.config != null && state.hasLiveTelemetry() ? state : null;
+    }
+
+    public static Optional<VehicleAttitude> currentVehicleAttitude() {
+        ClientProxyState state = currentPilot();
+        if (state == null) {
             return Optional.empty();
         }
-        return Optional.of(attitudeOf(client, vehicle, state, partialTick(client)));
+        Minecraft client = Minecraft.getInstance();
+        return Optional.of(attitudeOf(client, client.player.getVehicle(), state, partialTick(client)));
     }
 
     /**
@@ -218,15 +235,11 @@ public final class ClientProxyStateRegistry {
      * Terrain is probed locally from the interpolated position (bounded to 256 blocks downward).
      */
     public static Optional<VehicleFlightParams> currentVehicleFlightParams() {
+        ClientProxyState state = currentPilot();
+        if (state == null) {
+            return Optional.empty();
+        }
         Minecraft client = Minecraft.getInstance();
-        if (client.player == null || client.level == null) {
-            return Optional.empty();
-        }
-        Entity vehicle = client.player.getRootVehicle();
-        ClientProxyState state = get(vehicle);
-        if (state == null || state.config == null || !state.hasTelemetry || vehicle.isRemoved()) {
-            return Optional.empty();
-        }
         return flightParamsOf(client, state, partialTick(client));
     }
 
@@ -292,6 +305,7 @@ public final class ClientProxyStateRegistry {
         double groundY = scanGroundY(client,
                 state.posX(partialTick), y, state.posZ(partialTick));
         double agl = Double.isFinite(groundY) ? y - groundY : Double.NaN;
+        ProxyFlightLimitsPayload limits = state.flightLimits;
         return Optional.of(new VehicleFlightParams(
                 state.config.instanceId(),
                 state.config.definitionId(),
@@ -304,7 +318,14 @@ public final class ClientProxyStateRegistry {
                 params.rollFactor(),
                 params.mass(),
                 groundY,
-                agl));
+                agl,
+                limits == null ? Float.NaN : limits.stallSpeed(),
+                limits == null ? Float.NaN : limits.maxSpeed(),
+                limits == null ? Double.NaN : limits.maxAltitude(),
+                limits == null ? Float.NaN : limits.maxPitch(),
+                limits == null ? Float.NaN : limits.maxRoll(),
+                limits == null ? Float.NaN : limits.collisionSafeSpeed(),
+                limits == null ? Float.NaN : limits.groundTaxiSpeed()));
     }
 
     private static String flightProfileOf(ClientProxyState state) {
@@ -361,7 +382,10 @@ public final class ClientProxyStateRegistry {
     }
 
     private static void remove(int entityId) {
-        STATES.remove(entityId);
+        ClientProxyState removed = STATES.remove(entityId);
+        if (removed != null) {
+            VehicleHudState.clearInstance(entityId, removed.controlId);
+        }
         MODEL_REGISTRY.unbind(entityId);
         VehicleEngineSoundController.stopEntity(entityId);
     }
@@ -369,10 +393,12 @@ public final class ClientProxyStateRegistry {
     private static void onConfig(Minecraft client, ProxyConfigPayload payload) {
         ClientProxyState state = STATES.computeIfAbsent(payload.entityId(), id -> new ClientProxyState());
         if (state.config != null && !state.config.instanceId().equals(payload.instanceId())) {
+            VehicleHudState.clearInstance(payload.entityId(), state.controlId);
             state = new ClientProxyState();
             STATES.put(payload.entityId(), state);
         }
         state.config = payload;
+        state.flightLimits = null;
         try {
             state.controlId = UUID.fromString(payload.instanceId());
         } catch (IllegalArgumentException invalid) {
@@ -390,6 +416,20 @@ public final class ClientProxyStateRegistry {
             if (entity != null) {
                 applyConfigToEntity(entity, payload);
             }
+        }
+    }
+
+    private static void onPilotTelemetry(Minecraft client, PilotTelemetryPayload frame) {
+        ProxyTelemetryPayload pose = frame.telemetry();
+        ClientProxyState state = STATES.get(pose.entityId());
+        if (state == null || !frame.instanceId().equals(state.controlId)
+                || pose.serverTick() < state.poseBuffer.latestServerTick()) {
+            return;
+        }
+        onTelemetry(client, pose);
+        if (state == currentPilot()) {
+            T5TrafficProbe.onHudReceived();
+            VehicleHudState.acceptPilot(state, frame);
         }
     }
 
@@ -665,9 +705,12 @@ public final class ClientProxyStateRegistry {
         private int telemetryTick;
 
         /** Allow jitter in the 10 Hz feed, never fly indefinitely on a frozen pose. */
+        public boolean hasLiveTelemetry() {
+            return controlId != null && hasTelemetry && clientTick - telemetryTick <= 10;
+        }
+
         public boolean hasLiveProfile() {
-            return controlId != null && hasTelemetry && clientTick - telemetryTick <= 10
-                    && flightParams != null && !flightParams.flightProfile().isBlank();
+            return hasLiveTelemetry() && flightParams != null && !flightParams.flightProfile().isBlank();
         }
         public int missingTicks;
         /** Last logged LOD side; null until the first render. */
@@ -716,6 +759,7 @@ public final class ClientProxyStateRegistry {
         public int actuatorFlags;
         /** Read-only flight parameters synchronized by {@code proxy_flight_params}. */
         public ProxyFlightParamsPayload flightParams;
+        private ProxyFlightLimitsPayload flightLimits;
         /** Parsed actuator/render declarations; rebuilt only when a new config payload arrives. */
         public ActuatorConfig actuatorConfig = ActuatorConfig.NONE;
         public RenderConfig renderConfig = RenderConfig.DEFAULT;
