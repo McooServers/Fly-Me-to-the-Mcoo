@@ -1,5 +1,14 @@
 description = 'Public, Minecraft-free integration API for Fly Me to the Mcoo (GPL-3.0-only).'
 
+java {
+    withJavadocJar()
+}
+
+tasks.withType(Javadoc).configureEach {
+    options.encoding = 'UTF-8'
+    options.charSet = 'UTF-8'
+}
+
 dependencies {
     testImplementation "org.junit.jupiter:junit-jupiter:5.14.4"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.14.4"

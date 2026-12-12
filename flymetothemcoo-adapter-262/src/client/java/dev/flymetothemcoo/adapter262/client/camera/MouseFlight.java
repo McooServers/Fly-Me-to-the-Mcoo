@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.client.camera;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
+import dev.flymetothemcoo.adapter262.client.compat.McooFlightSimCompat;
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.input.VehicleKeyBindings;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
@@ -29,9 +30,10 @@ public final class MouseFlight {
     public static final KeyMapping FREE_LOOK_KEY = VehicleKeyBindings.FREE_LOOK_KEY;
 
     private static Entity activeProxy;
+    // The player's per-mount switch survives a provider taking the mouse temporarily.
+    private static boolean requested;
     private static boolean enabled;
     private static boolean freeLooking;
-    private static boolean disabledByUser;
     private static boolean defaultApplied;
     private static float targetYaw;
     private static float targetPitch;
@@ -53,10 +55,10 @@ public final class MouseFlight {
             if (enabled && player != null && activeProxy != null && player.getRootVehicle() == activeProxy) {
                 setEnabled(client, player, false);
             }
+            requested = false;
             enabled = false;
             freeLooking = false;
             activeProxy = current;
-            disabledByUser = false;
             defaultApplied = false;
         }
 
@@ -65,10 +67,9 @@ public final class MouseFlight {
             if (activeProxy == null || player == null || !acceptsInput) {
                 continue;
             }
-            setEnabled(client, player, !enabled);
-            disabledByUser = !enabled;
+            setEnabled(client, player, !requested);
             defaultApplied = true;
-            player.sendOverlayMessage(Component.translatable(enabled
+            player.sendOverlayMessage(Component.translatable(requested
                     ? "flymetothemcoo.mouse_flight.on"
                     : "flymetothemcoo.mouse_flight.off",
                     FREE_LOOK_KEY.getTranslatedKeyMessage()));
@@ -78,11 +79,10 @@ public final class MouseFlight {
         // not silently turn mouse control on again.
         if (player != null && activeProxy != null && !defaultApplied) {
             defaultApplied = true;
-            if (ClientSettings.get().mouseFlightDefault() && !disabledByUser) {
-                setEnabled(client, player, true);
-            }
+            requested = ClientSettings.get().mouseFlightDefault();
         }
 
+        syncCameraOverride(client);
         if (!enabled || player == null || activeProxy == null || !acceptsInput) {
             return;
         }
@@ -100,11 +100,25 @@ public final class MouseFlight {
     }
 
     public static void setEnabled(Minecraft client, LocalPlayer player, boolean value) {
-        if (player == null || activeProxy == null) {
+        requested = value && player != null && activeProxy != null;
+        syncCameraOverride(client);
+    }
+
+    /**
+     * Also called immediately after provider arbitration, before reading native axes. The existing
+     * view conversion runs only on the transition and refreshes both targets, so a released mouse
+     * never steers toward the pre-override heading.
+     */
+    public static void syncCameraOverride(Minecraft client) {
+        LocalPlayer player = client.player;
+        if (player == null || activeProxy == null || player.getRootVehicle() != activeProxy) {
+            requested = false;
             enabled = false;
             freeLooking = false;
             return;
         }
+        boolean value = CameraPolicyResolver.mouseFlightEnabled(requested,
+                McooFlightSimCompat.cameraOverride());
         if (enabled == value) {
             return;
         }
@@ -133,18 +147,10 @@ public final class MouseFlight {
 
     public static void forceSetEnabled(Minecraft client, boolean value) {
         LocalPlayer player = client.player;
-        if (player == null) {
-            enabled = false;
-            return;
-        }
-        activeProxy = isOwnedOrActiveProxy(player.getRootVehicle()) ? player.getRootVehicle() : null;
-        disabledByUser = value ? false : disabledByUser;
+        activeProxy = player != null && isOwnedOrActiveProxy(player.getRootVehicle())
+                ? player.getRootVehicle() : null;
         defaultApplied = true;
-        if (activeProxy != null) {
-            setEnabled(client, player, value);
-        } else {
-            enabled = false;
-        }
+        setEnabled(client, player, value);
     }
 
     private static void setView(LocalPlayer player, float yaw, float pitch) {
@@ -158,7 +164,7 @@ public final class MouseFlight {
     }
 
     public static boolean isEnabledFor(Entity vehicle) {
-        return enabled && vehicle != null && activeProxy == vehicle;
+        return activeProxy == vehicle && isEnabled();
     }
 
     public static boolean isPiloting(Entity vehicle) {
@@ -166,7 +172,13 @@ public final class MouseFlight {
     }
 
     public static boolean isEnabled() {
-        return enabled && activeProxy != null;
+        return activeProxy != null && CameraPolicyResolver.mouseFlightEnabled(enabled,
+                McooFlightSimCompat.cameraOverride());
+    }
+
+    /** The local mount preference remains editable while the winning provider owns the mouse. */
+    public static boolean isRequested() {
+        return activeProxy != null && requested;
     }
 
     public static float targetYaw() {
@@ -224,7 +236,7 @@ public final class MouseFlight {
 
     public static void renderHud(GuiGraphicsExtractor graphics) {
         Minecraft client = Minecraft.getInstance();
-        if (!enabled || activeProxy == null || client.gui.screen() != null || client.gui.hud.isHidden()) {
+        if (!isEnabled() || client.gui.screen() != null || client.gui.hud.isHidden()) {
             return;
         }
         Camera camera = client.gameRenderer.mainCamera();

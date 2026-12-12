@@ -59,13 +59,14 @@ public final class ClientHandshake {
         state = State.IDLE;
         serverCacheKey = "";
         features = 0;
+        capabilities = 0;
         attempts = 0;
         retryCooldownTicks = 0;
         terminalLogged = false;
     }
 
     private static int computeCapabilities() {
-        int caps = VehicleProtocol.CAPABILITY_HAS_HUD;
+        int caps = VehicleProtocol.CAPABILITY_HAS_HUD | VehicleProtocol.CAPABILITY_CONTROL_AXES;
         if (HiOreSupport.isAvailable()) {
             caps |= VehicleProtocol.CAPABILITY_HAS_HIORE | VehicleProtocol.CAPABILITY_HAS_GUI;
         }
@@ -109,10 +110,10 @@ public final class ClientHandshake {
     }
 
     public static void accept(ServerHelloAckPayload ack) {
-        if (ack == null) {
+        if (ack == null || state == State.IDLE) {
             return;
         }
-        if (ack.accepted()) {
+        if (ack.accepted() && FlyMeToTheMcoo.PROTOCOL_VERSION.equals(ack.serverProtocolVersion())) {
             state = State.OPERATIONAL;
             serverCacheKey = ack.serverCacheKey() == null ? "" : ack.serverCacheKey();
             features = ack.features();
@@ -120,7 +121,9 @@ public final class ClientHandshake {
                     ack.serverProtocolVersion(), serverCacheKey, features);
         } else {
             state = State.REJECTED;
-            HelloReason reason = ack.reason() == null ? HelloReason.SERVER_DISABLED : ack.reason();
+            features = 0;
+            HelloReason reason = ack.accepted() ? HelloReason.PROTOCOL_MISMATCH
+                    : ack.reason() == null ? HelloReason.SERVER_DISABLED : ack.reason();
             logTerminal("rejected by server reason=" + reason + " serverProtocol="
                     + ack.serverProtocolVersion());
         }
@@ -143,6 +146,12 @@ public final class ClientHandshake {
 
     public static boolean isOperational() {
         return state == State.OPERATIONAL;
+    }
+
+    /** The caller also checks Fabric channel availability and the current vehicle's limits. */
+    public static boolean controlAxesNegotiated() {
+        return isOperational() && (capabilities & VehicleProtocol.CAPABILITY_CONTROL_AXES) != 0
+                && (features & VehicleProtocol.FEATURE_CONTROL_AXES) != 0;
     }
 
     public static State state() {

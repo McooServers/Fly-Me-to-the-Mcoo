@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262.client.hud;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
+import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.sounds.SoundEvent;
@@ -68,6 +69,7 @@ public final class VehicleHudState {
     private static final long STALE_MILLIS = 2500L;
 
     private static volatile VehicleNetworking.HudPayload payload;
+    private static UUID mountedProxy;
     private static volatile long updatedAt;
     private static volatile Corner corner = Corner.BOTTOM_RIGHT;
 
@@ -75,7 +77,14 @@ public final class VehicleHudState {
     }
 
     public static void accept(VehicleNetworking.HudPayload next) {
-        VehicleNetworking.HudPayload previous = payload;
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null || player.getVehicle() == null) {
+            clear();
+            return;
+        }
+        UUID proxy = player.getVehicle().getUUID();
+        VehicleNetworking.HudPayload previous = proxy.equals(mountedProxy) ? payload : null;
+        mountedProxy = proxy;
         payload = next;
         updatedAt = System.currentTimeMillis();
         if (!ClientSettings.get().alertSoundEnabled()) {
@@ -86,10 +95,6 @@ public final class VehicleHudState {
         boolean healthEdge = next.lowHealthAlert()
                 && (previous == null || !previous.lowHealthAlert());
         if (!fuelEdge && !healthEdge) {
-            return;
-        }
-        LocalPlayer player = Minecraft.getInstance().player;
-        if (player == null) {
             return;
         }
         // Independent triggers: when both edges arrive on the same payload both cues play.
@@ -109,7 +114,14 @@ public final class VehicleHudState {
         if (payload == null || System.currentTimeMillis() - updatedAt > STALE_MILLIS) {
             return null;
         }
-        return payload;
+        LocalPlayer player = Minecraft.getInstance().player;
+        return player != null && player.getVehicle() != null
+                && player.getVehicle().getUUID().equals(mountedProxy) ? payload : null;
+    }
+
+    public static void clear() {
+        payload = null;
+        mountedProxy = null;
     }
 
     public static Corner corner() {

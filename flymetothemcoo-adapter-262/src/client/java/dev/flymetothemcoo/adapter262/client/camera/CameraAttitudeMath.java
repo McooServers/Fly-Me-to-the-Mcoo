@@ -39,8 +39,15 @@ public final class CameraAttitudeMath {
      * {@code mulPose(ZP(roll)); mulPose(XP(pitch))} order.
      */
     public static Quaternionf vehicleLocalRotation(float pitchDegrees, float rollDegrees) {
-        return new Quaternionf().rotationZ(rollDegrees * DEG_TO_RAD)
+        return rollRotation(rollDegrees)
                 .mul(new Quaternionf().rotationX(pitchDegrees * DEG_TO_RAD));
+    }
+
+    private static Quaternionf rollRotation(float degrees) {
+        // Continuous rolls cross ±180°. JOML 1.10.8 rotationZ derives cos from the rounded
+        // float sine, losing the small half-angle cosine (and thus the bank) near this seam.
+        double half = Math.toRadians(degrees) * 0.5;
+        return new Quaternionf(0f, 0f, (float) Math.sin(half), (float) Math.cos(half));
     }
 
     /**
@@ -124,7 +131,7 @@ public final class CameraAttitudeMath {
     public static Quaternionf thirdPersonCameraRotation(float pitchDegrees, float yawDegrees,
                                                         float rollDegrees) {
         return baseCameraRotation(pitchDegrees, yawDegrees)
-                .mul(new Quaternionf().rotationZ(-rollDegrees * DEG_TO_RAD));
+                .mul(rollRotation(-rollDegrees));
     }
 
     /**
@@ -162,6 +169,16 @@ public final class CameraAttitudeMath {
         public static final CameraAxesPolicy NONE =
                 new CameraAxesPolicy(false, false, false, false, false);
 
+        /** Seat ticks and partial-tick interpolation need only the heading, without a new policy. */
+        static boolean resolveYaw(boolean detached, boolean freeLookDown, boolean threeAxis,
+                                  boolean firstFollow, boolean thirdFollow, boolean followYaw) {
+            if (freeLookDown) {
+                return false;
+            }
+            return detached ? threeAxis && thirdFollow && followYaw
+                    : !threeAxis || !firstFollow || followYaw;
+        }
+
         /**
          * Resolves the effective axes for one camera frame.
          *
@@ -189,19 +206,19 @@ public final class CameraAttitudeMath {
                 // level aiming view: never write the vehicle attitude into the camera.
                 return NONE;
             }
+            boolean yaw = resolveYaw(detached, freeLookDown, threeAxisFreeCamera,
+                    firstPersonFollow, thirdPersonFollow, followYawSetting);
             if (!detached) {
                 if (threeAxisFreeCamera && firstPersonFollow) {
-                    boolean yaw = !freeLookDown && followYawSetting;
                     boolean pitch = followPitchSetting;
                     boolean roll = followRollSetting || firstPersonRollSync;
                     return new CameraAxesPolicy(yaw, pitch, roll, pitch || roll, false);
                 }
                 // Legacy first-person pipeline: frame the cockpit with the vehicle roll/pitch.
                 boolean roll = firstPersonRollSync;
-                return new CameraAxesPolicy(!freeLookDown, roll, roll, roll, false);
+                return new CameraAxesPolicy(yaw, roll, roll, roll, false);
             }
             boolean freeActive = threeAxisFreeCamera && thirdPersonFollow && !freeLookDown;
-            boolean yaw = freeActive && followYawSetting;
             boolean pitch = freeActive && followPitchSetting;
             boolean roll = (freeActive && followRollSetting) || thirdPersonRollSync;
             boolean sync = yaw || pitch || roll;
@@ -219,7 +236,7 @@ public final class CameraAttitudeMath {
                                                  float rollDegrees) {
         return new Quaternionf().rotationY(-yawDegrees * DEG_TO_RAD)
                 .mul(new Quaternionf().rotationX(pitchDegrees * DEG_TO_RAD))
-                .mul(new Quaternionf().rotationZ(rollDegrees * DEG_TO_RAD));
+                .mul(rollRotation(rollDegrees));
     }
 
     /**

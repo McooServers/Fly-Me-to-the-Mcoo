@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262;
 
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.core.VehicleInput;
 import dev.flymetothemcoo.core.actuator.ActuatorConfig;
 import dev.flymetothemcoo.core.actuator.DoorConfig;
 import dev.flymetothemcoo.core.actuator.DoorHitbox;
@@ -18,6 +19,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -35,6 +37,7 @@ public final class VehicleNetworking {
 
     public static void register() {
         PayloadTypeRegistry.serverboundPlay().register(ControlPayload.TYPE, ControlPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ControlAxesPayload.TYPE, ControlAxesPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(DismountPayload.TYPE, DismountPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ActuatorActionPayload.TYPE,
                 ActuatorActionPayload.CODEC);
@@ -199,6 +202,41 @@ public final class VehicleNetworking {
                         },
                         buffer -> new ControlPayload(buffer.readVarInt(), buffer.readFloat(),
                                 buffer.readFloat(), buffer.readFloat(), buffer.readBoolean()));
+
+        public VehicleInput toInput() {
+            return new VehicleInput(seq, throttle, steer, pitch, brake);
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** Negotiated alternative to control. The server resolves the pilot and profile independently. */
+    public record ControlAxesPayload(int seq, UUID instanceId, float throttle, float yaw,
+                                     float pitch, float roll, boolean brake)
+            implements CustomPacketPayload {
+        public static final Type<ControlAxesPayload> TYPE = new Type<>(
+                VehicleProtocol.v4("control_axes"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ControlAxesPayload> CODEC =
+                StreamCodec.of(
+                        (buffer, payload) -> {
+                            buffer.writeVarInt(payload.seq);
+                            buffer.writeUUID(payload.instanceId);
+                            buffer.writeFloat(payload.throttle);
+                            buffer.writeFloat(payload.yaw);
+                            buffer.writeFloat(payload.pitch);
+                            buffer.writeFloat(payload.roll);
+                            buffer.writeBoolean(payload.brake);
+                        },
+                        buffer -> new ControlAxesPayload(buffer.readVarInt(), buffer.readUUID(),
+                                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                                buffer.readFloat(), buffer.readBoolean()));
+
+        public VehicleInput toInput() {
+            return VehicleInput.axes(seq, throttle, yaw, pitch, roll, brake);
+        }
 
         @Override
         public Type<? extends CustomPacketPayload> type() {

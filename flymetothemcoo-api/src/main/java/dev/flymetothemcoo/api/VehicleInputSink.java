@@ -8,5 +8,12 @@ package dev.flymetothemcoo.api;
  * this tick's input.</p>
  */
 public interface VehicleInputSink {
+    /**
+     * Stages the original simple input with automatic banking. Non-finite axes become neutral.
+     * @param throttle signed power or collective input
+     * @param steer positive turns left
+     * @param pitch positive lowers the nose or drives forward
+     * @param brake engage braking where supported
+     */
     void set(float throttle, float steer, float pitch, boolean brake);
 }

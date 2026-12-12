@@ -11,45 +11,119 @@ import dev.flymetothemcoo.adapter262.client.net.ClientHandshake;
 import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
+import dev.flymetothemcoo.api.AdvancedVehicleInputSink;
+import dev.flymetothemcoo.api.FlightControlCapabilities;
 import dev.flymetothemcoo.api.FlightSimContext;
+import dev.flymetothemcoo.api.FlyMeApi;
 import dev.flymetothemcoo.api.VehicleInputSink;
 import dev.flymetothemcoo.core.ProxyTags;
+import dev.flymetothemcoo.core.VehicleDefinition;
+import dev.flymetothemcoo.core.physics.AdvancedControls;
+import java.util.Optional;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 
 /**
  * Sends one control sample per client tick (20 Hz) while riding an owned proxy, blending
- * manual keyboard axes with {@link MouseFlight} steering. When the owner enabled the per-instance
- * flight-simulator toggle and the external Mcoo-Flight-Simulator mod is installed, a registered
- * provider may generate the axes instead; the platform still clamps and rate-limits them and the
- * server remains authoritative. The client never sends a position.
+ * manual keyboard axes with {@link MouseFlight} steering when no provider committed input.
+ * The two channels share the same sequence and never transmit a position or attitude.
  */
 public final class VehicleInputSender {
     private static final SampleSink SAMPLE_SINK = new SampleSink();
+    private static final VehicleInputSink SIMPLE_SINK = SAMPLE_SINK::set;
+    private static int lastProxyId;
     private static int sequence;
 
     private VehicleInputSender() {
     }
 
     public static void tick(Minecraft minecraft) {
-        LocalPlayer player = minecraft.player;
-        if (player == null) {
+        Entity vehicle = pilotVehicle(minecraft);
+        if (vehicle == null) {
+            McooFlightSimCompat.reset();
+            VehicleHudState.clear();
+            MouseFlight.syncCameraOverride(minecraft);
             return;
         }
-        Entity vehicle = player.getVehicle();
-        if (vehicle == null || !isProxy(vehicle)) {
-            return;
+        if (lastProxyId != vehicle.getId()) {
+            McooFlightSimCompat.reset();
+            lastProxyId = vehicle.getId();
         }
-        if (!ClientHandshake.isOperational()
-                || !ClientPlayNetworking.canSend(VehicleNetworking.ControlPayload.TYPE)) {
-            return;
-        }
-
         boolean autoDrive = DevHooks.flag("flymetothemcoo.autodrive");
+        ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
+        boolean claimed = false;
+        if (!autoDrive && supportsProvider(state) && FlyMeApi.hasRegisteredFlightSimProvider()) {
+            boolean live = state.hasLiveProfile();
+            boolean axes = live && axesAvailable(state.flightParams, axesChannel());
+            claimed = McooFlightSimCompat.sampleIfActive(
+                    buildContext(minecraft, vehicle, state.config, state),
+                    axes ? SAMPLE_SINK : SIMPLE_SINK, state.config.flightSimulatorToggle(), live);
+        } else {
+            McooFlightSimCompat.reset();
+        }
+        MouseFlight.syncCameraOverride(minecraft);
+        if (!claimed) {
+            sampleNative(vehicle, autoDrive);
+        }
+        if (SAMPLE_SINK.advanced) {
+            ClientPlayNetworking.send(new VehicleNetworking.ControlAxesPayload(sequence++,
+                    state.controlId, SAMPLE_SINK.throttle, SAMPLE_SINK.horizontal,
+                    SAMPLE_SINK.pitch, SAMPLE_SINK.roll, SAMPLE_SINK.brake));
+        } else {
+            ClientPlayNetworking.send(new VehicleNetworking.ControlPayload(sequence++,
+                    SAMPLE_SINK.throttle, SAMPLE_SINK.horizontal, SAMPLE_SINK.pitch, SAMPLE_SINK.brake));
+        }
+        T5TrafficProbe.onInputSent();
+    }
+
+    private static Entity pilotVehicle(Minecraft client) {
+        LocalPlayer player = client.player;
+        Entity vehicle = player == null ? null : player.getVehicle();
+        return vehicle != null && !vehicle.isRemoved() && vehicle.level() == client.level
+                && vehicle.getFirstPassenger() == player && isProxy(vehicle)
+                && ClientHandshake.isOperational()
+                && ClientPlayNetworking.canSend(VehicleNetworking.ControlPayload.TYPE) ? vehicle : null;
+    }
+
+    private static boolean supportsProvider(ClientProxyState state) {
+        return state != null && state.config != null && state.config.airplane()
+                && state.config.flightSimulatorSupported();
+    }
+
+    private static boolean axesChannel() {
+        return ClientHandshake.controlAxesNegotiated()
+                && ClientPlayNetworking.canSend(VehicleNetworking.ControlAxesPayload.TYPE);
+    }
+
+    private static boolean axesAvailable(VehicleNetworking.ProxyFlightParamsPayload params,
+                                         boolean negotiated) {
+        return negotiated && AdvancedControls.supported(params.flightProfile(),
+                params.yawSpeed(), params.pitchSpeed(), params.rollFactor());
+    }
+
+    public static Optional<FlightControlCapabilities> currentCapabilities(Minecraft client) {
+        ClientProxyState state = ClientProxyStateRegistry.get(pilotVehicle(client));
+        if (!supportsProvider(state) || !state.hasLiveProfile()) {
+            return Optional.empty();
+        }
+        return Optional.of(capabilities(state.config.instanceId(), state.flightParams, axesChannel()));
+    }
+
+    static FlightControlCapabilities capabilities(String id,
+            VehicleNetworking.ProxyFlightParamsPayload params, boolean negotiated) {
+        String profile = params.flightProfile();
+        if (!axesAvailable(params, negotiated)) {
+            return new FlightControlCapabilities(id, profile, false, 0, 0, 0, 0, 0, false);
+        }
+        return new FlightControlCapabilities(id, profile, true, params.yawSpeed(), params.pitchSpeed(),
+                AdvancedControls.rollRate(params.rollFactor()), AdvancedControls.pitchLimit(profile),
+                AdvancedControls.rollLimit(profile), VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(profile));
+    }
+
+    private static void sampleNative(Entity vehicle, boolean autoDrive) {
         // Use the FlyMe rebindable mappings (defaults coincide with vanilla WASD) so the garage
         // key-binding editor and vanilla Controls edit the same KeyMapping objects.
         float manualSteer = autoDrive ? 0f : axis(VehicleKeyBindings.STEER_LEFT_KEY,
@@ -63,27 +137,7 @@ public final class VehicleInputSender {
         float steer = autoDrive ? 0f : MouseFlight.yawInput(vehicle, manualSteer);
         float pitch = autoDrive ? 0f : MouseFlight.pitchInput(vehicle, manualPitch);
 
-        if (!autoDrive) {
-            ClientProxyState proxyState = ClientProxyStateRegistry.get(vehicle);
-            ProxyConfigPayload config = proxyState == null ? null : proxyState.config;
-            if (config != null && McooFlightSimCompat.isActive(McooFlightSimCompat.isAvailable(),
-                    config.airplane(), config.flightSimulatorSupported(),
-                    config.flightSimulatorToggle())) {
-                FlightSimContext context = buildContext(minecraft, vehicle, config, proxyState);
-                SAMPLE_SINK.reset();
-                if (McooFlightSimCompat.sampleIfActive(context, SAMPLE_SINK)) {
-                    throttle = SAMPLE_SINK.throttle;
-                    steer = SAMPLE_SINK.steer;
-                    pitch = SAMPLE_SINK.pitch;
-                    brake = SAMPLE_SINK.brake;
-                }
-            }
-        }
-
-        ClientPlayNetworking.send(new VehicleNetworking.ControlPayload(sequence++,
-                Mth.clamp(throttle, -1f, 1f), Mth.clamp(steer, -1f, 1f),
-                Mth.clamp(pitch, -1f, 1f), brake));
-        T5TrafficProbe.onInputSent();
+        SAMPLE_SINK.set(throttle, steer, pitch, brake);
     }
 
     private static FlightSimContext buildContext(Minecraft minecraft, Entity vehicle,
@@ -93,20 +147,16 @@ public final class VehicleInputSender {
         float maxFuel = hud == null ? 0f : hud.maxFuel();
         float health = hud == null ? 0f : hud.health();
         float maxHealth = hud == null ? 0f : hud.maxHealth();
-        double velocityX = state != null && state.hasTelemetry
-                ? state.vx : vehicle.getDeltaMovement().x;
-        double velocityY = state != null && state.hasTelemetry
-                ? state.vy : vehicle.getDeltaMovement().y;
-        double velocityZ = state != null && state.hasTelemetry
-                ? state.vz : vehicle.getDeltaMovement().z;
-        float yaw = state != null && state.hasTelemetry ? state.yaw : vehicle.getYRot();
-        float pitch = state != null && state.hasTelemetry ? state.pitch : vehicle.getXRot();
-        float roll = state != null && state.hasTelemetry ? state.roll : 0f;
-        boolean onGround = state != null ? state.onGround : vehicle.onGround();
+        double velocityX = state.hasTelemetry ? state.vx : vehicle.getDeltaMovement().x;
+        double velocityY = state.hasTelemetry ? state.vy : vehicle.getDeltaMovement().y;
+        double velocityZ = state.hasTelemetry ? state.vz : vehicle.getDeltaMovement().z;
+        float yaw = state.hasTelemetry ? state.yaw : vehicle.getYRot();
+        float pitch = state.hasTelemetry ? state.pitch : vehicle.getXRot();
+        float roll = state.hasTelemetry ? state.roll : 0f;
         float partialTick = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
         return new FlightSimContext(config.definitionId(), config.instanceId(),
                 vehicle.getX(), vehicle.getY(), vehicle.getZ(), velocityX, velocityY, velocityZ,
-                yaw, pitch, roll, fuel, maxFuel, health, maxHealth, onGround, partialTick,
+                yaw, pitch, roll, fuel, maxFuel, health, maxHealth, state.onGround, partialTick,
                 MouseFlight.isEnabledFor(vehicle));
     }
 
@@ -128,25 +178,28 @@ public final class VehicleInputSender {
     }
 
     /** Reused per-tick accumulator; avoids allocations in the 20 Hz client input path. */
-    private static final class SampleSink implements VehicleInputSink {
+    private static final class SampleSink implements AdvancedVehicleInputSink {
         private float throttle;
-        private float steer;
+        private float horizontal;
         private float pitch;
+        private float roll;
         private boolean brake;
-
-        void reset() {
-            throttle = 0f;
-            steer = 0f;
-            pitch = 0f;
-            brake = false;
-        }
+        private boolean advanced;
 
         @Override
         public void set(float throttle, float steer, float pitch, boolean brake) {
+            setAxes(throttle, steer, pitch, 0f, brake);
+            advanced = false;
+        }
+
+        @Override
+        public void setAxes(float throttle, float yaw, float pitch, float roll, boolean brake) {
             this.throttle = throttle;
-            this.steer = steer;
+            this.horizontal = yaw;
             this.pitch = pitch;
+            this.roll = roll;
             this.brake = brake;
+            advanced = true;
         }
     }
 }

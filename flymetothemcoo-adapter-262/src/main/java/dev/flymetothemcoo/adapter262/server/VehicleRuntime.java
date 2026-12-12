@@ -55,7 +55,6 @@ public final class VehicleRuntime {
     private static final Logger LOGGER = LoggerFactory.getLogger(
             FlyMeToTheMcoo.MOD_ID + "/physics");
     private static final int HUD_INTERVAL = 2;
-    private static final int INPUT_TIMEOUT_TICKS = 4;
     private static final int PERSIST_INTERVAL_TICKS = 20;
     private static final int COLLISION_DAMAGE_COOLDOWN_TICKS = 10;
     private static final float ALERT_RATIO = 0.2f;
@@ -70,9 +69,7 @@ public final class VehicleRuntime {
     private final VehicleDefinition definition;
     private final UUID owner;
     private final VehiclePhysicsSolver solver;
-    private VehicleInput lastInput = VehicleInput.idle(0);
-    private int lastSeq;
-    private int ticksSinceInput = INPUT_TIMEOUT_TICKS + 1;
+    private final VehicleControlBuffer controls;
     private int telemetryTicker;
     private int persistTicker;
     private VehicleInput debugInput;
@@ -90,6 +87,7 @@ public final class VehicleRuntime {
         this.instance = instance;
         this.definition = definition;
         this.owner = instance.owner();
+        this.controls = new VehicleControlBuffer(instance, definition);
         instance.applyToggleCapabilities(definition);
         if (instance.applyActuatorConfiguration(definition.actuators())) {
             dirty = true;
@@ -125,14 +123,8 @@ public final class VehicleRuntime {
         dirty = true;
     }
 
-    void applyInput(VehicleInput input) {
-        VehicleInput clamped = input.clamped();
-        if (clamped.seq() <= lastSeq) {
-            return;
-        }
-        lastSeq = clamped.seq();
-        lastInput = clamped;
-        ticksSinceInput = 0;
+    VehicleControlBuffer controls() {
+        return controls;
     }
 
     void debugInput(VehicleInput input, int ticks) {
@@ -288,7 +280,8 @@ public final class VehicleRuntime {
     }
 
     boolean isRidingPilot(ServerPlayer player) {
-        return player != null && player.getVehicle() == proxy;
+        return player != null && player.getVehicle() == proxy && proxy.getFirstPassenger() == player
+                && player.level() == proxy.level() && !proxy.isRemoved() && player.isAlive();
     }
 
     DoorConfig door(int index) {
@@ -437,20 +430,15 @@ public final class VehicleRuntime {
         long phaseStart = profiled ? System.nanoTime() : 0L;
 
         ServerPlayer pilot = proxy.getFirstPassenger() instanceof ServerPlayer player
-                && owner.equals(player.getUUID()) ? player : null;
+                && owner.equals(player.getUUID()) && isRidingPilot(player) ? player : null;
 
         boolean hasControl = pilot != null || (debugTicks > 0 && debugInput != null);
-        VehicleInput input;
+        VehicleInput input = controls.next(pilot == null ? 0 : PackSyncManager.sessionFeatures(owner));
         if (debugTicks > 0 && debugInput != null) {
             input = debugInput;
             debugTicks--;
-        } else if (pilot != null && ticksSinceInput <= INPUT_TIMEOUT_TICKS) {
-            input = lastInput;
-        } else {
-            input = VehicleInput.idle(lastSeq);
         }
 
-        ticksSinceInput++;
         double groundY = sampleTerrainHeight(level);
         VehiclePhysicsInput physicsInput = new VehiclePhysicsInput(
                 input,
@@ -733,7 +721,7 @@ public final class VehicleRuntime {
     }
 
     private boolean flightSimulatorActive() {
-        return instance.toggles().flightSimulator()
+        return (controls.advanced() || instance.toggles().flightSimulator())
                 && !definition.isGround()
                 && definition.flightSimulator().supported();
     }

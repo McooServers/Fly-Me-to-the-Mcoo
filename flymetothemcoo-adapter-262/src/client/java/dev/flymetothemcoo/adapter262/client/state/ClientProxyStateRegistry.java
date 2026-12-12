@@ -10,6 +10,8 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
 import dev.flymetothemcoo.adapter262.client.audio.DynamicOggSoundEngine;
+import dev.flymetothemcoo.adapter262.client.compat.McooFlightSimCompat;
+import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
 import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
@@ -34,7 +36,9 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -63,6 +67,7 @@ public final class ClientProxyStateRegistry {
             ThreadLocal.withInitial(BlockPos.MutableBlockPos::new);
     /** Detect dimension/world swaps so loop audio never survives into the next level. */
     private static net.minecraft.world.level.Level lastLevel;
+    private static int clientTick;
 
     private ClientProxyStateRegistry() {
     }
@@ -78,9 +83,9 @@ public final class ClientProxyStateRegistry {
                 (payload, context) -> context.client().execute(() -> remove(payload.entityId())));
         ClientTickEvents.START_CLIENT_TICK.register(ClientProxyStateRegistry::tickClient);
         ClientTickEvents.END_CLIENT_TICK.register(ClientProxyStateRegistry::tickEffects);
+        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> clearLevel());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            STATES.clear();
-            MODEL_REGISTRY.clear();
+            clearLevel();
             ClientModelCache.clear(client);
             BBModelLoader.clearMissing();
             VehicleEngineSoundController.stopAll(client);
@@ -88,6 +93,13 @@ public final class ClientProxyStateRegistry {
             VehicleTrailController.clear();
             VehicleMountSoundController.reset();
         });
+    }
+
+    private static void clearLevel() {
+        STATES.clear();
+        MODEL_REGISTRY.clear();
+        VehicleHudState.clear();
+        McooFlightSimCompat.reset();
     }
 
     public static ClientProxyState get(Entity entity) {
@@ -356,7 +368,16 @@ public final class ClientProxyStateRegistry {
 
     private static void onConfig(Minecraft client, ProxyConfigPayload payload) {
         ClientProxyState state = STATES.computeIfAbsent(payload.entityId(), id -> new ClientProxyState());
+        if (state.config != null && !state.config.instanceId().equals(payload.instanceId())) {
+            state = new ClientProxyState();
+            STATES.put(payload.entityId(), state);
+        }
         state.config = payload;
+        try {
+            state.controlId = UUID.fromString(payload.instanceId());
+        } catch (IllegalArgumentException invalid) {
+            state.controlId = null;
+        }
         state.actuatorConfig = toActuatorConfig(payload.actuators());
         state.renderConfig = toRenderConfig(payload.render());
         state.prevEnginePower = 0f;
@@ -407,6 +428,7 @@ public final class ClientProxyStateRegistry {
             noteDoorDirectionChanges(state, previousFlags);
         }
         state.hasTelemetry = true;
+        state.telemetryTick = clientTick;
     }
 
     private static void onFlightParams(ProxyFlightParamsPayload payload) {
@@ -438,10 +460,10 @@ public final class ClientProxyStateRegistry {
     }
 
     private static void tickClient(Minecraft client) {
+        clientTick++;
         if (client.level == null) {
             lastLevel = null;
-            STATES.clear();
-            MODEL_REGISTRY.clear();
+            clearLevel();
             return;
         }
         if (client.level != lastLevel) {
@@ -639,6 +661,14 @@ public final class ClientProxyStateRegistry {
     public static final class ClientProxyState {
         public ProxyConfigPayload config;
         public boolean hasTelemetry;
+        public UUID controlId;
+        private int telemetryTick;
+
+        /** Allow jitter in the 10 Hz feed, never fly indefinitely on a frozen pose. */
+        public boolean hasLiveProfile() {
+            return controlId != null && hasTelemetry && clientTick - telemetryTick <= 10
+                    && flightParams != null && !flightParams.flightProfile().isBlank();
+        }
         public int missingTicks;
         /** Last logged LOD side; null until the first render. */
         public Boolean lastLodFar;
@@ -725,7 +755,7 @@ public final class ClientProxyStateRegistry {
         public final InterpolatedFloat pressingInterpolatedZ = new InterpolatedFloat(6.0f);
 
         public float yaw(float partialTicks) {
-            return prevYaw + Mth.wrapDegrees(yaw - prevYaw) * partialTicks;
+            return Mth.wrapDegrees(Mth.rotLerp(partialTicks, prevYaw, yaw));
         }
 
         public float pitch(float partialTicks) {
@@ -735,7 +765,7 @@ public final class ClientProxyStateRegistry {
         public float roll(float partialTicks) {
             // Shortest arc, matching the replay buffer: a bank crossing +-180 degrees must not
             // spin 360 degrees through zero between two ticks.
-            return Mth.rotLerp(partialTicks, prevRoll, roll);
+            return Mth.wrapDegrees(Mth.rotLerp(partialTicks, prevRoll, roll));
         }
 
         public double posX(float partialTicks) {

@@ -26,6 +26,7 @@ import java.util.UUID;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.EntityTrackingEvents;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -50,7 +51,16 @@ public final class VehicleRuntimeRegistry {
     public static void register() {
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ControlPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
-                        handleInput(context.player(), payload)));
+                        handleInput(context.player(), null, payload.toInput())));
+        ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ControlAxesPayload.TYPE,
+                (payload, context) -> context.server().execute(() ->
+                        handleInput(context.player(), payload.instanceId(), payload.toInput())));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            VehicleRuntime runtime = current(handler.getPlayer());
+            if (runtime != null) {
+                runtime.controls().reset();
+            }
+        });
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.DismountPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleDismount(context.player())));
@@ -294,6 +304,7 @@ public final class VehicleRuntimeRegistry {
         if (runtime == null || !runtime.owner().equals(player.getUUID())) {
             return;
         }
+        runtime.controls().reset();
         player.stopRiding();
         // The side-step dismount must never inherit the vehicle's upward motion; otherwise the
         // client still feels a bounce even though the returned point is at the hull bottom.
@@ -303,25 +314,26 @@ public final class VehicleRuntimeRegistry {
         }
     }
 
-    private static void handleInput(ServerPlayer player, VehicleNetworking.ControlPayload payload) {
-        Entity vehicle = player.getVehicle();
-        if (vehicle == null || !ProxyTags.isProxy(vehicle.entityTags())) {
-            return;
-        }
-        VehicleRuntime runtime = find(vehicle);
-        if (runtime == null || !runtime.owner().equals(player.getUUID())) {
-            return;
-        }
+    private static void handleInput(ServerPlayer player, UUID instanceId, VehicleInput input) {
         VehicleRequestGate gate = VehicleService.requestGate();
-        if (!gate.allowControlPacket(player.getUUID())) {
-            if (gate.shouldLogControlRateLimit(player.getUUID())) {
+        UUID sender = player.getUUID();
+        if (!gate.allowControlPacket(sender)) {
+            if (gate.shouldLogControlRateLimit(sender)) {
                 LOGGER.warn("event=net.rate_control player={} channel=control limit={}/s",
                         player.getScoreboardName(), VehicleRequestGate.CONTROL_PACKETS_PER_SECOND);
             }
             return;
         }
-        runtime.applyInput(new VehicleInput(payload.seq(), payload.throttle(),
-                payload.steer(), payload.pitch(), payload.brake()));
+        Entity vehicle = player.getVehicle();
+        VehicleRuntime runtime = vehicle != null && ProxyTags.isProxy(vehicle.entityTags())
+                ? find(vehicle) : null;
+        VehicleControlBuffer.Result result = runtime == null ? VehicleControlBuffer.Result.NOT_PILOT
+                : runtime.controls().submit(sender, runtime.isRidingPilot(player),
+                        PackSyncManager.sessionFeatures(sender), instanceId, input);
+        if (result != VehicleControlBuffer.Result.ACCEPTED && gate.shouldLogControlRateLimit(sender)) {
+            LOGGER.warn("event=net.reject_control player={} advanced={} reason={}",
+                    player.getScoreboardName(), input.advanced(), result);
+        }
     }
 
     private static void tickServer(MinecraftServer server) {

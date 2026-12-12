@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.26（2026-12-12）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.27（2026-12-12）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -59,7 +59,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 - 每类型拥有上限由 `max_owned` 配置（默认 1）；**每名玩家同时仅允许 1 个 ACTIVE 载具**（D8）。
 - **按实例便捷开关**（不同载具类型按需展示，例如地面载具不显示 `模拟飞行`）：
   - `加力模式`：以更高燃料消耗倍速换取更高载具速度，消耗倍速与加速倍速均由载具包自定义；
-  - `模拟飞行`：通过独立纯 Java 构件 `flymetothemcoo-api`（`FlyMeApi`，GPL-3.0-only，`api 1.0`）开放给 [Mcoo-Flight-Simulator](https://github.com/RSDPolarbear/Mcoo-Flight-Simulator) 及任意第三方飞行模拟/HUD 附属 Mod——检测到已安装 `elytra_flight_simulator` 或存在已注册 `FlightSimControlProvider` 时对飞行载具展示开关，支持多 Provider 注册顺序回退、异常隔离限流与诊断元信息，并常驻提供 MC 无关只读 `VehicleAttitude` 与 `VehicleFlightParams`（含 `v4/proxy_flight_params` 同步与本地 `groundY`/`agl`）；具体接管逻辑由附属 Mod 作者实现，服务端仍权威裁决；
+  - `模拟飞行`：通过独立纯 Java 构件 `flymetothemcoo-api`（`FlyMeApi`，GPL-3.0-only，`api 1.1`）开放给 [Mcoo-Flight-Simulator](https://github.com/RSDPolarbear/Mcoo-Flight-Simulator) 及任意第三方飞行模拟/HUD 附属 Mod——检测到已安装 `elytra_flight_simulator` 或存在按实例开关激活的普通 `FlightSimControlProvider` 时对飞行载具展示开关，支持多 Provider 注册顺序回退、异常隔离限流与诊断元信息，并常驻提供 MC 无关只读 `VehicleAttitude` 与 `VehicleFlightParams`（含 `v4/proxy_flight_params` 同步与本地 `groundY`/`agl`）；具体接管逻辑由附属 Mod 作者实现，服务端仍权威裁决；
   - `低燃料警报` / `低耐久警报`：按实例持久化。
 - **实例统计与玩家收藏**：实例持久化累计行驶里程、累计消耗燃料、累计维修材料、加注次数、召唤次数、维修次数（供 `统计信息弹窗` 展示）；玩家档案持久化收藏的载具列表（供 `收藏载具弹窗` 展示）。
 - **载具执行器与状态**：载具包可声明舱门（≤ 4）、灯光与可收放起落架；舱门通过准星射线交互（`reach` 1–8 格），灯光/起落架默认快捷键 `L`/`G`。所有动作经 `ActuatorActionPayload` 由服务端裁决，状态按实例持久化 `actuatorFlags`（门/灯光/起落架），客户端仅做视觉插值。
@@ -99,7 +99,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
    - 标签栏（高 `40px`）：固定三个标签（各 `180×40`，左图标 + 文本 + 底部 `3px` 绿高亮条）——**`仓库`、`设置`、`关于`**。
 2. **仓库页（`1600×900`）**：
    - 左侧 `1099×795` 无边框 3D 预览区（`OreModelPreview.setChromeVisible(false)`），右侧竖排功能图标按钮：**全部载具**、**数据统计**、**收藏列表**、刻意拉大间距以突出的**工具（维护）**，以及右下角**收藏 `☆`**。
-   - 右侧 `410×787` 管理区：载具名称、简介与性能预览、剩余耐久/剩余燃料进度条（`OreProgressBar`）、按实例保存的便捷开关区（`OreToggle`：`加力模式`、`模拟飞行`[仅客户端装有 Mcoo-Flight-Simulator 且为飞行载具显示]、`低燃料警报`、`低耐久警报`），底部 `召唤载具`（绿 `PRIMARY`）与 `收纳载具`（红 `DANGER`）。
+   - 右侧 `410×787` 管理区：载具名称、简介与性能预览、剩余耐久/剩余燃料进度条（`OreProgressBar`）、按实例保存的便捷开关区（`OreToggle`：`加力模式`、`模拟飞行`[沿用 FR-02 的普通 Provider 显示条件]、`低燃料警报`、`低耐久警报`），底部 `召唤载具`（绿 `PRIMARY`）与 `收纳载具`（红 `DANGER`）。
 3. **5 个模态弹窗（支持多层叠加）**：
    - `全部载具弹窗`（`1280×720`）与 `收藏载具弹窗`（`1280×720`）：5 列载具卡片滚动网格（未解锁带锁图标 🔒），弹窗底部提供搜索框与 `AIR`/`GROUND` 过滤；
    - `载具解锁弹窗`（`640×360`）：名称/简介、所需材料预览格（背包不足红字/充足绿字）、`扣除 X 等级解锁载具`（`SECONDARY`）、`提交材料` + `制造载具`（`PRIMARY`）；
@@ -119,7 +119,9 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 ### FR-08 操控、物理、动画、相机、燃料与 HUD
 
 - **能搬尽搬 Immersive Aircraft（D15）**：**整体废弃 PoC 自造的 `VehicleMotion` / `VehicleProfile`**，以侧挂控制器（`VehicleSimulation`）直接移植复用 IA 26.2 成熟实现——物理（`AircraftEntity` / `EngineVehicle` / `VehicleStat`）、动画（`BBAnimationVariables` + mXparser 物理变量表达式，还原不同速度/工况动画而非硬编码切段）、相机与操控（**`MouseFlight` 鼠标转向飞行 + 自由视角**、`VehicleCameraTransform`、`CameraMixin`），避免重复造轮子。
-- 服务端权威模拟；客户端按 ≤ 20 Hz 发送油门、俯仰、偏航、刹车与单调 `seq`；单驾驶员（D3）。
+- 服务端权威模拟，单驾驶员（D3）。客户端每 tick 至多发一帧输入（≤ 20 Hz），两种通道共享序号、限频和超时。
+- **飞行附属 API 1.1** 保留 1.0 的简单输入和遥测。允许附属自行启停控制，在客户端依次尝试自主 Provider、按实例开关激活的普通 Provider、原生输入。只有成功提交的 Provider 能接管本 tick 和临时镜头，失效时清理，无需解锁或新增主模组设置。有效驾驶会话可查询真实剖面、协商能力及角度限制。
+- **高级输入与镜头** 使用单独协商的 `v4/control_axes`，旧 `v4/control` 布局不变。固定翼、直升机和旋翼机可按包能力独立控制偏航、俯仰和横滚。临时 Camera 策略覆盖期间暂停 MouseFlight，释放后恢复最新偏好。参数与降级契约见 `VEHICLE_PACK_SPEC.md` §9.2。自动回正、悬停和附属输入映射由附属实现。
 - **客户端键位与下车**：统一分类 `key.category.flymetothemcoo.controls`，默认 `W/S/A/D` 俯冲/拉升/左转/右转、`Space` 加油门、左 `Shift` 收油门/刹车、`R` 脱离载具、`M` 切换鼠标控制、左 `Alt` 自由视角、`V` 打开机库、`L` 切换灯光、`G` 收起/放下起落架、`K` 切换三轴自由视角；全部可在原版控制页或设置页/弹窗重绑；MouseFlight 默认关闭。`R` 在地面单击下车，空中需二次确认；仅对装 mod 客户端屏蔽原版 `Shift` 下车，并将上车/空中/地面脱离提示动态替换为当前自定义脱离键（`按 [键] 脱离载具`），纯原版客户端保持原版行为。
 - **燃料系统**：载具包必须显式声明燃料配置（支持单种或多种物品，默认沿用 26.2 原版熔炉燃料 `FuelValues` 校验有效燃料），容量与 `fuel_system.blocks_per_fuel`（每 1 燃料可飞行格数）由载具包配置；动力飞行时按实际移动距离消耗燃料，加注每 1 个燃料物品 +1（`fuel_value` 可覆盖），在 GUI 中加注（D4）。
 - 燃料耗尽或血量归零时失去动力：飞行载具滑行降落且无法起飞，地面载具滑行停稳。
@@ -308,3 +310,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-12 | 0.24 | 直升机手感增强、55 m/s 平台极速上限、召唤朝向与下机防弹起：`HELICOPTER` 剖面改为速度绑定动态俯仰（24°→45°）与侧摆（最高 48°）并提升松杆水平惯性；全部 `AIR` 剖面增加 `55.0 m/s` 极速硬上限与推力渐近收敛；召唤时自动将机头朝向对齐玩家水平视线；受管代理下机拦截原版顶面下马，改为车身外侧底部平稳落地/侧落并清零向上速度 |
 | 2026-12-12 | 0.25 | 上机动态脱离键提示与原版音符盒告警音：通过 `HudOverlayMessageMixin` 拦截受管代理 `mount.onboard` 提示替换为 `按 [自定义键] 脱离载具`，同步修复空中/地面脱离提示改用实际按键名；停用低燃料刺耳 `sputter` 循环音，统一采用原版 `NOTE_BLOCK_BELL`（低燃料）与 `NOTE_BLOCK_PLING`（低耐久）独立触发 |
 | 2026-12-12 | 0.26 | 客户端命令根独立与 ID 参数修复：客户端本地命令根由 `flymetothemcoo` 改为 `/fmtm`（`garage`/`mouseflight`/`hud`），避免 Fabric 客户端命令在本地遮蔽服务端 `give`/`list`/`reload`/`summon`/`store`/`remove`；服务端末位 ID 参数改为 greedy string 并在 core `CommandInput` 统一 trim/成对引号剥离，`give` 增加定义 ID 补全 |
+| 2026-12-12 | 0.27 | 飞行附属 API 1.1 支持自主激活、独立三轴能力协商及临时 Camera，旧 Provider、普通操纵与原版连接维持兼容 |

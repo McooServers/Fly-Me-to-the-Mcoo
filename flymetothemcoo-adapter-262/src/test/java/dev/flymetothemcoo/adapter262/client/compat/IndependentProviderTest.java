@@ -1,0 +1,215 @@
+package dev.flymetothemcoo.adapter262.client.compat;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.flymetothemcoo.api.AdvancedVehicleInputSink;
+import dev.flymetothemcoo.api.CameraFollowOptions;
+import dev.flymetothemcoo.api.CameraOverrideHandle;
+import dev.flymetothemcoo.api.FlightSimContext;
+import dev.flymetothemcoo.api.FlyMeApi;
+import dev.flymetothemcoo.api.IndependentFlightSimControlProvider;
+import dev.flymetothemcoo.api.VehicleInputSink;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+class IndependentProviderTest {
+    private static final CameraFollowOptions FULL = CameraFollowOptions.FULL;
+    private final List<String> commits = new ArrayList<>();
+    private final AdvancedVehicleInputSink output = new AdvancedVehicleInputSink() {
+        @Override
+        public void set(float throttle, float steer, float pitch, boolean brake) {
+            commits.add("simple " + steer);
+        }
+
+        @Override
+        public void setAxes(float throttle, float yaw, float pitch, float roll, boolean brake) {
+            commits.add("axes " + throttle + " " + yaw + " " + pitch + " " + roll + " " + brake);
+        }
+    };
+
+    @AfterEach
+    void cleanup() {
+        McooFlightSimCompat.clearProviders();
+    }
+
+    @Test
+    void independentWinsEvenWithToggleOffAndReleasesToEnabledLegacyProvider() {
+        FlyMeApi.registerFlightSimProvider((context, out) -> {
+            out.set(0, -1, 0, false);
+            return true;
+        });
+        Pilot pilot = new Pilot();
+        FlyMeApi.registerFlightSimProvider(pilot);
+        assertTrue(tick("a", false, true));
+        assertTrue(tick("a", true, true));
+        assertEquals(List.of("axes 1.0 0.0 -1.0 1.0 true", "axes 1.0 0.0 -1.0 1.0 true"), commits);
+        assertSame(FULL, McooFlightSimCompat.cameraOverride());
+        pilot.active = false;
+        assertTrue(tick("a", true, true));
+        assertEquals("simple -1.0", commits.getLast());
+        assertNull(McooFlightSimCompat.cameraOverride());
+        assertFalse(tick("a", false, true));
+        assertEquals(1, pilot.losses);
+    }
+
+    @Test
+    void discardedWritesInvalidAxesAndAbandonedLeasesCannotWinOrLeak() {
+        VehicleInputSink[] retained = new VehicleInputSink[1];
+        FlyMeApi.registerFlightSimProvider((ctx, out) -> {
+            retained[0] = out;
+            out.set(1, 1, 1, true);
+            request(ctx);
+            return false;
+        });
+        FlyMeApi.registerFlightSimProvider((ctx, out) -> {
+            out.set(1, 1, 1, true);
+            throw new IllegalStateException("after set");
+        });
+        FlyMeApi.registerFlightSimProvider((ctx, out) -> {
+            retained[0].set(1, 1, 1, true);
+            return true;
+        });
+        FlyMeApi.registerFlightSimProvider((ctx, out) -> {
+            ((AdvancedVehicleInputSink) out).setAxes(1, 0, 0, Float.NaN, true);
+            return true;
+        });
+        assertFalse(tick("a", true, true));
+        assertTrue(commits.isEmpty());
+        assertNull(McooFlightSimCompat.cameraOverride());
+        FlyMeApi.registerFlightSimProvider((ctx, out) -> {
+            out.set(0, 0.5f, 0, false);
+            return true;
+        });
+        assertTrue(tick("a", true, true));
+        assertEquals(List.of("simple 0.5"), commits);
+        assertNull(McooFlightSimCompat.cameraOverride());
+    }
+
+    @Test
+    void failedActivationAndFailedSamplesFallThroughWithoutStealingTheCamera() {
+        Pilot first = new Pilot();
+        Pilot second = new Pilot();
+        FlyMeApi.registerFlightSimProvider(first);
+        FlyMeApi.registerFlightSimProvider(second);
+        assertEquals(McooFlightSimCompat.isInstalled(), McooFlightSimCompat.usesInstanceToggle());
+        assertTrue(tick("a", false, true));
+        assertNull(second.handle);
+        CameraOverrideHandle stale = first.handle;
+        first.failedSample = true;
+        assertTrue(tick("a", false, true));
+        assertEquals(1, first.losses);
+        CameraOverrideHandle current = second.handle;
+        stale.close();
+        assertSame(FULL, McooFlightSimCompat.cameraOverride());
+        first.failedActivation = true;
+        assertTrue(tick("a", false, true));
+        assertSame(current, second.handle);
+        current.close();
+        current.close();
+        assertNull(McooFlightSimCompat.cameraOverride());
+        assertEquals(3, commits.size());
+    }
+
+    @Test
+    void staleTelemetryRemountUnregisterAndDisconnectInvalidateSession() {
+        Pilot pilot = new Pilot();
+        FlyMeApi.registerFlightSimProvider(pilot);
+        assertTrue(McooFlightSimCompat.requestCameraOverride("demo", "a", FULL).isEmpty());
+        assertTrue(tick("a", false, true));
+        assertFalse(tick("a", false, false));
+        assertNull(McooFlightSimCompat.cameraOverride());
+        assertTrue(tick("a", false, true));
+        CameraOverrideHandle old = pilot.handle;
+        assertTrue(tick("b", false, true));
+        old.close();
+        assertSame(FULL, McooFlightSimCompat.cameraOverride());
+        FlyMeApi.unregisterFlightSimProvider(pilot);
+        assertFalse(tick("b", false, true));
+        assertNull(McooFlightSimCompat.cameraOverride());
+        FlyMeApi.registerFlightSimProvider(pilot);
+        assertTrue(tick("a", false, true));
+        McooFlightSimCompat.reset();
+        McooFlightSimCompat.reset();
+        assertNull(McooFlightSimCompat.cameraOverride());
+        assertEquals(4, pilot.losses);
+    }
+
+    @Test
+    void reRegistrationReleasesOldStateBeforeResamplingSameObject() {
+        Pilot pilot = new Pilot();
+        FlyMeApi.registerFlightSimProvider(pilot);
+        assertTrue(tick("a", false, true));
+        FlyMeApi.unregisterFlightSimProvider(pilot);
+        FlyMeApi.registerFlightSimProvider(pilot);
+        assertTrue(tick("a", false, true));
+        assertEquals(1, pilot.losses);
+        assertSame(FULL, McooFlightSimCompat.cameraOverride());
+    }
+
+    @Test
+    void oldServerOnlyOffersSimpleSinkAndRejectsAdvancedClaim() {
+        Pilot pilot = new Pilot();
+        FlyMeApi.registerFlightSimProvider(pilot);
+        VehicleInputSink basic = output::set;
+        assertFalse(McooFlightSimCompat.sampleIfActive(context("a"), basic, false, true));
+        assertNull(McooFlightSimCompat.cameraOverride());
+        assertTrue(commits.isEmpty());
+    }
+
+    private boolean tick(String instance, boolean toggle, boolean live) {
+        return McooFlightSimCompat.sampleIfActive(context(instance), output, toggle, live);
+    }
+
+    private static FlightSimContext context(String instance) {
+        return new FlightSimContext("test:plane", instance, 0, 100, 0, 0, 0, 0,
+                0, 0, 0, 1, 1, 1, 1, false, 0, true);
+    }
+
+    private static CameraOverrideHandle request(FlightSimContext context) {
+        return McooFlightSimCompat.requestCameraOverride("demo", context.instanceId(), FULL)
+                .orElseThrow();
+    }
+
+    private static final class Pilot implements IndependentFlightSimControlProvider {
+        private CameraOverrideHandle handle;
+        private boolean active = true;
+        private boolean failedActivation;
+        private boolean failedSample;
+        private int losses;
+
+        @Override
+        public boolean isActive(FlightSimContext context) {
+            if (failedActivation) {
+                throw new IllegalStateException("activation");
+            }
+            return active;
+        }
+
+        @Override
+        public boolean sample(FlightSimContext context, VehicleInputSink sink) {
+            assertTrue(McooFlightSimCompat.requestCameraOverride("demo", "wrong", FULL).isEmpty());
+            handle = request(context);
+            assertTrue(McooFlightSimCompat.requestCameraOverride("other", context.instanceId(), FULL).isEmpty());
+            if (!(sink instanceof AdvancedVehicleInputSink axes)) {
+                return false;
+            }
+            axes.setAxes(2f, 0f, -2f, 3f, true);
+            if (failedSample) {
+                throw new IllegalStateException("failed sample");
+            }
+            return true;
+        }
+
+        @Override
+        public void onControlLost() {
+            losses++;
+            handle.close();
+        }
+    }
+}

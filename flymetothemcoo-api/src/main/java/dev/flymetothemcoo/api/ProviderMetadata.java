@@ -43,22 +43,22 @@ public final class ProviderMetadata {
         return new ProviderMetadata(modId, name, version);
     }
 
-    /** @return shared metadata with every component empty. */
+    /** {@return shared metadata with every component empty} */
     public static ProviderMetadata empty() {
         return EMPTY;
     }
 
-    /** @return normalized mod id, or {@code ""} when unavailable. */
+    /** {@return normalized mod id, or {@code ""} when unavailable} */
     public String modId() {
         return modId;
     }
 
-    /** @return normalized display name, or {@code ""} when unavailable. */
+    /** {@return normalized display name, or {@code ""} when unavailable} */
     public String name() {
         return name;
     }
 
-    /** @return normalized version string, or {@code ""} when unavailable. */
+    /** {@return normalized version string, or {@code ""} when unavailable} */
     public String version() {
         return version;
     }

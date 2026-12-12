@@ -2,9 +2,9 @@ package dev.flymetothemcoo.api;
 
 import dev.flymetothemcoo.api.internal.ClientQueryBackend;
 import dev.flymetothemcoo.api.internal.ProviderEntry;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Public, Minecraft-independent facade for integrating with Fly Me to the Mcoo.
@@ -17,7 +17,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * <h2>Control providers</h2>
  * <p>A mod implements {@link FlightSimControlProvider}, registers it once during client
  * initialization, and receives a read-only {@link FlightSimContext} every client tick while its
- * per-instance toggle is active. It may only write axes through {@link VehicleInputSink}; the
+ * per-instance toggle is active. {@link IndependentFlightSimControlProvider} uses its own switch
+ * and has priority. Providers may only write axes through {@link VehicleInputSink}; the
  * platform clamps them and the server remains authoritative. If no provider claims a tick, the
  * platform's native keyboard/MouseFlight input is used.</p>
  *
@@ -34,16 +35,16 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 public final class FlyMeApi {
     /** Current API contract version. */
-    public static final String API_VERSION = "1.0";
+    public static final String API_VERSION = "1.1";
 
-    private static final CopyOnWriteArrayList<ProviderEntry> PROVIDERS =
-            new CopyOnWriteArrayList<>();
+    // Publish one immutable snapshot per registration change, shared by all sampling ticks.
+    private static volatile List<ProviderEntry> providers = List.of();
     private static volatile ClientQueryBackend clientQueryBackend;
 
     private FlyMeApi() {
     }
 
-    /** @return the current API contract version, {@value #API_VERSION}. */
+    /** {@return the current API contract version, {@value #API_VERSION}} */
     public static String apiVersion() {
         return API_VERSION;
     }
@@ -74,12 +75,15 @@ public final class FlyMeApi {
         if (provider == null) {
             return false;
         }
-        for (ProviderEntry entry : PROVIDERS) {
+        for (ProviderEntry entry : providers) {
             if (entry.provider() == provider) {
                 return false;
             }
         }
-        return PROVIDERS.add(new ProviderEntry(provider, metadata));
+        List<ProviderEntry> updated = new ArrayList<>(providers);
+        updated.add(new ProviderEntry(provider, metadata));
+        providers = List.copyOf(updated);
+        return true;
     }
 
     /**
@@ -93,22 +97,25 @@ public final class FlyMeApi {
         if (provider == null) {
             return false;
         }
-        for (ProviderEntry entry : PROVIDERS) {
+        for (ProviderEntry entry : providers) {
             if (entry.provider() == provider) {
-                return PROVIDERS.remove(entry);
+                List<ProviderEntry> updated = new ArrayList<>(providers);
+                updated.remove(entry);
+                providers = List.copyOf(updated);
+                return true;
             }
         }
         return false;
     }
 
-    /** @return true when at least one control provider is registered. */
+    /** {@return true when at least one control provider is registered} */
     public static boolean hasRegisteredFlightSimProvider() {
-        return !PROVIDERS.isEmpty();
+        return !providers.isEmpty();
     }
 
-    /** @return the number of registered control providers. */
+    /** {@return the number of registered control providers} */
     public static int registeredFlightSimProviderCount() {
-        return PROVIDERS.size();
+        return providers.size();
     }
 
     /**
@@ -119,7 +126,7 @@ public final class FlyMeApi {
      * @return immutable snapshot in registration order
      */
     public static List<ProviderEntry> flightSimProviderSnapshot() {
-        return List.copyOf(PROVIDERS);
+        return providers;
     }
 
     /**
@@ -140,10 +147,55 @@ public final class FlyMeApi {
      * compatibility bridge's test seam only; normal mods unregister their own instance.</p>
      */
     public static synchronized void clearFlightSimProviders() {
-        PROVIDERS.clear();
+        providers = List.of();
     }
 
-    /** @return the local client player's attitude, or empty when unavailable. */
+    /**
+     * Query on the client thread, including during provider activation. An older server may
+     * supply flight parameters but no independent axes. Check the flag before sampling.
+     *
+     * @return current capabilities, or empty without a supported local pilot and live telemetry
+     * @since 1.1
+     */
+    public static Optional<FlightControlCapabilities> currentControlCapabilities() {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null) {
+            return Optional.empty();
+        }
+        try {
+            return nonNull(backend.currentControlCapabilities());
+        } catch (RuntimeException exception) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Request a temporary camera policy from inside {@link FlightSimControlProvider#sample}.
+     * The winning provider owns the request across consecutive successful ticks. Its original
+     * handle is returned for an identical request. Close it before changing options. A live
+     * override suspends MouseFlight. Release restores the latest player preferences.
+     *
+     * @param ownerId nonblank add-on identifier, scoped to the sampling provider
+     * @param instanceId exact instance from this tick's context
+     * @param options temporary camera settings
+     * @return a provisional handle, or empty outside sampling, on mismatch or conflict
+     * @since 1.1
+     */
+    public static Optional<CameraOverrideHandle> requestCameraOverride(
+            String ownerId, String instanceId, CameraFollowOptions options) {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null || ownerId == null || ownerId.isBlank()
+                || instanceId == null || instanceId.isBlank() || options == null) {
+            return Optional.empty();
+        }
+        try {
+            return nonNull(backend.requestCameraOverride(ownerId, instanceId, options));
+        } catch (RuntimeException exception) {
+            return Optional.empty();
+        }
+    }
+
+    /** {@return the local client player's attitude, or empty when unavailable} */
     public static Optional<VehicleAttitude> currentVehicleAttitude() {
         ClientQueryBackend backend = clientQueryBackend;
         if (backend == null) {
@@ -156,7 +208,10 @@ public final class FlyMeApi {
         }
     }
 
-    /** @return the tracked attitude for {@code instanceId}, or empty when unavailable. */
+    /**
+     * {@return the tracked attitude, or empty when unavailable}
+     * @param instanceId server-issued UUID string
+     */
     public static Optional<VehicleAttitude> vehicleAttitude(String instanceId) {
         ClientQueryBackend backend = clientQueryBackend;
         if (backend == null || instanceId == null || instanceId.isBlank()) {
@@ -169,7 +224,7 @@ public final class FlyMeApi {
         }
     }
 
-    /** @return the local client player's flight parameters, or empty when unavailable. */
+    /** {@return the local client player's flight parameters, or empty when unavailable} */
     public static Optional<VehicleFlightParams> currentVehicleFlightParams() {
         ClientQueryBackend backend = clientQueryBackend;
         if (backend == null) {
@@ -182,7 +237,10 @@ public final class FlyMeApi {
         }
     }
 
-    /** @return the tracked flight parameters for {@code instanceId}, or empty when unavailable. */
+    /**
+     * {@return the tracked flight parameters, or empty when unavailable}
+     * @param instanceId server-issued UUID string
+     */
     public static Optional<VehicleFlightParams> vehicleFlightParams(String instanceId) {
         ClientQueryBackend backend = clientQueryBackend;
         if (backend == null || instanceId == null || instanceId.isBlank()) {

@@ -1,0 +1,95 @@
+package dev.flymetothemcoo.adapter262.server;
+
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
+import dev.flymetothemcoo.core.InstanceState;
+import dev.flymetothemcoo.core.VehicleDefinition;
+import dev.flymetothemcoo.core.VehicleInput;
+import dev.flymetothemcoo.core.VehicleInstance;
+import dev.flymetothemcoo.core.VehicleType;
+import dev.flymetothemcoo.core.ia.VehicleProperties;
+import dev.flymetothemcoo.core.ia.VehicleStat;
+import dev.flymetothemcoo.core.physics.AdvancedControls;
+import java.util.UUID;
+
+/** One transient, server-thread input stream shared by both control payloads of a runtime. */
+final class VehicleControlBuffer {
+    enum Result { ACCEPTED, NO_SESSION, NOT_PILOT, WRONG_INSTANCE, UNSUPPORTED, INVALID_AXES, STALE }
+
+    private static final int INPUT_TIMEOUT_TICKS = 4;
+    private static final VehicleInput EMPTY = VehicleInput.idle(-1);
+
+    private final VehicleInstance instance;
+    private final boolean supportsAxes;
+    private VehicleInput latest = EMPTY;
+    private int remaining;
+
+    VehicleControlBuffer(VehicleInstance instance, VehicleDefinition definition) {
+        this.instance = instance;
+        VehicleProperties properties = definition.iaProperties();
+        supportsAxes = definition.type() == VehicleType.AIR && definition.flightSimulator().supported()
+                && AdvancedControls.supported(definition.flightProfile(),
+                properties.get(VehicleStat.YAW_SPEED), properties.get(VehicleStat.PITCH_SPEED),
+                properties.get(VehicleStat.ROLL_FACTOR));
+    }
+
+    Result submit(UUID sender, boolean pilot, int features, UUID target, VehicleInput input) {
+        if (features == 0) {
+            return Result.NO_SESSION;
+        }
+        if (!pilot || !instance.owner().equals(sender) || !active()) {
+            return Result.NOT_PILOT;
+        }
+        if (input.advanced()) {
+            if (!instance.instanceId().equals(target)) {
+                return Result.WRONG_INSTANCE;
+            }
+            if (!supportsAxes || (features & VehicleProtocol.FEATURE_CONTROL_AXES) == 0) {
+                return Result.UNSUPPORTED;
+            }
+        }
+        if (!axis(input.throttle()) || !axis(input.steer()) || !axis(input.pitch())
+                || !axis(input.yaw()) || !axis(input.roll())) {
+            return Result.INVALID_AXES;
+        }
+        if (input.seq() <= latest.seq()) {
+            return Result.STALE;
+        }
+        latest = input;
+        // Apply the first sample immediately, then tolerate up to four missing client ticks.
+        remaining = 1 + INPUT_TIMEOUT_TICKS;
+        return Result.ACCEPTED;
+    }
+
+    VehicleInput next(int pilotFeatures) {
+        if (pilotFeatures == 0 || !active()) {
+            reset();
+        } else if (remaining == 0
+                || (latest.advanced() && (pilotFeatures & VehicleProtocol.FEATURE_CONTROL_AXES) == 0)) {
+            // Expiry and renegotiation neutralize the controls but keep the replay boundary.
+            if (latest.advanced() || !latest.isIdle()) {
+                latest = VehicleInput.idle(latest.seq());
+            }
+            remaining = 0;
+        } else {
+            remaining--;
+        }
+        return latest;
+    }
+
+    void reset() {
+        latest = EMPTY;
+        remaining = 0;
+    }
+
+    boolean advanced() {
+        return latest.advanced();
+    }
+
+    private boolean active() {
+        return instance.state() == InstanceState.ACTIVE || instance.state() == InstanceState.ACTIVE_DISABLED;
+    }
+
+    private static boolean axis(float value) {
+        return Float.isFinite(value) && Math.abs(value) <= VehicleInput.MAX_AXIS;
+    }
+}

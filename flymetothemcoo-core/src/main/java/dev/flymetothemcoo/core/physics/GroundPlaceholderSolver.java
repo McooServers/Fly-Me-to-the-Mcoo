@@ -99,7 +99,7 @@ public final class GroundPlaceholderSolver implements VehiclePhysicsSolver {
         VehicleInput control = input.control() == null ? VehicleInput.idle(0) : input.control();
         float throttle = clamp(control.throttle(), -1f, 1f);
         float steer = clamp(control.steer(), -1f, 1f);
-        boolean hasControl = input.hasControl();
+        boolean hasControl = input.hasControl() && !control.advanced();
         double groundY = Double.isFinite(input.groundY()) ? input.groundY() : y;
 
         boolean powered = isPowered();

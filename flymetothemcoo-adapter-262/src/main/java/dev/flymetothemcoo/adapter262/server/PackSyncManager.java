@@ -61,6 +61,7 @@ public final class PackSyncManager {
         private volatile ManifestPayload pendingManifest;
         private volatile List<AssetIndexEntry> pendingIndex = List.of();
         private volatile boolean accepted;
+        private volatile int features;
 
         private void rememberHashes(List<String> hashes) {
             if (hashes == null) {
@@ -100,6 +101,20 @@ public final class PackSyncManager {
         return PackSecurity.sha256Hex("flymetothemcoo-cache|" + levelName).substring(0, 16);
     }
 
+    static int negotiatedFeatures(boolean accepted, int capabilities) {
+        if (!accepted) {
+            return 0;
+        }
+        return (capabilities & VehicleProtocol.CAPABILITY_CONTROL_AXES) != 0
+                ? SERVER_FEATURES | VehicleProtocol.FEATURE_CONTROL_AXES : SERVER_FEATURES;
+    }
+
+    /** Zero means no accepted hello for this connection. */
+    static int sessionFeatures(UUID playerId) {
+        Session session = SESSIONS.get(playerId);
+        return session != null && session.accepted ? session.features : 0;
+    }
+
     private static void onHello(ServerPlayer player, ClientHelloPayload payload) {
         if (!ServerPlayNetworking.canSend(player, ServerHelloAckPayload.TYPE)) {
             return;
@@ -111,8 +126,9 @@ public final class PackSyncManager {
         // Garage and render its empty-state guidance instead of being locked out.
         HelloReason reason = protocolOk ? HelloReason.OK : HelloReason.PROTOCOL_MISMATCH;
         boolean accepted = reason == HelloReason.OK;
+        int features = negotiatedFeatures(accepted, payload.capabilities());
         ServerPlayNetworking.send(player, new ServerHelloAckPayload(FlyMeToTheMcoo.PROTOCOL_VERSION,
-                accepted, reason, cacheKey, SERVER_FEATURES));
+                accepted, reason, cacheKey, features));
         if (!accepted) {
             SESSIONS.remove(player.getUUID());
             SCHEDULER.removePlayer(player.getUUID().toString());
@@ -123,6 +139,7 @@ public final class PackSyncManager {
         }
 
         Session session = SESSIONS.computeIfAbsent(player.getUUID(), key -> new Session());
+        session.features = features;
         session.accepted = true;
         // Merge the client's verified set with hashes already sent in this connection. A re-hello
         // after a cache-key switch must never make the scheduler resend an asset that is in flight

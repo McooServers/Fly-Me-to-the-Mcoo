@@ -27,12 +27,12 @@ public final class ProviderEntry {
         this.metadata = metadata == null ? ProviderMetadata.empty() : metadata;
     }
 
-    /** @return the registered provider instance. */
+    /** {@return the registered provider instance} */
     public FlightSimControlProvider provider() {
         return provider;
     }
 
-    /** @return diagnostics metadata, never {@code null}. */
+    /** {@return diagnostics metadata, never {@code null}} */
     public ProviderMetadata metadata() {
         return metadata;
     }

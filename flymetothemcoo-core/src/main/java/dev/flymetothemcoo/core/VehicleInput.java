@@ -2,25 +2,38 @@ package dev.flymetothemcoo.core;
 
 /**
  * One throttled control sample from the client. Values are always clamped and validated again on
- * the server; the client never sends positions or state.
+ * the server; the client never sends positions or state. Legacy steering is left-positive.
+ * Advanced yaw and roll are right-positive and never feed the legacy steering channel.
  */
-public record VehicleInput(int seq, float throttle, float steer, float pitch, boolean brake) {
+public record VehicleInput(int seq, float throttle, float steer, float pitch, boolean brake,
+                           float yaw, float roll, boolean advanced) {
     public static final float MAX_AXIS = 1f;
+
+    public VehicleInput(int seq, float throttle, float steer, float pitch, boolean brake) {
+        this(seq, throttle, steer, pitch, brake, 0f, 0f, false);
+    }
+
+    public static VehicleInput axes(int seq, float throttle, float yaw, float pitch, float roll,
+                                    boolean brake) {
+        return new VehicleInput(seq, throttle, 0f, pitch, brake, yaw, roll, true);
+    }
 
     public static VehicleInput idle(int seq) {
         return new VehicleInput(seq, 0f, 0f, 0f, false);
     }
 
     public VehicleInput clamped() {
-        return new VehicleInput(seq, clamp(throttle), clamp(steer), clamp(pitch), brake);
+        return advanced
+                ? axes(seq, clamp(throttle), clamp(yaw), clamp(pitch), clamp(roll), brake)
+                : new VehicleInput(seq, clamp(throttle), clamp(steer), clamp(pitch), brake);
     }
 
     public boolean isIdle() {
-        return throttle == 0f && steer == 0f && pitch == 0f && !brake;
+        return throttle == 0f && steer == 0f && pitch == 0f && yaw == 0f && roll == 0f && !brake;
     }
 
     private static float clamp(float value) {
-        if (Float.isNaN(value)) {
+        if (!Float.isFinite(value)) {
             return 0f;
         }
         return Math.max(-MAX_AXIS, Math.min(MAX_AXIS, value));

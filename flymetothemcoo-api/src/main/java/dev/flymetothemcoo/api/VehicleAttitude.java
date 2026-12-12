@@ -23,8 +23,8 @@ import java.util.Objects;
  *   <li>{@code roll} is the value of {@code AirPhysicsSolver#roll} in degrees. The renderer and
  *       the camera apply it directly as {@code Axis.ZP.rotationDegrees(roll)} (local Z, along the
  *       vehicle nose). A positive roll follows the right-hand rule around that local axis: the
- *       left wing rises and the right wing drops (a right bank); a left turn produces a negative
- *       roll because {@code roll = -pressingX * rollFactor}.</li>
+ *       left wing rises and the right wing drops (a right bank). Simple steering banks
+ *       automatically. An {@link AdvancedVehicleInputSink} can command roll independently.</li>
  * </ul>
  *
  * <p>This class is a {@code final class} rather than a record so future minor versions can add
@@ -91,82 +91,82 @@ public final class VehicleAttitude {
         this.partialTick = partialTick;
     }
 
-    /** @return server-issued vehicle instance id, never {@code null}. */
+    /** {@return server-issued vehicle instance id, never {@code null}} */
     public String instanceId() {
         return instanceId;
     }
 
-    /** @return vehicle pack definition id, never {@code null}. */
+    /** {@return vehicle pack definition id, never {@code null}} */
     public String definitionId() {
         return definitionId;
     }
 
-    /** @return resolved flight profile ({@code AIRPLANE}, {@code HELICOPTER}, ...) or {@code ""}. */
+    /** {@return resolved flight profile ({@code AIRPLANE}, {@code HELICOPTER}, ...) or {@code ""}} */
     public String flightProfile() {
         return flightProfile;
     }
 
-    /** @return interpolated world X in blocks. */
+    /** {@return interpolated world X in blocks} */
     public double x() {
         return x;
     }
 
-    /** @return interpolated world Y in blocks. */
+    /** {@return interpolated world Y in blocks} */
     public double y() {
         return y;
     }
 
-    /** @return interpolated world Z in blocks. */
+    /** {@return interpolated world Z in blocks} */
     public double z() {
         return z;
     }
 
-    /** @return interpolated X velocity in blocks per client tick. */
+    /** {@return interpolated X velocity in blocks per client tick} */
     public double velocityX() {
         return velocityX;
     }
 
-    /** @return interpolated Y velocity in blocks per client tick. */
+    /** {@return interpolated Y velocity in blocks per client tick} */
     public double velocityY() {
         return velocityY;
     }
 
-    /** @return interpolated Z velocity in blocks per client tick. */
+    /** {@return interpolated Z velocity in blocks per client tick} */
     public double velocityZ() {
         return velocityZ;
     }
 
-    /** @return yaw in degrees; {@code 0°} south, {@code +90°} west. */
+    /** {@return yaw in degrees; {@code 0°} south, {@code +90°} west} */
     public float yaw() {
         return yaw;
     }
 
-    /** @return pitch in degrees; positive means the nose points downward. */
+    /** {@return pitch in degrees; positive means the nose points downward} */
     public float pitch() {
         return pitch;
     }
 
-    /** @return roll in degrees; positive raises the left wing around the local Z axis. */
+    /** {@return roll in degrees; positive raises the left wing around the local Z axis} */
     public float roll() {
         return roll;
     }
 
-    /** @return authoritative solver ground-contact flag. */
+    /** {@return authoritative solver ground-contact flag} */
     public boolean onGround() {
         return onGround;
     }
 
-    /** @return true when the proxy currently carries any player passenger. */
+    /** {@return true when the proxy currently carries any player passenger} */
     public boolean hasPilot() {
         return hasPilot;
     }
 
-    /** @return true when the local client player is the passenger. */
+    /** {@return true when the local client player is the passenger} */
     public boolean localPlayerPiloting() {
         return localPlayerPiloting;
     }
 
-    /** @return render partial tick used to interpolate this snapshot. */
+    /** {@return render partial tick used to interpolate this snapshot} */
     public float partialTick() {
         return partialTick;
     }

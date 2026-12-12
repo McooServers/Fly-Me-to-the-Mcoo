@@ -1,26 +1,51 @@
 package dev.flymetothemcoo.api.internal;
 
+import dev.flymetothemcoo.api.CameraFollowOptions;
+import dev.flymetothemcoo.api.CameraOverrideHandle;
+import dev.flymetothemcoo.api.FlightControlCapabilities;
 import dev.flymetothemcoo.api.VehicleAttitude;
 import dev.flymetothemcoo.api.VehicleFlightParams;
 import java.util.Optional;
 
 /**
- * Read-only query bridge implemented by the platform adapter.
+ * Client bridge implemented by the platform adapter.
  *
  * <p><strong>Internal platform hook, not part of the public modder API.</strong> The API facade
  * must remain usable (returning empty optionals) when no bridge is bound, for example in a
  * dedicated server JVM, before client initialization, or in plain unit tests.</p>
  */
 public interface ClientQueryBackend {
-    /** @return the local client player's current vehicle attitude, if available. */
+    /** {@return the local client player's current vehicle attitude, if available} */
     Optional<VehicleAttitude> currentVehicleAttitude();
 
-    /** @return the tracked attitude for an instance id, if available. */
+    /**
+     * {@return the tracked attitude, if available}
+     * @param instanceId server-issued UUID string
+     */
     Optional<VehicleAttitude> vehicleAttitude(String instanceId);
 
-    /** @return the local client player's current flight parameters, if available. */
+    /** {@return the local client player's current flight parameters, if available} */
     Optional<VehicleFlightParams> currentVehicleFlightParams();
 
-    /** @return the tracked flight parameters for an instance id, if available. */
+    /**
+     * {@return the tracked flight parameters, if available}
+     * @param instanceId server-issued UUID string
+     */
     Optional<VehicleFlightParams> vehicleFlightParams(String instanceId);
+
+    /** {@return capabilities for the active pilot session} */
+    default Optional<FlightControlCapabilities> currentControlCapabilities() {
+        return Optional.empty();
+    }
+
+    /**
+     * {@return a provisional request for the provider currently being sampled}
+     * @param ownerId add-on identifier
+     * @param instanceId server-issued UUID string
+     * @param options temporary camera settings
+     */
+    default Optional<CameraOverrideHandle> requestCameraOverride(
+            String ownerId, String instanceId, CameraFollowOptions options) {
+        return Optional.empty();
+    }
 }

@@ -12,6 +12,7 @@ import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -229,13 +230,16 @@ public abstract class CameraMixin implements CameraFovAccess {
     @Unique
     private void flyme$applyThirdPersonRotation(CameraAxesPolicy policy, ClientProxyState state,
                                                 float partialTick) {
-        float baseYaw = policy.followYaw() ? state.yaw(partialTick) : yRot();
+        // Vanilla already mirrors xRot/yRot. Apply that convention only to replacement axes.
+        boolean front = Minecraft.getInstance().options.getCameraType().isMirrored();
+        float direction = front ? -1f : 1f;
+        float baseYaw = policy.followYaw() ? state.yaw(partialTick) + (front ? 180f : 0f) : yRot();
         // The before-hook already added thirdPersonPitchOffset to xRot; using the raw state pitch
         // here avoids adding that offset twice while still keeping it for the non-following axis.
         float basePitch = policy.followPitch()
-                ? state.pitch(partialTick) + state.config.thirdPersonPitchOffset()
+                ? direction * state.pitch(partialTick) + state.config.thirdPersonPitchOffset()
                 : xRot();
-        float appliedRoll = policy.followRoll() ? state.roll(partialTick) : 0.0f;
+        float appliedRoll = policy.followRoll() ? direction * state.roll(partialTick) : 0.0f;
         Quaternionf thirdPersonRotation = CameraAttitudeMath.thirdPersonCameraRotation(
                 basePitch, baseYaw, appliedRoll);
         rotation.set(thirdPersonRotation);

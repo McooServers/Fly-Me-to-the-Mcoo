@@ -88,7 +88,7 @@ final class WarehouseTabBuilder {
 
         status = new GarageStatusPanel(context);
         boolean flightSim = def != null && "AIR".equalsIgnoreCase(def.type())
-                && McooFlightSimCompat.isAvailable();
+                && McooFlightSimCompat.usesInstanceToggle();
         status.setState(def, instance, flightSim);
         page.addChild(status);
 
@@ -139,7 +139,7 @@ final class WarehouseTabBuilder {
         DefView def = screen.selectedDef();
         InstView instance = screen.selectedInstance();
         boolean flightSim = def != null && "AIR".equalsIgnoreCase(def.type())
-                && McooFlightSimCompat.isAvailable();
+                && McooFlightSimCompat.usesInstanceToggle();
         status.setState(def, instance, flightSim);
         for (ToggleBinding binding : toggleBindings) {
             binding.widget().setOn(instance != null && switch (binding.toggle()) {

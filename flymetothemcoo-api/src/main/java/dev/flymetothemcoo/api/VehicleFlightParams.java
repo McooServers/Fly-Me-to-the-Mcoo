@@ -66,62 +66,62 @@ public final class VehicleFlightParams {
         this.agl = agl;
     }
 
-    /** @return server-issued vehicle instance id, never {@code null}. */
+    /** {@return server-issued vehicle instance id, never {@code null}} */
     public String instanceId() {
         return instanceId;
     }
 
-    /** @return vehicle pack definition id, never {@code null}. */
+    /** {@return vehicle pack definition id, never {@code null}} */
     public String definitionId() {
         return definitionId;
     }
 
-    /** @return resolved flight profile or {@code ""}. */
+    /** {@return resolved flight profile or {@code ""}} */
     public String flightProfile() {
         return flightProfile;
     }
 
-    /** @return {@code VehicleStat.ENGINE_SPEED}. */
+    /** {@return {@code VehicleStat.ENGINE_SPEED}} */
     public float engineSpeed() {
         return engineSpeed;
     }
 
-    /** @return {@code VehicleStat.YAW_SPEED} in degrees per tick. */
+    /** {@return {@code VehicleStat.YAW_SPEED} in degrees per tick} */
     public float yawSpeed() {
         return yawSpeed;
     }
 
-    /** @return {@code VehicleStat.PITCH_SPEED} in degrees per tick. */
+    /** {@return {@code VehicleStat.PITCH_SPEED} in degrees per tick} */
     public float pitchSpeed() {
         return pitchSpeed;
     }
 
-    /** @return {@code VehicleStat.LIFT}. */
+    /** {@return {@code VehicleStat.LIFT}} */
     public float lift() {
         return lift;
     }
 
-    /** @return {@code VehicleStat.GLIDE_FACTOR}. */
+    /** {@return {@code VehicleStat.GLIDE_FACTOR}} */
     public float glideFactor() {
         return glideFactor;
     }
 
-    /** @return {@code VehicleStat.ROLL_FACTOR}, the maximum roll in degrees at full input. */
+    /** {@return the pack's simple banking factor, distinct from {@link FlightControlCapabilities#rollRate()}} */
     public float rollFactor() {
         return rollFactor;
     }
 
-    /** @return {@code VehicleStat.MASS}. */
+    /** {@return {@code VehicleStat.MASS}} */
     public float mass() {
         return mass;
     }
 
-    /** @return supporting surface Y, or {@link Double#NaN} when unknown. */
+    /** {@return supporting surface Y, or {@link Double#NaN} when unknown} */
     public double groundY() {
         return groundY;
     }
 
-    /** @return height above ground in blocks, or {@link Double#NaN} when unknown. */
+    /** {@return height above ground in blocks, or {@link Double#NaN} when unknown} */
     public double agl() {
         return agl;
     }

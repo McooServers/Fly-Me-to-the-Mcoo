@@ -364,7 +364,7 @@ unifiedH   = top - bottom
 ```
 
 - `supported`：boolean；`AIR` 默认 `true`，`GROUND` 默认 `false` 且强制 `false`。
-- 仅当 `supported=true`、载具为 `AIR`、客户端检测到 Mcoo-Flight-Simulator 时，GUI 才显示“模拟飞行”开关；开关状态按实例持久化。
+- 仅当 `supported=true`、载具为 `AIR`、客户端检测到旧模拟器或按实例开关激活的 Provider 时，GUI 才显示“模拟飞行”开关；开关状态按实例持久化。自主 Provider 见 §9.2。
 - 平台只提供开关持久化与客户端控制接管接口（§9.2），不内置该 mod，也不硬依赖其类。
 
 #### 4.5.4 IA 前向兼容保留字段
@@ -1086,6 +1086,7 @@ reload 请求
 | S2C | `v4/proxy_remove` | `ProxyRemovePayload` | 移除/收纳/删除时 | `entityId`、`reason` | reason ∈ `STORE`/`D13`/`TRACKING`/`DESPAWN` |
 | S2C | `v4/proxy_telemetry` | `ProxyTelemetryPayload` | ≤ 10 Hz（每 tracking viewer） | `entityId`、`serverTick`、权威 `x/y/z`、yaw/pitch/roll、enginePower/engineTarget、pressingXYZ、velocityXYZ、onGround、flags、`actuatorFlags` | 在 112 B 预算内保持 10 Hz；`actuatorFlags` 为 VarInt，仅门/灯光/起落架状态 |
 | C2S | `v4/control` | `ControlPayload` | ≤ 20 Hz；服务端上限 25 包/s | `seq`、`throttle`、`steer`、`pitch`、`brake` | 轴值 ∈ `[-1,1]`；`seq` 单调；4 tick 无输入自动 idle |
+| C2S | `v4/control_axes` | `ControlAxesPayload` | 与 control 共享频率和序号，每 tick 二选一 | seq (VarInt)、instanceId (UUID)、throttle/yaw/pitch/roll (4 × float)、brake (boolean) | §9.2；双端协商，服务端校验有限值、范围、实例、驾驶权和剖面 |
 | C2S | `v4/actuator_action` | `ActuatorActionPayload` | 事件驱动；每玩家 ≤ 4 次/s | `entityId`、`action`、`targetIndex`、`requestId` | action ∈ 开门/全关/灯光/起落架；服务端校验归属、射线距离、requestId 去重 |
 | S2C | `v4/hud` | `HudPayload` | ≤ 10 Hz（仅驾驶员） | `speed`、`fuel/maxFuel`、`health/maxHealth`、`powered`、`flags` | flags：低燃料/低耐久/加力/模拟飞行接管/灯光/起落架 |
 | C2S | `v4/gui_request` | `GuiRequestPayload` | GUI 事件；令牌桶 8 burst / 5 Hz 补充 | `requestId`、`action`、`defId`、`instanceId`、`toggle`、`value` | 无 `DESTROY`；`requestId` 30 s 去重 |
@@ -1100,9 +1101,10 @@ protocolVersion : string (v4 = "4")
 knownAssetHashes : list<string(sha256), max 2048>
 capabilities : bitset
   bit0 hasHiOre
-  bit1 hasMcooFlightSim
+  bit1 hasFlightSim
   bit2 hasGui
   bit3 hasHud
+  bit4 controlAxes
 ```
 
 `ServerHelloAckPayload`：
@@ -1112,12 +1114,12 @@ serverProtocolVersion : string ("4")
 accepted : boolean
 reason : enum { OK, PROTOCOL_MISMATCH, SERVER_DISABLED, SERVER_FULL }
 serverCacheKey : string (16 hex，当前世界/服务器的缓存命名空间)
-features : bitset { ASSET_SYNC, GUI_OPS, AFTERBURNER, FLIGHT_SIM_HOOK, GROUND_PHYSICS, ACTUATORS }
+features : bitset { ASSET_SYNC, GUI_OPS, AFTERBURNER, FLIGHT_SIM_HOOK, GROUND_PHYSICS, ACTUATORS, CONTROL_AXES }
 ```
 
 - 服务端只接受 `protocolVersion == "4"`；不匹配立即 `accepted=false, reason=PROTOCOL_MISMATCH`，并在该连接生命周期内禁用所有载具 S2C。
 - v4 客户端额外注册 v2/v3 的**只丢弃**接收器，收到旧服务端 payload 时仅记录 `event=protocol.legacy_server payload=<name>`；v4 服务端不注册任何 v2/v3 标识。
-- 客户端收到 `accepted=false` 后停止发送 `GuiRequestPayload`/`ControlPayload`/`SyncRequestPayload`，仅保留原版游玩；GUI 显示 `messageKey=flymetothemcoo.protocol.mismatch`。
+- 客户端收到 `accepted=false` 后停止发送 `GuiRequestPayload`/`ControlPayload`/`ControlAxesPayload`/`SyncRequestPayload`，仅保留原版游玩；GUI 显示 `messageKey=flymetothemcoo.protocol.mismatch`。
 - 未装 mod 客户端根本不发送 Hello；服务端不为它们创建会话状态，也不发任何载具 payload。
 
 ### 6.4 Manifest 与资产寻址（解决 T5 重复纹理问题）
@@ -1226,7 +1228,7 @@ DIMENSION_NOT_ALLOWED
 
 | 通道 | 限制 | 超限行为 |
 | :--- | :--- | :--- |
-| `ControlPayload` | ≤ 20 Hz 名义；服务端滑动窗口 ≤ 25 包/s | 丢弃超额包；记录 `event=net.rate_control`（每玩家每 5 s 最多一条） |
+| `ControlPayload` 与 `ControlAxesPayload` 合计 | ≤ 20 Hz 名义；服务端滑动窗口 ≤ 25 包/s | 丢弃超额包；记录 `event=net.rate_control`（每玩家每 5 s 最多一条） |
 | `GuiRequestPayload` | 令牌桶容量 8、补充 5/s | 返回 `RATE_LIMITED`，不执行任何状态变更 |
 | `ActuatorActionPayload` | ≤ 4 次/s；`requestId` 去重 | 丢弃超额包；不改变门/灯光/起落架状态 |
 | `requestId` 去重 | 每玩家最近 256 个 requestId / 30 s 窗口 | 重复 → `REPLAY_REJECTED`，返回缓存结果或忽略 |
@@ -1238,7 +1240,7 @@ DIMENSION_NOT_ALLOWED
 
 - 全服 1 MiB/tick 预算直接回应 T5 §7.4 的“100 客户端同时冷加入”风险；T5 已实测单客户端冷加入 8 资产 317,213 B、4 tick、峰值 108,040 B/tick，单玩家预算足够，新增全局上限防止多玩家叠加打满出口带宽。
 - 稳态预算（T5 实测，100 驾驶员）：C2S `ControlPayload` 约 **0.74 KB/s/人**，S2C `HudPayload + ProxyTelemetryPayload` 约 **1.6 KB/s/人**（含新增 3×double 权威坐标后约 +0.24 KB/s）；Round 5 新增 `serverTick` 后 `ProxyTelemetryPayload` 实测 **77 B payload / 111 B raw**（≤ 112 B 预算），仍严格保持 10 Hz；新增字段必须保持同量级，不得把大对象塞进 10/20 Hz 通道。
-- 距离/归属：`GuiRequestPayload` 的实例操作校验 `owner == player`；`SUMMON` 额外校验玩家所在维度、脚下方块、目标空间与距离（≤ 16 格，可配置）；`ControlPayload` 只接受当前骑乘该代理的 owner。
+- 距离/归属：`GuiRequestPayload` 的实例操作校验 `owner == player`；`SUMMON` 额外校验玩家所在维度、脚下方块、目标空间与距离（≤ 16 格，可配置）；两种控制帧只接受当前骑乘该代理的 owner。
 - `ProxyTelemetryPayload` 只发给 tracking viewer；无 viewer 时不构造对象（T5 热路径优化）。
 
 ### 6.8 原版客户端隔离
@@ -1354,7 +1356,7 @@ root {
 | `entity/QuadrocopterEntity` | 四轴、垂直推进、偏航 | 不移植为子类 | `VehicleSimulation` + `flight_profile=QUADCOPTER` | 同上；`adaptPlayerRotation=false` 行为由相机配置表达 |
 | `entity/WarshipEntity` / `CargoAirshipEntity` | 大型浮空/战舰 | 不移植为子类 | `VehicleSimulation` + 包数据 | 仅物理参数与模型不同；武器/多人座位关闭 |
 | `entity/PassengerPosture` | 乘客姿态 | 直接复用（枚举） | `core/ia/SeatCameraConfig` 或独立枚举 | 仅保留 `SEATED` 等姿态值用于座位/相机 |
-| `entity/PilotInput` / `client/AircraftInput` | 客户端输入抽象 | 解耦移植 | `core/VehicleInput` + `client/input/VehicleInputSender` | 改为平台 `ControlPayload` 的 throttle/steer/pitch/brake；不读 IA 按键 |
+| `entity/PilotInput` / `client/AircraftInput` | 客户端输入抽象 | 解耦移植 | `core/VehicleInput` + `client/input/VehicleInputSender` | 改为平台简单输入或 §9.2 独立三轴输入；不读 IA 按键 |
 
 ### 8.3 数据、统计与碰撞箱
 
@@ -1456,28 +1458,15 @@ public interface VehiclePhysicsSolverFactory {
 - `GROUND` 求解器：`GroundPhysicsSolver`，Phase 6 实现；使用矿车代理、地面摩擦、转向、坡度/碰撞与 `pushSpeed`，不套用升力/滑翔/风。
 - 选择规则：`VehicleType` 决定工厂；`flight_profile` 只决定 AIR 内部的控制方程；**禁止按 `definition.id()` 分支**。
 - `VehicleRuntime` 只依赖 `VehiclePhysicsSolver`；`VehicleSimulation` 可作为 `AIRPLANE` 的首个实现，Phase 3 重命名/包装为接口实现，调用方不改。
-- 服务端权威不变：求解器只在服务端主线程运行；客户端不上传位置/速度，只发送 `ControlPayload`。
+- 服务端权威不变：求解器只在服务端主线程运行；客户端不上传位置/速度，只发送 `ControlPayload` 或协商后的 `ControlAxesPayload`。
 
-### 9.2 `Mcoo-Flight-Simulator` 软兼容契约
+### 9.2 飞行附属 API 1.1
 
-1. **检测**：客户端通过 `FabricLoader.getInstance().isModLoaded(FLIGHT_SIM_MOD_ID)` 检测。`FLIGHT_SIM_MOD_ID` 已核对 **Mcoo Flight Simulator** 发布仓的 `fabric.mod.json`（2026-12-10）：**`elytra_flight_simulator`**（注意其发布名/文件名与 mod id 不同）；集中定义在 `McooFlightSimCompat.MOD_ID`，禁止散落硬编码。未安装时开关不显示、不加载任何对方类。
-2. **能力上报**：`ClientHelloPayload.capabilities.bit1 = hasMcooFlightSim`；服务端只记录会话能力，不做硬依赖。
-3. **包声明与开关**：`vehicle.jsonc.flight_simulator.supported`（AIR 默认 true/GROUND false）；实例 `toggles.flightSimulator` 持久化；GUI 仅在 `AIR && supported && 客户端已装` 时显示“模拟飞行”。
-4. **接管边界**：平台只让出**控制输入生成**，不让出权威：
-   - 平台提供客户端钩子接口（建议 `dev.flymetothemcoo.api.FlightSimControlProvider`）：
-
-```java
-public interface FlightSimControlProvider {
-    /** 返回 true 表示本 tick 由模拟飞行 mod 生成控制输入。 */
-    boolean sample(FlightSimContext context, VehicleInputSink sink);
-}
-```
-
-   - `FlightSimContext` 只读：`definitionId`、`instanceId`、`VehicleState`（位置/姿态/速度/燃料/耐久/是否着地）、`partialTick`、`mouseFlightEnabled`。
-   - `VehicleInputSink` 接收 throttle/steer/pitch/brake；平台仍会 clamp、限频、以 `ControlPayload` 发送，并由服务端 `VehicleSimulation` 积分。
-   - 钩子由对方 mod 注册（Fabric entrypoint 或平台公开 API）；未注册/抛异常/超时 → 本 tick 回退平台 `MouseFlight` 输入，不崩溃。
-5. **关闭开关**：立即恢复平台输入；服务端不需要切换求解器，物理状态连续。
-6. **服务端无该 mod**：`supported` 字段仍可 true；客户端未装则开关隐藏；不影响其他玩家与服务器。
+1. 客户端主线程每 tick 在握手通过、本地驾驶、AIR 且 `flight_simulator.supported` 时采样。自主 `IndependentFlightSimControlProvider` 需要有效遥测（距上次接收不超过 10 个客户端 tick）和真实剖面，按 `isActive(context)` 判断；之后才尝试开启实例 `toggles.flightSimulator` 的普通 Provider。各组按注册顺序，首个返回 true 且写入有效输入者胜出。失败丢弃暂存输入和临时 Camera 请求，全部失败回退原生。旧模拟器检测仍兼容 `elytra_flight_simulator`。
+2. API 1.0 的 `VehicleInputSink.set` 和 `v4/control` 原样保留。高级模式要求 Hello 能力 bit4 和 Ack 特性 bit6、Fabric 可发送 `v4/control_axes` 且服务端允许该实例。新帧不传位置、速度、姿态，不支持时不暴露高级 Sink。两通道共享驾驶员校验、限流、单调 seq 与超时，切回旧帧即退出高级模式。
+3. `AdvancedVehicleInputSink.setAxes` 各轴均为 [-1,1] 无量纲输入。正 yaw 向右（MC yaw 增）、正 pitch 低头、正 roll 右倾。空中独立角速度按包的 yawSpeed、pitchSpeed、rollFactor / 10（度/tick），三者均须有限且为正；零输入无主动旋转，风、地面回正和动力约束仍有效。地面可转向，俯仰与横滚保留接地保护。高级模式禁用自动压坡和俯仰稳定器。
+4. AIRPLANE 允许连续横滚，显示角归一至 [-180°,180°)，俯仰 ±75°，油门每 tick 改变目标功率 0.1 × 输入，零保持，负值减速，brake 全刹。HELICOPTER、ROTORCRAFT 限俯仰和横滚各 ±48°，油门为垂直推力，零不追加升降，沿用剖面动力与升力，ROTORCRAFT 用油门预旋（未满转时每 tick 改变 0.05 × 油门 − 0.035），brake 不参与。无纵向翻转和自动悬停。其他剖面只支持旧输入。
+5. Camera 请求限当前 Provider 的 sample 调用与本地实例，只有胜出者生效。同一时刻单持有者，显式 close、落选、失效、下机、换车、断线或换世界时释放。临时策略复用现有 Camera 与 FA 同步路径，抑制 MouseFlight，不写入 client.json，释放后读取最新偏好。
 
 ### 9.3 GROUND 占位与 Phase 6 边界
 

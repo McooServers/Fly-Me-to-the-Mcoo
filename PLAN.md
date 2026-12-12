@@ -11,13 +11,13 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-12
-- **当前版本**：`26.35.68+26.2`（唯一事实源：`gradle.properties`；基线 `26.35.67+26.2` + 客户端命令根独立为 `/fmtm` 修复服务端管理子命令被遮蔽 + `give`/`remove`/`summon`/`store` 末位 ID 参数改用 greedy string 并支持成对引号剥离；HiOre 依赖 **`26.53.62+26.2`**）
+- **当前版本**：`26.36.68+26.2`（唯一事实源 `gradle.properties`，在 `26.35.68+26.2` 上新增飞行附属 API 1.1。HiOre 依赖 **`26.53.62+26.2`**）
 - **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Wave 4 民用航空适配与 Playtest Round 7–8 修复已完成，下一阶段 Phase 6 待启动
 - **定位策略**：Stage 0、Phase 1–4 与 **Phase 5**（平台 jar 零内置第三方模型、仅加载 `packs/*.zip`、剥离历史开发探针、100 实例 tick 与 100 客户端冷加入压测、四端发布矩阵与 GPL/LGPL 合规审计）均已通过单测与实机验收，证据见 `docs/evidence/Phase5-release-verification.md`。
 - **双线并行边界**：
-  - **FlyMe 侧（当前主线）**：Phase 5 已收口，最新通过门禁的发布产物为 `flymetothemcoo-26.35.68+26.2-standalone.jar` 与独立轻量 API 构件 `flymetothemcoo-api-26.35.68+26.2.jar`；Playtest Round 1–8、Wave 4 民用航空批次、模组开发者 API、三轴自由视角、飞行手感/召唤/下机优化、动态脱离键提示/音符盒告警音及客户端命令根修复均已完成，下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
+  - **FlyMe 侧（当前主线）**：Phase 5 已收口，发布构件包括 `flymetothemcoo-26.36.68+26.2-standalone.jar`、独立 `flymetothemcoo-api-26.36.68+26.2.jar`、源码与 API Javadoc。附属接入见 [API 1.1 指南](docs/wiki/Flight-Control-API.md)。下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
   - **HiOre 侧（已完成发版）**：HiOre `26.53.62+26.2` 已发版并接入，在 E1–E6（`OreBox`/`FitPolicy.CONTAIN`/`OreModal` 多层自定义弹窗/`OreItemSlot` 单数与 ARGB 着色/`OreIconButton`+外部纹理/`HiOreScreenRegistry`+`OreModSwitcherDrawer`）基础上修复被动 `POINTER_MOVE` 悬停同步、`OreInteractive` 首帧禁用闪烁并新增每场景 `preferredGuiScale(int)`。
-- **同步状态**：Round 8 变更及 Comanche 舱门补丁已完成并通过全部 Gradle 门禁与专用服 7 包加载验证，证据见 `docs/evidence/civilian-aviation-adaptation.md`；客户端 `/fmtm` 命令根与管理 ID 参数修复证据见 `docs/evidence/client-command-root-fix.md`。
+- **同步状态**：飞行附属 API 1.1 完成三轴实机、跨版本和镜头回归，证据见 `docs/evidence/flight-control-api-1.1.md`。未安装 Flight Assistant，水平仪只验证了其读取的 Camera 矩阵。
 
 ---
 
@@ -100,3 +100,4 @@
 | 2026-12-12 | 完成 **直升机手感升级、55 m/s 极速硬上限、召唤朝向与下机防弹起优化**（版本 `26.35.65+26.2`）：`AirPhysicsSolver` 的 `HELICOPTER` 剖面改为速度绑定动态俯仰（24°→45°）与大坡度侧摆（最高 48°）、跳过 `STABILIZER` 低角度压制、松杆滑行保持 `0.968` 水平惯性；全 AIR 剖面新增平台级 `55.0 m/s` 极速硬上限与推力渐近收敛（重调 5 款私有 CA 包加力倍率，Eclipse 从 84.29 m/s 降至 52.68 m/s，7 包全部 `< 55 m/s`）；`ProxyEntityController.spawnForInstance` 同步写入 `wrapDegrees(player.getYRot())` 使机头召唤即朝玩家视线；新增 `LivingEntityDismountMixin` + `ProxyDismountLocator`，拦截受管代理原版顶部下马，仅在机身外侧 `[-2.0, +0.5]` 高度平稳落地/侧落并清零向上残留速度；全量单测、`verifyApiJar`、`verifyReleaseJar`、`docsCheck` 与本地服冒烟通过 |
 | 2026-12-12 | 完成 **上机动态脱离键提示与原版音符盒告警音统一修复**（版本 `26.35.67+26.2`）：新增 `HudOverlayMessageMixin`（注入 MC 26.2 `Hud#setOverlayMessage`）与 `DismountOnboardHint`，受管代理上车时将原版「按 Shift 脱离」替换为 `按 [自定义键] 脱离载具`，并修复 `VehicleDismountController` 空中/地面提示改用 `DISMOUNT_KEY.getTranslatedKeyMessage()`；移除 `VehicleEngineSoundController` 低燃料刺耳 `sputter` 循环音，在 `VehicleHudState` 统一采用两个原版音符盒音效（低燃料 `NOTE_BLOCK_BELL` 音高 `1.0`、低耐久 `NOTE_BLOCK_PLING` 音高 `0.85` 独立触发）；全量单测、`verifyApiJar`、`verifyReleaseJar`、`docsCheck` 与 `runClient` 启动冒烟通过 |
 | 2026-12-12 | 完成 **客户端命令根与服务端管理命令遮蔽修复**（版本 `26.35.68+26.2`）：客户端本地命令根由 `flymetothemcoo` 改为独立 `/fmtm`（`garage`/`mouseflight`/`hud`），消除 Fabric 客户端命令在本地拦截 `/flymetothemcoo give`、`list`、`reload`、`summon`、`store`、`remove` 的问题；服务端 `give`/`remove`/`summon`/`store` 末位 ID 参数改为 greedy string 并在 `core.CommandInput` 统一 `trim`/成对引号剥离，`give` 增加定义 ID 补全，`example_biplane:biplane` 与带引号形式均可用；新增 `ClientCommandRootTest`、`AdminCommandArgumentsTest`、`CommandInputTest` 回归 |
+| 2026-12-12 | 飞行附属 **API 1.1**（`26.36.68+26.2`）开放自主 Provider、可协商三轴输入与会话镜头覆盖，保留 1.0 接口和协议 v4 旧帧。单测、实机和新旧双向兼容结果见 `docs/evidence/flight-control-api-1.1.md` |

@@ -2,7 +2,9 @@ package dev.flymetothemcoo.adapter262.client;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
+import dev.flymetothemcoo.adapter262.client.camera.CameraPolicyResolver;
 import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
+import dev.flymetothemcoo.adapter262.client.compat.McooFlightSimCompat;
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.gui.preview.ModelPreviewPipRenderer;
 import dev.flymetothemcoo.adapter262.client.hiore.HiOreSupport;
@@ -20,6 +22,9 @@ import dev.flymetothemcoo.adapter262.client.render.VehicleLightRenderer;
 import dev.flymetothemcoo.adapter262.client.state.ClientAudioReloadListener;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.proxy.ProxyClientHooks;
+import dev.flymetothemcoo.api.CameraFollowOptions;
+import dev.flymetothemcoo.api.CameraOverrideHandle;
+import dev.flymetothemcoo.api.FlightControlCapabilities;
 import dev.flymetothemcoo.api.FlyMeApi;
 import dev.flymetothemcoo.api.VehicleAttitude;
 import dev.flymetothemcoo.api.VehicleFlightParams;
@@ -85,7 +90,7 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         ProxyClientHooks.setSuppressSeatYawRotation((proxy, passenger) ->
                 passenger.level().isClientSide()
                         && passenger == Minecraft.getInstance().player
-                        && MouseFlight.isEnabledFor(proxy));
+                        && CameraPolicyResolver.suppressSeatYaw(proxy));
 
         ClientProxyStateRegistry.register();
         FlyMeApi.bindClientQueryBackend(new ClientQueryBridge());
@@ -148,12 +153,12 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         boolean next = switch (mode) {
             case "on" -> true;
             case "off" -> false;
-            default -> !MouseFlight.isEnabled();
+            default -> !MouseFlight.isRequested();
         };
         MouseFlight.forceSetEnabled(client, next);
         if (client.player != null) {
             client.player.sendOverlayMessage(Component.literal(
-                    "MouseFlight -> " + (MouseFlight.isEnabled() ? "ON" : "OFF")));
+                    "MouseFlight -> " + (MouseFlight.isRequested() ? "ON" : "OFF")));
         }
         LOGGER.info("[mouseflight] enabled={} targetYaw={} targetPitch={}",
                 MouseFlight.isEnabled(), MouseFlight.targetYaw(), MouseFlight.targetPitch());
@@ -165,6 +170,17 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
      * The registry clears its tracked states on disconnect, so queries naturally become empty.
      */
     private static final class ClientQueryBridge implements ClientQueryBackend {
+        @Override
+        public Optional<FlightControlCapabilities> currentControlCapabilities() {
+            return VehicleInputSender.currentCapabilities(Minecraft.getInstance());
+        }
+
+        @Override
+        public Optional<CameraOverrideHandle> requestCameraOverride(
+                String ownerId, String instanceId, CameraFollowOptions options) {
+            return McooFlightSimCompat.requestCameraOverride(ownerId, instanceId, options);
+        }
+
         @Override
         public Optional<VehicleAttitude> currentVehicleAttitude() {
             return ClientProxyStateRegistry.currentVehicleAttitude();

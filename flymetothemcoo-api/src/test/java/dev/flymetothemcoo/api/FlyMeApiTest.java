@@ -26,7 +26,7 @@ class FlyMeApiTest {
 
     @Test
     void versionIsStableAndFrozen() {
-        assertEquals("1.0", FlyMeApi.API_VERSION);
+        assertEquals("1.1", FlyMeApi.API_VERSION);
         assertEquals(FlyMeApi.API_VERSION, FlyMeApi.apiVersion());
     }
 
@@ -70,6 +70,8 @@ class FlyMeApiTest {
 
     @Test
     void queriesReturnEmptyWithoutABoundBackend() {
+        assertTrue(FlyMeApi.currentControlCapabilities().isEmpty());
+        assertTrue(FlyMeApi.requestCameraOverride("example", "instance", CameraFollowOptions.FULL).isEmpty());
         assertTrue(FlyMeApi.currentVehicleAttitude().isEmpty());
         assertTrue(FlyMeApi.vehicleAttitude("instance").isEmpty());
         assertTrue(FlyMeApi.currentVehicleFlightParams().isEmpty());
