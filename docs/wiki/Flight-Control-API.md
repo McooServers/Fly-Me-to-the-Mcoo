@@ -12,7 +12,7 @@
 
 ```groovy
 dependencies {
-    compileOnly files('libs/flymetothemcoo-api-26.37.69+26.2.jar')
+    compileOnly files('libs/flymetothemcoo-api-26.40.74+26.2.jar')
 }
 ```
 
@@ -142,17 +142,19 @@ public final class DemoControls implements IndependentFlightSimControlProvider {
 
 ## 轴、单位与能力
 
-`setAxes(throttle, yaw, pitch, roll, brake)` 的四个数均为无量纲输入，有限值限幅到 `[-1, 1]`。正 Yaw 向右，正 Pitch 低头，正 Roll 右翼下沉。旧 `set(throttle, steer, pitch, brake)` 的正 steer 仍然向左，并保留自动压坡。位置单位为格，速度为格/tick，姿态单位为度。输入角速度是欧拉角各自的变化率，不能借此直接设置飞行状态。
+`setAxes(throttle, yaw, pitch, roll, brake)` 的四个数均为无量纲输入，有限值限幅到 `[-1, 1]`。正 Yaw 向右，正 Pitch 低头，正 Roll 右翼下沉。普通 `set(throttle, steer, pitch, brake)` 的正 steer 向左，并带有自动压坡。位置单位为格，速度为格/tick，姿态单位为度。客户端提交输入，姿态与位置由服务器求解。
 
 | 剖面 | Pitch 范围 | Roll 范围 | 油门与刹车 |
 | --- | --- | --- | --- |
-| AIRPLANE | ±75° | 连续横滚，读数为 [-180°, 180°) | 目标功率每 tick 增加 0.1 × 油门，零保持，负值收油并减速，brake 全刹 |
-| HELICOPTER | ±48° | ±48° | 有动力时按包配置起转，油门为有符号总距，正升负降，brake 无效 |
+| AIRPLANE | 基础高级模式 ±75°，协商机身轴后可连续俯仰 | 连续横滚，读数为 [-180°, 180°) | 目标功率每 tick 增加 0.1 × 油门，零保持，负值收油并减速，brake 全刹 |
+| HELICOPTER | 基础高级模式 ±48°，协商直升机特技输入后可连续俯仰 | 基础高级模式 ±48°，特技输入可连续横滚 | 有动力时按包配置起转，油门为有符号总距，正升负降，brake 无效 |
 | ROTORCRAFT | ±48° | ±48° | 未满转时用正油门预旋，持续满油门约 67 tick 达到目标满转。油门同时控制总距，brake 无效 |
 | AIRSHIP、QUADCOPTER | 基础输入 | 基础输入 | 维持原有控制 |
 | GROUND、未知剖面 | 无独立三轴 | 无独立三轴 | 不提供高级 Sink |
 
-`yawRate()`、`pitchRate()`、`rollRate()` 分别为载具包的 yawSpeed、pitchSpeed、rollFactor / 10，单位为度/服务端 tick。三者都必须有限且为正。`pitchLimit()`、`rollLimit()` 与 `continuousRoll()` 可用于界面提示。地面保留转向、滑行和接地回正保护，空中零角输入不主动旋转。风、碰撞、动力、燃料、55 m/s 极速和绝对高度上限仍由服务端处理。当前没有纵向翻转。
+`yawRate()`、`pitchRate()`、`rollRate()` 分别为载具包的 yawSpeed、pitchSpeed、rollFactor / 10，单位为度/服务端 tick。三者都必须有限且为正。`pitchLimit()`、`rollLimit()` 与 `continuousRoll()` 可用于界面提示。地面保留转向、滑行和接地回正保护，空中零角输入不主动旋转。风、碰撞、动力、燃料、55 m/s 极速和绝对高度上限由服务端处理。
+
+从 `26.40.73+26.2` 起，服务器和客户端可协商空中机身轴。固定翼通过 `setAxes(...)` 提交机身局部角速度，直升机通过 `setRotorAxes(throttle, yaw, pitch, roll, lateral)` 申请特技输入。直升机同时满足 `independentAxes()` 且 `pitchLimit()` 为 180 时可使用该路径。`lateral` 范围为 `[-1, 1]`，正值向航向右侧，工作转速下满输入目标为 6 m/s。基础高级模式的直升机用 `setAxes(...)` 控制限幅姿态。
 
 旋翼总距归零只取消额外升降推力。满功率水平静止、无风时能保持平衡，实际有风或已有速度时仍会漂移。附属可用倾角和总距纠偏，直升机横向推力还受包内 `helicopterStrafeSpeed` 影响。自动悬停与回正由附属实现。
 
@@ -161,5 +163,7 @@ public final class DemoControls implements IndependentFlightSimControlProvider {
 只允许在 `sample` 中以当前 `context.instanceId()` 申请。所有权由实际 Provider 和实例共同决定，`ownerId` 为非空附属标识。同一 Provider 重复申请相同选项返回原句柄，冲突返回空。更改选项前先 `close()`。新申请在该次输入获胜后生效，落选尝试不会影响其他 Provider。关闭过期句柄不会撤销后续申请。
 
 `CameraFollowOptions.FULL` 打开全部八项。也可依次指定 `threeAxisFreeCamera`、`firstPersonAttitudeFollow`、`thirdPersonAttitudeFollow`、`followYaw`、`followPitch`、`followRoll`、`cameraAttitudeSync`、`thirdPersonRollSync`。后两项沿用第一、第三人称的 FA 同步规则，需要彻底禁用 Roll 时也应关闭对应同步项。
+
+`CameraOverrideHandle` 可以暂存三种调整，随胜出的输入生效：`setThirdPersonOffset(right, up, distance)` 以格为单位偏移第三人称位置，合成位移参与碰撞检测。`setViewPitchOffset(down)` 以度为单位改变视线，正值低头。启用 `followPitch` 后可用 `setViewPitchLocked(true)` 将相对机身俯仰锁为 0°，水平环顾仍可用。调用返回 `true` 表示客户端接受了该项暂存请求。
 
 生效期间平台暂停 MouseFlight，保留自由观察语义。释放时采用玩家最新的基础偏好和鼠标开关，不写 `client.json`。镜头和 HUD 共用原有 Camera 旋转、方向向量、碰撞与视锥路径。已经读取 `Camera.getViewRotationMatrix()` 的水平仪无需再次叠加横滚。
