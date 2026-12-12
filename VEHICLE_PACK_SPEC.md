@@ -1100,7 +1100,7 @@ reload 请求
 | S2C | `v4/proxy_remove` | `ProxyRemovePayload` | 移除/收纳/删除时 | `entityId`、`reason` | reason ∈ `STORE`/`D13`/`TRACKING`/`DESPAWN` |
 | S2C | `v4/proxy_telemetry` | `ProxyTelemetryPayload` | ≤ 10 Hz（每 tracking viewer） | `entityId`、`serverTick`、权威 `x/y/z`、yaw/pitch/roll、enginePower/engineTarget、pressingXYZ、velocityXYZ、onGround、flags、`actuatorFlags` | 在 112 B 预算内保持 10 Hz；`actuatorFlags` 为 VarInt，仅门/灯光/起落架状态 |
 | C2S | `v4/control` | `ControlPayload` | ≤ 20 Hz；服务端上限 25 包/s | `seq`、`throttle`、`steer`、`pitch`、`brake` | 轴值 ∈ `[-1,1]`；`seq` 单调；4 tick 无输入自动 idle |
-| C2S | `v4/control_axes` | `ControlAxesPayload` | 与 control 共享频率和序号，每 tick 二选一 | seq (VarInt)、instanceId (UUID)、throttle/yaw/pitch/roll (4 × float)、brake (boolean) | §9.2；双端协商，服务端校验有限值、范围、实例、驾驶权和剖面 |
+| C2S | `v4/control_axes` | `ControlAxesPayload` | 与其他输入帧共享频率和序号，每 tick 至多一帧 | seq (VarInt)、instanceId (UUID)、throttle/yaw/pitch/roll (4 × float)、brake (boolean) | §9.2；双端协商，服务端校验有限值、范围、实例、驾驶权和剖面 |
 | C2S | `v4/control_rotor_axes` | `ControlRotorAxesPayload` | 三种输入帧共享频率与序号，每 tick 至多一帧 | `ControlAxesPayload` 原布局后接 lateral (float) | §9.2；仅协商后用于 `HELICOPTER`，横移输入须有限且在 [-1,1] |
 | C2S | `v4/actuator_action` | `ActuatorActionPayload` | 事件驱动；每玩家 ≤ 4 次/s | `entityId`、`action`、`targetIndex`、`requestId` | action ∈ 开门/全关/灯光/起落架；服务端校验归属、射线距离、requestId 去重 |
 | S2C | `v4/hud` | `HudPayload` | ≤ 10 Hz（旧客户端驾驶员） | 速度、油量、耐久、动力、加力、告警、旧模拟飞行位、目标功率、高度 | 与旧遥测配对发送 |

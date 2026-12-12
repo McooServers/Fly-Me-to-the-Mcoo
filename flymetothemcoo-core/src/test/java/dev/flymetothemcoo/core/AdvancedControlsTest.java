@@ -107,6 +107,20 @@ class AdvancedControlsTest {
     }
 
     @Test
+    void negotiatedFixedWingPitchCrossesVerticalAndStartsFromRestoredPose() {
+        var solver = airborne("AIRPLANE", 90);
+        VehiclePhysicsState level = solver.state();
+        for (int tick = 0; tick < 32; tick++) {
+            step(solver, VehicleInput.axes(tick, 0, 0, -1, 0, false).withBodyAxes());
+        }
+        assertAttitude(solver, 90, -128, 0);
+
+        solver.restore(level);
+        step(solver, VehicleInput.axes(33, 0, 1, 0, 0, false).withBodyAxes());
+        assertAttitude(solver, 95, 0, 0);
+    }
+
+    @Test
     void returningToSimpleControlsDoesNotReapplyOldStickHistory() {
         AirPhysicsSolver solver = airborne("AIRPLANE", 0);
         VehicleInput left = new VehicleInput(1, 0, 1, 0, false);
