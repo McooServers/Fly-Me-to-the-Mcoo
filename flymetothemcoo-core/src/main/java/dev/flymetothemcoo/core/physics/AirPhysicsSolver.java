@@ -104,6 +104,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 
     private float yaw;
     private float pitch;
+    private AircraftAttitude bodyAttitude;
     private float roll;
     private boolean advanced;
 
@@ -249,6 +250,12 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         float pitchInput = clamp(control.pitch(), -1f, 1f);
         boolean hasControl = input.hasControl() && (!control.advanced() || supportsAdvanced);
         boolean nextAdvanced = hasControl && control.advanced();
+        boolean bodyAxes = nextAdvanced && control.bodyAxes() && isAirplane() && !onGround;
+        if (bodyAxes && bodyAttitude == null) {
+            bodyAttitude = AircraftAttitude.from(yaw, pitch, roll);
+        } else if (!bodyAxes) {
+            bodyAttitude = null;
+        }
         if (advanced != nextAdvanced) {
             // Switching modes must not carry stick history into automatic bank, taxi or lift.
             pressingX.reset(0f);
@@ -263,11 +270,13 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         // 1. Roll interpolation and NaN guard (AircraftEntity.tick).
         if (onGround) {
             roll *= 0.9f;
-        } else if (advanced) {
+        } else if (advanced && !bodyAxes) {
             float rate = AdvancedControls.rollRate(properties.get(VehicleStat.ROLL_FACTOR));
             float bank = roll + rate * clamp(control.roll(), -1f, 1f);
             float limit = AdvancedControls.rollLimit(flightProfile);
             roll = isAirplane() ? wrapDegrees(bank) : clamp(bank, -limit, limit);
+        } else if (bodyAxes) {
+            // The combined angular step runs once, in updateController.
         } else if (isHelicopter()) {
             // Speed-linked bank: a slow hover stays restrained, while a fast run leans hard into
             // the turn. The sign remains exactly -pressingX (positive steer banks left).
@@ -341,7 +350,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             if (velocityY > 0.0) {
                 velocityY = 0.0;
             }
-            if (pitch < 0.0f) {
+            if (bodyAttitude == null && pitch < 0.0f) {
                 pitch *= 0.85f;
             }
         }
@@ -441,8 +450,12 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             float mass = Math.max(0.1f, properties.get(VehicleStat.MASS));
             float windX = (float) (cosNoise(tickCount / 20.0 / mass) * wind);
             float windZ = (float) (cosNoise(tickCount / 21.0 / mass) * wind);
-            pitch = clamp(pitch + windX, -MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
-            yaw = wrapDegrees(yaw + windZ);
+            if (bodyAttitude != null) {
+                stepBodyAttitude(windZ, windX, 0);
+            } else {
+                pitch = clamp(pitch + windX, -MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+                yaw = wrapDegrees(yaw + windZ);
+            }
             velocityX += windX * WIND_OFFSET_STRENGTH;
             velocityZ += windZ * WIND_OFFSET_STRENGTH;
         }
@@ -523,7 +536,12 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             return;
         }
 
-        if (advanced) {
+        if (bodyAttitude != null) {
+            stepBodyAttitude(properties.get(VehicleStat.YAW_SPEED) * clamp(control.yaw(), -1f, 1f),
+                    properties.get(VehicleStat.PITCH_SPEED) * pitchInput,
+                    AdvancedControls.rollRate(properties.get(VehicleStat.ROLL_FACTOR))
+                            * clamp(control.roll(), -1f, 1f));
+        } else if (advanced) {
             yaw = wrapDegrees(yaw + properties.get(VehicleStat.YAW_SPEED)
                     * clamp(control.yaw(), -1f, 1f));
             if (!onGround) {
@@ -548,6 +566,15 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         } else if (isHelicopter()) {
             updateHelicopterController(throttleInput, pitchInput, powered, effectivePower, speedMultiplier);
         }
+    }
+
+    private void stepBodyAttitude(float yawStep, float pitchStep, float rollStep) {
+        if (yawStep == 0 && pitchStep == 0 && rollStep == 0) return;
+        bodyAttitude = bodyAttitude.step(yawStep, pitchStep, rollStep);
+        var attitude = bodyAttitude.angles(yaw, pitch, roll);
+        yaw = attitude.yaw();
+        pitch = attitude.pitch();
+        roll = attitude.roll();
     }
 
     private void updateSimpleAttitude() {

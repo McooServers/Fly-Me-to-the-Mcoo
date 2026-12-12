@@ -189,6 +189,22 @@ public final class McooFlightSimCompat {
         return camera == null ? null : camera.options;
     }
 
+    public record ThirdPersonOffset(float right, float up, float distance) {
+        private static final ThirdPersonOffset ZERO = new ThirdPersonOffset(0, 0, 0);
+
+        public boolean isZero() {
+            return right == 0 && up == 0 && distance == 0;
+        }
+    }
+
+    public static ThirdPersonOffset thirdPersonOffset() {
+        return camera == null ? ThirdPersonOffset.ZERO : camera.offset;
+    }
+
+    public static float viewPitchOffset() {
+        return camera == null ? 0f : camera.viewPitch;
+    }
+
     public static void reset() {
         instance = null;
         candidate = null;
@@ -208,7 +224,39 @@ public final class McooFlightSimCompat {
         }
     }
 
-    private record CameraLease(String ownerId, CameraFollowOptions options) implements CameraOverrideHandle {
+    private static final class CameraLease implements CameraOverrideHandle {
+        private final String ownerId;
+        private final CameraFollowOptions options;
+        private ThirdPersonOffset offset = ThirdPersonOffset.ZERO;
+        private float viewPitch;
+
+        private CameraLease(String ownerId, CameraFollowOptions options) {
+            this.ownerId = ownerId;
+            this.options = options;
+        }
+
+        @Override
+        public boolean setViewPitchOffset(float down) {
+            if (Thread.currentThread() != samplingThread || candidate != this || !Float.isFinite(down)) return false;
+            viewPitch = Math.clamp(down, -80f, 80f);
+            return true;
+        }
+
+        @Override
+        public boolean setThirdPersonOffset(float right, float up, float distance) {
+            if (Thread.currentThread() != samplingThread || candidate != this
+                    || !Float.isFinite(right) || !Float.isFinite(up) || !Float.isFinite(distance)) {
+                return false;
+            }
+            right = Math.clamp(right, -8f, 8f);
+            up = Math.clamp(up, -8f, 8f);
+            distance = Math.clamp(distance, -16f, 16f);
+            if (offset.right() != right || offset.up() != up || offset.distance() != distance) {
+                offset = new ThirdPersonOffset(right, up, distance);
+            }
+            return true;
+        }
+
         @Override
         public void close() {
             if (camera == this) {

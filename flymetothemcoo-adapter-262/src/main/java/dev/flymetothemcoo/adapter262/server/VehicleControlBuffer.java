@@ -54,7 +54,7 @@ final class VehicleControlBuffer {
         if (input.seq() <= latest.seq()) {
             return Result.STALE;
         }
-        latest = input;
+        latest = (features & VehicleProtocol.FEATURE_BODY_AXES) != 0 ? input.withBodyAxes() : input;
         // Apply the first sample immediately, then tolerate up to four missing client ticks.
         remaining = 1 + INPUT_TIMEOUT_TICKS;
         return Result.ACCEPTED;
@@ -64,7 +64,8 @@ final class VehicleControlBuffer {
         if (pilotFeatures == 0 || !active()) {
             reset();
         } else if (remaining == 0
-                || (latest.advanced() && (pilotFeatures & VehicleProtocol.FEATURE_CONTROL_AXES) == 0)) {
+                || (latest.advanced() && (pilotFeatures & VehicleProtocol.FEATURE_CONTROL_AXES) == 0)
+                || (latest.bodyAxes() && (pilotFeatures & VehicleProtocol.FEATURE_BODY_AXES) == 0)) {
             // Expiry and renegotiation neutralize the controls but keep the replay boundary.
             if (latest.advanced() || !latest.isIdle()) {
                 latest = VehicleInput.idle(latest.seq());

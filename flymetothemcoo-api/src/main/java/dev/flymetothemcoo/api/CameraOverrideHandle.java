@@ -7,6 +7,23 @@ package dev.flymetothemcoo.api;
  * @since 1.1
  */
 public interface CameraOverrideHandle extends AutoCloseable {
+    /**
+     * Stages an additive third-person offset in blocks for the current provider sample.
+     * Positive values move right, up and farther from the seat in the active camera basis.
+     * Each axis must be finite. The client bounds lateral and vertical offsets to eight
+     * blocks and distance to sixteen. Zero on all axes restores the normal camera position.
+     *
+     * @return true if accepted by the client; the offset takes effect only if the sample wins
+     */
+    default boolean setThirdPersonOffset(float right, float up, float distance) {
+        return false;
+    }
+
+    /** Stages a view-only look pitch in degrees. Positive values look down. */
+    default boolean setViewPitchOffset(float down) {
+        return false;
+    }
+
     /** Release on the client thread. Repeated calls and expired handles have no effect. */
     @Override
     void close();

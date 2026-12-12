@@ -6,16 +6,21 @@ package dev.flymetothemcoo.core;
  * Advanced yaw and roll are right-positive and never feed the legacy steering channel.
  */
 public record VehicleInput(int seq, float throttle, float steer, float pitch, boolean brake,
-                           float yaw, float roll, boolean advanced) {
+                           float yaw, float roll, boolean advanced, boolean bodyAxes) {
     public static final float MAX_AXIS = 1f;
 
     public VehicleInput(int seq, float throttle, float steer, float pitch, boolean brake) {
-        this(seq, throttle, steer, pitch, brake, 0f, 0f, false);
+        this(seq, throttle, steer, pitch, brake, 0f, 0f, false, false);
     }
 
     public static VehicleInput axes(int seq, float throttle, float yaw, float pitch, float roll,
                                     boolean brake) {
-        return new VehicleInput(seq, throttle, 0f, pitch, brake, yaw, roll, true);
+        return new VehicleInput(seq, throttle, 0f, pitch, brake, yaw, roll, true, false);
+    }
+
+    /** Apply the per-session interpretation after server validation of the existing axes payload. */
+    public VehicleInput withBodyAxes() {
+        return advanced ? new VehicleInput(seq, throttle, steer, pitch, brake, yaw, roll, true, true) : this;
     }
 
     public static VehicleInput idle(int seq) {
@@ -24,7 +29,8 @@ public record VehicleInput(int seq, float throttle, float steer, float pitch, bo
 
     public VehicleInput clamped() {
         return advanced
-                ? axes(seq, clamp(throttle), clamp(yaw), clamp(pitch), clamp(roll), brake)
+                ? new VehicleInput(seq, clamp(throttle), 0f, clamp(pitch), brake,
+                        clamp(yaw), clamp(roll), true, bodyAxes)
                 : new VehicleInput(seq, clamp(throttle), clamp(steer), clamp(pitch), brake);
     }
 

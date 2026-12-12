@@ -44,6 +44,7 @@ public final class VehicleProtocol {
     public static final int CAPABILITY_HAS_GUI = 1 << 2;
     public static final int CAPABILITY_HAS_HUD = 1 << 3;
     public static final int CAPABILITY_CONTROL_AXES = 1 << 4;
+    public static final int CAPABILITY_BODY_AXES = 1 << 5;
 
     public static final int FEATURE_ASSET_SYNC = 1;
     public static final int FEATURE_GUI_OPS = 1 << 1;
@@ -52,6 +53,7 @@ public final class VehicleProtocol {
     public static final int FEATURE_GROUND_PHYSICS = 1 << 4;
     public static final int FEATURE_ACTUATORS = 1 << 5;
     public static final int FEATURE_CONTROL_AXES = 1 << 6;
+    public static final int FEATURE_BODY_AXES = 1 << 7;
 
     public static final int MAX_HELLO_HASHES = 2048;
     public static final int MAX_MANIFEST_DEFINITIONS = 256;

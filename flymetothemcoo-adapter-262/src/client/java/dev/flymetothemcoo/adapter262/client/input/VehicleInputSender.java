@@ -109,18 +109,25 @@ public final class VehicleInputSender {
         if (!supportsProvider(state) || !state.hasLiveProfile()) {
             return Optional.empty();
         }
-        return Optional.of(capabilities(state.config.instanceId(), state.flightParams, axesChannel()));
+        return Optional.of(capabilities(state.config.instanceId(), state.flightParams, axesChannel(),
+                ClientHandshake.bodyAxesNegotiated()));
     }
 
     static FlightControlCapabilities capabilities(String id,
             VehicleNetworking.ProxyFlightParamsPayload params, boolean negotiated) {
+        return capabilities(id, params, negotiated, false);
+    }
+
+    private static FlightControlCapabilities capabilities(String id,
+            VehicleNetworking.ProxyFlightParamsPayload params, boolean negotiated, boolean bodyAxes) {
         String profile = params.flightProfile();
         if (!axesAvailable(params, negotiated)) {
             return new FlightControlCapabilities(id, profile, false, 0, 0, 0, 0, 0, false);
         }
+        boolean airplane = VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(profile);
         return new FlightControlCapabilities(id, profile, true, params.yawSpeed(), params.pitchSpeed(),
-                AdvancedControls.rollRate(params.rollFactor()), AdvancedControls.pitchLimit(profile),
-                AdvancedControls.rollLimit(profile), VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(profile));
+                AdvancedControls.rollRate(params.rollFactor()), bodyAxes && airplane ? 180f : AdvancedControls.pitchLimit(profile),
+                AdvancedControls.rollLimit(profile), airplane);
     }
 
     private static void sampleNative(Entity vehicle, boolean autoDrive) {
