@@ -17,7 +17,7 @@ public final class MouseSteering {
     public static final float DEFAULT_DEADZONE_FRACTION = 0.005f;
     public static final double AIM_RETURN_RAMP_SECONDS = 0.60;
     private static final double AIM_RETURN_RESPONSE = 4.0;
-    private static final double AIM_RETURN_MAX_DEGREES_PER_SECOND = 90.0;
+    private static final double AIM_RETURN_MAX_DEGREES_PER_SECOND = 60.0;
     private static final float AIM_CENTER_EPSILON = 0.05f;
 
     private MouseSteering() {
