@@ -56,7 +56,7 @@ final class WingWakeRenderer {
             if (haveNewer) {
                 work.makeHead(ribbon, state.x, state.y, state.z);
                 newer.prepare(work.head, ribbon, 0.0, time, 0.0, state, detail, rangeFade);
-                newer.faceCamera(cameraX, cameraY, cameraZ, work.head, detail);
+                newer.faceCamera(cameraX, cameraY, cameraZ, work.head);
             }
             for (int i = 0; i < ribbon.count; i++) {
                 Sample sample = ribbon.previous(i);
@@ -72,7 +72,7 @@ final class WingWakeRenderer {
                         newer.rawX, newer.rawY, newer.rawZ)) : 0.0;
                 length = join ? length + section : 0.0;
                 older.prepare(sample, ribbon, age, time, length, state, detail, rangeFade);
-                older.faceCamera(cameraX, cameraY, cameraZ, sample, detail);
+                older.faceCamera(cameraX, cameraY, cameraZ, sample);
                 if (join && section > 1.0e-5) {
                     // Keep the two shared edges in the same order across the view axis.
                     if (newer.edgeX * older.edgeX + newer.edgeY * older.edgeY + newer.edgeZ * older.edgeZ < 0f) {
@@ -131,10 +131,10 @@ final class WingWakeRenderer {
         float x = curl ? point.curlX : point.x;
         float y = curl ? point.curlY : point.y;
         float z = curl ? point.curlZ : point.z;
-        float width = curl ? edge * 0.86f : edge;
+        float width = curl ? edge * point.curlWidthScale : edge;
         vertices.addVertex(pose, x + point.edgeX * width, y + point.edgeY * width, z + point.edgeZ * width)
-                .setColor(239, 246, 252, curl ? point.curlAlpha : point.alpha)
-                .setUv(edge < 0f ? 0f : 1f, 0.5f)
+                .setColor(250, 253, 255, curl ? point.curlAlpha : point.alpha)
+                .setUv(edge < 0f ? 0f : 1f, curl ? point.curlV : point.textureV)
                 .setLight(LightCoordsUtil.FULL_BRIGHT);
     }
 
@@ -149,9 +149,10 @@ final class WingWakeRenderer {
         float x, y, z;
         float curlX, curlY, curlZ;
         float edgeX, edgeY, edgeZ;
+        float width, curlWidthScale;
+        float textureV, curlV;
         int alpha, curlAlpha;
         int run;
-        private float life;
 
         void prepare(Sample sample, Ribbon ribbon, double age, double time, double length,
                      ProxyRenderState<?> state, float cameraDetail, float rangeFade) {
@@ -160,22 +161,31 @@ final class WingWakeRenderer {
             rawX = sample.x - state.x;
             rawY = sample.y - state.y;
             rawZ = sample.z - state.z;
-            life = (float) Math.clamp(age / ribbon.emitter.lifetime(), 0.0, 1.0);
+            float life = (float) Math.clamp(age / ribbon.emitter.lifetime(), 0.0, 1.0);
             float speedDetail = smooth(14, 32, sample.speed);
             float rollUp = speedDetail * smooth(3, 10, age);
-            // The vortex drifts down after it forms. The older half disperses gradually.
-            float disturbance = rollUp * ribbon.emitter.spread() * smooth(9, 23, age);
+            float dispersion = speedDetail * smooth(4, 19, age);
+            float billow = 0.5f + 0.5f * (float) Math.sin(age * 0.37 - time * 0.10 + ribbon.handedness * 0.9);
+            // Widen and soften the condensation downstream. The pattern moves along the same
+            // samples as the air, with a restrained change in density as each patch disperses.
+            width = 0.105f + 0.14f * life + dispersion * (0.26f + 0.18f * billow)
+                    + (1f - cameraDetail) * 0.035f;
+            textureV = 0.05f + life * speedDetail * 0.88f;
+            float disturbance = dispersion * (0.10f + ribbon.emitter.spread());
             float drift = disturbance * (float) Math.sin(age * 0.44 + time * 0.13) * ribbon.handedness;
             x = (float) rawX + drift * sample.sx;
             y = (float) rawY + drift * sample.sy - (float) age * 0.025f * rollUp;
             z = (float) rawZ + drift * sample.sz;
 
-            float fade = (1f - life) * (1f - 0.5f * life) * rangeFade
+            float fade = (1f - smooth(0.12, 1.0, life)) * (1f - 0.20f * life) * rangeFade
                     * (1f - smooth(64, WingWake.MAX_LENGTH, length));
             float curlDetail = ribbon.handedness != 0f && ribbon.emitter.interval() <= 3 ? cameraDetail : 0f;
-            alpha = Math.round(fade * (178f - 76f * rollUp * curlDetail));
+            float visibleRoll = rollUp * curlDetail;
+            alpha = Math.round(fade * (226f - 28f * visibleRoll + (billow - 0.5f) * dispersion * 58f));
             curlAlpha = 0;
-            if (rollUp > 0f && curlDetail > 0f) {
+            curlWidthScale = 0.72f + 0.25f * visibleRoll;
+            curlV = Math.min(1f, textureV + 0.13f * visibleRoll);
+            if (visibleRoll > 0f) {
                 // Mirrored rotation produces downwash between the two vortex cores.
                 double phase = ribbon.handedness * (age * 0.79 / ribbon.emitter.interval() + time * 0.12);
                 float radius = rollUp * ribbon.radius * (0.72f + life * 0.5f);
@@ -184,7 +194,13 @@ final class WingWakeRenderer {
                 curlX = x + sideways * sample.sx + vertical * sample.ux;
                 curlY = y + sideways * sample.sy + vertical * sample.uy;
                 curlZ = z + sideways * sample.sz + vertical * sample.uz;
-                curlAlpha = Math.round(fade * rollUp * curlDetail * 215f);
+                // Let the visible condensation body follow part of the roll, so the outer
+                // wisp grows out of the same expanding cloud even when seen from the side.
+                float merge = 0.45f * visibleRoll;
+                x = Math.fma(curlX - x, merge, x);
+                y = Math.fma(curlY - y, merge, y);
+                z = Math.fma(curlZ - z, merge, z);
+                curlAlpha = Math.round(fade * visibleRoll * (127f + 43f * billow));
             } else {
                 curlX = x;
                 curlY = y;
@@ -203,7 +219,7 @@ final class WingWakeRenderer {
             curlAlpha = 0;
         }
 
-        void faceCamera(double cx, double cy, double cz, Sample sample, float detail) {
+        void faceCamera(double cx, double cy, double cz, Sample sample) {
             double vx = cx - x, vy = cy - y, vz = cz - z;
             float fx = sample.sy * sample.uz - sample.sz * sample.uy;
             float fy = sample.sz * sample.ux - sample.sx * sample.uz;
@@ -212,16 +228,15 @@ final class WingWakeRenderer {
             double ay = fz * vx - fx * vz;
             double az = fx * vy - fy * vx;
             double sideLength = Math.sqrt(ax * ax + ay * ay + az * az);
-            float width = 0.067f + 0.033f * life + (1f - detail) * 0.025f;
             if (sideLength < 1.0e-4) {
                 edgeX = sample.sx * width;
                 edgeY = sample.sy * width;
                 edgeZ = sample.sz * width;
             } else {
-                width /= (float) sideLength;
-                edgeX = (float) ax * width;
-                edgeY = (float) ay * width;
-                edgeZ = (float) az * width;
+                double scale = width / sideLength;
+                edgeX = (float) (ax * scale);
+                edgeY = (float) (ay * scale);
+                edgeZ = (float) (az * scale);
             }
         }
     }

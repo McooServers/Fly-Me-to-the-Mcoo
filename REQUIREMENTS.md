@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.41（2026-12-12）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.42（2026-12-12）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -131,7 +131,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 - **HUD**：使用 Fabric `HudElementRegistry`，固定自上而下五行显示**速度、燃料、耐久、油门、高度**（标签/数值/单位三列按字体实测紧凑列宽左对齐，数值位数变化不跳变），四角任选且可关闭（D10）。
 - **按速度的方块碰撞伤害**：载具包通过 `limits.collision_safe_speed`（格/秒，默认 `5.0`）与 `limits.collision_damage_scale`（默认 `3.0`）配置安全速度与伤害系数；撞击速度不超过安全速度时 **0 伤害**，超过后按 `excess × scale × (1 + excess × 0.08)` 超线性扣除耐久，`0.5 s` 冷却避免贴墙摩擦连续判定。碰撞反馈只使用原版音效与 `ParticleTypes.CRIT`，数值完全由包驱动、代码不得硬编码具体载具。
 - **粒子**：只使用原版粒子，不注册自定义 `ParticleType`（D14）。
-- **包配置尾迹**：固定翼在装 mod 客户端从 `trails` 发射点绘制连续翼尖尾迹。离地低速时为较短的细线，高速时可见尾迹更长，近处可见下游的反向卷绕、下沉与淡出。基于已有姿态和速度遥测生成，细节与兼容规则见 `VEHICLE_PACK_SPEC.md` §4.5.4。
+- **包配置尾迹**：固定翼在装 mod 客户端从 `trails` 发射点绘制连续翼尖尾迹。离地低速时为较短的柔边白色雾迹，高速时尾迹更长，在下游扩散、反向卷绕并随气流散开。基于已有姿态和速度遥测生成，细节与兼容规则见 `VEHICLE_PACK_SPEC.md` §4.5.4。
 - **引擎音效（IA 套件 + 包内动态 OGG，客户端本地）**：移植 Immersive Aircraft 的 GPL-3.0 螺旋桨/引擎录音（`propeller*`、`woosh`、`warship`、`engine_start*`），按 `enginePower`/`engineTarget` 以脉冲方式播放，油门越高脉冲越密、音量/音高越强，加力提升；载具包可用可选 `sound` 块选择 `engine`/`engine_start` 预设、`volume`（0–2）与 `pitch`（0.25–2），并可用 `sound.loop_profile` + `sound.assets` 声明多 RPM 层、内外/远近分层的动态 OGG 循环（`sounds/**/*.ogg`，单文件 ≤1 MiB、单包 ≤8 MiB，客户端按 SHA-256 流式加载），缺省按 `flight_profile` 选取。**客户端只使用未注册的 `SoundEvent.createVariableRangeEvent` + 本地 `sounds.json` / 动态音频流，绝不注册 `SoundEvent`**；未装客户端保持静音。
 - **上下车鞍具音**：管理代理的 Happy Ghast 原版挽具上下车音被抑制，改装客户端播放原版马鞍音（上车 `1.0`、下车 `0.85` 音高）。
 - **真实服务器位置平滑（FR-09 客户端侧）**：`ProxyTelemetryPayload` 携带服务端权威 `(x,y,z)` 与单调 `serverTick`；客户端以 `serverTick` 驱动 `VehiclePoseBuffer` 快照回放缓冲（目标延迟 `3.0` tick、进度死区 `0.5–5.5` tick），并以 MC 26.2 `xo`/`xOld` 双字段锁步写入代理实体，消除 10 Hz 到达抖动导致的转向停顿/突进。在此基础上以每 tick 恒定速度步进并按 20% 折叠预测误差（误差 > 6 格视为传送直接吸附），拦截原版 6.67 Hz 追踪插值并以 20 Hz 写入代理实体，驾驶员与旁观者均无节拍性快慢抖动；服务端不再覆盖骑手 `yRot`，客户端只在载具转向时每 tick 至多应用一次 `deltaYaw` 并移除 ±105° 相机硬钳制。
@@ -327,3 +327,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-12 | 0.39 | 固定翼支持包配置起飞滑跑和落地刹车距离，六款固定翼按机型调校。 |
 | 2026-12-12 | 0.40 | 日蚀按含反推的有效制动设为 45 格，五架固定翼螺旋桨机按接地速度和轮刹减速度调校。 |
 | 2026-12-12 | 0.41 | 固定翼翼尖改用装 mod 客户端连续尾迹，随速度拉长，下游反向卷绕、下沉与淡出。 |
+| 2026-12-12 | 0.42 | 增强翼尖凝结雾的白度与厚度，以柔边纹理和疏密变化表现下游扩散。 |

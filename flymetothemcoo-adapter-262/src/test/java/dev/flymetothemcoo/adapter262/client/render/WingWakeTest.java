@@ -109,6 +109,31 @@ class WingWakeTest {
         assertEquals(0, right.curlAlpha);
     }
 
+    @Test
+    void condensationStartsBrightAndExpandsWithDownstreamDispersion() {
+        WingWake slow = recordStraightFlight(8);
+        WingWake fast = recordStraightFlight(40);
+        var origin = new ProxyRenderState<>();
+        var point = new WingWakeRenderer.Point();
+        var fastRibbon = fast.ribbons[0];
+        point.prepare(fastRibbon.newest(), fastRibbon, 0, 12, 0, origin, 1, 1);
+        float tipWidth = point.width;
+        assertTrue(point.alpha >= 220);
+        assertEquals(0, point.curlAlpha);
+
+        var slowRibbon = slow.ribbons[0];
+        point.prepare(slowRibbon.newest(), slowRibbon, 12, 12, 5, origin, 1, 1);
+        float slowWidth = point.width;
+        float slowTextureV = point.textureV;
+        assertTrue(slowWidth > tipWidth);
+
+        point.prepare(fastRibbon.newest(), fastRibbon, 12, 12, 24, origin, 1, 1);
+        assertTrue(point.width > slowWidth * 1.7f);
+        assertTrue(point.textureV > slowTextureV);
+        double wispOffset = Math.hypot(point.curlX - point.x, point.curlY - point.y);
+        assertTrue(wispOffset < point.width * (1.0 + point.curlWidthScale));
+    }
+
     private static WingWake recordStraightFlight(float speed) {
         ClientProxyState state = flying(speed);
         WingWake wake = new WingWake(List.of(RIGHT, LEFT));

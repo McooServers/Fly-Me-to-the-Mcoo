@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.13（2026-12-12，固定翼翼尖尾迹）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.14（2026-12-12，翼尖尾迹扩散）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；HiOre 通用能力扩展见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格只冻结契约，不代表当前 PoC 代码已实现全部条款；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -390,7 +390,7 @@ unifiedH   = top - bottom
 | `spread` | number / `0.04` | 钳制 `[0,1]` 格 | 固定翼下游扰动幅度，其他尾迹的粒子散布半径 |
 | `length`（IA 兼容） | number / 仅当无 `lifetime` | 钳制 `length/2` 到 `[2,100]` | IA 旧尾迹寿命回退 |
 
-- `AIRPLANE` 仅在离地且遥测有效时采样，通过复用 IA 历史环形缓冲和连片几何，沿真实飞行路径留下渐隐带面。机头端用同帧平滑姿态贴合翼尖。横向偏移符号决定左右卷绕方向，两侧相反。以 14–32 m/s 平滑提高下游卷绕的可见程度，近翼处仍是细线。尾迹随飞行速度和 `lifetime` 延长，显示长度上限 72 格。下游有轻微下沉、扰动与淡出。距离机身约 36–48 格时淡出卷绕细节，96 格外清理尾迹。触地或低于起效速度后让已有轨迹自然消散。瞬移、重绑和换维度时不跨位置接线。
+- `AIRPLANE` 仅在离地且遥测有效时采样，通过复用 IA 历史环形缓冲和连片几何，沿真实飞行路径留下渐隐带面。近端用同帧平滑姿态贴合翼尖。以 14–32 m/s 平滑增加下游扩散和卷绕的可见程度。凝结雾从近翼处的细窄带逐步变宽，柔边透明纹理随下游位置推进，卷绕层与主雾迹部分重叠。横向偏移符号决定左右卷绕方向，两侧相反。尾迹随飞行速度和 `lifetime` 延长，显示长度上限 72 格。下游有轻微下沉、扰动与淡出。距离机身约 36–48 格时淡出卷绕细节，96 格外清理尾迹。触地或低于起效速度后让已有轨迹自然消散。瞬移、重绑和换维度时不跨位置接线。
 - 尾迹为客户端视觉效果。使用现有 `proxy_config`、`proxy_flight_params` 和姿态遥测，协议与包格式无需迁移。不注册粒子或其他同步内容。非固定翼 AIR 保留原版粒子尾迹，GROUND 仅接地时发射车轮粒子。
 - 非对象条目、`x/y/z` 非有限数值、负 `min_speed`/`spread` 或超过 16 项一律以 `TRAILS_INVALID` 拒绝整个包，保证原子切换。
 
@@ -1524,7 +1524,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.13`（2026-12-12） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.14`（2026-12-12） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |

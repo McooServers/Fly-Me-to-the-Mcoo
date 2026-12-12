@@ -11,7 +11,7 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-12
-- **当前版本**：`26.42.78+26.2`（唯一事实源 `gradle.properties`，固定翼客户端带状翼尖尾迹。HiOre 依赖 **`26.53.62+26.2`**）
+- **当前版本**：`26.42.79+26.2`（唯一事实源 `gradle.properties`，翼尖尾迹提亮、增厚并向下游柔化扩散。HiOre 依赖 **`26.53.62+26.2`**）
 - **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Wave 4 民用航空适配与 Playtest Round 7–8 修复已完成，下一阶段 Phase 6 待启动
 - **定位策略**：Stage 0、Phase 1–4 与 **Phase 5**（平台 jar 零内置第三方模型、仅加载 `packs/*.zip`、剥离历史开发探针、100 实例 tick 与 100 客户端冷加入压测、四端发布矩阵与 GPL/LGPL 合规审计）均已通过单测与实机验收，证据见 `docs/evidence/Phase5-release-verification.md`。
 - **双线并行边界**：
@@ -19,7 +19,7 @@
   - **HiOre 侧（已完成发版）**：HiOre `26.53.62+26.2` 已发版并接入，在 E1–E6（`OreBox`/`FitPolicy.CONTAIN`/`OreModal` 多层自定义弹窗/`OreItemSlot` 单数与 ARGB 着色/`OreIconButton`+外部纹理/`HiOreScreenRegistry`+`OreModSwitcherDrawer`）基础上修复被动 `POINTER_MOVE` 悬停同步、`OreInteractive` 首帧禁用闪烁并新增每场景 `preferredGuiScale(int)`。
 - **发行范围**：`26.40.78+26.2` 汇总 `26.40.75` 至 `26.40.78` 的鼠标回中调校，停手约 0.15 秒触发，触发后用 1 秒渐增力度，峰值为 24°/s。安装包、开发构件、对应源码和示例载具见 [GitHub Releases](https://github.com/McooServers/Fly-Me-to-the-Mcoo/releases)。验收记录见[鼠标回中](docs/evidence/mouse-flight-recenter.md)。
 - **固定翼起降**：`26.41.78+26.2` 支持载具包分别设置起飞滑跑与落地刹车距离。日蚀标称全刹 45 格，五架固定翼螺旋桨机以接地速度和轮刹减速度重新调校。七包装载、跑道测量与垂直起飞回归见[固定翼跑道测试](docs/evidence/fixed-wing-runway.md)。
-- **翼尖尾迹**：`26.42.78+26.2` 移植 IA 带状尾迹，在装 mod 客户端按历史飞行轨迹生成细线、高速长尾迹与下游反向卷绕。低高速实机截图、上一版服务端和 Sodium/Iris 回归见[翼尖尾迹验证](docs/evidence/wingtip-wake.md)。
+- **翼尖尾迹**：在装 mod 客户端按历史飞行轨迹生成翼尖凝结雾。`26.42.79+26.2` 增强白度与厚度，卷绕并入下游扩散的雾迹。低高速实机截图、旧版服务端和 Sodium/Iris 回归见[翼尖尾迹验证](docs/evidence/wingtip-wake.md)。
 
 ---
 
