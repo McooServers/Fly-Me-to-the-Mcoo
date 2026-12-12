@@ -3,6 +3,7 @@ package dev.flymetothemcoo.adapter262.definition;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -672,6 +673,36 @@ class PackZipLoaderTest {
         }
         writeV1Pack(pack, advisory.replace("AIRPLANE", "HELICOPTER"));
         assertFalse(PackZipLoader.loadZip(pack, LOGGER).succeeded());
+    }
+
+    @Test
+    void runwayDistancesAreOptionalAndInvalidReloadRetainsSnapshot(@TempDir Path root) throws Exception {
+        DefinitionManager.set(VehicleDefinitionRegistry.empty());
+        Path packs = Files.createDirectories(root.resolve("flymetothemcoo/packs"));
+        Path pack = packs.resolve("flight.zip");
+        String vehicle = vehicleV3().replace("\"limits\": {", """
+                "physics": {"takeoff_roll_distance": 90.5, "landing_brake_distance": 80},
+                "limits": {""");
+        writeV1Pack(pack, vehicle);
+        ReloadReport first = DefinitionManager.reloadWithReport(root, LOGGER);
+        assertEquals(0, first.errors().size());
+        var definition = first.registry().all().values().iterator().next();
+        assertEquals(90.5f, definition.iaProperties().get(VehicleStat.TAKEOFF_ROLL_DISTANCE));
+        assertEquals(80f, definition.iaProperties().get(VehicleStat.LANDING_BRAKE_DISTANCE));
+
+        for (String invalid : List.of("0", "0.999999999", "1024.1", "1e99", "null", "\"80\"")) {
+            writeV1Pack(pack, vehicle.replace("distance\": 80", "distance\": " + invalid));
+            ReloadReport rejected = DefinitionManager.reloadWithReport(root, LOGGER);
+            assertEquals(1, rejected.errors().size(), invalid);
+            assertSame(definition, rejected.registry().get(definition.id()).orElseThrow());
+        }
+        writeV1Pack(pack, vehicle.replace("AIRPLANE", "HELICOPTER"));
+        assertFalse(PackZipLoader.loadZip(pack, LOGGER).succeeded());
+
+        writeV1Pack(pack, vehicle.replace(", \"landing_brake_distance\": 80", ""));
+        var properties = PackZipLoader.loadZip(pack, LOGGER).value().definition().iaProperties();
+        assertEquals(90.5f, properties.get(VehicleStat.TAKEOFF_ROLL_DISTANCE));
+        assertEquals(0f, properties.get(VehicleStat.LANDING_BRAKE_DISTANCE));
     }
 
     private static void writeV1Pack(Path pack, String vehicleJson) throws Exception {

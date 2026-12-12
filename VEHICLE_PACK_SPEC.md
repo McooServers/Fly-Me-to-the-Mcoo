@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.10（2026-12-12，延长鼠标回中力度渐增）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.11（2026-12-12，固定翼起降距离）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；HiOre 通用能力扩展见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格只冻结契约，不代表当前 PoC 代码已实现全部条款；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -586,7 +586,7 @@ unifiedH   = top - bottom
 - 配置后，地面 0 油门（`engineTarget < 1`）且按前进/后退轴时，服务端将水平前向速度平滑收敛到该值（每 tick 最大变化 `0.02` 格 = `0.4 m/s`），**稳态不受 `groundFriction` / `horizontalDecay` 影响**。
 - 配置 `0.0` 时地面前后输入严格不产生水平位移；直升机在地面工作转速下也不得自行前滑。
 - 与 legacy `properties` 可共存：`properties` 提供 26 个 IA 键，`physics.ground_taxi_speed` 由平台单独读取；两者同时存在时都生效。
-- 现代 v4 `physics` 仅含 `engine_reaction_speed` / `ground_taxi_speed` 时是合法新形态，不输出 `event=vehicle.deprecated_field field=physics`。
+- 现代 `physics` 仅含此处列出的平台字段（含 §4.5.12）时，不输出 `event=vehicle.deprecated_field field=physics`。
 
 #### 4.5.11 直升机自动油门与敏捷度（`properties` 平台扩展键）
 
@@ -627,6 +627,22 @@ unifiedH   = top - bottom
 
 - 油门目标由服务端权威计算并随 `ProxyTelemetryPayload.enginePower/engineTarget` 下发；客户端 HUD、旋翼动画与引擎音效只消费该值。
 - 无人/熄火时客户端在 enginePower 回到 `< 0.02` 后立即停止循环音层，避免低转速层在 throttle=0 时仍满音量播放。
+
+#### 4.5.12 固定翼起飞滑跑与落地刹车距离
+
+```jsonc
+"physics": {
+  "takeoff_roll_distance": 90,
+  "landing_brake_distance": 80
+}
+```
+
+两个字段均可独立声明，单位为格，取值为 `[1, 1024]` 的有限数。只适用于 `AIR` 的 `AIRPLANE` 剖面。非法值或配置在其他剖面上时按单包隔离处理。缺省字段沿用对应的 IA 行为。schema、包格式、网络协议和存档版本无需迁移。
+
+- `takeoff_roll_distance` 是静止、直线、干燥平地上，以全油门滑跑至抬轮速度的标称距离。服务端按 `a = v²/(2d)` 计算加速度，引擎起转中的可用推力仍限制加速。达到抬轮速度时自动抬头，驾驶员可用俯冲输入延后离地。加力只在离地后改变起飞后的推力，滑跑基准使用正常推力。已有地速、转向、阻挡和逐 tick 积分会影响实跑结果。
+- `landing_brake_distance` 是在抬轮参考速度触地后立即全刹至停稳的标称距离。落地后持续按住刹车，服务端以 `a = v²/(2d)` 对水平速度减速。以不同速度触地时，实际距离随触地速度平方变化。触地后收油且未持续刹车时，高于滑行档的余速以全刹的 25% 衰减（未指定滑行速度时以 5 m/s 分界）。熄火或无人接管时，地面自动全刹。低速主动滑行继续由 `ground_taxi_speed` 驱动。
+- 抬轮参考速度取正常标称极速 `engineSpeed × 500` 的 70% 与 IA 翼升力平飞参考 `2 / lift` 的 105% 中较大值，限制在 `[8, 35] m/s`。`lift` 不为正时只使用标称极速。液体与离地后沿用 IA 飞行解算，地面高差与碰撞仍由服务端解析。
+- 替换载具包并执行 `/flymetothemcoo reload` 后，新召唤的载具使用新的距离。已召唤的载具可收纳后重新召唤来应用配置。
 
 ### 4.6 座位与自定义相机（D17）
 
@@ -974,7 +990,7 @@ unifiedH   = top - bottom
 | v2/v3 字段 | v4 处置 | 警告/错误 |
 | :--- | :--- | :--- |
 | 根 `vehicle.jsonc` 兼作清单（无 manifest） | 视为 `pack_format=0`；从 `id` 前缀推导 `pack_id` | `event=pack.legacy` |
-| `physics` | 映射到 `properties`；两者同时存在时 `properties` 优先。仅含合法新键 `engine_reaction_speed` / `ground_taxi_speed` 的 v4 `physics` 不迁移、不告警 | 含旧物理键时 `event=vehicle.deprecated_field field=physics` |
+| `physics` | 旧 IA 键映射到 `properties`；两者同时存在时 `properties` 优先。仅含 §4.5 所列平台字段的 `physics` 不迁移、不告警 | 含旧物理键时 `event=vehicle.deprecated_field field=physics` |
 | `model.texture`（单字符串） | 映射到 `model.textures` 单条目 | 警告 |
 | `model.lod`（boolean） | 忽略；使用默认 `lod_distance=48.0` | 警告 |
 | `seats` | 映射到 `passengerPositions` 单布局单座位 | 警告 |
@@ -1506,7 +1522,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.10`（2026-12-12） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.11`（2026-12-12） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |

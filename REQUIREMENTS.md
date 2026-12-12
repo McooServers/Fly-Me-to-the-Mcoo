@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.38（2026-12-12）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.39（2026-12-12）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -125,6 +125,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 - **客户端键位与下车**：统一分类 `key.category.flymetothemcoo.controls`，默认 `W/S/A/D` 俯冲/拉升/左转/右转、`Space` 加油门、左 `Shift` 收油门/刹车、`R` 脱离载具、`M` 切换鼠标控制、左 `Alt` 自由视角、`V` 打开机库、`L` 切换灯光、`G` 收起/放下起落架、`K` 切换三轴自由视角；全部可在原版控制页或设置页/弹窗重绑；MouseFlight 默认关闭。`R` 在地面单击下车，空中需二次确认；仅对装 mod 客户端屏蔽原版 `Shift` 下车，并将上车/空中/地面脱离提示动态替换为当前自定义脱离键（`按 [键] 脱离载具`），纯原版客户端保持原版行为。
 - **燃料系统**：载具包必须显式声明燃料配置（支持单种或多种物品，默认沿用 26.2 原版熔炉燃料 `FuelValues` 校验有效燃料），容量与 `fuel_system.blocks_per_fuel`（每 1 燃料可飞行格数）由载具包配置；动力飞行时按实际移动距离消耗燃料，加注每 1 个燃料物品 +1（`fuel_value` 可覆盖），在 GUI 中加注（D4）。
 - 燃料耗尽或血量归零时失去动力：飞行载具滑行降落且无法起飞，地面载具滑行停稳。
+- 固定翼载具包可独立配置 `physics.takeoff_roll_distance` 与 `physics.landing_brake_distance`，由服务端在干燥跑道上解算标称起飞滑跑与落地全刹距离。按机型体量设定距离，轻型飞机短于大型喷气机。字段与测量条件见 `VEHICLE_PACK_SPEC.md` §4.5.12。
 - **物理与高度限制**：载具包驱动全量 IA 物理参数（含加速度、能耗、各速度最大俯仰角等，按开发逐步梳理裁剪冗余字段）；`flight_profile` 支持 `AIRPLANE`/`ROTORCRAFT`/`AIRSHIP`/`QUADCOPTER`/`HELICOPTER`，直升机由 `HELICOPTER` 专用剖面驱动。普通操控支持基于余速的反倾制动、阻尼回正、低速侧移与独立升降速度；普通俯仰和侧倾在按键、反打与松键时共享角速度和角加速度限制。松杆时由二阶参考平滑建立反倾制动并收平，包参数见 `VEHICLE_PACK_SPEC.md` §4.5.11，`physics.engine_reaction_speed`（0–1000）可调引擎响应；全部 `AIR` 剖面受平台级 **`55.0 m/s`** 极速硬上限与推力渐近收敛保护，防止超速导致服务端区块加载滞后拉回；**最大飞行高度直接采用绝对 Y 轴高度定义**（D17）。受管代理下机仅从机身左右外侧底部（`[-2.0, +0.5]` 垂直窗口）平稳放人并清零向上残留速度，禁止原版 `HappyGhast` 将乘客弹至机顶旋翼高度。
 - **自定义相机、三轴自由视角与真实姿态同步（必做，D17）**：移植 IA 相机能力，支持载具包单独声明**第一人称驾驶位/相机坐标**与**第三人称相机距离**；支持客户端可配置的三轴自由视角（总开关 + `K` 快捷键、第一/第三人称与 Yaw/Pitch/Roll 独立开关，第三人称按机体局部坐标偏移并保留方块碰撞检测），且不改动服务端飞行物理；第一人称非 MouseFlight 且开启 `cameraAttitudeSync`（默认开）或第三人称开启 `thirdPersonRollSync`（默认关）时将载具真实 Roll/Pitch 写入 `Camera` 内部旋转与方向向量（使 `Camera.getViewRotationMatrix` 直接反映普通转弯 Banking Roll，免改源码兼容 Flight Assistant 等 HUD 模组），并统一驾驶舱偏移与视锥裁剪避免重复旋转；`VehiclePoseBuffer` 采用跨 ±180° 最短弧 Roll 插值。
 - **HUD**：使用 Fabric `HudElementRegistry`，固定自上而下五行显示**速度、燃料、耐久、油门、高度**（标签/数值/单位三列按字体实测紧凑列宽左对齐，数值位数变化不跳变），四角任选且可关闭（D10）。
@@ -323,3 +324,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-12 | 0.36 | 鼠标回中速度上限降至 60°/s，沿用渐增曲线。 |
 | 2026-12-12 | 0.37 | 以日蚀普通飞控满舵稳态偏航为参考，鼠标回中速度上限调至 32°/s。 |
 | 2026-12-12 | 0.38 | 鼠标回中峰值调至 24°/s，从零到峰值的渐增时间延长至 1 秒。 |
+| 2026-12-12 | 0.39 | 固定翼支持包配置起飞滑跑和落地刹车距离，六款固定翼按机型调校。 |

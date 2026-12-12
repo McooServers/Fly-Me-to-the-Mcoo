@@ -85,6 +85,8 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
      * in about 12 ticks and never overshoots.
      */
     private static final double GROUND_TAXI_ACCEL = 0.02;
+    private static final double RUNWAY_COAST_BRAKE = 0.25;
+    private static final float ROTATION_PITCH = -6f;
 
     private final VehicleProperties properties;
     private final String flightProfile;
@@ -99,6 +101,9 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private final float configuredEngineReactionSpeed;
     /** {@code physics.ground_taxi_speed} in m/s, or a negative value when not configured. */
     private final float groundTaxiSpeedMps;
+    private final double rotationSpeed;
+    private final double takeoffAcceleration;
+    private final double landingDeceleration;
     private final boolean helicopterAutoThrottle;
     private final float helicopterSpinUpTicks;
     private final float helicopterTiltResponse;
@@ -202,6 +207,13 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         float configuredTaxiSpeed = this.properties.get(VehicleStat.GROUND_TAXI_SPEED);
         this.groundTaxiSpeedMps = Float.isFinite(configuredTaxiSpeed) && configuredTaxiSpeed >= 0f
                 ? Math.min(20f, configuredTaxiSpeed) : -1f;
+        double engineSpeed = this.properties.get(VehicleStat.ENGINE_SPEED);
+        double lift = this.properties.get(VehicleStat.LIFT);
+        double liftReference = lift > 0.0 ? 2.1 / lift : 0.0;
+        this.rotationSpeed = clamp(Math.max(engineSpeed * ENGINE_SPEED_TO_MAX_SPEED * 0.7,
+                liftReference), 8.0, 35.0) / TICKS_PER_SECOND;
+        this.takeoffAcceleration = runwayAcceleration(VehicleStat.TAKEOFF_ROLL_DISTANCE);
+        this.landingDeceleration = runwayAcceleration(VehicleStat.LANDING_BRAKE_DISTANCE);
         this.helicopterAutoThrottle =
                 this.properties.get(VehicleStat.HELICOPTER_AUTO_THROTTLE) >= 0.5f;
         float spinUpSeconds = this.properties.get(VehicleStat.HELICOPTER_SPIN_UP_SECONDS);
@@ -300,6 +312,27 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         float effectivePower = powered ? enginePower.getSmooth() : 0f;
         engineRotation.update((engineRotation.getValue() + effectivePower) % 1000.0f);
 
+        if (isAirplane() && hasControl && powered && throttle != 0f) {
+            engineTarget = clamp(engineTarget + 0.1f * throttle, 0f, 1f);
+        }
+        boolean onRunway = onGround && !inWater && !inLava && Double.isFinite(input.groundY());
+        double brakeStrength = 0.0;
+        boolean takeoffRoll = false;
+        if (onRunway && (takeoffAcceleration > 0.0 || landingDeceleration > 0.0)) {
+            double requestedBrake = !hasControl || !powered || control.brake() ? 1.0 : Math.max(0f, -throttle);
+            takeoffRoll = takeoffAcceleration > 0.0 && engineTarget == 1f && requestedBrake == 0.0;
+            if (landingDeceleration > 0.0) {
+                brakeStrength = requestedBrake;
+                // Keep passive rollout gentler than active braking and hand low speed back to taxi.
+                double taxiLimit = (groundTaxiSpeedMps >= 0f ? groundTaxiSpeedMps : 5f) / TICKS_PER_SECOND;
+                if (brakeStrength == 0.0 && engineTarget < 1f
+                        && velocityX * velocityX + velocityZ * velocityZ > taxiLimit * taxiLimit) {
+                    brakeStrength = RUNWAY_COAST_BRAKE;
+                }
+            }
+        }
+        boolean calibratedRoll = takeoffRoll || brakeStrength > 0.0;
+
         boolean assist = helicopterAssist != null && hasControl && !advanced && powered
                 && !inWater && !inLava && effectivePower >= HELICOPTER_HORIZONTAL_POWER_THRESHOLD;
         boolean assistAirborne = assist && !onGround;
@@ -317,7 +350,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         }
 
         // 3. Afterburner state (FR-02 / §4.5.2). Fuel is burned after the distance is known.
-        afterburnerActive = afterburner.enabled() && input.afterburnerActive() && powered
+        afterburnerActive = !takeoffRoll && afterburner.enabled() && input.afterburnerActive() && powered
                 && effectivePower > 0f;
         float speedMultiplier = afterburnerActive ? afterburner.speedMultiplier() : 1f;
         float fuelMultiplier = afterburnerActive ? afterburner.fuelMultiplier() : 1f;
@@ -326,7 +359,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         boolean lateralManeuver = bodyAxes && control.rotorAxes()
                 && effectivePower >= HELICOPTER_HORIZONTAL_POWER_THRESHOLD
                 && (control.lateral() != 0 || lateralBrakeTicks > 0);
-        updateVelocity(inWater, inLava, effectivePower, assist, lateralManeuver);
+        updateVelocity(inWater, inLava, effectivePower, assist, lateralManeuver, calibratedRoll);
 
         // 5. Pilot controller.
         if (hasControl) {
@@ -334,8 +367,18 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                 updateAssistedHelicopter(control, throttle, pitchInput, effectivePower, speedMultiplier);
             } else {
                 updateController(control, throttle, pitchInput, powered, effectivePower,
-                        speedMultiplier, input.pilotHeadYaw());
+                        speedMultiplier, input.pilotHeadYaw(), calibratedRoll);
             }
+        }
+        if (takeoffRoll) {
+            applyTakeoffRoll(effectivePower, pitchInput);
+        } else if (brakeStrength > 0.0) {
+            double speed = Math.sqrt(velocityX * velocityX + velocityZ * velocityZ);
+            double deceleration = landingDeceleration * brakeStrength;
+            double retention = speed > deceleration ? 1.0 - deceleration / speed : 0.0;
+            velocityX *= retention;
+            velocityZ *= retention;
+            velocityY = Math.min(0.0, velocityY);
         }
 
         // 6. Absolute Y ceiling (D17) and integration.
@@ -444,13 +487,13 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     }
 
     private void updateVelocity(boolean inWater, boolean inLava, float effectivePower, boolean assist,
-                                boolean lateralManeuver) {
+                                boolean lateralManeuver, boolean calibratedRoll) {
         computeForwardDirection();
 
         // Glide bonus from altitude loss (AircraftEntity + AirplaneEntity clamp).
         double difference = lastY - y;
         float glideFactor = properties.get(VehicleStat.GLIDE_FACTOR);
-        if (lastYInitialized && glideFactor > 0f && difference != 0.0) {
+        if (!calibratedRoll && lastYInitialized && glideFactor > 0f && difference != 0.0) {
             double gravity = vehicleGravity(effectivePower, inWater);
             double limit = Math.max(0.0, -gravity) * Math.abs(forwardY);
             double rawGlide = difference * glideFactor * (1.0 - Math.abs(forwardY));
@@ -464,12 +507,12 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 
         // Convert power to the flight direction (profile-specific).
         // Assisted flight corrects each horizontal component in the helicopter's own frame.
-        if (!isQuadcopter() && (!assist || onGround)) {
+        if (!calibratedRoll && !isQuadcopter() && (!assist || onGround)) {
             convertPower(lateralManeuver);
         }
 
         // Friction, gravity and wind (InventoryVehicleEntity.applyFriction + AircraftEntity).
-        applyFriction(inWater, inLava, effectivePower, assist);
+        applyFriction(inWater, inLava, effectivePower, assist, calibratedRoll);
 
         if (onGround) {
             if (isHelicopter()) {
@@ -533,7 +576,8 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         }
     }
 
-    private void applyFriction(boolean inWater, boolean inLava, float effectivePower, boolean assist) {
+    private void applyFriction(boolean inWater, boolean inLava, float effectivePower, boolean assist,
+                               boolean calibratedRoll) {
         float decay = 1.0f - properties.get(VehicleStat.FRICTION);
         float gravity = vehicleGravity(effectivePower, inWater);
         if (inLava) {
@@ -548,7 +592,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 
         float horizontalDecay = properties.get(VehicleStat.HORIZONTAL_DECAY);
         float verticalDecay = properties.get(VehicleStat.VERTICAL_DECAY);
-        float effectiveHorizontalRetention = decay * horizontalDecay;
+        float effectiveHorizontalRetention = calibratedRoll ? 1f : decay * horizontalDecay;
         if (isHelicopter() && !onGround && !inWater && !inLava && (assist || lastRawPitch == 0f)) {
             // Preserve inertia during the transition from drive to braking. The assisted
             // controller uses pack drag to set its commanded speed and corrects each axis.
@@ -567,7 +611,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 
     private void updateController(VehicleInput control, float throttleInput, float pitchInput,
                                   boolean powered, float effectivePower, float speedMultiplier,
-                                  float pilotHeadYaw) {
+                                  float pilotHeadYaw, boolean calibratedRoll) {
         if (isQuadcopter()) {
             updateQuadcopterController(powered, effectivePower, speedMultiplier, pilotHeadYaw);
             return;
@@ -594,8 +638,9 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         }
 
         if (isAirplane()) {
-            updateAirplaneController(throttleInput, pitchInput, control.brake(), powered,
-                    effectivePower, speedMultiplier);
+            if (!calibratedRoll) {
+                updateAirplaneController(throttleInput, pitchInput, control.brake(), effectivePower, speedMultiplier);
+            }
         } else if (isAirship()) {
             updateAirshipController(powered, effectivePower, speedMultiplier);
         } else if (isRotorcraft()) {
@@ -634,14 +679,10 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     }
 
     private void updateAirplaneController(float throttleInput, float pitchInput, boolean brake,
-                                          boolean powered, float effectivePower,
-                                          float speedMultiplier) {
+                                          float effectivePower, float speedMultiplier) {
         float brakeStrength = Math.max(0f, -throttleInput);
         if (brake) {
             brakeStrength = 1f;
-        }
-        if (powered && throttleInput != 0f) {
-            engineTarget = clamp(engineTarget + 0.1f * throttleInput, 0f, 1f);
         }
         if (brakeStrength > 0f) {
             float keep = 1f + brakeStrength * (properties.get(VehicleStat.BRAKE_FACTOR) - 1f);
@@ -680,6 +721,32 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         velocityX += forwardX * thrust;
         velocityY += forwardY * thrust;
         velocityZ += forwardZ * thrust;
+    }
+
+    private double runwayAcceleration(VehicleStat stat) {
+        float distance = properties.get(stat);
+        return isAirplane() && distance >= 1f && distance <= 1024f
+                ? rotationSpeed * rotationSpeed / (2.0 * distance) : 0.0;
+    }
+
+    private void applyTakeoffRoll(float effectivePower, float pitchInput) {
+        double heading = yaw * DEGREES_TO_RADIANS;
+        double headingX = -Math.sin(heading);
+        double headingZ = Math.cos(heading);
+        double forwardSpeed = velocityX * headingX + velocityZ * headingZ;
+        if (forwardSpeed < rotationSpeed) {
+            double thrust = effectivePower * effectivePower * properties.get(VehicleStat.ENGINE_SPEED)
+                    * ENGINE_THRUST_SCALE * GROUND_THRUST_SCALE;
+            double acceleration = Math.min(takeoffAcceleration, Math.max(0.0, thrust));
+            forwardSpeed = Math.min(rotationSpeed, forwardSpeed + acceleration);
+        }
+        velocityX = headingX * forwardSpeed;
+        velocityZ = headingZ * forwardSpeed;
+        velocityY = Math.min(0.0, velocityY);
+        if (forwardSpeed >= rotationSpeed && pitchInput <= 0f && y < maxAltitudeY) {
+            pitch = ROTATION_PITCH;
+            velocityY = forwardSpeed * Math.tan(-pitch * DEGREES_TO_RADIANS);
+        }
     }
 
     private void updateAirshipController(boolean powered, float effectivePower, float speedMultiplier) {

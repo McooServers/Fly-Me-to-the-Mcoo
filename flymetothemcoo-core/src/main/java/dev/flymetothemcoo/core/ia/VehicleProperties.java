@@ -35,6 +35,8 @@ public final class VehicleProperties {
             VehicleStat stat = switch (entry.getKey()) {
                 case null -> null;
                 case "groundTaxiSpeed" -> VehicleStat.GROUND_TAXI_SPEED;
+                case "takeoffRollDistance" -> VehicleStat.TAKEOFF_ROLL_DISTANCE;
+                case "landingBrakeDistance" -> VehicleStat.LANDING_BRAKE_DISTANCE;
                 case "stallSpeed" -> VehicleStat.STALL_SPEED;
                 default -> VehicleStat.byName(entry.getKey());
             };

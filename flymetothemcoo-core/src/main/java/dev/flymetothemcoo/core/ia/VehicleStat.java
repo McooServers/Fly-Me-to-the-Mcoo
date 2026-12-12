@@ -91,6 +91,9 @@ public record VehicleStat(String name, boolean positive, float defaultValue) {
      */
     public static final VehicleStat GROUND_TAXI_SPEED = new VehicleStat("groundTaxiSpeed", true, -1.0f);
 
+    public static final VehicleStat TAKEOFF_ROLL_DISTANCE = new VehicleStat("takeoffRollDistance", true, 0f);
+    public static final VehicleStat LANDING_BRAKE_DISTANCE = new VehicleStat("landingBrakeDistance", true, 0f);
+
     /** Optional pack advisory for flight instruments, separate from IA physics properties. */
     public static final VehicleStat STALL_SPEED = new VehicleStat("stallSpeed", true, Float.NaN);
 

@@ -72,8 +72,10 @@ public final class DefinitionLoader {
      * only carries these keys is the v4 shape, not the legacy v1/v2 physics-properties block, so
      * it must not emit a migration warning.
      */
+    private static final String TAKEOFF_ROLL_DISTANCE = "takeoff_roll_distance";
+    private static final String LANDING_BRAKE_DISTANCE = "landing_brake_distance";
     private static final Set<String> MODERN_PHYSICS_KEYS = Set.of("engine_reaction_speed",
-            "ground_taxi_speed");
+            "ground_taxi_speed", TAKEOFF_ROLL_DISTANCE, LANDING_BRAKE_DISTANCE);
 
     private DefinitionLoader() {
     }
@@ -225,6 +227,7 @@ public final class DefinitionLoader {
 
         ModelReadResult modelResult = readModel(root, v3, options.strictPack(), sourceLabel, logger);
         VehicleProperties properties = readProperties(root, schema, sourceLabel, unknownKeys, logger);
+        properties = readRunwayProperties(root, type, flightProfile, properties);
         double maxAltitudeY = readAltitude(root, sourceLabel, logger);
         AfterburnerConfig afterburner = readAfterburner(root);
         FlightSimulatorConfig flightSimulator = readFlightSimulator(root, type);
@@ -519,7 +522,9 @@ public final class DefinitionLoader {
         Map<String, Float> overrides = new LinkedHashMap<>();
         for (Map.Entry<String, JsonElement> entry : props.entrySet()) {
             JsonElement value = entry.getValue();
-            if ("engine_reaction_speed".equals(entry.getKey())) {
+            if ("engine_reaction_speed".equals(entry.getKey()) || (props != root.get("properties")
+                    && (TAKEOFF_ROLL_DISTANCE.equals(entry.getKey())
+                    || LANDING_BRAKE_DISTANCE.equals(entry.getKey())))) {
                 continue;
             }
             if ("ground_taxi_speed".equals(entry.getKey())) {
@@ -570,10 +575,38 @@ public final class DefinitionLoader {
         return new VehicleProperties(Map.of()).withOverrides(overrides);
     }
 
+    private static VehicleProperties readRunwayProperties(JsonObject root, VehicleType type,
+                                                          String flightProfile, VehicleProperties properties) {
+        if (!(root.get("physics") instanceof JsonObject physics)
+                || (!physics.has(TAKEOFF_ROLL_DISTANCE) && !physics.has(LANDING_BRAKE_DISTANCE))) {
+            return properties;
+        }
+        if (type != VehicleType.AIR || !VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(flightProfile)) {
+            throw new IllegalArgumentException("PHYSICS_INVALID: runway distances require AIRPLANE");
+        }
+        Map<String, Float> distances = new LinkedHashMap<>();
+        readRunwayDistance(physics, TAKEOFF_ROLL_DISTANCE, VehicleStat.TAKEOFF_ROLL_DISTANCE, distances);
+        readRunwayDistance(physics, LANDING_BRAKE_DISTANCE, VehicleStat.LANDING_BRAKE_DISTANCE, distances);
+        return properties.withOverrides(distances);
+    }
+
+    private static void readRunwayDistance(JsonObject physics, String key, VehicleStat stat,
+                                           Map<String, Float> distances) {
+        if (!physics.has(key)) {
+            return;
+        }
+        String field = "physics." + key;
+        double value = number(physics.get(key), field).doubleValue();
+        if (!Double.isFinite(value) || value < 1 || value > 1024) {
+            throw new IllegalArgumentException("PHYSICS_INVALID: " + field + " must be within [1, 1024] blocks");
+        }
+        distances.put(stat.name(), (float) value);
+    }
+
     /**
      * True only when {@code physics} still carries legacy physics-property keys (for example
      * {@code engineSpeed}/{@code rollFactor}) that were migrated to {@code properties}. A modern
-     * {@code physics} block that only declares {@code engine_reaction_speed} is not deprecated.
+     * {@code physics} block with only modern platform fields is not deprecated.
      */
     private static boolean hasLegacyPhysicsFields(JsonObject root) {
         if (!root.has("physics") || !root.get("physics").isJsonObject()) {

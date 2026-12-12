@@ -99,6 +99,60 @@ class AirPhysicsSolverTest {
     }
 
     @Test
+    void configuredRunwayDistanceControlsTakeoffAndFullStop() {
+        for (float takeoffDistance : new float[]{45f, 90f}) {
+            float brakeDistance = takeoffDistance - 10f;
+            AirPhysicsSolver solver = runwaySolver(takeoffDistance, brakeDistance);
+            for (int tick = 0; tick < 600 && solver.onGround(); tick++) {
+                step(solver, tick, 1f, 0f, 0f, false, 64.0, true, 0f);
+            }
+            assertFalse(solver.onGround());
+            assertEquals(takeoffDistance, solver.z(), 3.0);
+            assertFalse(solver.afterburnerActive(), "afterburner must not shorten the calibrated run");
+            assertEquals(1.4, solver.vz(), 0.001);
+
+            double touchdownZ = solver.z();
+            solver.resolveCollision(solver.x(), 64.0, touchdownZ, 1.0, 0.0, 1.0, true);
+            for (int tick = 0; tick < 300; tick++) {
+                step(solver, tick, -1f, 0f, 0f, true, 64.0, false, 0f);
+                assertTrue(solver.onGround());
+            }
+            assertEquals(brakeDistance, solver.z() - touchdownZ, 1.0);
+            assertEquals(0.0, solver.speedBlocksPerTick());
+        }
+    }
+
+    @Test
+    void fixedWingCanDelayRotationAndAbortRunwayRoll() {
+        AirPhysicsSolver solver = runwaySolver(45f, 35f);
+        for (int tick = 0; tick < 140; tick++) {
+            step(solver, tick, 1f, 0f, 1f, false, 64.0, false, 0f);
+        }
+        assertTrue(solver.onGround(), "nose-down input must delay rotation");
+        assertEquals(1.4, solver.vz(), 0.001);
+        double coastStart = solver.z();
+        step(solver, 140, -1f, 0f, 0f, true, 64.0, false, 0f);
+        double brakedSpeed = solver.vz();
+        step(solver, 141, 0f, 0f, 0f, false, 64.0, false, 0f);
+        assertTrue(solver.vz() < brakedSpeed, "neutral input must coast after reducing throttle");
+        solver.setFuel(0f);
+        for (int tick = 142; tick < 300; tick++) {
+            step(solver, tick, 1f, 0f, 0f, false, 64.0, false, 0f);
+        }
+        assertTrue(solver.onGround());
+        assertEquals(35.0, solver.z() - coastStart, 2.0);
+        assertEquals(0.0, solver.speedBlocksPerTick());
+    }
+
+    private static AirPhysicsSolver runwaySolver(float takeoffDistance, float brakeDistance) {
+        var properties = VehicleProperties.biplaneDefaults().withOverrides(Map.of("wind", 0f,
+                "engineSpeed", 0.08f, "groundTaxiSpeed", 4.5f,
+                "takeoffRollDistance", takeoffDistance, "landingBrakeDistance", brakeDistance));
+        return airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE,
+                properties, 1.5f, 64.0, 64.0, 256.0, TEST_AFTERBURNER);
+    }
+
+    @Test
     void fourFlightProfilesHaveDistinctControlSignatures() {
         AirPhysicsSolver airplane = airSolver(VehicleDefinition.FLIGHT_PROFILE_AIRPLANE,
                 TEST_PROPS, 0.05f, 100.0, 64.0, 512.0, AfterburnerConfig.DISABLED);
