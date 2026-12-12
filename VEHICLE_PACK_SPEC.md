@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.9（2026-12-12，按普通偏航调校鼠标回中限速）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.10（2026-12-12，延长鼠标回中力度渐增）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；HiOre 通用能力扩展见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格只冻结契约，不代表当前 PoC 代码已实现全部条款；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -674,7 +674,7 @@ unifiedH   = top - bottom
 
 - 相机实现复用 IA `VehicleCameraTransform` 的坐标变换与 `CameraMixin` 的第三人称距离/准星偏移；平台只把包内参数注入，不得另写一套投影逻辑。
 - 第一人称必须支持 `MouseFlight` 开启/自由视角两种模式；关闭鼠标飞行时按 IA 行为应用载具 roll/pitch 旋转。
-- 鼠标飞行使用拖动转向。停手约 0.15 秒后，视线按最短角差向载具朝向收回。回中系数与限速在随后 0.60 秒内从零平滑上升至 `4 s⁻¹` 与 `32°/s`，小角差按比例减速。跨过中位或进入 0.05° 的收尾范围后，该轴随载具朝向归中。再次拖动立即接管并重置计时。自由视角、菜单、失焦和附属接管时暂停回中。
+- 鼠标飞行使用拖动转向。停手约 0.15 秒后，视线按最短角差向载具朝向收回。回中系数与限速在随后 1.00 秒内从零平滑上升至 `4 s⁻¹` 与 `24°/s`，小角差按比例减速。跨过中位或进入 0.05° 的收尾范围后，该轴随载具朝向归中。再次拖动立即接管并重置计时。自由视角、菜单、失焦和附属接管时暂停回中。
 
 ### 4.7 经济、材料与燃料（D4 / D6 / D7 / D8 / D9）
 
@@ -1506,7 +1506,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.9`（2026-12-12） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.10`（2026-12-12） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |

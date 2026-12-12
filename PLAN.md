@@ -11,7 +11,7 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-12
-- **当前版本**：`26.40.77+26.2`（唯一事实源 `gradle.properties`，参照日蚀普通偏航速度将鼠标回中限速调至 32°/s。HiOre 依赖 **`26.53.62+26.2`**）
+- **当前版本**：`26.40.78+26.2`（唯一事实源 `gradle.properties`，鼠标回中峰值降至 24°/s，渐增时间延长至 1 秒。HiOre 依赖 **`26.53.62+26.2`**）
 - **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Wave 4 民用航空适配与 Playtest Round 7–8 修复已完成，下一阶段 Phase 6 待启动
 - **定位策略**：Stage 0、Phase 1–4 与 **Phase 5**（平台 jar 零内置第三方模型、仅加载 `packs/*.zip`、剥离历史开发探针、100 实例 tick 与 100 客户端冷加入压测、四端发布矩阵与 GPL/LGPL 合规审计）均已通过单测与实机验收，证据见 `docs/evidence/Phase5-release-verification.md`。
 - **双线并行边界**：
@@ -111,3 +111,4 @@
 | 2026-12-12 | 鼠标回中（`26.40.75+26.2`）从零平滑起步，最大力度减半。验证见 `docs/evidence/mouse-flight-recenter.md`。 |
 | 2026-12-12 | 鼠标回中（`26.40.76+26.2`）的速度上限降至 60°/s。验证见 `docs/evidence/mouse-flight-recenter.md`。 |
 | 2026-12-12 | 鼠标回中（`26.40.77+26.2`）按日蚀普通飞控满舵稳态偏航调至 32°/s。计算与验证见 `docs/evidence/mouse-flight-recenter.md`。 |
+| 2026-12-12 | 鼠标回中（`26.40.78+26.2`）峰值降至 24°/s，从零渐增到峰值延长至 1 秒。验证见 `docs/evidence/mouse-flight-recenter.md`。 |

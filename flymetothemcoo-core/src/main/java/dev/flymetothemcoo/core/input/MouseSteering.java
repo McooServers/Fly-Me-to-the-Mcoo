@@ -15,9 +15,9 @@ public final class MouseSteering {
     public static final float LOOK_AHEAD_TICKS = 8.0f;
     /** 0.5 % of the axis span = 0.9 deg yaw / 0.45 deg pitch. */
     public static final float DEFAULT_DEADZONE_FRACTION = 0.005f;
-    public static final double AIM_RETURN_RAMP_SECONDS = 0.60;
+    public static final double AIM_RETURN_RAMP_SECONDS = 1.00;
     private static final double AIM_RETURN_RESPONSE = 4.0;
-    private static final double AIM_RETURN_MAX_DEGREES_PER_SECOND = 32.0;
+    private static final double AIM_RETURN_MAX_DEGREES_PER_SECOND = 24.0;
     private static final float AIM_CENTER_EPSILON = 0.05f;
 
     private MouseSteering() {
