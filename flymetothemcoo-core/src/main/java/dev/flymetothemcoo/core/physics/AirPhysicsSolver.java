@@ -64,6 +64,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private static final float HELICOPTER_MAX_ATTITUDE_DEGREES = AdvancedControls.ROTOR_LIMIT;
     private static final float HELICOPTER_PITCH_FOLLOW = 0.20f;
     private static final float HELICOPTER_BRAKE_TILT = 20f;
+    private static final double HELICOPTER_LONGITUDINAL_BRAKE_SCALE = 0.65;
     private static final float HELICOPTER_BRAKE_TILT_SPEED_MPS = 18f;
     private static final float HELICOPTER_SETTLE_SPEED_MPS = 3f;
     private static final float HELICOPTER_HOVER_BANK = 14f;
@@ -840,13 +841,15 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                 drive * cruiseInput * cruiseAuthority / drag);
         double strafe = helicopterStrafeSpeed * effectivePower * speedMultiplier * (1.0 - 0.7 * blend);
         double lateralTarget = steer * Math.min(MAX_AIR_SPEED_BLOCKS_PER_TICK, strafe * 0.9 / drag);
-        double forwardStep = assistedAxisStep(forwardSpeed, forwardTarget, drive, pitch);
-        double lateralStep = assistedAxisStep(lateralSpeed, lateralTarget, strafe, -roll);
+        double forwardStep = assistedAxisStep(forwardSpeed, forwardTarget, drive, pitch,
+                HELICOPTER_LONGITUDINAL_BRAKE_SCALE);
+        double lateralStep = assistedAxisStep(lateralSpeed, lateralTarget, strafe, -roll, 1.0);
         velocityX += forwardX * forwardStep + rightX * lateralStep;
         velocityZ += forwardZ * forwardStep + rightZ * lateralStep;
     }
 
-    private double assistedAxisStep(double speed, double target, double thrust, float tilt) {
+    private double assistedAxisStep(double speed, double target, double thrust, float tilt,
+                                    double brakeScale) {
         if (thrust <= 0.0) {
             return 0.0;
         }
@@ -857,7 +860,8 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             // Wash the braking tilt out near hover while damping the last of the drift.
             double hoverDamping = 1.0 - Math.min(1.0, Math.abs(speed) * TICKS_PER_SECOND
                     / HELICOPTER_SETTLE_SPEED_MPS);
-            return helicopterAssist.brakeStep(speed, Math.max(tiltAuthority, hoverDamping), TICKS_PER_SECOND);
+            return helicopterAssist.brakeStep(speed,
+                    Math.max(tiltAuthority, hoverDamping) * brakeScale, TICKS_PER_SECOND);
         }
         double authority = 0.7 + 0.3 * Math.abs(Math.sin(tilt * DEGREES_TO_RADIANS));
         return HelicopterAssist.velocityStep(speed, target, thrust * authority);

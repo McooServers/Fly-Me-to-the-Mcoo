@@ -5,7 +5,8 @@ import dev.flymetothemcoo.core.ia.VehicleStat;
 
 /** Rate state for ordinary, powered helicopter flight. The solver owns pose and velocity. */
 final class HelicopterAssist {
-    private static final float ATTITUDE_FREQUENCY = 0.44f; // radians per tick
+    private static final float PITCH_FREQUENCY = 0.24f; // radians per tick
+    private static final float ROLL_FREQUENCY = 0.44f;
     private static final float HELD_DAMPING = 0.9f;
     private static final float YAW_FOLLOW = 0.35f;
     private static final double VERTICAL_ACCELERATION_MPS2 = 12.0;
@@ -33,12 +34,12 @@ final class HelicopterAssist {
     }
 
     float updatePitch(float angle, float target, boolean held) {
-        pitchRate = attitudeRate(pitchRate, angle, target, held);
+        pitchRate = attitudeRate(pitchRate, angle, target, held, PITCH_FREQUENCY);
         return Math.clamp(angle + pitchRate, -AdvancedControls.ROTOR_LIMIT, AdvancedControls.ROTOR_LIMIT);
     }
 
     float updateRoll(float angle, float target, boolean held) {
-        rollRate = attitudeRate(rollRate, angle, target, held);
+        rollRate = attitudeRate(rollRate, angle, target, held, ROLL_FREQUENCY);
         return Math.clamp(angle + rollRate, -AdvancedControls.ROTOR_LIMIT, AdvancedControls.ROTOR_LIMIT);
     }
 
@@ -65,10 +66,10 @@ final class HelicopterAssist {
         return Math.clamp((target - velocity) * 0.30, -limit, limit);
     }
 
-    private float attitudeRate(float rate, float angle, float target, boolean held) {
+    private float attitudeRate(float rate, float angle, float target, boolean held, float frequency) {
         float damping = held ? HELD_DAMPING : releaseDamping;
-        return rate * (1f - 2f * damping * ATTITUDE_FREQUENCY)
-                + (target - angle) * ATTITUDE_FREQUENCY * ATTITUDE_FREQUENCY;
+        return rate * (1f - 2f * damping * frequency)
+                + (target - angle) * frequency * frequency;
     }
 
     private static float bounded(VehicleProperties properties, VehicleStat stat, float min, float max) {

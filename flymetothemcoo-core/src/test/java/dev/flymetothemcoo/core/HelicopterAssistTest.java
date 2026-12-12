@@ -40,6 +40,12 @@ class HelicopterAssistTest {
                         "neutral stick must brake without reversing or adding more speed");
                 speed = next;
                 float pitch = direction * solver.pitch();
+                if (tick == 3) {
+                    assertTrue(pitch > 5f, "release must ease out of the previous tilt");
+                }
+                if (tick == 39) {
+                    assertTrue(speed > 0.75, "retain a little forward momentum after two seconds");
+                }
                 if (recovery == 0 && pitch < -5f
                         || recovery == 1 && pitch > 0.12f
                         || recovery == 2 && pitch < -0.01f) {

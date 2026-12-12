@@ -137,6 +137,13 @@ Releases 附带两个可直接使用的示例包：
 | `/flymetothemcoo summon <玩家> <实例UUID>` | 为玩家召唤指定实例 |
 | `/flymetothemcoo store <玩家> [实例UUID]` | 收纳玩家当前或指定实例 |
 
+从 `26.38.71+26.2` 起，两条试飞指令也可在客户端使用。服务端要求 OP 等级 2。
+
+| 客户端指令 | 说明 |
+| :--- | :--- |
+| `/fmtm unlockall` | 解锁所有已加载车型，每种缺失的车型发放一台满状态的载具 |
+| `/fmtm restore` | 补满自己正在驾驶或已召唤的载具燃料和耐久 |
+
 `give` 的 `<定义ID>` 建议写完整命名空间（如 `example_biplane:biplane`）；省略命名空间时会按
 `flymetothemcoo:` 补全。ID 参数可直接输入（如 `give @s example_biplane:biplane`），也可用引号包裹。
 

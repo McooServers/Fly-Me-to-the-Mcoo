@@ -11,11 +11,11 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-12
-- **当前版本**：`26.37.70+26.2`（唯一事实源 `gradle.properties`，优化普通直升机操控。HiOre 依赖 **`26.53.62+26.2`**）
+- **当前版本**：`26.38.71+26.2`（唯一事实源 `gradle.properties`，新增管理员试飞命令并放缓直升机俯仰收势。HiOre 依赖 **`26.53.62+26.2`**）
 - **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Wave 4 民用航空适配与 Playtest Round 7–8 修复已完成，下一阶段 Phase 6 待启动
 - **定位策略**：Stage 0、Phase 1–4 与 **Phase 5**（平台 jar 零内置第三方模型、仅加载 `packs/*.zip`、剥离历史开发探针、100 实例 tick 与 100 客户端冷加入压测、四端发布矩阵与 GPL/LGPL 合规审计）均已通过单测与实机验收，证据见 `docs/evidence/Phase5-release-verification.md`。
 - **双线并行边界**：
-  - **FlyMe 侧（当前主线）**：Phase 5 已收口，发布构件包括 `flymetothemcoo-26.37.70+26.2-standalone.jar`、独立 `flymetothemcoo-api-26.37.70+26.2.jar`、源码与 API Javadoc。附属接入见 [API 1.2 指南](docs/wiki/Flight-Control-API.md)。下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
+  - **FlyMe 侧（当前主线）**：Phase 5 已收口，发布构件包括 `flymetothemcoo-26.38.71+26.2-standalone.jar`、独立 `flymetothemcoo-api-26.38.71+26.2.jar`、源码与 API Javadoc。附属接入见 [API 1.2 指南](docs/wiki/Flight-Control-API.md)。下一步进入 **Phase 6**（`GROUND` 地面载具解析器与独立示例载具包）。
   - **HiOre 侧（已完成发版）**：HiOre `26.53.62+26.2` 已发版并接入，在 E1–E6（`OreBox`/`FitPolicy.CONTAIN`/`OreModal` 多层自定义弹窗/`OreItemSlot` 单数与 ARGB 着色/`OreIconButton`+外部纹理/`HiOreScreenRegistry`+`OreModSwitcherDrawer`）基础上修复被动 `POINTER_MOVE` 悬停同步、`OreInteractive` 首帧禁用闪烁并新增每场景 `preferredGuiScale(int)`。
 - **发行范围**：`26.37.69+26.2` 汇总命令分离、飞控 API 1.1–1.2 与机库旋翼修复。安装包、开发构件、对应源码和示例载具见 [GitHub Releases](https://github.com/McooServers/Fly-Me-to-the-Mcoo/releases)。验收记录见 [API 1.2](docs/evidence/flight-status-api-1.2.md) 和[预览旋翼](docs/evidence/preview-animation-clock.md)。
 
@@ -104,3 +104,4 @@
 | 2026-12-12 | 飞行附属 **API 1.2**（`26.37.68+26.2`）增加驾驶状态、HUD 数值面板控制、包线查询和免开关采样。测试与双向兼容见 `docs/evidence/flight-status-api-1.2.md` |
 | 2026-12-12 | 机库旋翼动画（`26.37.69+26.2`）改用本地单调时钟，主舞台和卡片按帧推进。验证见 `docs/evidence/preview-animation-clock.md` |
 | 2026-12-12 | 普通直升机操控（`26.37.70+26.2`）加入松杆反倾制动、低速侧移与分离的升降速度，校正旋翼升力方向。验证见 `docs/evidence/helicopter-handling.md` |
+| 2026-12-12 | `26.38.71+26.2` 放缓俯仰收势并新增管理员试飞命令 `/fmtm unlockall`、`/fmtm restore`。验证见 `docs/evidence/admin-and-helicopter-tuning.md` |

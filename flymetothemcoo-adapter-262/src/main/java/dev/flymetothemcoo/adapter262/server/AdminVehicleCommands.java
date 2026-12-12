@@ -6,6 +6,7 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
+import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
 import dev.flymetothemcoo.adapter262.store.VehicleStore;
 import dev.flymetothemcoo.adapter262.store.VehicleStoreManager;
 import dev.flymetothemcoo.core.CommandInput;
@@ -16,10 +17,13 @@ import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleInstance;
 import dev.flymetothemcoo.core.VehicleInstanceStats;
 import dev.flymetothemcoo.core.VehicleInstanceToggles;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
@@ -61,6 +65,9 @@ public final class AdminVehicleCommands {
                                     return builder.buildFuture();
                                 })
                                 .executes(AdminVehicleCommands::give))));
+
+        root.then(Commands.literal("unlockall").executes(AdminVehicleCommands::unlockAll));
+        root.then(Commands.literal("restore").executes(AdminVehicleCommands::restoreCurrent));
 
         root.then(Commands.literal("remove")
                 .then(Commands.argument("player", EntityArgument.player())
@@ -169,19 +176,114 @@ public final class AdminVehicleCommands {
         }
         PlayerProfile profile = store.profile(target.getUUID());
         profile.unlock(defId);
-        ServerLevel level = target.level();
-        float fuel = definition.fuelEnabled() ? definition.fuelCapacity() : 0f;
-        VehicleInstance instance = VehicleInstance.create(defId, target.getUUID(),
-                definition.maxHealth(), fuel, level.dimension().identifier().toString(),
-                target.getX(), target.getY(), target.getZ());
-        instance.setState(InstanceState.STORED);
-        store.put(instance);
-        store.setDirty();
+        VehicleInstance instance = grantStoredInstance(store, target, definition);
         LOGGER.info("event=admin.give actor={} target={} def={} instance={}",
                 source.getTextName(), target.getScoreboardName(), defId, instance.instanceId());
         source.sendSuccess(() -> Component.literal("Gave " + definition.displayName()
                 + " (" + instance.instanceId() + ") to " + target.getScoreboardName()), true);
         return 1;
+    }
+
+    private static VehicleInstance grantStoredInstance(VehicleStore store, ServerPlayer target,
+                                                       VehicleDefinition definition) {
+        ServerLevel level = target.level();
+        float fuel = definition.fuelEnabled() ? definition.fuelCapacity() : 0f;
+        VehicleInstance instance = VehicleInstance.create(definition.id(), target.getUUID(),
+                definition.maxHealth(), fuel, level.dimension().identifier().toString(),
+                target.getX(), target.getY(), target.getZ());
+        instance.setState(InstanceState.STORED);
+        store.put(instance);
+        return instance;
+    }
+
+    private static int unlockAll(CommandContext<CommandSourceStack> context)
+            throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = source.getPlayerOrException();
+        VehicleStore store = store(source);
+        if (store == null) {
+            source.sendFailure(Component.literal("载具存档不可用。"));
+            return 0;
+        }
+        var definitions = DefinitionManager.current().all().values();
+        if (definitions.isEmpty()) {
+            source.sendFailure(Component.literal("服务器未加载载具包。"));
+            return 0;
+        }
+        PlayerProfile profile = store.profile(player.getUUID());
+        Set<String> owned = new HashSet<>();
+        for (VehicleInstance instance : store.ownedBy(player.getUUID())) {
+            owned.add(instance.definitionId());
+        }
+        int unlocked = 0;
+        int granted = 0;
+        for (VehicleDefinition definition : definitions) {
+            if (!profile.isUnlocked(definition.id())) {
+                profile.unlock(definition.id());
+                unlocked++;
+            }
+            if (owned.add(definition.id()) && definition.maxOwned() > 0) {
+                grantStoredInstance(store, player, definition);
+                granted++;
+            }
+        }
+        if (unlocked > 0 || granted > 0) {
+            store.setDirty();
+            LOGGER.info("event=admin.unlockall actor={} unlocked={} granted={}",
+                    source.getTextName(), unlocked, granted);
+        }
+        String message = "全部载具已解锁。新增解锁 " + unlocked + " 种，发放 " + granted + " 台，可在机库选择。";
+        refreshGarage(player);
+        source.sendSuccess(() -> Component.literal(message), false);
+        return definitions.size();
+    }
+
+    private static int restoreCurrent(CommandContext<CommandSourceStack> context)
+            throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = source.getPlayerOrException();
+        VehicleStore store = store(source);
+        if (store == null) {
+            source.sendFailure(Component.literal("载具存档不可用。"));
+            return 0;
+        }
+        VehicleRuntime runtime = VehicleRuntimeRegistry.current(player);
+        VehicleInstance instance = runtime != null ? runtime.instance()
+                : store.activeForOwner(player.getUUID()).orElse(null);
+        if (instance == null || !instance.owner().equals(player.getUUID())
+                || (instance.state() != InstanceState.ACTIVE && instance.state() != InstanceState.ACTIVE_DISABLED)) {
+            source.sendFailure(Component.literal("请先驾驶或召唤自己的载具。"));
+            return 0;
+        }
+        VehicleDefinition definition = DefinitionManager.current().get(instance.definitionId()).orElse(null);
+        if (definition == null) {
+            source.sendFailure(Component.literal("当前载具的载具包不可用。"));
+            return 0;
+        }
+        if (runtime == null) {
+            runtime = VehicleRuntimeRegistry.find(findProxy(source.getServer(), instance.instanceId()));
+        }
+        float fuel = definition.fuelEnabled() ? definition.fuelCapacity() : 0f;
+        float health = definition.maxHealth();
+        if (runtime != null) {
+            runtime.setFuel(fuel);
+            runtime.setHealth(health);
+        } else {
+            instance.setFuel(fuel);
+            instance.setHealth(health);
+        }
+        store.put(instance);
+        refreshGarage(player);
+        LOGGER.info("event=admin.restore actor={} instance={} def={} fuel={} health={}",
+                source.getTextName(), instance.instanceId(), definition.id(), instance.fuel(), instance.health());
+        source.sendSuccess(() -> Component.literal(definition.displayName() + " 的燃料与耐久已补满。"), false);
+        return 1;
+    }
+
+    private static void refreshGarage(ServerPlayer player) {
+        if (ServerPlayNetworking.canSend(player, GuiStatePayload.TYPE)) {
+            ServerPlayNetworking.send(player, VehicleService.buildStateForPlayer(player, ""));
+        }
     }
 
     private static int remove(CommandContext<CommandSourceStack> context)

@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.30（2026-12-12）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.31（2026-12-12）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -159,6 +159,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 - 管理命令（OP level 2）：`reload`、`give`、`remove`、`list`、`summon`、`store`、`debug` 等；管理员敏感操作记日志。
 - 玩家入口：可配置客户端快捷键 + `/fmtm garage` 客户端命令；所有非 owner 越权请求一律拒绝。
 - **客户端命令根独立为 `/fmtm`**（`garage` / `mouseflight` / `hud`），不得复用服务端 `/flymetothemcoo` 根，避免 Fabric 客户端命令在本地遮蔽 `reload`/`list`/`give`/`remove`/`summon`/`store`；`/flymetothemcoo` 仅保留服务端管理命令。
+- **管理员试飞**：客户端 `/fmtm unlockall` 和 `/fmtm restore` 转发同名 `/flymetothemcoo` 服务端命令。服务端要求 OP level 2 和玩家身份。前者解锁当前所有已加载定义，每种缺失的载具发放一台满状态的收纳实例，已有实例不重复发放。后者补满自己正在驾驶或已召唤的载具燃料与耐久。两者均不消耗经验或材料，执行结果记入管理日志。
 - 服务端 `give <玩家> <定义ID>` 与 `remove`/`summon`/`store` 的末位 ID 参数接受不加引号的命名空间 ID（如 `example_biplane:biplane`）及成对引号包裹形式。
 
 ### FR-13 兼容性与降级
@@ -313,3 +314,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-12 | 0.28 | API 1.2 补充驾驶状态、临时隐藏数值面板与飞行包线，取消普通飞控逐实例激活条件 |
 | 2026-12-12 | 0.29 | 机库预览独立按帧推进模型动画，旋翼保持连续转动，不受世界 tick 及视角自动旋转设置影响 |
 | 2026-12-12 | 0.30 | 普通直升机加入速度反馈、带阻尼的松杆制动与分离的升降速度，校正旋翼垂直分量的航向依赖 |
+| 2026-12-12 | 0.31 | 延长普通直升机松杆俯仰和制动收势。管理员新增全部载具解锁与发放、当前载具补满命令 |

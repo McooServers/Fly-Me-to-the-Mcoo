@@ -118,6 +118,10 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
             var root = ClientCommands.literal(CLIENT_COMMAND_ROOT)
                     .then(ClientCommands.literal("garage").executes(context ->
                             HiOreSupport.openGarageFromCommand(Minecraft.getInstance())))
+                    .then(ClientCommands.literal("unlockall").executes(context ->
+                            forwardAdminCommand("unlockall")))
+                    .then(ClientCommands.literal("restore").executes(context ->
+                            forwardAdminCommand("restore")))
                     .then(ClientCommands.literal("mouseflight")
                             .executes(context -> setMouseFlight("toggle"))
                             .then(ClientCommands.argument("mode", StringArgumentType.word())
@@ -142,6 +146,17 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
                     + "vehicle rendering remain active.");
         }
         LOGGER.info("Fly Me to the Mcoo client initialized (IA camera/MouseFlight + BBModel).");
+    }
+
+    private static int forwardAdminCommand(String command) {
+        var connection = Minecraft.getInstance().getConnection();
+        if (connection == null) {
+            return 0;
+        }
+        // Send the fixed server command through the vanilla command channel. The server's
+        // /flymetothemcoo dispatcher owns the OP check and all SavedData mutations.
+        connection.sendCommand(FlyMeToTheMcoo.MOD_ID + " " + command);
+        return 1;
     }
 
     private static int setHudCorner(VehicleHudState.Corner corner) {
