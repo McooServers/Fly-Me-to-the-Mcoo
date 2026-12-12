@@ -60,12 +60,25 @@ public record VehicleStat(String name, boolean positive, float defaultValue) {
     public static final VehicleStat HELICOPTER_FORWARD_BOOST =
             new VehicleStat("helicopterForwardBoost", true, 1.0f);
 
+    public static final VehicleStat HELICOPTER_BRAKE_ACCELERATION =
+            new VehicleStat("helicopterBrakeAcceleration", true, 10f);
+    public static final VehicleStat HELICOPTER_ATTITUDE_DAMPING =
+            new VehicleStat("helicopterAttitudeDamping", false, 0.48f);
+    public static final VehicleStat HELICOPTER_CLIMB_SPEED =
+            new VehicleStat("helicopterClimbSpeed", true, 5.5f);
+    public static final VehicleStat HELICOPTER_DESCENT_SPEED =
+            new VehicleStat("helicopterDescentSpeed", true, 4.5f);
+
     private static final Map<String, VehicleStat> PLATFORM_STATS = Map.of(
             HELICOPTER_AUTO_THROTTLE.name(), HELICOPTER_AUTO_THROTTLE,
             HELICOPTER_SPIN_UP_SECONDS.name(), HELICOPTER_SPIN_UP_SECONDS,
             HELICOPTER_TILT_RESPONSE.name(), HELICOPTER_TILT_RESPONSE,
             HELICOPTER_STRAFE_SPEED.name(), HELICOPTER_STRAFE_SPEED,
-            HELICOPTER_FORWARD_BOOST.name(), HELICOPTER_FORWARD_BOOST);
+            HELICOPTER_FORWARD_BOOST.name(), HELICOPTER_FORWARD_BOOST,
+            HELICOPTER_BRAKE_ACCELERATION.name(), HELICOPTER_BRAKE_ACCELERATION,
+            HELICOPTER_ATTITUDE_DAMPING.name(), HELICOPTER_ATTITUDE_DAMPING,
+            HELICOPTER_CLIMB_SPEED.name(), HELICOPTER_CLIMB_SPEED,
+            HELICOPTER_DESCENT_SPEED.name(), HELICOPTER_DESCENT_SPEED);
 
     /**
      * Optional server-authoritative ground taxi speed in blocks/second ({@code physics

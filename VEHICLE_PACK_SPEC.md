@@ -611,6 +611,17 @@ unifiedH   = top - bottom
 | `helicopterTiltResponse` | float / `1.0` | `[0.1,4]` | pitch/roll 姿态响应倍率（仅 `HELICOPTER`） |
 | `helicopterStrafeSpeed` | float / `0.0` | `[0,1]` | 横向移动速度系数；`0` 保持原版仅前飞 |
 | `helicopterForwardBoost` | float / `1.0` | `[0.1,4]` | 直升机前飞推力倍率 |
+| `helicopterBrakeAcceleration` | float / `10.0` | `[2,24]` m/s² | 松开前后或侧移操控时，速度反馈额外提供的最大制动加速度 |
+| `helicopterAttitudeDamping` | float / `0.48` | `[0.35,0.85]` | 松杆后俯仰与侧倾的阻尼比；数值越大，回摆越小 |
+| `helicopterClimbSpeed` | float / `5.5` | `[0.5,16]` m/s | 普通模式满输入目标爬升率 |
+| `helicopterDescentSpeed` | float / `4.5` | `[0.5,16]` m/s | 普通模式满输入目标下降率 |
+
+上述四个新键仅用于 `HELICOPTER` 普通模式，缺省采用表中值，超界数值限制到最近端点。旧包加载后使用相同的默认辅助，无需迁移 schema。动力达到 80% 后，带驾驶员且处在干燥环境的普通直升机由服务端按下列规则计算。
+
+- 空中前后和侧向输入控制各轴目标速度，目标与已有的 `engineSpeed`、`helicopterForwardBoost`、`helicopterStrafeSpeed` 和 `horizontalDecay` 有关。松杆后按各轴余速反倾制动，目标反倾最多 20°。速度接近 3 m/s 时逐步撤掉反倾，保留低速减速。俯仰与侧倾带阻尼回正，制动速度反馈不会把该轴推向反方向。禁用一个平移轴的载具保留该轴的动力限制。
+- 启用侧移的包在低速保留 22% 的偏航响应。根据机身前后速度，从 4 m/s 到 18 m/s 平滑过渡至全偏航并逐步减弱侧移。偏航速率连续变化。未配置侧移时维持完整偏航权限。
+- 升降输入按比例设置目标垂直速度，松键时目标回到零。普通模式的垂直速度由辅助控制，垂直加速度上限为 12 m/s²，倾斜时按旋翼的垂直分量降低响应。正常重力、高度限制及平台总速上限继续生效。地面起飞同样可使用升降辅助；地面水平滑行仍由 `ground_taxi_speed` 控制。
+- 旋翼方向在 `HELICOPTER` 上采用随航向旋转的局部轴，竖直分量只取决于俯仰和侧倾。低动力、液体中和高级三轴路径沿用原有输入与动力计算。驾驶权失效时清理辅助状态。
 
 - 油门目标由服务端权威计算并随 `ProxyTelemetryPayload.enginePower/engineTarget` 下发；客户端 HUD、旋翼动画与引擎音效只消费该值。
 - 无人/熄火时客户端在 enginePower 回到 `< 0.02` 后立即停止循环音层，避免低转速层在 throttle=0 时仍满音量播放。

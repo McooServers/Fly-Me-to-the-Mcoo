@@ -63,6 +63,13 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private static final float HELICOPTER_SPEED_ROLL_BONUS_DEGREES = 24.0f;
     private static final float HELICOPTER_MAX_ATTITUDE_DEGREES = AdvancedControls.ROTOR_LIMIT;
     private static final float HELICOPTER_PITCH_FOLLOW = 0.20f;
+    private static final float HELICOPTER_BRAKE_TILT = 20f;
+    private static final float HELICOPTER_BRAKE_TILT_SPEED_MPS = 18f;
+    private static final float HELICOPTER_SETTLE_SPEED_MPS = 3f;
+    private static final float HELICOPTER_HOVER_BANK = 14f;
+    private static final float HELICOPTER_HOVER_YAW_SHARE = 0.22f;
+    private static final float HELICOPTER_TURN_BLEND_START_MPS = 4f;
+    private static final float HELICOPTER_TURN_BLEND_END_MPS = 18f;
     private static final float HELICOPTER_PITCH_RETURN = 0.12f;
     private static final float HELICOPTER_ROLL_FOLLOW = 0.22f;
     /** Coasting retention floor: keeps high-speed momentum when no forward/back input is held. */
@@ -93,6 +100,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private final float helicopterTiltResponse;
     private final float helicopterStrafeSpeed;
     private final float helicopterForwardBoost;
+    private final HelicopterAssist helicopterAssist;
 
     private double maxAltitudeY;
     private double x;
@@ -200,6 +208,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         float forward = this.properties.get(VehicleStat.HELICOPTER_FORWARD_BOOST);
         this.helicopterForwardBoost = Float.isFinite(forward)
                 ? Math.max(0.1f, Math.min(4f, forward)) : 1f;
+        this.helicopterAssist = isHelicopter() ? new HelicopterAssist(this.properties) : null;
         this.maxAltitudeY = maxAltitudeY;
         this.x = x;
         this.y = y;
@@ -260,37 +269,13 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         boolean inWater = input.inWater();
         boolean inLava = input.inLava();
 
-        // 1. Roll interpolation and NaN guard (AircraftEntity.tick).
-        if (onGround) {
-            roll *= 0.9f;
-        } else if (advanced) {
-            float rate = AdvancedControls.rollRate(properties.get(VehicleStat.ROLL_FACTOR));
-            float bank = roll + rate * clamp(control.roll(), -1f, 1f);
-            float limit = AdvancedControls.rollLimit(flightProfile);
-            roll = isAirplane() ? wrapDegrees(bank) : clamp(bank, -limit, limit);
-        } else if (isHelicopter()) {
-            // Speed-linked bank: a slow hover stays restrained, while a fast run leans hard into
-            // the turn. The sign remains exactly -pressingX (positive steer banks left).
-            float maxHeliRoll = helicopterRollLimit(properties, helicopterTiltResponse, speedRatio());
-            float targetRoll = -pressingX.getSmooth() * maxHeliRoll * (1.0f - inWaterLevel);
-            roll += (targetRoll - roll) * HELICOPTER_ROLL_FOLLOW;
-        } else {
-            roll = -pressingX.getSmooth() * properties.get(VehicleStat.ROLL_FACTOR)
-                    * (1.0f - inWaterLevel);
-        }
         if (!Double.isFinite(velocityX) || !Double.isFinite(velocityY)
                 || !Double.isFinite(velocityZ)) {
             velocityX = 0.0;
             velocityY = 0.0;
             velocityZ = 0.0;
         }
-        if (inWater) {
-            inWaterLevel = Math.min(1.0f, inWaterLevel + 0.05f);
-        } else {
-            inWaterLevel = Math.max(0.0f, inWaterLevel - 0.05f);
-        }
-
-        // 2. Engine power, rotation and fuel burn (EngineVehicle.tick).
+        // 1. Engine power, rotation and fuel burn (EngineVehicle.tick).
         boolean powered = isPowered();
         if (!hasControl || !powered) {
             engineTarget = 0f;
@@ -301,6 +286,22 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         float effectivePower = powered ? enginePower.getSmooth() : 0f;
         engineRotation.update((engineRotation.getValue() + effectivePower) % 1000.0f);
 
+        boolean assist = helicopterAssist != null && hasControl && !advanced && powered
+                && !inWater && !inLava && effectivePower >= HELICOPTER_HORIZONTAL_POWER_THRESHOLD;
+        boolean assistAirborne = assist && !onGround;
+        if (helicopterAssist != null && !assistAirborne) {
+            helicopterAssist.reset();
+        }
+        // 2. Roll interpolation and immersion.
+        if (!assistAirborne) {
+            updateRoll(control);
+        }
+        if (inWater) {
+            inWaterLevel = Math.min(1.0f, inWaterLevel + 0.05f);
+        } else {
+            inWaterLevel = Math.max(0.0f, inWaterLevel - 0.05f);
+        }
+
         // 3. Afterburner state (FR-02 / §4.5.2). Fuel is burned after the distance is known.
         afterburnerActive = afterburner.enabled() && input.afterburnerActive() && powered
                 && effectivePower > 0f;
@@ -308,12 +309,16 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         float fuelMultiplier = afterburnerActive ? afterburner.fuelMultiplier() : 1f;
 
         // 4. Velocity, lift, glide, friction, wind (AircraftEntity + profile overrides).
-        updateVelocity(inWater, inLava, effectivePower);
+        updateVelocity(inWater, inLava, effectivePower, assist);
 
         // 5. Pilot controller.
         if (hasControl) {
-            updateController(control, throttle, pitchInput, powered, effectivePower,
-                    speedMultiplier, input.pilotHeadYaw());
+            if (assist) {
+                updateAssistedHelicopter(control, throttle, pitchInput, effectivePower, speedMultiplier);
+            } else {
+                updateController(control, throttle, pitchInput, powered, effectivePower,
+                        speedMultiplier, input.pilotHeadYaw());
+            }
         }
 
         // 6. Absolute Y ceiling (D17) and integration.
@@ -401,7 +406,27 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         tickCount++;
     }
 
-    private void updateVelocity(boolean inWater, boolean inLava, float effectivePower) {
+    private void updateRoll(VehicleInput control) {
+        if (onGround) {
+            roll *= 0.9f;
+        } else if (advanced) {
+            float rate = AdvancedControls.rollRate(properties.get(VehicleStat.ROLL_FACTOR));
+            float bank = roll + rate * clamp(control.roll(), -1f, 1f);
+            float limit = AdvancedControls.rollLimit(flightProfile);
+            roll = isAirplane() ? wrapDegrees(bank) : clamp(bank, -limit, limit);
+        } else if (isHelicopter()) {
+            // Speed-linked bank: a slow hover stays restrained, while a fast run leans hard into
+            // the turn. The sign remains exactly -pressingX (positive steer banks left).
+            float maxHeliRoll = helicopterRollLimit(properties, helicopterTiltResponse, speedRatio());
+            float targetRoll = -pressingX.getSmooth() * maxHeliRoll * (1.0f - inWaterLevel);
+            roll += (targetRoll - roll) * HELICOPTER_ROLL_FOLLOW;
+        } else {
+            roll = -pressingX.getSmooth() * properties.get(VehicleStat.ROLL_FACTOR)
+                    * (1.0f - inWaterLevel);
+        }
+    }
+
+    private void updateVelocity(boolean inWater, boolean inLava, float effectivePower, boolean assist) {
         computeForwardDirection();
 
         // Glide bonus from altitude loss (AircraftEntity + AirplaneEntity clamp).
@@ -420,12 +445,13 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         lastYInitialized = true;
 
         // Convert power to the flight direction (profile-specific).
-        if (!isQuadcopter()) {
+        // Assisted flight corrects each horizontal component in the helicopter's own frame.
+        if (!isQuadcopter() && (!assist || onGround)) {
             convertPower();
         }
 
         // Friction, gravity and wind (InventoryVehicleEntity.applyFriction + AircraftEntity).
-        applyFriction(inWater, inLava, effectivePower);
+        applyFriction(inWater, inLava, effectivePower, assist);
 
         if (onGround) {
             if (isHelicopter()) {
@@ -483,7 +509,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         }
     }
 
-    private void applyFriction(boolean inWater, boolean inLava, float effectivePower) {
+    private void applyFriction(boolean inWater, boolean inLava, float effectivePower, boolean assist) {
         float decay = 1.0f - properties.get(VehicleStat.FRICTION);
         float gravity = vehicleGravity(effectivePower, inWater);
         if (inLava) {
@@ -499,15 +525,15 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         float horizontalDecay = properties.get(VehicleStat.HORIZONTAL_DECAY);
         float verticalDecay = properties.get(VehicleStat.VERTICAL_DECAY);
         float effectiveHorizontalRetention = decay * horizontalDecay;
-        if (isHelicopter() && !onGround && !inWater && !inLava && lastRawPitch == 0f) {
-            // Coasting on the rotor: keep a large slice of horizontal momentum when the pilot
-            // releases the longitudinal stick. While W/S is held the normal drag equilibrium keeps
-            // the configured cruise/boost speed stable.
+        if (isHelicopter() && !onGround && !inWater && !inLava && (assist || lastRawPitch == 0f)) {
+            // Preserve inertia during the transition from drive to braking. The assisted
+            // controller uses pack drag to set its commanded speed and corrects each axis.
             effectiveHorizontalRetention = Math.max(effectiveHorizontalRetention,
                     HELICOPTER_AIR_RETENTION);
         }
         velocityX = velocityX * effectiveHorizontalRetention;
-        velocityY = velocityY * decay * verticalDecay + gravity;
+        // The assisted vertical controller supplies damping while keeping the shared gravity.
+        velocityY = velocityY * (assist ? decay : decay * verticalDecay) + gravity;
         velocityZ = velocityZ * effectiveHorizontalRetention;
 
         float rotationFactor = decay * properties.get(VehicleStat.ROTATION_DECAY);
@@ -706,13 +732,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private void updateHelicopterController(float throttleInput, float pitchInput, boolean powered,
                                             float effectivePower, float speedMultiplier) {
         if (powered) {
-            if (helicopterAutoThrottle) {
-                // Pilot aboard: ramp the governed rotor throttle from idle to 100% instead of
-                // snapping, so rotor RPM, lift and the start cue build together.
-                engineTarget = clamp(engineTarget + 1f / helicopterSpinUpTicks, 0f, 1f);
-            } else {
-                engineTarget = 1f;
-            }
+            updateHelicopterPower();
         }
         applyRotorLift(throttleInput, effectivePower, speedMultiplier);
         if (effectivePower >= HELICOPTER_HORIZONTAL_POWER_THRESHOLD) {
@@ -721,31 +741,133 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                 // not creep forward on the ground even at working RPM.
                 applyGroundTaxi(pitchInput);
             } else {
-                // Advanced flight uses the actual disc tilt, keeping yaw independent of strafe.
-                float sinPitch = (float) Math.sin(pitch * DEGREES_TO_RADIANS);
-                float longitudinal = advanced && !onGround ? sinPitch : pressingZ.getSmooth();
-                float lateral = advanced ? (float) -Math.sin(roll * DEGREES_TO_RADIANS)
-                        : pressingX.getSmooth();
-                float pitchCooperation = 0.7f + 0.3f * Math.abs(sinPitch);
-                float forwardThrust = (float) (Math.pow(effectivePower, 2.0)
-                        * properties.get(VehicleStat.ENGINE_SPEED))
-                        * longitudinal * speedMultiplier * helicopterForwardBoost
-                        * pitchCooperation;
-                velocityX += forwardX * forwardThrust;
-                velocityZ += forwardZ * forwardThrust;
-                if (helicopterStrafeSpeed > 0f && lateral != 0f) {
-                    computeRightDirection();
-                    // Banking into the turn loads the rotor disc, so strafe authority grows with
-                    // the current roll instead of feeling like a flat lateral slide.
-                    float bankAuthority = 0.75f + 0.25f
-                            * Math.min(1f, Math.abs(roll) / HELICOPTER_MAX_ATTITUDE_DEGREES);
-                    float strafeThrust = helicopterStrafeSpeed * lateral
-                            * effectivePower * speedMultiplier * bankAuthority;
-                    velocityX += rightX * strafeThrust;
-                    velocityZ += rightZ * strafeThrust;
-                }
+                applyHelicopterTranslation(effectivePower, speedMultiplier);
             }
         }
+    }
+
+    private void applyHelicopterTranslation(float effectivePower, float speedMultiplier) {
+        // Advanced flight uses the actual disc tilt, keeping yaw independent of strafe.
+        float sinPitch = (float) Math.sin(pitch * DEGREES_TO_RADIANS);
+        float longitudinal = advanced && !onGround ? sinPitch : pressingZ.getSmooth();
+        float lateral = advanced ? (float) -Math.sin(roll * DEGREES_TO_RADIANS)
+                : pressingX.getSmooth();
+        float pitchCooperation = 0.7f + 0.3f * Math.abs(sinPitch);
+        float forwardThrust = (float) (Math.pow(effectivePower, 2.0)
+                * properties.get(VehicleStat.ENGINE_SPEED))
+                * longitudinal * speedMultiplier * helicopterForwardBoost
+                * pitchCooperation;
+        velocityX += forwardX * forwardThrust;
+        velocityZ += forwardZ * forwardThrust;
+        if (helicopterStrafeSpeed > 0f && lateral != 0f) {
+            computeRightDirection();
+            // Banking into the turn loads the rotor disc, so strafe authority grows with
+            // the current roll instead of feeling like a flat lateral slide.
+            float bankAuthority = 0.75f + 0.25f
+                    * Math.min(1f, Math.abs(roll) / HELICOPTER_MAX_ATTITUDE_DEGREES);
+            float strafeThrust = helicopterStrafeSpeed * lateral
+                    * effectivePower * speedMultiplier * bankAuthority;
+            velocityX += rightX * strafeThrust;
+            velocityZ += rightZ * strafeThrust;
+        }
+    }
+
+    private void updateHelicopterPower() {
+        // Governed rotor RPM builds independently of the pilot's collective.
+        engineTarget = helicopterAutoThrottle
+                ? clamp(engineTarget + 1f / helicopterSpinUpTicks, 0f, 1f) : 1f;
+    }
+
+    private void updateAssistedHelicopter(VehicleInput control, float throttle, float pitchInput,
+                                          float effectivePower, float speedMultiplier) {
+        updateHelicopterPower();
+        if (onGround) {
+            updateSimpleAttitude();
+            if (groundTaxiSpeedMps >= 0f) {
+                applyGroundTaxi(pitchInput);
+            } else {
+                applyHelicopterTranslation(effectivePower, speedMultiplier);
+            }
+        } else {
+            updateAssistedHorizontal(control.steer(), pitchInput, effectivePower, speedMultiplier);
+        }
+        computeTopDirection();
+        velocityY += helicopterAssist.verticalStep(velocityY, throttle,
+                Math.max(0.0, topY) * effectivePower, TICKS_PER_SECOND);
+    }
+
+    private void updateAssistedHorizontal(float steer, float pitchInput, float effectivePower,
+                                          float speedMultiplier) {
+        steer = clamp(steer, -1f, 1f);
+        double forwardSpeed = velocityX * forwardX + velocityZ * forwardZ;
+        double forwardMps = Math.abs(forwardSpeed) * TICKS_PER_SECOND;
+        float blend = (float) clamp((forwardMps - HELICOPTER_TURN_BLEND_START_MPS)
+                / (HELICOPTER_TURN_BLEND_END_MPS - HELICOPTER_TURN_BLEND_START_MPS), 0.0, 1.0);
+        blend *= blend * (3f - 2f * blend); // zero slope at the two transition speeds
+        float yawShare = helicopterStrafeSpeed > 0f
+                ? HELICOPTER_HOVER_YAW_SHARE + (1f - HELICOPTER_HOVER_YAW_SHARE) * blend : 1f;
+        yaw = wrapDegrees(yaw + helicopterAssist.updateYawRate(
+                -steer * properties.get(VehicleStat.YAW_SPEED) * yawShare));
+        computeForwardDirection();
+        computeRightDirection();
+        forwardSpeed = velocityX * forwardX + velocityZ * forwardZ;
+        double lateralSpeed = velocityX * rightX + velocityZ * rightZ;
+
+        float maxPitch = helicopterPitchLimit(helicopterTiltResponse, speedRatio());
+        float maxRoll = helicopterRollLimit(properties, helicopterTiltResponse, speedRatio());
+        if (helicopterStrafeSpeed > 0f) {
+            float hoverBank = Math.min(maxRoll, HELICOPTER_HOVER_BANK);
+            maxRoll = hoverBank + (maxRoll - hoverBank) * blend;
+        }
+        double drive = effectivePower * effectivePower * Math.max(0f, properties.get(VehicleStat.ENGINE_SPEED))
+                * speedMultiplier * helicopterForwardBoost;
+        // Preserve the former full-input cruise equilibrium as a reference for the speed loop.
+        // The legacy stick was filtered once by air drag and again by the input smoother.
+        double airRetention = clamp(1.0 - properties.get(VehicleStat.FRICTION), 0.0, 1.0);
+        double drag = Math.max(0.025, 1.0 - airRetention * properties.get(VehicleStat.HORIZONTAL_DECAY));
+        double rotationRetention = Math.clamp(airRetention * properties.get(VehicleStat.ROTATION_DECAY), 0.0, 1.0);
+        double cruiseInput = rotationRetention / (DEFAULT_INPUT_STEPS
+                - (DEFAULT_INPUT_STEPS - 1.0) * rotationRetention);
+        float pitchTarget = pitchInput != 0f ? (float) (pitchInput * maxPitch * cruiseInput)
+                : drive > 0.0 ? -brakeTilt(forwardSpeed) : 0f;
+        float rollTarget = steer != 0f ? -steer * maxRoll
+                : helicopterStrafeSpeed > 0f ? brakeTilt(lateralSpeed) : 0f;
+        pitch = helicopterAssist.updatePitch(pitch, pitchTarget, pitchInput != 0f);
+        roll = helicopterAssist.updateRoll(roll, rollTarget, steer != 0f);
+
+        double cruiseAuthority = 0.7 + 0.3 * Math.sin(maxPitch * cruiseInput * DEGREES_TO_RADIANS);
+        double forwardTarget = pitchInput * Math.min(MAX_AIR_SPEED_BLOCKS_PER_TICK,
+                drive * cruiseInput * cruiseAuthority / drag);
+        double strafe = helicopterStrafeSpeed * effectivePower * speedMultiplier * (1.0 - 0.7 * blend);
+        double lateralTarget = steer * Math.min(MAX_AIR_SPEED_BLOCKS_PER_TICK, strafe * 0.9 / drag);
+        double forwardStep = assistedAxisStep(forwardSpeed, forwardTarget, drive, pitch);
+        double lateralStep = assistedAxisStep(lateralSpeed, lateralTarget, strafe, -roll);
+        velocityX += forwardX * forwardStep + rightX * lateralStep;
+        velocityZ += forwardZ * forwardStep + rightZ * lateralStep;
+    }
+
+    private double assistedAxisStep(double speed, double target, double thrust, float tilt) {
+        if (thrust <= 0.0) {
+            return 0.0;
+        }
+        if (target == 0.0) {
+            // Apply braking as the disc tilts against the motion. Attitude can overshoot
+            // slightly during recovery without pushing the airframe back in the opposite direction.
+            double tiltAuthority = clamp(-Math.signum(speed) * tilt / HELICOPTER_BRAKE_TILT, 0.0, 1.0);
+            // Wash the braking tilt out near hover while damping the last of the drift.
+            double hoverDamping = 1.0 - Math.min(1.0, Math.abs(speed) * TICKS_PER_SECOND
+                    / HELICOPTER_SETTLE_SPEED_MPS);
+            return helicopterAssist.brakeStep(speed, Math.max(tiltAuthority, hoverDamping), TICKS_PER_SECOND);
+        }
+        double authority = 0.7 + 0.3 * Math.abs(Math.sin(tilt * DEGREES_TO_RADIANS));
+        return HelicopterAssist.velocityStep(speed, target, thrust * authority);
+    }
+
+    private static float brakeTilt(double speed) {
+        double mps = speed * TICKS_PER_SECOND;
+        double washout = clamp(Math.abs(mps) - HELICOPTER_SETTLE_SPEED_MPS, 0.0, 1.0);
+        return (float) (clamp(mps / HELICOPTER_BRAKE_TILT_SPEED_MPS, -1.0, 1.0)
+                * HELICOPTER_BRAKE_TILT * washout);
     }
 
     /**
@@ -841,7 +963,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         double cosPitch = Math.cos(pitchRadians);
         double sinRoll = Math.sin(rollRadians);
         double cosRoll = Math.cos(rollRadians);
-        if (advanced) {
+        if (advanced || isHelicopter()) {
             // IA VehicleEntity.getVehicleNormalTransform applied to (0, 1, 0). Independent
             // bank must rotate with the heading, including at +/-90 degrees of yaw.
             topX = -cosYaw * sinRoll - sinYaw * sinPitch * cosRoll;
@@ -983,6 +1105,9 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         roll = saved.roll();
         advanced = false;
         lastRawPitch = 0f;
+        if (helicopterAssist != null) {
+            helicopterAssist.reset();
+        }
         onGround = saved.onGround();
         fuel = clamp(saved.fuel(), 0f, fuelCapacity);
         health = clamp(saved.health(), 0f, maxHealth);
@@ -1057,6 +1182,9 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     }
 
     public void stop() {
+        if (helicopterAssist != null) {
+            helicopterAssist.reset();
+        }
         velocityX = 0.0;
         velocityY = 0.0;
         velocityZ = 0.0;
