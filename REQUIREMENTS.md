@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.25（2026-12-12）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.26（2026-12-12）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -156,7 +156,9 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 ### FR-12 权限与管理
 
 - 管理命令（OP level 2）：`reload`、`give`、`remove`、`list`、`summon`、`store`、`debug` 等；管理员敏感操作记日志。
-- 玩家入口：可配置客户端快捷键 + `/flymetothemcoo garage` 客户端命令；所有非 owner 越权请求一律拒绝。
+- 玩家入口：可配置客户端快捷键 + `/fmtm garage` 客户端命令；所有非 owner 越权请求一律拒绝。
+- **客户端命令根独立为 `/fmtm`**（`garage` / `mouseflight` / `hud`），不得复用服务端 `/flymetothemcoo` 根，避免 Fabric 客户端命令在本地遮蔽 `reload`/`list`/`give`/`remove`/`summon`/`store`；`/flymetothemcoo` 仅保留服务端管理命令。
+- 服务端 `give <玩家> <定义ID>` 与 `remove`/`summon`/`store` 的末位 ID 参数接受不加引号的命名空间 ID（如 `example_biplane:biplane`）及成对引号包裹形式。
 
 ### FR-13 兼容性与降级
 
@@ -305,3 +307,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-11 | 0.23 | 三轴自由视角与全视角 FA 兼容（纯客户端，不改飞行物理）：新增 `threeAxisFreeCamera` 总开关与 `K` 快捷键、第一/第三人称与 Yaw/Pitch/Roll 分轴开关、第三人称 FA Roll 同步（`thirdPersonRollSync` 默认关）及 `CameraSettingsModal` 弹窗；第三人称启用时按机体局部坐标偏移并执行 `getMaxZoom` 碰撞检测；`VehiclePoseBuffer` 与客户端 Roll 插值改用跨 ±180° 最短弧 |
 | 2026-12-12 | 0.24 | 直升机手感增强、55 m/s 平台极速上限、召唤朝向与下机防弹起：`HELICOPTER` 剖面改为速度绑定动态俯仰（24°→45°）与侧摆（最高 48°）并提升松杆水平惯性；全部 `AIR` 剖面增加 `55.0 m/s` 极速硬上限与推力渐近收敛；召唤时自动将机头朝向对齐玩家水平视线；受管代理下机拦截原版顶面下马，改为车身外侧底部平稳落地/侧落并清零向上速度 |
 | 2026-12-12 | 0.25 | 上机动态脱离键提示与原版音符盒告警音：通过 `HudOverlayMessageMixin` 拦截受管代理 `mount.onboard` 提示替换为 `按 [自定义键] 脱离载具`，同步修复空中/地面脱离提示改用实际按键名；停用低燃料刺耳 `sputter` 循环音，统一采用原版 `NOTE_BLOCK_BELL`（低燃料）与 `NOTE_BLOCK_PLING`（低耐久）独立触发 |
+| 2026-12-12 | 0.26 | 客户端命令根独立与 ID 参数修复：客户端本地命令根由 `flymetothemcoo` 改为 `/fmtm`（`garage`/`mouseflight`/`hud`），避免 Fabric 客户端命令在本地遮蔽服务端 `give`/`list`/`reload`/`summon`/`store`/`remove`；服务端末位 ID 参数改为 greedy string 并在 core `CommandInput` 统一 trim/成对引号剥离，`give` 增加定义 ID 补全 |

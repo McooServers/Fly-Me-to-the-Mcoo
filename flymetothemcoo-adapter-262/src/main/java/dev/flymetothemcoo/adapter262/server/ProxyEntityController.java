@@ -11,6 +11,7 @@ import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.store.VehicleStore;
 import dev.flymetothemcoo.adapter262.store.VehicleStoreManager;
+import dev.flymetothemcoo.core.CommandInput;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.InstanceState;
 import dev.flymetothemcoo.core.ProxyTags;
@@ -78,7 +79,7 @@ public static void register() {
                                 .then(Commands.literal("ground").executes(context ->
                                         spawnDebug(context.getSource(), false)))
                                 .then(Commands.literal("def")
-                                        .then(Commands.argument("definitionId", StringArgumentType.string())
+                                        .then(Commands.argument("definitionId", StringArgumentType.greedyString())
                                                 .executes(context -> spawnByDefinition(context.getSource(),
                                                         StringArgumentType.getString(context,
                                                                 "definitionId"))))))
@@ -127,20 +128,20 @@ public static void register() {
                                                         StringArgumentType.getString(context, "toggle"),
                                                         BoolArgumentType.getBool(context, "value"))))))
                         .then(Commands.literal("summon")
-                                .then(Commands.argument("instanceId", StringArgumentType.string())
-                                        .executes(context -> debugSummon(context.getSource(),
-                                                StringArgumentType.getString(context, "instanceId")))))
+                                .then(Commands.argument("instanceId", StringArgumentType.greedyString())
+                                        .executes(context -> debugSummon(context.getSource(), CommandInput.unwrapQuotes(
+                                                StringArgumentType.getString(context, "instanceId"))))))
                         .then(Commands.literal("damage")
                                 .then(Commands.argument("amount", FloatArgumentType.floatArg(0.1f, 10000f))
                                         .executes(context -> damage(context.getSource(),
                                                 FloatArgumentType.getFloat(context, "amount")))))
                         .then(Commands.literal("debug")
                                 .then(Commands.literal("seedslot")
-                                        .then(Commands.argument("definitionId", StringArgumentType.string())
+                                        .then(Commands.argument("definitionId", StringArgumentType.greedyString())
                                                 .executes(context -> debugSeedSlot(context.getSource(),
                                                         StringArgumentType.getString(context, "definitionId")))))
                                 .then(Commands.literal("storestats")
-                                        .then(Commands.argument("definitionId", StringArgumentType.string())
+                                        .then(Commands.argument("definitionId", StringArgumentType.greedyString())
                                                 .executes(context -> debugStoreStats(context.getSource(),
                                                         StringArgumentType.getString(context,
                                                                 "definitionId"))))));
@@ -357,7 +358,7 @@ public static void register() {
 
     private static int spawnByDefinition(CommandSourceStack source, String rawId) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        String resolvedId = rawId.contains(":") ? rawId : FlyMeToTheMcoo.MOD_ID + ":" + rawId;
+        String resolvedId = CommandInput.resolveDefinitionId(rawId, FlyMeToTheMcoo.MOD_ID);
         Optional<VehicleDefinition> found = DefinitionManager.current().get(resolvedId);
         if (found.isEmpty()) {
             source.sendFailure(Component.literal("Unknown vehicle definition: " + resolvedId));
@@ -620,7 +621,7 @@ public static void register() {
 
     private static int debugSeedSlot(CommandSourceStack source, String rawId) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        String defId = rawId.contains(":") ? rawId : FlyMeToTheMcoo.MOD_ID + ":" + rawId;
+        String defId = CommandInput.resolveDefinitionId(rawId, FlyMeToTheMcoo.MOD_ID);
         VehicleStore store = VehicleStoreManager.get(source.getServer());
         if (store == null) {
             source.sendFailure(Component.literal("No vehicle store."));
@@ -636,7 +637,7 @@ public static void register() {
 
     private static int debugStoreStats(CommandSourceStack source, String rawId) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        String defId = rawId.contains(":") ? rawId : FlyMeToTheMcoo.MOD_ID + ":" + rawId;
+        String defId = CommandInput.resolveDefinitionId(rawId, FlyMeToTheMcoo.MOD_ID);
         VehicleStore store = VehicleStoreManager.get(source.getServer());
         if (store == null) {
             source.sendFailure(Component.literal("No vehicle store."));

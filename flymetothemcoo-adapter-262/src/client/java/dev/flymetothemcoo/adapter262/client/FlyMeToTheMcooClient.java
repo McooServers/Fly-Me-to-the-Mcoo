@@ -51,6 +51,14 @@ import org.slf4j.LoggerFactory;
  * Production launches register no development listeners or demo screens.
  */
 public final class FlyMeToTheMcooClient implements ClientModInitializer {
+    /**
+     * Root of the client-only command tree. It must stay distinct from
+     * {@link FlyMeToTheMcoo#MOD_ID}: registering a client-side root with the same literal as the
+     * server administration root makes Brigadier resolve it locally and reject every server
+     * subcommand before it reaches the network.
+     */
+    public static final String CLIENT_COMMAND_ROOT = "fmtm";
+
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/client");
 
     @Override
@@ -101,7 +109,7 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         ClientGuiState.register();
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
-            var root = ClientCommands.literal(FlyMeToTheMcoo.MOD_ID)
+            var root = ClientCommands.literal(CLIENT_COMMAND_ROOT)
                     .then(ClientCommands.literal("garage").executes(context ->
                             HiOreSupport.openGarageFromCommand(Minecraft.getInstance())))
                     .then(ClientCommands.literal("mouseflight")

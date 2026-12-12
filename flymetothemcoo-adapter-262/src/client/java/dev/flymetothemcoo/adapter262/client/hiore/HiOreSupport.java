@@ -57,7 +57,7 @@ public final class HiOreSupport {
     }
 
     /**
-     * Handles the client {@code /flymetothemcoo garage} command.
+     * Handles the client {@code /fmtm garage} command.
      *
      * @return 1 when the request was sent, 0 when HiOre is missing
      */

@@ -115,15 +115,15 @@ Releases 附带两个可直接使用的示例包：
 
 ## 常用指令
 
-玩家指令（客户端本地执行）：
+玩家指令（客户端本地执行，命令根为 `/fmtm`）：
 
 | 指令 | 说明 |
 | :--- | :--- |
-| `/flymetothemcoo garage` | 打开机库（需要客户端安装 HiOre） |
-| `/flymetothemcoo mouseflight <on\|off\|toggle>` | 开关鼠标飞行 |
-| `/flymetothemcoo hud <topleft\|topright\|bottomleft\|bottomright\|off>` | 移动或隐藏 HUD |
+| `/fmtm garage` | 打开机库（需要客户端安装 HiOre） |
+| `/fmtm mouseflight <on\|off\|toggle>` | 开关鼠标飞行 |
+| `/fmtm hud <topleft\|topright\|bottomleft\|bottomright\|off>` | 移动或隐藏 HUD |
 
-管理员指令（需要 OP Level 2）：
+管理员指令沿用服务端命令根 `/flymetothemcoo`（需要 OP Level 2；客户端安装本 Mod 时也可直接使用）：
 
 | 指令 | 说明 |
 | :--- | :--- |
@@ -136,7 +136,7 @@ Releases 附带两个可直接使用的示例包：
 | `/flymetothemcoo store <玩家> [实例UUID]` | 收纳玩家当前或指定实例 |
 
 `give` 的 `<定义ID>` 建议写完整命名空间（如 `example_biplane:biplane`）；省略命名空间时会按
-`flymetothemcoo:` 补全。
+`flymetothemcoo:` 补全。ID 参数可直接输入（如 `give @s example_biplane:biplane`），也可用引号包裹。
 
 ---
 

@@ -8,6 +8,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.store.VehicleStore;
 import dev.flymetothemcoo.adapter262.store.VehicleStoreManager;
+import dev.flymetothemcoo.core.CommandInput;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.InstanceState;
 import dev.flymetothemcoo.core.PlayerProfile;
@@ -52,23 +53,29 @@ public final class AdminVehicleCommands {
 
         root.then(Commands.literal("give")
                 .then(Commands.argument("player", EntityArgument.player())
-                        .then(Commands.argument("defId", StringArgumentType.string())
+                        .then(Commands.argument("defId", StringArgumentType.greedyString())
+                                .suggests((context, builder) -> {
+                                    for (String id : DefinitionManager.current().all().keySet()) {
+                                        builder.suggest(id);
+                                    }
+                                    return builder.buildFuture();
+                                })
                                 .executes(AdminVehicleCommands::give))));
 
         root.then(Commands.literal("remove")
                 .then(Commands.argument("player", EntityArgument.player())
-                        .then(Commands.argument("instanceId", StringArgumentType.string())
+                        .then(Commands.argument("instanceId", StringArgumentType.greedyString())
                                 .executes(AdminVehicleCommands::remove))));
 
         root.then(Commands.literal("summon")
                 .then(Commands.argument("player", EntityArgument.player())
-                        .then(Commands.argument("instanceId", StringArgumentType.string())
+                        .then(Commands.argument("instanceId", StringArgumentType.greedyString())
                                 .executes(AdminVehicleCommands::summon))));
 
         root.then(Commands.literal("store")
                 .then(Commands.argument("player", EntityArgument.player())
                         .executes(AdminVehicleCommands::storeActive)
-                        .then(Commands.argument("instanceId", StringArgumentType.string())
+                        .then(Commands.argument("instanceId", StringArgumentType.greedyString())
                                 .executes(AdminVehicleCommands::storeInstance))));
     }
 
@@ -142,7 +149,8 @@ public final class AdminVehicleCommands {
             throws CommandSyntaxException {
         CommandSourceStack source = context.getSource();
         ServerPlayer target = EntityArgument.getPlayer(context, "player");
-        String defId = resolveDefinitionId(StringArgumentType.getString(context, "defId"));
+        String defId = CommandInput.resolveDefinitionId(
+                StringArgumentType.getString(context, "defId"), FlyMeToTheMcoo.MOD_ID);
         VehicleDefinition definition = DefinitionManager.current().get(defId).orElse(null);
         if (definition == null) {
             source.sendFailure(Component.literal("Unknown vehicle definition: " + defId));
@@ -180,7 +188,8 @@ public final class AdminVehicleCommands {
             throws CommandSyntaxException {
         CommandSourceStack source = context.getSource();
         ServerPlayer target = EntityArgument.getPlayer(context, "player");
-        UUID instanceId = parseUuid(StringArgumentType.getString(context, "instanceId"));
+        UUID instanceId = parseUuid(CommandInput.unwrapQuotes(
+                StringArgumentType.getString(context, "instanceId")));
         if (instanceId == null) {
             source.sendFailure(Component.literal("Invalid instance UUID."));
             return 0;
@@ -222,7 +231,8 @@ public final class AdminVehicleCommands {
             throws CommandSyntaxException {
         CommandSourceStack source = context.getSource();
         ServerPlayer target = EntityArgument.getPlayer(context, "player");
-        UUID instanceId = parseUuid(StringArgumentType.getString(context, "instanceId"));
+        UUID instanceId = parseUuid(CommandInput.unwrapQuotes(
+                StringArgumentType.getString(context, "instanceId")));
         if (instanceId == null) {
             source.sendFailure(Component.literal("Invalid instance UUID."));
             return 0;
@@ -286,7 +296,8 @@ public final class AdminVehicleCommands {
     private static int storeInstance(CommandContext<CommandSourceStack> context)
             throws CommandSyntaxException {
         ServerPlayer target = EntityArgument.getPlayer(context, "player");
-        UUID instanceId = parseUuid(StringArgumentType.getString(context, "instanceId"));
+        UUID instanceId = parseUuid(CommandInput.unwrapQuotes(
+                StringArgumentType.getString(context, "instanceId")));
         if (instanceId == null) {
             context.getSource().sendFailure(Component.literal("Invalid instance UUID."));
             return 0;
@@ -362,10 +373,6 @@ public final class AdminVehicleCommands {
             }
         }
         return fallback;
-    }
-
-    private static String resolveDefinitionId(String raw) {
-        return raw.contains(":") ? raw : FlyMeToTheMcoo.MOD_ID + ":" + raw;
     }
 
     private static UUID parseUuid(String raw) {
