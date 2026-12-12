@@ -18,9 +18,14 @@ public final class CameraPolicyResolver {
 
     public static CameraAxesPolicy resolve(boolean detached, boolean localPlayer, boolean managed,
                                            boolean hasTelemetry, boolean mouseFlight) {
-        return resolve(detached, localPlayer, managed, hasTelemetry, mouseFlight,
+        CameraAxesPolicy policy = resolve(detached, localPlayer, managed, hasTelemetry, mouseFlight,
                 MouseFlight.FREE_LOOK_KEY.isDown(), ClientSettings.get(),
                 McooFlightSimCompat.cameraOverride());
+        if (!policy.followPitch() && localPlayer && managed && hasTelemetry && McooFlightSimCompat.viewPitchLocked()) {
+            return new CameraAxesPolicy(policy.followYaw(), true, policy.followRoll(), true,
+                    policy.thirdPersonBodyOffset());
+        }
+        return policy;
     }
 
     static CameraAxesPolicy resolve(boolean detached, boolean localPlayer, boolean managed,

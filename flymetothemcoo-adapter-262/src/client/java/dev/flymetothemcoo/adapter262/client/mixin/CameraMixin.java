@@ -135,7 +135,10 @@ public abstract class CameraMixin implements CameraFovAccess {
         if (state == null || state.config == null) {
             return;
         }
-        if (Math.abs(state.config.thirdPersonPitchOffset()) > 1.0E-4f) {
+        if (flyme$lockViewPitch(vehicle, state)) {
+            boolean front = Minecraft.getInstance().options.getCameraType().isMirrored();
+            setRotation(yRot(), (front ? -1f : 1f) * state.pitch(tickDelta));
+        } else if (Math.abs(state.config.thirdPersonPitchOffset()) > 1.0E-4f) {
             setRotation(yRot(), xRot() + state.config.thirdPersonPitchOffset());
         }
         if (entity instanceof Player player && player.isLocalPlayer()
@@ -255,6 +258,7 @@ public abstract class CameraMixin implements CameraFovAccess {
         float appliedPitch = policy.followPitch()
                 ? state.pitch(partialTick) + McooFlightSimCompat.viewPitchOffset() : 0.0f;
         float appliedRoll = policy.followRoll() ? state.roll(partialTick) : 0.0f;
+        if (flyme$lockViewPitch(rootVehicle, state)) setRotation(yRot(), 0f);
         Quaternionf baseRotation = CameraAttitudeMath.baseCameraRotation(xRot(), yRot());
         Quaternionf syncedRotation = CameraAttitudeMath.syncedCameraRotation(
                 baseRotation, appliedPitch, appliedRoll);
@@ -274,7 +278,8 @@ public abstract class CameraMixin implements CameraFovAccess {
         float baseYaw = policy.followYaw() ? state.yaw(partialTick) + (front ? 180f : 0f) : yRot();
         // The before-hook already added thirdPersonPitchOffset to xRot; using the raw state pitch
         // here avoids adding that offset twice while still keeping it for the non-following axis.
-        float basePitch = policy.followPitch()
+        float basePitch = flyme$lockViewPitch(entity.getVehicle(), state) ? direction * state.pitch(partialTick)
+                : policy.followPitch()
                 ? direction * state.pitch(partialTick) + state.config.thirdPersonPitchOffset()
                         + McooFlightSimCompat.viewPitchOffset()
                 : xRot();
@@ -284,6 +289,12 @@ public abstract class CameraMixin implements CameraFovAccess {
         rotation.set(thirdPersonRotation);
         CameraAttitudeMath.updateDirections(rotation, forwards, up, left);
         matrixPropertiesDirty |= 3;
+    }
+
+    @Unique
+    private boolean flyme$lockViewPitch(Entity vehicle, ClientProxyState state) {
+        return state.hasTelemetry && entity instanceof Player player && player.isLocalPlayer()
+                && ClientProxyStateRegistry.isManagedProxy(vehicle) && McooFlightSimCompat.viewPitchLocked();
     }
 
     @Unique

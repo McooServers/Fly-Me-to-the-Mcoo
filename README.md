@@ -8,21 +8,21 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本 **26.37.69+26.2**
+当前客户端兼容版 **26.37.69+26.2.aerobatics.2.camera.1**
 
 ## Aerobatics 联调版
 
-本仓库基于上游 `v26.37.69+26.2`，提供 `26.37.69+26.2.aerobatics.2` 本地构建。
+本分支基于 `26.37.69+26.2.aerobatics.2`，为 Aerobatics 1.0.5 提供固定翼镜头俯仰归零。
 
 - 双端额外协商机身轴能力后，空中固定翼支持连续俯仰和横滚，可进行大回环。旧三轴客户端仍使用原有输入方式。
 - 公开相机句柄支持临时第三人称位置偏移及视线俯仰。Aerobatics 客户端附属提供配置界面及输入。
-- 多人服使用机身轴控制时，服务端与玩家客户端安装相同的 Fly 联调版。载具包沿用原有格式和安装方式。Aerobatics 附属安装在玩家客户端。
+- 多人服继续使用 Fly `26.37.69+26.2.aerobatics.2` 服务端和现有载具包。将此分支的构建与 Aerobatics 1.0.5 安装在玩家客户端。
 - 纯原版 26.2 客户端已在本地专用服验证进服，并成功骑乘载具的原版代理实体。
 
 使用 JDK 25 从本仓库构建联调版
 
 ```powershell
-.\gradlew.bat '--project-prop=mod_version=26.37.69+26.2.aerobatics.2' :flymetothemcoo-adapter-262:verifyReleaseJar
+.\gradlew.bat :flymetothemcoo-adapter-262:verifyReleaseJar
 ```
 
 下面是上游项目的使用说明。

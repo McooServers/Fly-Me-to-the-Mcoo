@@ -24,6 +24,11 @@ public interface CameraOverrideHandle extends AutoCloseable {
         return false;
     }
 
+    /** Keep view pitch aligned with the airframe, including during horizontal free look. */
+    default boolean setViewPitchLocked(boolean locked) {
+        return false;
+    }
+
     /** Release on the client thread. Repeated calls and expired handles have no effect. */
     @Override
     void close();

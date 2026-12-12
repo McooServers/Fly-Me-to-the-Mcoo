@@ -13,7 +13,8 @@
 Aerobatics 联调构建基于 `v26.37.69+26.2`。公开相机句柄提供第三人称位置偏移和视线俯仰。双端另行协商空中固定翼机身轴旋转，沿用现有输入与遥测包布局，保持普通操纵、旧版三轴和旋翼限幅。
 
 - **日期**：2026-12-12
-- **当前版本**：`26.37.69+26.2`（唯一事实源 `gradle.properties`，修复机库预览旋翼动画跳变。HiOre 依赖 **`26.53.62+26.2`**）
+- **当前版本**：`26.37.69+26.2.aerobatics.2.camera.1`（唯一事实源 `gradle.properties`，固定翼镜头兼容构建。HiOre 依赖 **`26.53.62+26.2`**）
+- **兼容构建验证**：[.aerobatics.2 固定翼镜头](docs/evidence/fixed-wing-camera-baseline.md)。
 - **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Wave 4 民用航空适配与 Playtest Round 7–8 修复已完成，下一阶段 Phase 6 待启动
 - **定位策略**：Stage 0、Phase 1–4 与 **Phase 5**（平台 jar 零内置第三方模型、仅加载 `packs/*.zip`、剥离历史开发探针、100 实例 tick 与 100 客户端冷加入压测、四端发布矩阵与 GPL/LGPL 合规审计）均已通过单测与实机验收，证据见 `docs/evidence/Phase5-release-verification.md`。
 - **双线并行边界**：

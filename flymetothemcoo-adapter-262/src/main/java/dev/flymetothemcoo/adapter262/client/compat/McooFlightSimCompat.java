@@ -202,7 +202,11 @@ public final class McooFlightSimCompat {
     }
 
     public static float viewPitchOffset() {
-        return camera == null ? 0f : camera.viewPitch;
+        return camera == null || viewPitchLocked() ? 0f : camera.viewPitch;
+    }
+
+    public static boolean viewPitchLocked() {
+        return camera != null && camera.options.followPitch() && camera.lockViewPitch;
     }
 
     public static void reset() {
@@ -229,6 +233,7 @@ public final class McooFlightSimCompat {
         private final CameraFollowOptions options;
         private ThirdPersonOffset offset = ThirdPersonOffset.ZERO;
         private float viewPitch;
+        private boolean lockViewPitch;
 
         private CameraLease(String ownerId, CameraFollowOptions options) {
             this.ownerId = ownerId;
@@ -239,6 +244,13 @@ public final class McooFlightSimCompat {
         public boolean setViewPitchOffset(float down) {
             if (Thread.currentThread() != samplingThread || candidate != this || !Float.isFinite(down)) return false;
             viewPitch = Math.clamp(down, -80f, 80f);
+            return true;
+        }
+
+        @Override
+        public boolean setViewPitchLocked(boolean locked) {
+            if (Thread.currentThread() != samplingThread || candidate != this) return false;
+            lockViewPitch = locked;
             return true;
         }
 
