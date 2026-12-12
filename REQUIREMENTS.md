@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.32（2026-12-12）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.34（2026-12-12）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -119,6 +119,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 - **能搬尽搬 Immersive Aircraft（D15）**：**整体废弃 PoC 自造的 `VehicleMotion` / `VehicleProfile`**，以侧挂控制器（`VehicleSimulation`）直接移植复用 IA 26.2 成熟实现——物理（`AircraftEntity` / `EngineVehicle` / `VehicleStat`）、动画（`BBAnimationVariables` + mXparser 物理变量表达式，还原不同速度/工况动画而非硬编码切段）、相机与操控（**`MouseFlight` 鼠标转向飞行 + 自由视角**、`VehicleCameraTransform`、`CameraMixin`），避免重复造轮子。
 - 服务端权威模拟，单驾驶员（D3）。客户端每 tick 至多发一帧输入（≤ 20 Hz），两种通道共享序号、限频和超时。
 - **飞行附属 API 1.2** 保留 1.0 和 1.1 的公开签名与两条控制通道。服务端权威，已握手、本地驾驶、包允许的 AIR 载具依次尝试自主 Provider、普通 Provider、原生输入。仅首个有效提交者控制当前 tick，失效时释放临时镜头。附属应在不接管时返回 `false`。
+- **鼠标拖动转向**：拖动时视线持续引导载具，停手后十字准星与飞行框逐渐靠拢，转向随之收住。再次拖动立即恢复操控，自由视角期间保持原视线控制。详见 `VEHICLE_PACK_SPEC.md` §4.6。
 - **驾驶状态和数值面板** 与飞控开关无关。只向本地驾驶员提供绑定实例与服务端 tick 的 `VehicleStatus`，同姿态回放时钟采样。仅允许会话内隐藏 HUD 数值面板，保留警报、声音、MouseFlight 和玩家设置。`VehicleFlightParams` 补充包线，固定翼可声明只读失速告警参考值。未知值不推测。详见 `VEHICLE_PACK_SPEC.md` §9.2。
 - **高级输入与镜头** 按双方协商选择独立轴输入。空中固定翼与直升机可启用机身轴连续旋转，直升机另支持独立横移。赢得输入仲裁的附属可调整第三人称位置、视线俯仰与机身俯仰锁定。第三人称位置遵守镜头碰撞，释放覆盖后恢复玩家偏好。通道、能力门控与降级契约见 `VEHICLE_PACK_SPEC.md` §9.2。
 - **客户端键位与下车**：统一分类 `key.category.flymetothemcoo.controls`，默认 `W/S/A/D` 俯冲/拉升/左转/右转、`Space` 加油门、左 `Shift` 收油门/刹车、`R` 脱离载具、`M` 切换鼠标控制、左 `Alt` 自由视角、`V` 打开机库、`L` 切换灯光、`G` 收起/放下起落架、`K` 切换三轴自由视角；全部可在原版控制页或设置页/弹窗重绑；MouseFlight 默认关闭。`R` 在地面单击下车，空中需二次确认；仅对装 mod 客户端屏蔽原版 `Shift` 下车，并将上车/空中/地面脱离提示动态替换为当前自定义脱离键（`按 [键] 脱离载具`），纯原版客户端保持原版行为。
@@ -317,3 +318,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-12 | 0.31 | 延长普通直升机松杆俯仰和制动收势。管理员新增全部载具解锁与发放、当前载具补满命令 |
 | 2026-12-12 | 0.32 | 普通直升机在按键、反打与松键时限制俯仰和侧倾的角速度及其变化。松杆由近临界阻尼参考平滑建立反倾制动并收平。载具包参数与数值见 §4.5.11 |
 | 2026-12-12 | 0.33 | 双端协商空中机身轴旋转，固定翼可连续俯仰。直升机通过独立协商的输入通道支持机身轴旋转和左右横移。镜头接管新增第三人称偏移、相对俯仰与机身俯仰锁定。 |
+| 2026-12-12 | 0.34 | 鼠标飞行在停止拖动后平滑归中，释放转向输入。再次拖动立即恢复操控。 |

@@ -15,6 +15,9 @@ public final class MouseSteering {
     public static final float LOOK_AHEAD_TICKS = 8.0f;
     /** 0.5 % of the axis span = 0.9 deg yaw / 0.45 deg pitch. */
     public static final float DEFAULT_DEADZONE_FRACTION = 0.005f;
+    private static final double AIM_RETURN_RESPONSE = 8.0;
+    private static final double AIM_RETURN_MAX_DEGREES_PER_SECOND = 180.0;
+    private static final float AIM_CENTER_EPSILON = 0.05f;
 
     private MouseSteering() {
     }
@@ -59,6 +62,21 @@ public final class MouseSteering {
     /** Per-tick yaw increment in degrees produced by the solver for a smoothed axis value. */
     public static float yawStepDegrees(float smoothedInput, float yawSpeedDegreesPerTick) {
         return Math.max(0.0f, yawSpeedDegreesPerTick) * clamp(smoothedInput, -1.0f, 1.0f);
+    }
+
+    /** Amount to subtract from the aim so it returns smoothly along the original side of the nose. */
+    public static float aimReturnStep(float errorDegrees, float initialSide, double seconds) {
+        if (!Float.isFinite(errorDegrees) || !Double.isFinite(seconds) || seconds <= 0.0) {
+            return 0.0f;
+        }
+        float distance = Math.abs(errorDegrees);
+        double maxStep = AIM_RETURN_MAX_DEGREES_PER_SECOND * seconds;
+        // An error also changes sign across the yaw seam, as much as 180 degrees away.
+        if (distance <= AIM_CENTER_EPSILON || (initialSide * errorDegrees <= 0f && distance <= maxStep)) {
+            return errorDegrees;
+        }
+        double step = Math.min(distance * -Math.expm1(-AIM_RETURN_RESPONSE * seconds), maxStep);
+        return Math.copySign((float) step, errorDegrees);
     }
 
     private static float clamp(float value, float min, float max) {

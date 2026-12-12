@@ -25,6 +25,7 @@ import org.joml.Vector3f;
  */
 public final class MouseFlight {
     public static final float CROSSHAIR_HEIGHT = 0.33f;
+    private static final double AIM_RETURN_DELAY_SECONDS = 0.15;
 
     public static final KeyMapping MOUSE_CONTROL_KEY = VehicleKeyBindings.MOUSE_CONTROL_KEY;
     public static final KeyMapping FREE_LOOK_KEY = VehicleKeyBindings.FREE_LOOK_KEY;
@@ -37,6 +38,9 @@ public final class MouseFlight {
     private static boolean defaultApplied;
     private static float targetYaw;
     private static float targetPitch;
+    private static double aimReturnDelay = AIM_RETURN_DELAY_SECONDS;
+    private static float returnYawSide;
+    private static float returnPitchSide;
 
     private MouseFlight() {
     }
@@ -60,6 +64,7 @@ public final class MouseFlight {
             freeLooking = false;
             activeProxy = current;
             defaultApplied = false;
+            resetAimReturn();
         }
 
         boolean acceptsInput = client.gui.screen() == null && client.isWindowActive();
@@ -84,12 +89,14 @@ public final class MouseFlight {
 
         syncCameraOverride(client);
         if (!enabled || player == null || activeProxy == null || !acceptsInput) {
+            resetAimReturn();
             return;
         }
 
         boolean looking = FREE_LOOK_KEY.isDown();
         if (freeLooking && !looking) {
             setView(player, targetYaw, targetPitch);
+            resetAimReturn();
         }
 
         freeLooking = looking;
@@ -97,6 +104,54 @@ public final class MouseFlight {
             targetYaw = player.getYRot();
             targetPitch = player.getXRot();
         }
+    }
+
+    /** Runs after vanilla processes the pointer, once per rendered frame while the mouse is grabbed. */
+    public static void updateAimReturn(Minecraft client, boolean mouseMoved, double elapsedSeconds) {
+        LocalPlayer player = client.player;
+        if (mouseMoved || player == null || !isEnabled() || player.getRootVehicle() != activeProxy
+                || client.gui.screen() != null || freeLooking || FREE_LOOK_KEY.isDown()) {
+            resetAimReturn();
+            return;
+        }
+        if (!Double.isFinite(elapsedSeconds) || elapsedSeconds <= 0) {
+            return;
+        }
+
+        ClientProxyState state = ClientProxyStateRegistry.get(activeProxy);
+        float yaw = player.getYRot();
+        float pitch = player.getXRot();
+        float vehicleYaw = state != null && state.hasTelemetry ? state.yaw : activeProxy.getYRot();
+        float vehiclePitch = state != null && state.hasTelemetry ? state.pitch : activeProxy.getXRot();
+        float yawError = Mth.wrapDegrees(yaw - vehicleYaw);
+        float pitchError = pitch - Mth.clamp(vehiclePitch, -90.0f, 90.0f);
+        double frameTime = Math.min(elapsedSeconds, 0.05);
+        if (aimReturnDelay > 0) {
+            double waitingTime = Math.min(frameTime, aimReturnDelay);
+            aimReturnDelay -= waitingTime;
+            frameTime -= waitingTime;
+            if (aimReturnDelay > 0) {
+                return;
+            }
+            returnYawSide = Math.signum(yawError);
+            returnPitchSide = Math.signum(pitchError);
+        }
+
+        float yawStep = MouseSteering.aimReturnStep(yawError, returnYawSide, frameTime);
+        float pitchStep = MouseSteering.aimReturnStep(pitchError, returnPitchSide, frameTime);
+        if (yawStep == yawError) {
+            returnYawSide = 0f;
+        }
+        if (pitchStep == pitchError) {
+            returnPitchSide = 0f;
+        }
+        if (yawStep != 0f || pitchStep != 0f) {
+            setView(player, yaw - yawStep, pitch - pitchStep);
+        }
+    }
+
+    private static void resetAimReturn() {
+        aimReturnDelay = AIM_RETURN_DELAY_SECONDS;
     }
 
     public static void setEnabled(Minecraft client, LocalPlayer player, boolean value) {
@@ -124,6 +179,7 @@ public final class MouseFlight {
         }
         enabled = value;
         freeLooking = false;
+        resetAimReturn();
 
         Camera camera = client.gameRenderer.mainCamera();
         float tickDelta = camera.getCameraEntityPartialTicks(client.getDeltaTracker());

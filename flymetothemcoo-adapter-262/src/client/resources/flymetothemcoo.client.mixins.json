@@ -13,7 +13,8 @@
     "HudOverlayMessageMixin",
     "LivingEntityRendererMixin",
     "LivingEntityRenderStateMixin",
-    "LocalPlayerMixin"
+    "LocalPlayerMixin",
+    "MouseHandlerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

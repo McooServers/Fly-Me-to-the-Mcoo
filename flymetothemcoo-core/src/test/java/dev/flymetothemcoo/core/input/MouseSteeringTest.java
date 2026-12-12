@@ -7,6 +7,43 @@ import org.junit.jupiter.api.Test;
 
 class MouseSteeringTest {
     @Test
+    void largeAimOffsetReturnsOnEitherSideWithoutSnapping() {
+        for (float direction : new float[] {-1f, 1f}) {
+            float error = direction * 135f;
+            float firstStep = MouseSteering.aimReturnStep(error, direction, 1.0 / 60.0);
+            assertEquals(direction * 3f, firstStep, 0.001f);
+            for (int frame = 0; frame < 120; frame++) {
+                float step = MouseSteering.aimReturnStep(error, direction, 1.0 / 60.0);
+                assertTrue(Math.abs(step) <= Math.abs(error));
+                error -= step;
+            }
+            assertEquals(0f, error);
+        }
+    }
+
+    @Test
+    void returnDoesNotPullTheVehicleBackAfterCrossingCenter() {
+        assertEquals(-2f, MouseSteering.aimReturnStep(-2f, 1f, 1.0 / 60.0));
+        assertEquals(-3f, MouseSteering.aimReturnStep(-178f, 1f, 1.0 / 60.0));
+        assertEquals(3f, MouseSteering.aimReturnStep(3f, 0f, 1.0 / 60.0));
+        assertEquals(0.04f, MouseSteering.aimReturnStep(0.04f, 1f, 1.0 / 60.0));
+        assertEquals(0f, MouseSteering.aimReturnStep(90f, 1f, 0.0));
+    }
+
+    @Test
+    void returnUsesElapsedTimeRatherThanFrameCount() {
+        float slow = 12f;
+        float fast = slow;
+        for (int frame = 0; frame < 6; frame++) {
+            slow -= MouseSteering.aimReturnStep(slow, 1f, 1.0 / 30.0);
+        }
+        for (int frame = 0; frame < 24; frame++) {
+            fast -= MouseSteering.aimReturnStep(fast, 1f, 1.0 / 120.0);
+        }
+        assertEquals(slow, fast, 1e-5f);
+    }
+
+    @Test
     void defaultDeadzoneRemovesTremorWithoutAnyVisibleMinimumStep() {
         assertEquals(0.0f, MouseSteering.axisInput(0.9f, 0.005f, 180.0f, 3.5f, 1.0f, 0.0f));
         assertEquals(0.0f, MouseSteering.axisInput(-0.9f, 0.005f, 180.0f, 3.5f, 1.0f, 0.0f));
