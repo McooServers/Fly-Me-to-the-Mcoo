@@ -8,11 +8,11 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本 **26.42.79+26.2**
+当前版本 **26.43.83+26.2**
 
 ## Aerobatics 兼容
 
-兼容的 Aerobatics 客户端附属可启用固定翼机身轴、直升机连续旋转与独立横移，以及临时镜头调整。多人模式请在服务器和玩家客户端安装支持对应能力的 FlyMe 版本，并在玩家客户端安装 Aerobatics。载具包需允许飞控接管，横移键位可在客户端重绑。
+兼容的 Aerobatics 客户端附属可启用固定翼机身轴、直升机连续旋转与独立横移、航天器三轴特技和临时镜头调整。多人模式请在服务器和玩家客户端安装支持对应能力的 FlyMe 版本，并在玩家客户端安装 Aerobatics。载具包需允许飞控接管。
 
 ---
 
@@ -62,7 +62,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 安装
 
-发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.42.79+26.2.jar`。请以 Releases 页面
+发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.43.83+26.2.jar`。请以 Releases 页面
 实际提供的文件名为准。
 
 ### 服务端
@@ -90,10 +90,11 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 载具包快速使用
 
-Releases 附带两个可直接使用的示例包：
+Releases 附带三个可直接使用的示例包。
 
 - `biplane.zip` — 双翼机（AIR）
 - `sky_hopper.zip` — 竹跃机（AIR）
+- `droplet.zip` — 水滴航天器（`aerobatics:droplet`），仅可在末地召唤
 
 把 `.zip` **原样**放入 `config/flymetothemcoo/packs/`，执行 `/flymetothemcoo reload`。不要解压，
 也不要多套一层文件夹。完整的从零制作教程（目录结构、字段字典、Blockbench、物理调校与排错）
@@ -119,6 +120,8 @@ Releases 附带两个可直接使用的示例包：
 
 所有按键都可以在**原版「选项 → 控制」**或**机库「设置 → 操作」**中修改，两处编辑的是同一组
 按键映射，修改后立即写入 `options.txt`。维护页按住「加注燃料」会以固定间隔连续补充燃料。
+
+航天器普通驾驶使用 `W/S` 前进和倒车、`A/D` 偏航、`Space/Left Shift` 升降、`Z/C` 左右横移。松开推进和升降键后，航天器减速并悬停。完整原生操控需要服务端和客户端均支持航天器扩展输入，横移键可在原版控制页重绑。
 
 ---
 

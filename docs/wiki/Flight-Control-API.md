@@ -12,7 +12,7 @@
 
 ```groovy
 dependencies {
-    compileOnly files('libs/flymetothemcoo-api-26.42.79+26.2.jar')
+    compileOnly files('libs/flymetothemcoo-api-26.43.83+26.2.jar')
 }
 ```
 
@@ -136,7 +136,7 @@ public final class DemoControls implements IndependentFlightSimControlProvider {
 
 - 注册和注销可跨线程调用。查询、激活、采样、镜头申请与释放都在客户端主线程执行。客户端每个 tick 末尾至多发送一帧控制，通常为 20 Hz。不要在回调中阻塞、保存 Sink 或跨线程写入。
 - 必须已通过握手、正在驾驶受管 AIR 载具且包允许 `flight_simulator.supported`。所有 Provider 均需新鲜遥测，自主 Provider 还需要当前实例的真实飞行剖面。平台开发自动驾驶启用时暂停采样。HUD 首包抵达前油量、耐久及上限可能为零。
-- 按注册顺序先尝试 `isActive` 返回 true 的自主 Provider，再按注册顺序尝试普通 Provider。无需逐实例开关。每次调用独立暂存，最后一次写入决定输入类型和数值。返回 false、异常、未写入或最后一帧高级输入含非有限值时丢弃本次尝试。首个提交成功者独占该 tick，全部失败时在同一个 tick 使用原生键鼠。
+- 按注册顺序先尝试 `isActive` 返回 true 的自主 Provider，再按注册顺序尝试普通 Provider。无需逐实例开关。每次调用独立暂存，最后一次写入决定输入类型和数值。返回 false、异常、未写入、高级输入含非有限值或帧类型与当前控制通道不匹配时继续尝试后续 Provider。首个提交成功者获得该 tick 的输入、镜头与按键优先权，全部失败时使用原生操控。
 - `currentControlCapabilities()` 为空表示当前没有可查询的驾驶会话。若返回 `independentAxes() == false`，例如旧服、未协商新通道、剖面不支持或参数不足，只提供基础 Sink。附属可明确调用 `set`，也可以返回 false 交回平台。平台不会把 Roll 转成 steer。
 - 已接管的自主 Provider 落选、关闭、注销、换车、下机、断线或换维度时，平台自动释放镜头并调用一次 `onControlLost()`，可在此清空附属的控制状态。注销使用 `FlyMeApi.unregisterFlightSimProvider(provider)`，注册变化在采样时生效。
 
@@ -149,6 +149,7 @@ public final class DemoControls implements IndependentFlightSimControlProvider {
 | AIRPLANE | 基础高级模式 ±75°，协商机身轴后可连续俯仰 | 连续横滚，读数为 [-180°, 180°) | 目标功率每 tick 增加 0.1 × 油门，零保持，负值收油并减速，brake 全刹 |
 | HELICOPTER | 基础高级模式 ±48°，协商直升机特技输入后可连续俯仰 | 基础高级模式 ±48°，特技输入可连续横滚 | 有动力时按包配置起转，油门为有符号总距，正升负降，brake 无效 |
 | ROTORCRAFT | ±48° | ±48° | 未满转时用正油门预旋，持续满油门约 67 tick 达到目标满转。油门同时控制总距，brake 无效 |
+| SPACESHIP | 机身轴连续俯仰 | 机身轴连续横滚 | 独立输入沿世界 Y 轴升降，推进和横移沿机身轴 |
 | AIRSHIP、QUADCOPTER | 基础输入 | 基础输入 | 维持原有控制 |
 | GROUND、未知剖面 | 无独立三轴 | 无独立三轴 | 不提供高级 Sink |
 
@@ -157,6 +158,14 @@ public final class DemoControls implements IndependentFlightSimControlProvider {
 从 `26.40.73+26.2` 起，服务器和客户端可协商空中机身轴。固定翼通过 `setAxes(...)` 提交机身局部角速度，直升机通过 `setRotorAxes(throttle, yaw, pitch, roll, lateral)` 申请特技输入。直升机同时满足 `independentAxes()` 且 `pitchLimit()` 为 180 时可使用该路径。`lateral` 范围为 `[-1, 1]`，正值向航向右侧，工作转速下满输入目标为 6 m/s。基础高级模式的直升机用 `setAxes(...)` 控制限幅姿态。
 
 旋翼总距归零只取消额外升降推力。满功率水平静止、无风时能保持平衡，实际有风或已有速度时仍会漂移。附属可用倾角和总距纠偏，直升机横向推力还受包内 `helicopterStrafeSpeed` 影响。自动悬停与回正由附属实现。
+
+### 航天器
+
+使用航天器接口的附属应在 Fabric 依赖中声明 FlyMe `26.43.83+26.2` 或更新版本。软依赖需先检查运行时模组版本，因为 API 1.2 的早期版本缺少这些方法。
+
+协商扩展通道后，`currentControlCapabilities()` 返回 `flightProfile()` 为 `SPACESHIP` 且 `independentAxes()` 为 true。调用 `setSpaceshipAxes(vertical, yaw, pitch, roll, longitudinal, strafe)` 提交机身轴输入，六轴范围均为 `[-1, 1]`。正升降沿世界 Y 轴向上，正推进向机头，正横移向机身右侧。基础 Sink 仍可用 `set` 请求升降、偏航和前后推进。
+
+附属可通过 `priorityKeyMappings()` 声明注册键位 ID，接管后这些键位会优先分发。允许飞行附属时，普通驾驶也可通过可选的 `spaceshipTravelInput()` 读取控制器升降、偏航和前后推进。该方法按此顺序返回三个归一化轴，无有效输入时返回 `null`。
 
 ## 临时 Camera
 
