@@ -57,7 +57,7 @@ public final class PackSecurity {
     private static final Pattern PACK_ID_PATTERN = Pattern.compile("^[a-z0-9_.-]+$");
     private static final Pattern DEFINITION_ID_PATTERN =
             Pattern.compile("^[a-z0-9_.-]+:[a-z0-9_./-]+$");
-    private static final Pattern ARCHIVE_FILE_PATTERN = Pattern.compile("^[a-z0-9_.-]+\\.zip$");
+    private static final Pattern ARCHIVE_FILE_PATTERN = Pattern.compile("^[\\p{IsHan}a-z0-9_.-]+\\.zip$");
     private static final Pattern FLAT_FILE_PATTERN = Pattern.compile("^[a-z0-9_.-]+$");
     private static final Pattern ITEM_OR_TAG_PATTERN =
             Pattern.compile("^[a-z0-9_.-]+:[a-z0-9_./-]+$");
@@ -118,7 +118,7 @@ public final class PackSecurity {
     public static void validateArchiveFileName(String fileName) {
         if (!isValidArchiveFileName(fileName)) {
             throw new IllegalArgumentException(
-                    "UNSAFE_ARCHIVE: archive filename must match ^[a-z0-9_.-]+\\.zip$: " + fileName);
+                    "UNSAFE_ARCHIVE: archive filename must match " + ARCHIVE_FILE_PATTERN.pattern() + ": " + fileName);
         }
     }
 

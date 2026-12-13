@@ -66,9 +66,15 @@ class PackSecurityTest {
     @Test
     void validatesArchiveNamespacesAndExecutableContent() {
         assertTrue(PackSecurity.isValidArchiveFileName("sky_pack.zip"));
+        assertTrue(PackSecurity.isValidArchiveFileName("水滴.zip"));
+        assertTrue(PackSecurity.isValidArchiveFileName("水滴-2.zip"));
         assertFalse(PackSecurity.isValidArchiveFileName("Sky Pack.zip"));
+        assertFalse(PackSecurity.isValidArchiveFileName("水滴 样例.zip"));
         assertFalse(PackSecurity.isValidArchiveFileName("sky_pack.ZIP"));
         assertThrows(IllegalArgumentException.class, () -> PackSecurity.validateArchiveFileName("../sky.zip"));
+        assertThrows(IllegalArgumentException.class, () -> PackSecurity.validateArchiveFileName("../水滴.zip"));
+        assertThrows(IllegalArgumentException.class, () -> PackSecurity.validateArchiveFileName("目录\\水滴.zip"));
+        assertThrows(IllegalArgumentException.class, () -> PackSecurity.validateArchiveFileName("水滴\u202e.zip"));
 
         PackSecurity.validatePackId("example", false);
         PackSecurity.validatePackId("flymetothemcoo", true);

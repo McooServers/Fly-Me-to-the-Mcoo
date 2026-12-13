@@ -11,7 +11,8 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-13
-- **当前版本**：`26.43.83+26.2`（唯一事实源 `gradle.properties`。HiOre 依赖 **`26.53.62+26.2`**）
+- **当前版本**：`26.44.83+26.2`（唯一事实源 `gradle.properties`。HiOre 依赖 **`26.53.62+26.2`**）
+- **载具包命名**支持中文 ZIP 文件名。现有英文包仍可加载，本地同步要求见 `AGENTS.md` §6.4，验证见[中文包名实测](docs/evidence/chinese-pack-names.md)。
 - **航天器**支持悬停、正反推、横移、制动、特技机身轴、中轴涡流、速度灯及模型第一人称隐藏。已修正原生飞控许可、独立速度目标和附属仲裁。见[航天器验证](docs/evidence/spaceship-local.md)。
 - **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Wave 4 民用航空适配与 Playtest Round 7–8 修复已完成，下一阶段 Phase 6 待启动
 - **定位策略**：Stage 0、Phase 1–4 与 **Phase 5**（平台 jar 零内置第三方模型、仅加载 `packs/*.zip`、剥离历史开发探针、100 实例 tick 与 100 客户端冷加入压测、四端发布矩阵与 GPL/LGPL 合规审计）均已通过单测与实机验收，证据见 `docs/evidence/Phase5-release-verification.md`。

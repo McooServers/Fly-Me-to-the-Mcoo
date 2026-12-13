@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.43（2026-12-13）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.44（2026-12-13）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -45,6 +45,7 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 ### FR-01 载具包（1 包 1 载具 `.zip`）、目录与热加载
 
 - 服务端资产统一存放在 `config/flymetothemcoo/packs/`，采用 **1 包 1 载具 `.zip`**（`packs/*.zip`，内含 `manifest`、`vehicle.json`、模型、动画与纹理，详规见 `VEHICLE_PACK_SPEC.md`）。**正式版仅加载 `.zip` 载具包**；PoC 过渡期的 `vehicles/<id>/vehicle.json` 目录不再加载，检测到非空旧目录时仅记录一次性迁移警告，允许零包启动并由 GUI 显示空态引导。
+- 支持中文 ZIP 外部文件名，例如 `水滴.zip`，兼容既有英文文件名。更名后沿用包内定义 ID。
 - **仅允许服主在服务端手动投放载具包，禁止玩家在 GUI 中上传**（D16）；平台本体不内置第三方模型；客户端本地 `cache/` 仅缓存当前服务器下发的资产，不是事实源（D11）。
 - **配置注释与协作友好**：`vehicle.json` 支持 **JSONC**（解析前通过自写状态机剥离 `//` 与 `/* */` 注释，字符串字面量内不动，不引入额外第三方依赖）；平台配套提供逐字段中文注释的 `vehicle.example.jsonc` 模板、`schema/vehicle.schema.json` 与 `VEHICLE_PACK_SPEC.md` 字段字典，便于协助者批量制作载具包。
 - 载具包**必须显式声明**：`license`、`author`、载具类型（`AIR`/`GROUND`，直接决定使用哪套解析器与代理类型）、解锁经验、制造材料、维修材料、燃料（材料与燃料均支持单种或多种物品，但不可缺省）；其余所有差异项（模型、动画、速度、能耗、血量、绝对 Y 最大飞行高度、物理参数、各速度最大俯仰角、第一人称驾驶位/相机坐标、第三人称相机距离、碰撞箱等）沿用 IA `VehicleData` 骨架并在载具包内配置（v1 保留 IA 武器/库存/升级字段兼容但不启用）。可选 `limits.allowed_dimensions` 声明可召唤维度（缺省仅 `minecraft:overworld`，支持单或多个维度及友好简称，详规见 `VEHICLE_PACK_SPEC.md` §4.7.5）。
@@ -332,3 +333,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-12 | 0.41 | 固定翼翼尖改用装 mod 客户端连续尾迹，随速度拉长，下游反向卷绕、下沉与淡出。 |
 | 2026-12-12 | 0.42 | 增强翼尖凝结雾的白度与厚度，以柔边纹理和疏密变化表现下游扩散。 |
 | 2026-12-13 | 0.43 | 新增航天器飞控和水滴示例。修正普通驾驶许可、航天器各方向速度目标及飞行附属的接管顺序。 |
+| 2026-12-13 | 0.44 | 载具包支持中文 ZIP 外部文件名，并保留旧包兼容。 |

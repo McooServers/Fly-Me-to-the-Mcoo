@@ -100,6 +100,8 @@ Releases 附带三个可直接使用的示例包。
 也不要多套一层文件夹。完整的从零制作教程（目录结构、字段字典、Blockbench、物理调校与排错）
 见 [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)。
 
+从 `26.44.83+26.2` 起，服务端也接受 `水滴.zip` 这样的中文 ZIP 文件名。同一载具更名后，将原文件移出 `packs/`，再执行一次 reload。
+
 升级后可替换示例包以使用预设起降距离。载具包热加载后，收纳并重新召唤已有固定翼可应用新参数。
 
 ---

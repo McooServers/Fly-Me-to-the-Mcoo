@@ -15,6 +15,7 @@ run/
 .codeartsdoer/
 .research/
 .security/
+/载具包/
 bin/
 *.iml
 

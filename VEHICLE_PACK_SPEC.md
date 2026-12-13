@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.16（2026-12-13，航天器操控）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.17（2026-12-13，载具包中文文件名）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；HiOre 通用能力扩展见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格只冻结契约，不代表当前 PoC 代码已实现全部条款；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -113,7 +113,7 @@ config/flymetothemcoo/packs/<pack>.zip
 
 ### 2.5 加载顺序与重复 ID 判定
 
-1. 扫描 `packs/` 下所有文件名匹配 `^[a-z0-9_.-]+\.zip$` 的普通文件；按**文件名小写字典序升序**加载，保证跨平台确定性。
+1. 扫描 `packs/` 下外部文件名匹配 `^[\p{IsHan}a-z0-9_.-]+\.zip$` 的普通文件，按**文件名小写字典序升序**加载。新制载具包采用中文外部文件名，例如 `水滴.zip`，旧英文文件名仍可使用。包内文件命名和定义 ID 继续按各自规则校验。
 2. 同一 `definitionId` 被多个包声明时：
    - 字典序最前的包获得该 ID；
    - 后续冲突包被**单包隔离**：若该包此前有有效快照则保留旧快照，否则跳过；
