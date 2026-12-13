@@ -8,7 +8,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本 **26.43.83+26.2**
+当前版本 **26.44.83+26.2**
 
 ## Aerobatics 兼容
 
@@ -62,7 +62,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 安装
 
-发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.43.83+26.2.jar`。请以 Releases 页面
+发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.44.83+26.2.jar`。请以 Releases 页面
 实际提供的文件名为准。
 
 ### 服务端
@@ -90,11 +90,11 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 载具包快速使用
 
-Releases 附带三个可直接使用的示例包。
+本版提供三个可直接使用的示例包。下载方式见发行说明。
 
-- `biplane.zip` — 双翼机（AIR）
-- `sky_hopper.zip` — 竹跃机（AIR）
-- `droplet.zip` — 水滴航天器（`aerobatics:droplet`），仅可在末地召唤
+- `双翼机.zip` — 双翼机（AIR）
+- `竹跃机.zip` — 竹跃机（AIR）
+- `水滴.zip` — 水滴航天器（`aerobatics:droplet`），仅可在末地召唤
 
 把 `.zip` **原样**放入 `config/flymetothemcoo/packs/`，执行 `/flymetothemcoo reload`。不要解压，
 也不要多套一层文件夹。完整的从零制作教程（目录结构、字段字典、Blockbench、物理调校与排错）
