@@ -77,9 +77,27 @@ class SpaceshipPhysicsTest {
         assertTrue(ship.vy() < -.1);
     }
 
+    @Test
+    void forwardLimitAndBoostDoNotChangeOtherAxisTargets() {
+        for (boolean boosted : new boolean[] {false, true}) {
+            var ship = solver(false, 100, Map.of("spaceshipForwardSpeed", 2f));
+            step(ship, 160, nativeInput(1, 0, 0), boosted);
+            assertEquals(8, ship.vy() * 20, .02);
+            step(ship, 80, VehicleInput.spaceship(0, 0, 0, 0, 0, 0, 1, false), boosted);
+            assertEquals(-10, ship.vx() * 20, .02);
+            step(ship, 80, nativeInput(0, 0, -1), boosted);
+            assertEquals(-10, ship.vz() * 20, .02);
+        }
+    }
+
     private static AirPhysicsSolver solver(boolean fuelEnabled, float fuel) {
+        return solver(fuelEnabled, fuel, Map.of());
+    }
+
+    private static AirPhysicsSolver solver(boolean fuelEnabled, float fuel, Map<String, Float> overrides) {
         var properties = VehicleProperties.biplaneDefaults()
-                .withOverrides(Map.of("pitchSpeed", 2f, "yawSpeed", 2f, "engineSpeed", .04f));
+                .withOverrides(Map.of("pitchSpeed", 2f, "yawSpeed", 2f, "engineSpeed", .04f))
+                .withOverrides(overrides);
         return new AirPhysicsSolver(properties, VehicleDefinition.FLIGHT_PROFILE_SPACESHIP,
                 100, 0, fuelEnabled, 100, 1, 300, 0, GROUND, 0, 0, 0, fuel, 100,
                 new AfterburnerConfig(true, 55f / 45, 2f, 0));

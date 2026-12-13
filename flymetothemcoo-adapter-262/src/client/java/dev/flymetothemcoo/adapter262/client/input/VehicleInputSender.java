@@ -29,7 +29,7 @@ import net.minecraft.world.entity.Entity;
 /**
  * Sends one control sample per client tick (20 Hz) while riding an owned proxy, blending
  * manual keyboard axes with {@link MouseFlight} steering when no provider committed input.
- * The two channels share the same sequence and never transmit a position or attitude.
+ * The channels share the same sequence and never transmit a position or attitude.
  */
 public final class VehicleInputSender {
     private static final SampleSink SAMPLE_SINK = new SampleSink();
@@ -57,26 +57,26 @@ public final class VehicleInputSender {
         boolean spaceship = state != null && state.flightParams != null && isSpaceship(state.flightParams);
         boolean spaceshipControl = spaceship && state.controlId != null
                 && axesAvailable(state.flightParams, true, spaceshipChannel());
+        boolean providerAllowed = !autoDrive && supportsProvider(state);
         boolean claimed = false;
-        if (!autoDrive && supportsProvider(state) && FlyMeApi.hasRegisteredFlightSimProvider()) {
+        if (providerAllowed && FlyMeApi.hasRegisteredFlightSimProvider()) {
             boolean live = state.hasLiveProfile();
             boolean axes = live && axesAvailable(state.flightParams, axesChannel(), spaceshipControl);
-            claimed = McooFlightSimCompat.sampleIfActive(
+            claimed = McooFlightSimCompat.sampleForControlChannel(
                     buildContext(minecraft, vehicle, state.config, state),
-                    axes ? SAMPLE_SINK : SIMPLE_SINK, live);
+                    axes ? SAMPLE_SINK : SIMPLE_SINK, live, spaceshipControl);
         } else {
             McooFlightSimCompat.reset();
         }
         MouseFlight.syncCameraOverride(minecraft);
-        if (!claimed || (SAMPLE_SINK.spaceship && !spaceshipControl)
-                || (spaceship && SAMPLE_SINK.advanced && !SAMPLE_SINK.spaceship)) {
-            sampleNative(vehicle, autoDrive, spaceship, spaceshipControl);
+        if (!claimed) {
+            sampleNative(vehicle, autoDrive, spaceship, spaceshipControl, providerAllowed);
         }
         if (SAMPLE_SINK.advanced) {
             var axes = new VehicleNetworking.ControlAxesPayload(sequence++,
                     state.controlId, SAMPLE_SINK.throttle, SAMPLE_SINK.horizontal,
                     SAMPLE_SINK.pitch, SAMPLE_SINK.roll, SAMPLE_SINK.brake);
-            if (spaceshipControl && SAMPLE_SINK.spaceship) {
+            if (SAMPLE_SINK.spaceship) {
                 ClientPlayNetworking.send(new VehicleNetworking.ControlSpaceshipAxesPayload(axes,
                         SAMPLE_SINK.longitudinal, SAMPLE_SINK.lateral, SAMPLE_SINK.spaceshipBody));
             } else if (SAMPLE_SINK.rotor && rotorChannel()
@@ -160,7 +160,8 @@ public final class VehicleInputSender {
                 rotor || airplane || isSpaceship(params));
     }
 
-    private static void sampleNative(Entity vehicle, boolean autoDrive, boolean spaceship, boolean spaceshipControl) {
+    private static void sampleNative(Entity vehicle, boolean autoDrive, boolean spaceship, boolean spaceshipControl,
+                                     boolean providerAllowed) {
         // Use the FlyMe rebindable mappings (defaults coincide with vanilla WASD) so the garage
         // key-binding editor and vanilla Controls edit the same KeyMapping objects.
         float manualSteer = autoDrive ? 0f : axis(VehicleKeyBindings.STEER_LEFT_KEY,
@@ -172,7 +173,7 @@ public final class VehicleInputSender {
         boolean brake = !autoDrive && VehicleKeyBindings.THROTTLE_DOWN_KEY.isDown();
 
         if (spaceshipControl) {
-            if (!autoDrive && VehicleKeyBindings.acceptsPilotInput(Minecraft.getInstance())) {
+            if (providerAllowed && VehicleKeyBindings.acceptsPilotInput(Minecraft.getInstance())) {
                 var pad = McooFlightSimCompat.spaceshipTravelInput();
                 if (pad != null) {
                     if (!held(VehicleKeyBindings.STEER_LEFT_KEY, VehicleKeyBindings.STEER_RIGHT_KEY)) {

@@ -104,6 +104,23 @@ class VehicleControlBufferTest {
     }
 
     @Test
+    void disablingFlightSimulatorKeepsNativeSpaceshipAxes() {
+        int features = PackSyncManager.negotiatedFeatures(true, VehicleProtocol.CAPABILITY_CONTROL_AXES
+                | VehicleProtocol.CAPABILITY_BODY_AXES | VehicleProtocol.CAPABILITY_SPACESHIP_AXES);
+        var ship = new VehicleControlBuffer(instance, definition(VehicleType.AIR, "SPACESHIP", false));
+        var nativeFrame = VehicleInput.spaceship(1, 1, 0, 0, 0, 0, .75f, false);
+        assertEquals(Result.UNSUPPORTED, ship.submit(pilot, true, ADVANCED, target, nativeFrame));
+        assertEquals(Result.UNSUPPORTED, ship.submit(pilot, true, features, target,
+                VehicleInput.spaceship(1, 1, 0, 1, 1, 0, .75f, true)));
+        assertEquals(Result.ACCEPTED, ship.submit(pilot, true, features, target, nativeFrame));
+        assertEquals(nativeFrame, ship.next(features));
+
+        var legacy = new VehicleInput(2, 1, 0, 0, false);
+        assertEquals(Result.ACCEPTED, ship.submit(pilot, true, LEGACY, null, legacy));
+        assertEquals(legacy, ship.next(LEGACY));
+    }
+
+    @Test
     void advertisedLimitsMatchTheSimpleSolverAndDistinguishAbsentTaxiSpeed() {
         var limits = VehicleRuntime.flightLimits(5, target, PLANE);
         assertEquals(55f, limits.maxSpeed());

@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.15（2026-12-12，航天器飞行剖面）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.16（2026-12-13，航天器操控）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；HiOre 通用能力扩展见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格只冻结契约，不代表当前 PoC 代码已实现全部条款；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -665,11 +665,13 @@ unifiedH   = top - bottom
 | `spaceshipAcceleration` | 42 | 1–100 | m/s² |
 | `spaceshipBraking` | 36 | 1–100 | m/s² |
 
-`afterburner.speed_multiplier` 提升正向速度目标，倒车和升降的目标不变。速度仍受平台 55 m/s 上限约束。水平方向的余速纳入加减速，转头时速度不会瞬间改变。
+`afterburner.speed_multiplier` 只提高正向推进目标。倒车、横移和升降分别采用各自的速度配置。组合输入先合成速度向量，再按平台 55 m/s 上限等比缩放。水平方向的余速纳入加减速，转头时速度不会瞬间改变。
 
 协议 v4 增加可选 `CAPABILITY_SPACESHIP_AXES` 位 7 和 `FEATURE_SPACESHIP_AXES` 位 9。协商后使用 `control_spaceship_axes`，帧沿用三轴载荷字段并追加纵向、横向两个 `[-1,1]` float 与一个机身轴布尔标记。普通和特技模式均可通过 Z/C 横移。特技推进与横移沿机身轴，垂直输入沿世界 Y 轴。旧客户端沿用基础帧。该通道与其他飞控共用序号、驾驶身份和限频校验。
 
-Fly 客户端在驾驶位且游戏接受飞行输入时优先分发载具按键。当前接管方可通过 `priorityKeyMappings()` 声明自己的注册键位。可选的 `spaceshipTravelInput()` 允许输入模组在普通模式提供升降、偏航和前后推进。
+普通操控在 `flight_simulator.supported: false` 时仍可使用协商后的航天器通道，包括横移。机身轴帧和 `spaceshipTravelInput()` 均要求包允许飞行附属。
+
+Fly 客户端在驾驶位且游戏接受飞行输入时优先分发载具按键。附属提交的高级帧须匹配当前控制通道才能接管。拒收时继续尝试后续附属，全部失效时交回原生操控。接管方可通过 `priorityKeyMappings()` 声明自己的注册键位。可选的 `spaceshipTravelInput()` 允许输入模组在普通模式提供升降、偏航和前后推进。
 
 需要扩展飞控的载具包应为 `yawSpeed`、`pitchSpeed` 和 `rollFactor` 提供正值。姿态轴无法启用时退回基础控制帧。
 

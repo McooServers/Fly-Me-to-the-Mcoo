@@ -10,6 +10,7 @@ import dev.flymetothemcoo.api.AdvancedVehicleInputSink;
 import dev.flymetothemcoo.api.CameraFollowOptions;
 import dev.flymetothemcoo.api.CameraOverrideHandle;
 import dev.flymetothemcoo.api.FlightSimContext;
+import dev.flymetothemcoo.api.FlightSimControlProvider;
 import dev.flymetothemcoo.api.FlyMeApi;
 import dev.flymetothemcoo.api.IndependentFlightSimControlProvider;
 import dev.flymetothemcoo.api.VehicleInputSink;
@@ -30,6 +31,12 @@ class IndependentProviderTest {
         @Override
         public void setAxes(float throttle, float yaw, float pitch, float roll, boolean brake) {
             commits.add("axes " + throttle + " " + yaw + " " + pitch + " " + roll + " " + brake);
+        }
+
+        @Override
+        public void setSpaceshipAxes(float vertical, float yaw, float pitch, float roll, float longitudinal,
+                                     float strafe) {
+            commits.add("spaceship " + longitudinal + " " + strafe);
         }
     };
 
@@ -161,6 +168,39 @@ class IndependentProviderTest {
         assertFalse(McooFlightSimCompat.sampleIfActive(context("a"), basic, false, true));
         assertNull(McooFlightSimCompat.cameraOverride());
         assertTrue(commits.isEmpty());
+    }
+
+    @Test
+    void incompatibleAxesReleaseCameraAndLetSpaceshipProviderWin() {
+        Pilot legacy = new Pilot();
+        FlyMeApi.registerFlightSimProvider(legacy);
+        assertTrue(tick("a", false, true));
+        assertSame(FULL, McooFlightSimCompat.cameraOverride());
+
+        FlightSimControlProvider spaceship = new FlightSimControlProvider() {
+            @Override
+            public boolean sample(FlightSimContext context, VehicleInputSink sink) {
+                ((AdvancedVehicleInputSink) sink).setSpaceshipAxes(0, 0, 0, 0, .5f, .25f);
+                return true;
+            }
+
+            @Override
+            public List<String> priorityKeyMappings() {
+                return List.of("key.demo.strafe");
+            }
+        };
+        FlyMeApi.registerFlightSimProvider(spaceship);
+        assertTrue(McooFlightSimCompat.sampleForControlChannel(context("a"), output, true, true));
+        assertEquals("spaceship 0.5 0.25", commits.getLast());
+        assertEquals(List.of("key.demo.strafe"), McooFlightSimCompat.priorityKeyMappings());
+        assertEquals(1, legacy.losses);
+        assertNull(McooFlightSimCompat.cameraOverride());
+
+        FlyMeApi.unregisterFlightSimProvider(spaceship);
+        assertFalse(McooFlightSimCompat.sampleForControlChannel(context("a"), output, true, true));
+        assertTrue(McooFlightSimCompat.priorityKeyMappings().isEmpty());
+        assertNull(McooFlightSimCompat.cameraOverride());
+        assertEquals(2, commits.size());
     }
 
     private boolean tick(String instance, boolean toggle, boolean live) {

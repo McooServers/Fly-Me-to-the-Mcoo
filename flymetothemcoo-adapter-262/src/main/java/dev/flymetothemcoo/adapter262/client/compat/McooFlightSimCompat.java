@@ -102,6 +102,12 @@ public final class McooFlightSimCompat {
     /** The caller has checked handshake, pilot, AIR, telemetry and pack support. */
     public static boolean sampleIfActive(FlightSimContext context, VehicleInputSink sink,
                                          boolean liveProfile) {
+        return sampleForControlChannel(context, sink, liveProfile, false);
+    }
+
+    /** Commit a provider only when its frame can use the active control channel. */
+    public static boolean sampleForControlChannel(FlightSimContext context, VehicleInputSink sink,
+                                                  boolean liveProfile, boolean spaceshipAxes) {
         if (sampling) {
             return false;
         }
@@ -120,8 +126,8 @@ public final class McooFlightSimCompat {
                 // A provider may have re-registered the same object since the previous tick.
                 releaseWinner();
             }
-            if ((liveProfile && tryGroup(providers, context, sink, true, true))
-                    || tryGroup(providers, context, sink, false, liveProfile)) {
+            if ((liveProfile && tryGroup(providers, context, sink, true, true, spaceshipAxes))
+                    || tryGroup(providers, context, sink, false, liveProfile, spaceshipAxes)) {
                 return true;
             }
             reset();
@@ -132,7 +138,8 @@ public final class McooFlightSimCompat {
     }
 
     private static boolean tryGroup(List<ProviderEntry> providers, FlightSimContext context,
-                                    VehicleInputSink sink, boolean independent, boolean liveProfile) {
+                                    VehicleInputSink sink, boolean independent, boolean liveProfile,
+                                    boolean spaceshipAxes) {
         for (int i = 0; i < providers.size(); i++) {
             ProviderEntry entry = providers.get(i);
             FlightSimControlProvider provider = entry.provider();
@@ -150,6 +157,7 @@ public final class McooFlightSimCompat {
                 candidate = winner == entry && liveProfile ? camera : null;
                 samplingThread = liveProfile ? Thread.currentThread() : null;
                 if (!provider.sample(context, input) || !input.valid
+                        || (input.advanced && input.spaceship != spaceshipAxes)
                         || !FlyMeApi.flightSimProviderSnapshot().contains(entry)) {
                     continue;
                 }

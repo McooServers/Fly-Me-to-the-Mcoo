@@ -715,7 +715,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         double targetY = vertical * spaceshipLimits.vertical() / TICKS_PER_SECOND
                 - longitudinal * sinPitch - lateral * cosPitch * sinRoll;
         double requestedSpeed = Math.sqrt(targetX * targetX + targetY * targetY + targetZ * targetZ);
-        double cap = forwardLimit / TICKS_PER_SECOND;
+        double cap = MAX_AIR_SPEED_BLOCKS_PER_TICK;
         double authority = (requestedSpeed > cap ? cap / requestedSpeed : 1.0) * power;
         double dx = targetX * authority - velocityX;
         double dy = targetY * authority - velocityY;

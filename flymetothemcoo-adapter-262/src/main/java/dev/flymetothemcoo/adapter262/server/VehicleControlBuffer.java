@@ -20,6 +20,7 @@ final class VehicleControlBuffer {
 
     private final VehicleInstance instance;
     private final boolean supportsAxes;
+    private final boolean flightSimulatorSupported;
     private final boolean helicopter;
     private final boolean spaceship;
     private VehicleInput latest = EMPTY;
@@ -30,7 +31,8 @@ final class VehicleControlBuffer {
         VehicleProperties properties = definition.iaProperties();
         helicopter = VehicleDefinition.FLIGHT_PROFILE_HELICOPTER.equals(definition.flightProfile());
         spaceship = VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(definition.flightProfile());
-        supportsAxes = definition.type() == VehicleType.AIR && definition.flightSimulator().supported()
+        flightSimulatorSupported = definition.flightSimulator().supported();
+        supportsAxes = definition.type() == VehicleType.AIR
                 && AdvancedControls.supported(definition.flightProfile(),
                 properties.get(VehicleStat.YAW_SPEED), properties.get(VehicleStat.PITCH_SPEED),
                 properties.get(VehicleStat.ROLL_FACTOR));
@@ -47,7 +49,9 @@ final class VehicleControlBuffer {
             if (!instance.instanceId().equals(target)) {
                 return Result.WRONG_INSTANCE;
             }
-            if (!supportsAxes || (features & VehicleProtocol.FEATURE_CONTROL_AXES) == 0) {
+            boolean nativeSpaceshipFrame = spaceship && input.spaceshipAxes() && !input.bodyAxes();
+            if (!supportsAxes || (!flightSimulatorSupported && !nativeSpaceshipFrame)
+                    || (features & VehicleProtocol.FEATURE_CONTROL_AXES) == 0) {
                 return Result.UNSUPPORTED;
             }
             if (input.rotorAxes() && (!helicopter || (features & VehicleProtocol.FEATURE_ROTOR_AXES) == 0)) {

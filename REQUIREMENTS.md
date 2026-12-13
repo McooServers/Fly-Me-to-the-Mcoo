@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.42（2026-12-12）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.43（2026-12-13）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -116,12 +116,12 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 
 ### FR-08 操控、物理、动画、相机、燃料与 HUD
 
-- 航天器由服务端 `SPACESHIP` 剖面计算悬浮、推进与制动。扩展帧分别传输前后推进、横移和三轴角速度，旧客户端可用基础控制帧。见载具包规格 §4.5.13。
+- 航天器由服务端 `SPACESHIP` 剖面计算悬浮、推进与制动。关闭飞行附属后，普通驾驶仍可升降、推进、偏航和横移。各方向速度目标独立配置，合成速度受平台上限约束。旧客户端可用基础控制帧。见载具包规格 §4.5.13。
 - 航天器包可配置机身中轴涡流、随飞行速度渐亮的发光面，以及仅在驾驶员第一人称隐藏的模型。
 
 - **能搬尽搬 Immersive Aircraft（D15）**：**整体废弃 PoC 自造的 `VehicleMotion` / `VehicleProfile`**，以侧挂控制器（`VehicleSimulation`）直接移植复用 IA 26.2 成熟实现——物理（`AircraftEntity` / `EngineVehicle` / `VehicleStat`）、动画（`BBAnimationVariables` + mXparser 物理变量表达式，还原不同速度/工况动画而非硬编码切段）、相机与操控（**`MouseFlight` 鼠标转向飞行 + 自由视角**、`VehicleCameraTransform`、`CameraMixin`），避免重复造轮子。
 - 服务端权威模拟，单驾驶员（D3）。客户端每 tick 至多发一帧输入（≤ 20 Hz），各输入通道共享序号、限频和超时。
-- **飞行附属 API 1.2** 保留 1.0 和 1.1 的公开签名与基础控制通道。服务端权威，已握手、本地驾驶、包允许的 AIR 载具依次尝试自主 Provider、普通 Provider、原生输入。仅首个有效提交者控制当前 tick，失效时释放临时镜头。附属应在不接管时返回 `false`。
+- **飞行附属 API 1.2** 保留 1.0 和 1.1 的公开签名与基础控制通道。服务端权威，已握手、本地驾驶、包允许的 AIR 载具依次尝试自主 Provider、普通 Provider、原生输入。附属帧符合当前控制通道后才取得输入、镜头和按键优先权。附属应在不接管时返回 `false`。
 - **鼠标拖动转向**：拖动时视线持续引导载具。停手后十字准星与飞行框轻柔起步，随无操作时间增加逐渐增强靠拢力度，转向随之收住。再次拖动立即接管并重置回中力度，自由视角期间保持原视线控制。详见 `VEHICLE_PACK_SPEC.md` §4.6。
 - **驾驶状态和数值面板** 与飞控开关无关。只向本地驾驶员提供绑定实例与服务端 tick 的 `VehicleStatus`，同姿态回放时钟采样。仅允许会话内隐藏 HUD 数值面板，保留警报、声音、MouseFlight 和玩家设置。`VehicleFlightParams` 补充包线，固定翼可声明只读失速告警参考值。未知值不推测。详见 `VEHICLE_PACK_SPEC.md` §9.2。
 - **高级输入与镜头** 按双方协商选择独立轴输入。空中固定翼与直升机可启用机身轴连续旋转，直升机另支持独立横移。赢得输入仲裁的附属可调整第三人称位置、视线俯仰与机身俯仰锁定。第三人称位置遵守镜头碰撞，释放覆盖后恢复玩家偏好。通道、能力门控与降级契约见 `VEHICLE_PACK_SPEC.md` §9.2。
@@ -331,3 +331,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-12 | 0.40 | 日蚀按含反推的有效制动设为 45 格，五架固定翼螺旋桨机按接地速度和轮刹减速度调校。 |
 | 2026-12-12 | 0.41 | 固定翼翼尖改用装 mod 客户端连续尾迹，随速度拉长，下游反向卷绕、下沉与淡出。 |
 | 2026-12-12 | 0.42 | 增强翼尖凝结雾的白度与厚度，以柔边纹理和疏密变化表现下游扩散。 |
+| 2026-12-13 | 0.43 | 新增航天器飞控和水滴示例。修正普通驾驶许可、航天器各方向速度目标及飞行附属的接管顺序。 |
