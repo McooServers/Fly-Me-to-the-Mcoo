@@ -16,6 +16,26 @@ class WingWakeTest {
     private static final TrailEmitterConfig LEFT = new TrailEmitterConfig(-6, 0, 0, 4, 1, 24, 0.04f);
 
     @Test
+    void spaceshipCenterlineWakeStartsAtTailAndCurlsDownstream() {
+        var emitter = new TrailEmitterConfig(0, 1.125f, -1.95f, 6, 1, 24, .025f);
+        var wake = new WingWake(List.of(emitter), true);
+        var state = flying(30);
+        wake.tick(state);
+        var ribbon = wake.ribbons[0];
+        var sample = ribbon.newest();
+        assertEquals(state.posX, sample.x, 1e-5);
+        assertEquals(state.posY + 1.125, sample.y, 1e-5);
+        assertEquals(state.posZ - 1.95, sample.z, 1e-5);
+        var point = new WingWakeRenderer.Point();
+        var origin = new ProxyRenderState<>();
+        point.prepare(sample, ribbon, 0, 0, 0, origin, 1, 1);
+        assertEquals(0, point.curlAlpha);
+        point.prepare(sample, ribbon, 12, 0, 18, origin, 1, 1);
+        assertTrue(point.curlAlpha > 0);
+        assertTrue(point.curlX != point.x || point.curlY != point.y);
+    }
+
+    @Test
     void boundedHistoryLeavesALongerTrailAtHigherSpeed() {
         WingWake slow = recordStraightFlight(8);
         WingWake fast = recordStraightFlight(40);

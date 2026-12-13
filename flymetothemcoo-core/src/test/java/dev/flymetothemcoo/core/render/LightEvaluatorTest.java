@@ -15,6 +15,26 @@ class LightEvaluatorTest {
     }
 
     @Test
+    void independentPropulsionLightUsesAirborneSpeed() {
+        var lamp = LightDefinition.parse("""
+                {"objectName":"tail_ring","emissive":true,"independent":true,
+                 "brightnessAnimations":[{"variable":"flight_speed","clampMax":0.46}]}
+                """).lights().getFirst();
+        assertTrue(lamp.independent());
+        assertFalse(LightDefinition.parse("{\"objectName\":\"lamp\"}").lights().getFirst().independent());
+        var result = new LightEvaluator.Brightness();
+        LightEvaluator.applyAnimations(lamp.brightnessAnimations(), result, false, false,
+                0f, 1f, true, false, 0, 0f);
+        assertEquals(0f, result.brightness, EPSILON);
+        LightEvaluator.applyAnimations(lamp.brightnessAnimations(), result, false, false,
+                0f, 1f, true, false, 0, 2f);
+        assertEquals(.25f, result.brightness, EPSILON);
+        LightEvaluator.applyAnimations(lamp.brightnessAnimations(), result, false, false,
+                0f, 1f, true, false, 0, 45f);
+        assertEquals(.46f, result.brightness, EPSILON);
+    }
+
+    @Test
     void lampVariablesFollowMasterSwitchAndNearGround() {
         assertEquals(1f, evaluate("navigation_light"), EPSILON);
         assertEquals(1f, evaluate("engine_magneto_left"), EPSILON);

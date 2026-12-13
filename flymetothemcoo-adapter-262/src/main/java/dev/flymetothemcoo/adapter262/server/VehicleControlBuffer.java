@@ -21,6 +21,7 @@ final class VehicleControlBuffer {
     private final VehicleInstance instance;
     private final boolean supportsAxes;
     private final boolean helicopter;
+    private final boolean spaceship;
     private VehicleInput latest = EMPTY;
     private int remaining;
 
@@ -28,6 +29,7 @@ final class VehicleControlBuffer {
         this.instance = instance;
         VehicleProperties properties = definition.iaProperties();
         helicopter = VehicleDefinition.FLIGHT_PROFILE_HELICOPTER.equals(definition.flightProfile());
+        spaceship = VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(definition.flightProfile());
         supportsAxes = definition.type() == VehicleType.AIR && definition.flightSimulator().supported()
                 && AdvancedControls.supported(definition.flightProfile(),
                 properties.get(VehicleStat.YAW_SPEED), properties.get(VehicleStat.PITCH_SPEED),
@@ -51,9 +53,13 @@ final class VehicleControlBuffer {
             if (input.rotorAxes() && (!helicopter || (features & VehicleProtocol.FEATURE_ROTOR_AXES) == 0)) {
                 return Result.UNSUPPORTED;
             }
+            if (spaceship != input.spaceshipAxes()
+                    || (spaceship && (features & VehicleProtocol.FEATURE_SPACESHIP_AXES) == 0)) {
+                return Result.UNSUPPORTED;
+            }
         }
         if (!axis(input.throttle()) || !axis(input.steer()) || !axis(input.pitch())
-                || !axis(input.yaw()) || !axis(input.roll()) || !axis(input.lateral())) {
+                || !axis(input.yaw()) || !axis(input.roll()) || !axis(input.lateral()) || !axis(input.longitudinal())) {
             return Result.INVALID_AXES;
         }
         if (input.seq() <= latest.seq()) {
@@ -70,8 +76,7 @@ final class VehicleControlBuffer {
             reset();
         } else if (remaining == 0
                 || (latest.advanced() && (pilotFeatures & VehicleProtocol.FEATURE_CONTROL_AXES) == 0)
-                || (latest.rotorAxes() ? (pilotFeatures & VehicleProtocol.FEATURE_ROTOR_AXES) == 0
-                        : latest.bodyAxes() && (pilotFeatures & VehicleProtocol.FEATURE_BODY_AXES) == 0)) {
+                || ((latest.bodyAxes() || latest.spaceshipAxes()) && (pilotFeatures & bodyFeature(latest)) == 0)) {
             // Expiry and renegotiation neutralize the controls but keep the replay boundary.
             if (latest.advanced() || !latest.isIdle()) {
                 latest = VehicleInput.idle(latest.seq());
@@ -81,6 +86,11 @@ final class VehicleControlBuffer {
             remaining--;
         }
         return latest;
+    }
+
+    private static int bodyFeature(VehicleInput input) {
+        if (input.spaceshipAxes()) return VehicleProtocol.FEATURE_SPACESHIP_AXES;
+        return input.rotorAxes() ? VehicleProtocol.FEATURE_ROTOR_AXES : VehicleProtocol.FEATURE_BODY_AXES;
     }
 
     void reset() {

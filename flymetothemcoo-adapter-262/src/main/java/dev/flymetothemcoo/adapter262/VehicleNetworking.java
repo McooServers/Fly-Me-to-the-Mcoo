@@ -39,6 +39,7 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.serverboundPlay().register(ControlPayload.TYPE, ControlPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ControlAxesPayload.TYPE, ControlAxesPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ControlRotorAxesPayload.TYPE, ControlRotorAxesPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ControlSpaceshipAxesPayload.TYPE, ControlSpaceshipAxesPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(DismountPayload.TYPE, DismountPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ActuatorActionPayload.TYPE,
                 ActuatorActionPayload.CODEC);
@@ -258,6 +259,30 @@ public final class VehicleNetworking {
 
         public VehicleInput toInput() {
             return VehicleInput.rotor(axes.seq(), axes.throttle(), axes.yaw(), axes.pitch(), axes.roll(), lateral);
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    public record ControlSpaceshipAxesPayload(ControlAxesPayload axes, float longitudinal, float strafe, boolean bodyAxes)
+            implements CustomPacketPayload {
+        public static final Type<ControlSpaceshipAxesPayload> TYPE =
+                new Type<>(VehicleProtocol.v4("control_spaceship_axes"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ControlSpaceshipAxesPayload> CODEC =
+                StreamCodec.of((buffer, payload) -> {
+                    ControlAxesPayload.CODEC.encode(buffer, payload.axes);
+                    buffer.writeFloat(payload.longitudinal);
+                    buffer.writeFloat(payload.strafe);
+                    buffer.writeBoolean(payload.bodyAxes);
+                }, buffer -> new ControlSpaceshipAxesPayload(ControlAxesPayload.CODEC.decode(buffer),
+                        buffer.readFloat(), buffer.readFloat(), buffer.readBoolean()));
+
+        public VehicleInput toInput() {
+            return VehicleInput.spaceship(axes.seq(), axes.throttle(), axes.yaw(), axes.pitch(), axes.roll(),
+                    longitudinal, strafe, bodyAxes);
         }
 
         @Override

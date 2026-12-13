@@ -1,0 +1,11 @@
+{
+  "pack_format": 1,
+  "pack_id": "aerobatics",
+  "version": "1.0.2",
+  "name": "Droplet / \u6c34\u6ef4",
+  "author": "Mcoo Aerobatics",
+  "license": "GPL-3.0-only",
+  "vehicle_type": "AIR",
+  "entry": "vehicle.json",
+  "minecraft_version": "26.2"
+}

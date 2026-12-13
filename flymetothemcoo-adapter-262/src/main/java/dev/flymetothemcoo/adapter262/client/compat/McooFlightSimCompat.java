@@ -310,6 +310,37 @@ public final class McooFlightSimCompat {
         }
     }
 
+    public static List<String> priorityKeyMappings() {
+        ProviderEntry active = winner;
+        if (active != null) {
+            try {
+                return List.copyOf(active.provider().priorityKeyMappings());
+            } catch (RuntimeException | LinkageError exception) {
+                logProviderError(active, exception);
+            }
+        }
+        return List.of();
+    }
+
+    public record SpaceshipTravelInput(float vertical, float yaw, float longitudinal) {
+    }
+
+    public static SpaceshipTravelInput spaceshipTravelInput() {
+        for (ProviderEntry entry : FlyMeApi.flightSimProviderSnapshot()) {
+            try {
+                float[] axes = entry.provider().spaceshipTravelInput();
+                if (axes != null && axes.length == 3 && Float.isFinite(axes[0])
+                        && Float.isFinite(axes[1]) && Float.isFinite(axes[2])) {
+                    return new SpaceshipTravelInput(StagedInput.clamp(axes[0]),
+                            StagedInput.clamp(axes[1]), StagedInput.clamp(axes[2]));
+                }
+            } catch (RuntimeException | LinkageError exception) {
+                logProviderError(entry, exception);
+            }
+        }
+        return null;
+    }
+
     private static class StagedInput implements VehicleInputSink {
         private final Thread owner = Thread.currentThread();
         private boolean valid;
@@ -319,24 +350,29 @@ public final class McooFlightSimCompat {
         private float pitch;
         private float roll;
         private float lateral;
+        private float longitudinal;
         private boolean rotor;
+        private boolean spaceship;
         private boolean brake;
 
         @Override
         public void set(float throttle, float steer, float pitch, boolean brake) {
-            stage(throttle, steer, pitch, 0f, brake, false, false, 0f);
+            stage(throttle, steer, pitch, 0f, brake, false, false, false, 0f, 0f);
         }
 
         final void stage(float power, float turn, float tilt, float bank, boolean braking, boolean axes,
-                         boolean rotorAxes, float lateralInput) {
+                         boolean rotorAxes, boolean spaceshipAxes, float sideways, float forward) {
             if (owner != Thread.currentThread()) {
                 return;
             }
             valid = !axes || (Float.isFinite(power) && Float.isFinite(turn)
-                    && Float.isFinite(tilt) && Float.isFinite(bank) && Float.isFinite(lateralInput));
+                    && Float.isFinite(tilt) && Float.isFinite(bank)
+                    && Float.isFinite(sideways) && Float.isFinite(forward));
             advanced = axes;
             rotor = rotorAxes;
-            lateral = clamp(lateralInput);
+            spaceship = spaceshipAxes;
+            lateral = clamp(sideways);
+            longitudinal = clamp(forward);
             throttle = clamp(power);
             horizontal = clamp(turn);
             pitch = clamp(tilt);
@@ -345,7 +381,10 @@ public final class McooFlightSimCompat {
         }
 
         void commit(VehicleInputSink target) {
-            if (rotor) {
+            if (spaceship) {
+                ((AdvancedVehicleInputSink) target).setSpaceshipAxes(throttle, horizontal, pitch, roll,
+                        longitudinal, lateral);
+            } else if (rotor) {
                 ((AdvancedVehicleInputSink) target).setRotorAxes(throttle, horizontal, pitch, roll, lateral);
             } else if (advanced) {
                 ((AdvancedVehicleInputSink) target).setAxes(throttle, horizontal, pitch, roll, brake);
@@ -365,12 +404,18 @@ public final class McooFlightSimCompat {
     private static final class AxesInput extends StagedInput implements AdvancedVehicleInputSink {
         @Override
         public void setAxes(float throttle, float yaw, float pitch, float roll, boolean brake) {
-            stage(throttle, yaw, pitch, roll, brake, true, false, 0f);
+            stage(throttle, yaw, pitch, roll, brake, true, false, false, 0f, 0f);
         }
 
         @Override
         public void setRotorAxes(float throttle, float yaw, float pitch, float roll, float lateral) {
-            stage(throttle, yaw, pitch, roll, false, true, true, lateral);
+            stage(throttle, yaw, pitch, roll, false, true, true, false, lateral, 0f);
+        }
+
+        @Override
+        public void setSpaceshipAxes(float vertical, float yaw, float pitch, float roll, float longitudinal,
+                                     float strafe) {
+            stage(vertical, yaw, pitch, roll, false, true, false, true, strafe, longitudinal);
         }
     }
 }

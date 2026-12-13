@@ -1,6 +1,9 @@
 package dev.flymetothemcoo.adapter262.client.input;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.flymetothemcoo.adapter262.client.compat.McooFlightSimCompat;
+import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
+import java.util.ArrayList;
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.net.ClientGuiState;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
@@ -36,6 +39,8 @@ public final class VehicleKeyBindings {
     public static final KeyMapping STEER_RIGHT_KEY = register("steer_right", GLFW.GLFW_KEY_D);
     public static final KeyMapping TOGGLE_FREE_CAMERA_KEY = register("toggle_free_camera",
             GLFW.GLFW_KEY_K);
+    public static final KeyMapping STRAFE_LEFT_KEY = register("strafe_left", GLFW.GLFW_KEY_Z);
+    public static final KeyMapping STRAFE_RIGHT_KEY = register("strafe_right", GLFW.GLFW_KEY_C);
 
     /** The twelve bindings shown in the settings tab's fixed 2×6 grid. */
     public static final List<KeyMapping> SETTINGS_GRID_KEYS = List.of(
@@ -43,12 +48,63 @@ public final class VehicleKeyBindings {
             THROTTLE_UP_KEY, THROTTLE_DOWN_KEY, TOGGLE_LIGHTS_KEY, TOGGLE_LANDING_GEAR_KEY,
             DISMOUNT_KEY, FREE_LOOK_KEY, MOUSE_CONTROL_KEY, OPEN_GARAGE_KEY);
 
-    /** Every FlyMe key binding: the grid plus the advanced-camera shortcut. */
+    /** Every FlyMe key binding, including those configured in vanilla Controls. */
     public static final List<KeyMapping> ALL = List.of(
             PITCH_DOWN_KEY, PITCH_UP_KEY, STEER_LEFT_KEY, STEER_RIGHT_KEY,
             THROTTLE_UP_KEY, THROTTLE_DOWN_KEY, TOGGLE_LIGHTS_KEY, TOGGLE_LANDING_GEAR_KEY,
             DISMOUNT_KEY, FREE_LOOK_KEY, MOUSE_CONTROL_KEY, OPEN_GARAGE_KEY,
-            TOGGLE_FREE_CAMERA_KEY);
+            TOGGLE_FREE_CAMERA_KEY, STRAFE_LEFT_KEY, STRAFE_RIGHT_KEY);
+
+    private static final List<KeyMapping> ALWAYS_PILOT = List.of(TOGGLE_LIGHTS_KEY,
+            TOGGLE_LANDING_GEAR_KEY, DISMOUNT_KEY, FREE_LOOK_KEY, MOUSE_CONTROL_KEY,
+            OPEN_GARAGE_KEY, TOGGLE_FREE_CAMERA_KEY);
+    private static final List<KeyMapping> DRIVE = List.of(PITCH_DOWN_KEY, PITCH_UP_KEY,
+            STEER_LEFT_KEY, STEER_RIGHT_KEY, THROTTLE_UP_KEY, THROTTLE_DOWN_KEY);
+
+    static boolean acceptsPilotInput(Minecraft client) {
+        return client != null && client.gui != null && client.gui.screen() == null && client.gui.overlay() == null
+                && client.isWindowActive() && client.mouseHandler.isMouseGrabbed() && !client.isPaused();
+    }
+
+    public static List<KeyMapping> priorityKeys(InputConstants.Key key) {
+        Minecraft client = Minecraft.getInstance();
+        if (key.equals(InputConstants.UNKNOWN) || !acceptsPilotInput(client)) {
+            return List.of();
+        }
+        var vehicle = VehicleInputSender.pilotVehicle(client);
+        if (vehicle == null) {
+            return List.of();
+        }
+        var result = new ArrayList<KeyMapping>();
+        for (String name : McooFlightSimCompat.priorityKeyMappings()) {
+            KeyMapping mapping = KeyMapping.get(name);
+            if (mapping != null && mapping.matches(key)) {
+                result.add(mapping);
+            }
+        }
+        if (result.isEmpty()) {
+            for (KeyMapping mapping : DRIVE) {
+                if (mapping.matches(key)) {
+                    result.add(mapping);
+                }
+            }
+            var state = ClientProxyStateRegistry.get(vehicle);
+            if (state != null && state.flightParams != null && VehicleInputSender.isSpaceship(state.flightParams)) {
+                if (STRAFE_LEFT_KEY.matches(key)) {
+                    result.add(STRAFE_LEFT_KEY);
+                }
+                if (STRAFE_RIGHT_KEY.matches(key)) {
+                    result.add(STRAFE_RIGHT_KEY);
+                }
+            }
+        }
+        for (KeyMapping mapping : ALWAYS_PILOT) {
+            if (mapping.matches(key)) {
+                result.add(mapping);
+            }
+        }
+        return result;
+    }
 
     private VehicleKeyBindings() {
     }

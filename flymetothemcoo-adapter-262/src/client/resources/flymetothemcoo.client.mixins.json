@@ -11,10 +11,12 @@
     "GameRendererMixin",
     "HudMixin",
     "HudOverlayMessageMixin",
+    "KeyMappingClickCountAccessor",
     "LivingEntityRendererMixin",
     "LivingEntityRenderStateMixin",
     "LocalPlayerMixin",
-    "MouseHandlerMixin"
+    "MouseHandlerMixin",
+    "PilotKeyDispatchMixin"
   ],
   "injectors": {
     "defaultRequire": 1

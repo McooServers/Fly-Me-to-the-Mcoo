@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ControlAxesPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ControlPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ControlSpaceshipAxesPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.server.VehicleControlBuffer.Result;
 import dev.flymetothemcoo.core.InstanceState;
@@ -69,6 +70,34 @@ class VehicleControlBufferTest {
             assertEquals(command, helicopter.next(ROTOR));
             assertEquals(Result.STALE, helicopter.submit(pilot, true, ROTOR, target, roll));
             assertTrue(helicopter.next(ADVANCED).isIdle());
+        } finally {
+            bytes.release();
+        }
+    }
+
+    @Test
+    void spaceshipChannelRequiresTheProfileAndNegotiatedCapability() {
+        int features = PackSyncManager.negotiatedFeatures(true,
+                VehicleProtocol.CAPABILITY_CONTROL_AXES | VehicleProtocol.CAPABILITY_SPACESHIP_AXES);
+        var ship = new VehicleControlBuffer(instance, definition(VehicleType.AIR, "SPACESHIP", true));
+        var payload = new ControlSpaceshipAxesPayload(
+                new ControlAxesPayload(1, target, .2f, 0, .3f, -.4f, false), -.8f, .7f, true);
+        var bytes = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+        try {
+            ControlSpaceshipAxesPayload.CODEC.encode(bytes, payload);
+            var command = ControlSpaceshipAxesPayload.CODEC.decode(bytes).toInput();
+            assertFalse(bytes.isReadable());
+            assertEquals(-.8f, command.longitudinal());
+            assertEquals(.7f, command.lateral());
+            assertTrue(command.bodyAxes());
+            assertEquals(Result.UNSUPPORTED, buffer.submit(pilot, true, features, target, command));
+            assertEquals(Result.UNSUPPORTED, ship.submit(pilot, true, ADVANCED, target, command));
+            assertEquals(Result.INVALID_AXES, ship.submit(pilot, true, features, target,
+                    VehicleInput.spaceship(1, 0, 0, 0, 0, 0, Float.NaN, true)));
+            assertEquals(Result.ACCEPTED, ship.submit(pilot, true, features, target, command));
+            assertEquals(command, ship.next(features));
+            assertTrue(ship.next(ADVANCED).isIdle());
+            assertEquals(Result.ACCEPTED, ship.submit(pilot, true, LEGACY, null, new VehicleInput(2, 0, 0, 1, false)));
         } finally {
             bytes.release();
         }

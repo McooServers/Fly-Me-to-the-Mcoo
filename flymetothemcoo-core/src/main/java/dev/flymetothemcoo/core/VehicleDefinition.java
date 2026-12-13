@@ -83,10 +83,11 @@ public record VehicleDefinition(
     public static final String FLIGHT_PROFILE_AIRSHIP = "AIRSHIP";
     public static final String FLIGHT_PROFILE_QUADCOPTER = "QUADCOPTER";
     public static final String FLIGHT_PROFILE_HELICOPTER = "HELICOPTER";
+    public static final String FLIGHT_PROFILE_SPACESHIP = "SPACESHIP";
     public static final String FLIGHT_PROFILE_GROUND_BASIC = "GROUND_BASIC";
     public static final List<String> AIR_FLIGHT_PROFILES = List.of(
             FLIGHT_PROFILE_AIRPLANE, FLIGHT_PROFILE_ROTORCRAFT,
-            FLIGHT_PROFILE_AIRSHIP, FLIGHT_PROFILE_QUADCOPTER, FLIGHT_PROFILE_HELICOPTER);
+            FLIGHT_PROFILE_AIRSHIP, FLIGHT_PROFILE_QUADCOPTER, FLIGHT_PROFILE_HELICOPTER, FLIGHT_PROFILE_SPACESHIP);
 
     /** Reserved performance-summary key carrying {@code display.description_key} to the GUI layer. */
     public static final String DESCRIPTION_KEY_SUMMARY = "__description_key";

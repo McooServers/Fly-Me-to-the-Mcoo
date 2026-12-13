@@ -15,7 +15,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
 /**
- * Samples fixed-wing wakes and spawns the legacy vanilla trails for other flight profiles and wheels.
+ * Samples aircraft and spaceship wakes, with vanilla trails for the other profiles and wheels.
  */
 final class VehicleTrailController {
     private static final double MAX_DISTANCE_SQ = WingWake.VIEW_DISTANCE * WingWake.VIEW_DISTANCE;
@@ -50,11 +50,12 @@ final class VehicleTrailController {
                 state.wingWake = null;
                 continue;
             }
-            boolean fixedWing = state.config.airplane() && state.flightParams != null
-                    && VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(state.flightParams.flightProfile());
-            if (fixedWing) {
+            String profile = state.flightParams == null ? "" : state.flightParams.flightProfile();
+            boolean spaceship = VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(profile);
+            if (state.config.airplane()
+                    && (spaceship || VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(profile))) {
                 if (state.wingWake == null && state.hasLiveTelemetry() && !state.onGround) {
-                    state.wingWake = new WingWake(state.config.trails());
+                    state.wingWake = new WingWake(state.config.trails(), spaceship);
                 }
                 if (state.wingWake != null) {
                     state.wingWake.tick(state);

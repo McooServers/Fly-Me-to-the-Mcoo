@@ -20,13 +20,15 @@ public final class AdvancedControls {
     }
 
     public static float pitchLimit(String profile) {
+        if (VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(profile)) return 180f;
         return VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(profile)
                 ? AirPhysicsSolver.MAX_PITCH_DEGREES : rotorLimit(profile);
     }
 
     /** The airplane wraps at 180 degrees. Rotor profiles stop at the specified limit. */
     public static float rollLimit(String profile) {
-        return VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(profile) ? 180f : rotorLimit(profile);
+        return VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(profile)
+                || VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(profile) ? 180f : rotorLimit(profile);
     }
 
     private static float rotorLimit(String profile) {

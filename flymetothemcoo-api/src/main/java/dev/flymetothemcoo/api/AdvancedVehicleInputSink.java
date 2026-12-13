@@ -35,4 +35,9 @@ public interface AdvancedVehicleInputSink extends VehicleInputSink {
     default void setRotorAxes(float throttle, float yaw, float pitch, float roll, float lateral) {
         setAxes(throttle, yaw, pitch, roll, false);
     }
+
+    /** Stages independent spaceship rotation, world-Y lift and signed fore-aft/rightward thrust. */
+    default void setSpaceshipAxes(float vertical, float yaw, float pitch, float roll, float longitudinal, float strafe) {
+        setAxes(vertical, yaw, pitch, roll, false);
+    }
 }

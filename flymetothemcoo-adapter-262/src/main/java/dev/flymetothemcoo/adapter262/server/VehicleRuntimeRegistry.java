@@ -59,6 +59,9 @@ public final class VehicleRuntimeRegistry {
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ControlRotorAxesPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleInput(context.player(), payload.axes().instanceId(), payload.toInput())));
+        ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ControlSpaceshipAxesPayload.TYPE,
+                (payload, context) -> context.server().execute(() ->
+                        handleInput(context.player(), payload.axes().instanceId(), payload.toInput())));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             VehicleRuntime runtime = current(handler.getPlayer());
             if (runtime != null) {
