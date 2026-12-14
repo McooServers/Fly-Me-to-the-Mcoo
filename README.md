@@ -8,7 +8,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本 **26.44.87+26.2**
+当前版本 **26.44.88+26.2**
 
 ## Aerobatics 兼容
 
@@ -52,7 +52,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 | :--- | :--- |
 | Minecraft Java Edition | **26.2** |
 | Fabric Loader | **>= 0.19.3** |
-| Fabric API | **>= 0.161.0+26.2** |
+| Fabric API | **>= 0.153.0+26.2** |
 | Java | **25** |
 | 可选客户端 GUI 前置 HiOre | **>= 26.53.62+26.2**（独立下载，从不内置） |
 
@@ -62,12 +62,12 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 安装
 
-发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.44.87+26.2.jar`。请以 Releases 页面
+发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.44.88+26.2.jar`。请以 Releases 页面
 实际提供的文件名为准。
 
 ### 服务端
 
-1. 安装 Fabric Loader 0.19.3+ 与 Fabric API 0.161.0+26.2。
+1. 安装 Fabric Loader 0.19.3+ 与 Fabric API 0.153.0+26.2+。
 2. 把 `flymetothemcoo-<version>.jar` 放入服务端 `mods/`。
 3. 把载具包 `*.zip` 放入服务端 `config/flymetothemcoo/packs/`（首次启动后目录会自动创建）。
 4. 执行 `/flymetothemcoo reload`。
@@ -76,7 +76,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ### 装了 Mod 的客户端
 
-1. 安装 Fabric Loader 0.19.3+、Fabric API 0.161.0+26.2 与本 Mod。
+1. 安装 Fabric Loader 0.19.3+、Fabric API 0.153.0+26.2+ 与本 Mod。
 2. 把 `hiore-<version>.jar`（>= 26.53.62+26.2）放入 `mods/`。
 3. 进服后自动同步服务端资产，**无需手动放载具包**。
 4. 未安装 HiOre 时仍可看到载具模型、驾驶、使用 HUD；打开机库时会提示安装 HiOre。

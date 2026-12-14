@@ -11,7 +11,7 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-14
-- **当前版本**：`26.44.87+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **当前版本**：`26.44.88+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
 - **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Phase 6 待启动。
 - **现状摘要**：
   - Stage 0、Phase 1–5 已通过单测与实机验收：平台 jar 零内置第三方模型、仅加载 `packs/*.zip`；100 实例压测、四端发布矩阵与 GPL/LGPL 合规审计完成；证据见 [Phase5 发布验证](docs/evidence/Phase5-release-verification.md)。
@@ -39,6 +39,7 @@
 
 | 日期 | 里程碑 |
 | :--- | :--- |
+| 2026-12-14 | **26.44.88+26.2**：将 `fabric.mod.json` 的 `fabric-api` 运行时最低版本放宽至 `>=0.153.0+26.2`，兼容仍在运行旧版 Fabric API 的 26.2 生存服。 |
 | 2026-12-14 | **26.44.87+26.2**：修复 CA `translation` 灯光亮度语义（landing/taxi 按 AGL 自动灭，航行/防撞随总开关）并调近地滞回 15/20 格；修复 `lever_stick`/`lever_stick_z` 轴互换与不对称截断；精简开发文档并同步 `docs_check`。 |
 | 2026-12-14 | **26.44.86+26.2**：R-03 性能修复达标（碰撞三段式快筛、store 缓存、代理 onGround 直写）；50/50 与 100 全 AIR 均 <1.0 ms/tick，见 [R03 性能修复](docs/evidence/R03-perf-fix-26.44.86.md)。 |
 | 2026-12-14 | **26.44.85+26.2**：健康度批次 A/B（R-05..R-12、R-16）与 R-03 复测；`DefinitionLoader` 按段拆分，见 [健康度审计](docs/evidence/health-audit-2026-12-14.md)。 |

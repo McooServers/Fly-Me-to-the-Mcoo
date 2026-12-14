@@ -164,8 +164,8 @@ tasks.register('verifyReleaseJar') {
                         problems.add('depends must not contain hiore')
                     }
                     def fabricApi = (meta.depends ?: [:])['fabric-api']
-                    if (fabricApi != '>=0.161.0+26.2') {
-                        problems.add("depends.fabric-api must be >=0.161.0+26.2: ${fabricApi}")
+                    if (fabricApi != '>=0.153.0+26.2') {
+                        problems.add("depends.fabric-api must be >=0.153.0+26.2: ${fabricApi}")
                     }
                     def jarRefs = meta.jars ?: []
                     if (jarRefs.any {
