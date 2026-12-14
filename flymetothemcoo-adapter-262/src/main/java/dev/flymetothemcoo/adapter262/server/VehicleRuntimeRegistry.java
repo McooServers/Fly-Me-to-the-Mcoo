@@ -4,6 +4,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
@@ -150,6 +151,15 @@ public final class VehicleRuntimeRegistry {
                 throw error;
             } catch (Throwable failure) {
                 logTransportFailure(player, runtime, "flight_params", failure);
+            }
+        }
+        if (ServerPlayNetworking.canSend(player, ProxyModelRenderPayload.TYPE)) {
+            try {
+                ServerPlayNetworking.send(player, runtime.buildModelRenderPayload());
+            } catch (VirtualMachineError error) {
+                throw error;
+            } catch (Throwable failure) {
+                logTransportFailure(player, runtime, "model_render", failure);
             }
         }
         if (ServerPlayNetworking.canSend(player, ProxyFlightLimitsPayload.TYPE)) {

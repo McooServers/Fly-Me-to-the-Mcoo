@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.render.bbmodel;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BbUtil;
 
@@ -16,11 +17,18 @@ public class BBBone extends BBObject {
 
         this.globalRotation = BbUtil.getBooleanElement(element, "rotation_global", false);
 
-        element.getAsJsonObject().get("children").getAsJsonArray().forEach(child -> {
+        JsonElement childArray = element.get("children");
+        if (childArray == null || !childArray.isJsonArray()) {
+            return;
+        }
+        childArray.getAsJsonArray().forEach(child -> {
             if (child.isJsonObject()) {
-                this.children.add(new BBBone(child.getAsJsonObject(), model));
-            } else {
-                BBObject object = model.objects.get(child.getAsString());
+                BBObject bone = model.resolveBone(child.getAsJsonObject());
+                if (bone != null) {
+                    this.children.add(bone);
+                }
+            } else if (child.isJsonPrimitive()) {
+                BBObject object = model.resolveChildReference(child.getAsString());
                 if (object != null) {
                     this.children.add(object);
                 }

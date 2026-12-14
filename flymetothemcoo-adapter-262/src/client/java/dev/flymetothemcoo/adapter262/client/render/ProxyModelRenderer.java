@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262.client.render;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBAnimationVariables;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModel;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
@@ -220,12 +221,19 @@ public final class ProxyModelRenderer<T extends Entity>
             matrixStack.mulPose(Axis.ZP.rotationDegrees(state.roll));
             float scale = Float.isFinite(state.modelScale) && state.modelScale > 0f
                     ? state.modelScale : 1.0f;
+            ProxyModelRenderPayload modelRender = state.proxyState == null
+                    ? ProxyModelRenderPayload.DEFAULT : state.proxyState.modelRender;
+            // Pack-space orientation correction: community models usually point at -Z while the
+            // platform convention is +Z, so a configurable yaw keeps the geometry untouched.
+            matrixStack.translate(modelRender.originX(), modelRender.originY(), modelRender.originZ());
+            matrixStack.mulPose(Axis.YP.rotationDegrees(modelRender.yawOffset()));
             matrixStack.scale(scale, scale, scale);
             BBModelRenderer.renderWorldModel(model, matrixStack, buffer, state.light, state.time, lod,
                     state.context, PARTS,
                     VehicleLightRenderer.begin(state.proxyState, matrixStack, buffer, cameraState,
                             model, lod, state.context, PARTS, state.time, state.light,
-                            state.x, state.y, state.z, state.partialTick));
+                            state.x, state.y, state.z, state.partialTick),
+                    modelRender.animationName(), modelRender.animationSpeed());
         } finally {
             matrixStack.popPose();
         }

@@ -13,6 +13,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.LightsSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.PropellerBlurSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.AssetDataPayload;
@@ -297,6 +298,35 @@ class ProtocolV3CodecTest {
         assertEquals(2, VehicleProtocol.ACTION_SUBMIT_MATERIALS);
     }
 
+
+    @Test
+    void proxyModelRenderOverridesRoundTripAndClampInvalidValues() {
+        assertEquals("flymetothemcoo:v4/proxy_model_render",
+                ProxyModelRenderPayload.TYPE.id().toString());
+        ProxyModelRenderPayload decoded = roundTrip(ProxyModelRenderPayload.CODEC,
+                new ProxyModelRenderPayload(42, 180f, 1.5f, -2f, 3f, "Pose", 2.5f));
+        assertEquals(42, decoded.entityId());
+        assertEquals(180f, decoded.yawOffset(), 1.0E-6f);
+        assertEquals(1.5f, decoded.originX(), 1.0E-6f);
+        assertEquals(-2f, decoded.originY(), 1.0E-6f);
+        assertEquals(3f, decoded.originZ(), 1.0E-6f);
+        assertEquals("Pose", decoded.animationName());
+        assertEquals(2.5f, decoded.animationSpeed(), 1.0E-6f);
+
+        ProxyModelRenderPayload clamped = new ProxyModelRenderPayload(
+                7, Float.NaN, 99f, -99f, Float.POSITIVE_INFINITY, "   ", 0f);
+        assertEquals(0f, clamped.yawOffset(), 1.0E-6f);
+        assertEquals(16f, clamped.originX(), 1.0E-6f);
+        assertEquals(-16f, clamped.originY(), 1.0E-6f);
+        assertEquals(0f, clamped.originZ(), 1.0E-6f);
+        assertEquals("", clamped.animationName());
+        assertEquals(0.1f, clamped.animationSpeed(), 1.0E-6f);
+
+        ProxyModelRenderPayload defaults = ProxyModelRenderPayload.DEFAULT;
+        assertEquals(0f, defaults.yawOffset(), 1.0E-6f);
+        assertEquals("", defaults.animationName());
+        assertEquals(1f, defaults.animationSpeed(), 1.0E-6f);
+    }
 
     @Test
     void hudTelemetryAndProxyConfigFlagsRoundTrip() {

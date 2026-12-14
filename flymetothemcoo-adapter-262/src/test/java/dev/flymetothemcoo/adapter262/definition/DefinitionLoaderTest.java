@@ -621,6 +621,52 @@ class DefinitionLoaderTest {
         assertTrue(error.getMessage().startsWith("TRAILS_INVALID:"), error.getMessage());
     }
 
+    @Test
+    void modelOrientationAndAnimationOverridesParseAndRejectOutOfRangeValues() {
+        VehicleDefinition parsed = parse("""
+                {"id":"test:p6","model":{
+                   "file":"car.bbmodel",
+                   "yaw_offset":180,
+                   "origin_offset":[1.5,-2,3]
+                 },
+                 "animation":{"name":"pose","speed":2.5}}
+                """);
+        assertEquals(180f, parsed.model().yawOffset(), 0.0001f);
+        assertEquals(1.5f, parsed.model().originOffset().x(), 0.0001f);
+        assertEquals(-2f, parsed.model().originOffset().y(), 0.0001f);
+        assertEquals(3f, parsed.model().originOffset().z(), 0.0001f);
+        assertEquals("pose", parsed.model().animationName());
+        assertEquals(2.5f, parsed.model().animationSpeed(), 0.0001f);
+
+        VehicleDefinition defaults = parse("{\"id\":\"test:p6_defaults\"}");
+        assertEquals(0f, defaults.model().yawOffset(), 0.0001f);
+        assertEquals(0f, defaults.model().originOffset().x(), 0.0001f);
+        assertEquals("", defaults.model().animationName());
+        assertEquals(1f, defaults.model().animationSpeed(), 0.0001f);
+
+        assertThrows(IllegalArgumentException.class, () -> parse("""
+                {"id":"test:p6_yaw","model":{"file":"car.bbmodel","yaw_offset":361}}
+                """));
+        assertThrows(IllegalArgumentException.class, () -> parse("""
+                {"id":"test:p6_yaw_nan","model":{"file":"car.bbmodel","yaw_offset":1e999}}
+                """));
+        assertThrows(IllegalArgumentException.class, () -> parse("""
+                {"id":"test:p6_origin","model":{"file":"car.bbmodel","origin_offset":[0,17,0]}}
+                """));
+        assertThrows(IllegalArgumentException.class, () -> parse("""
+                {"id":"test:p6_origin_nan","model":{"file":"car.bbmodel","origin_offset":[0,1e999,0]}}
+                """));
+        assertThrows(IllegalArgumentException.class, () -> parse("""
+                {"id":"test:p6_origin_size","model":{"file":"car.bbmodel","origin_offset":[0,0]}}
+                """));
+        assertThrows(IllegalArgumentException.class, () -> parse("""
+                {"id":"test:p6_speed_low","model":{"file":"car.bbmodel"},"animation":{"speed":0.09}}
+                """));
+        assertThrows(IllegalArgumentException.class, () -> parse("""
+                {"id":"test:p6_speed_high","model":{"file":"car.bbmodel"},"animation":{"speed":10.1}}
+                """));
+    }
+
     private static String strictPackJson() {
         return """
                 {

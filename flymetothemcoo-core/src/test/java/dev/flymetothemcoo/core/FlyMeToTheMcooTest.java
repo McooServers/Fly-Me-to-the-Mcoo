@@ -14,7 +14,7 @@ class FlyMeToTheMcooTest {
         assertEquals(3, FlyMeToTheMcoo.MODERN_SCHEMA_VERSION);
         assertEquals(1, FlyMeToTheMcoo.PACK_FORMAT_VERSION);
         assertEquals("4.0", FlyMeToTheMcoo.MIN_MODEL_FORMAT);
-        assertEquals("4.10", FlyMeToTheMcoo.MAX_MODEL_FORMAT);
+        assertEquals("5.0", FlyMeToTheMcoo.MAX_MODEL_FORMAT);
         assertEquals(1, FlyMeToTheMcoo.MODEL_FORMAT_VERSION);
     }
 }

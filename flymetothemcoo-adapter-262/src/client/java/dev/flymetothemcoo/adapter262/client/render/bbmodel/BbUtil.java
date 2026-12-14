@@ -15,8 +15,9 @@ public final class BbUtil {
     }
 
     public static boolean getBooleanElement(JsonObject object, String member, boolean defaultValue) {
-        JsonElement element = object.getAsJsonPrimitive(member);
-        if (element == null) {
+        JsonElement element = object.get(member);
+        if (element == null || !element.isJsonPrimitive()
+                || !element.getAsJsonPrimitive().isBoolean()) {
             return defaultValue;
         }
         return element.getAsBoolean();
@@ -31,8 +32,8 @@ public final class BbUtil {
     }
 
     public static int getIntElement(JsonObject object, String member, int defaultValue) {
-        JsonElement element = object.getAsJsonPrimitive(member);
-        if (element == null) {
+        JsonElement element = object.get(member);
+        if (element == null || !element.isJsonPrimitive()) {
             return defaultValue;
         }
         if (element instanceof JsonPrimitive primitive && primitive.isNumber()) {
@@ -46,16 +47,21 @@ public final class BbUtil {
     }
 
     public static float getFloatElement(JsonObject object, String member, float defaultValue) {
-        JsonElement element = object.getAsJsonPrimitive(member);
-        if (element == null) {
+        JsonElement element = object.get(member);
+        if (element == null || !element.isJsonPrimitive()
+                || !element.getAsJsonPrimitive().isNumber()) {
             return defaultValue;
         }
         return element.getAsFloat();
     }
 
     public static Vector3f parseVector(JsonObject element, String member) {
-        JsonArray array = element.getAsJsonArray(member);
-        if (array == null) {
+        JsonElement value = element.get(member);
+        if (value == null || !value.isJsonArray()) {
+            return new Vector3f();
+        }
+        JsonArray array = value.getAsJsonArray();
+        if (array.size() < 3) {
             return new Vector3f();
         }
         return new Vector3f(

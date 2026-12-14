@@ -117,7 +117,7 @@ class PackSecurityTest {
         assertThrows(IllegalArgumentException.class,
                 () -> PackModelValidator.validate(bbmodelJson("3.9", 4)));
         assertThrows(IllegalArgumentException.class,
-                () -> PackModelValidator.validate(bbmodelJson("4.11", 4)));
+                () -> PackModelValidator.validate(bbmodelJson("5.1", 4)));
         assertThrows(IllegalArgumentException.class, () -> PackModelValidator.validate("""
                 { "meta": { "format_version": "4.10", "model_format": "free" },
                   "resolution": { "width": 16, "height": 16 },

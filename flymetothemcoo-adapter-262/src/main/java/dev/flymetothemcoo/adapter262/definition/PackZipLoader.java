@@ -132,7 +132,7 @@ public final class PackZipLoader {
             String modelJson = new String(modelBytes, StandardCharsets.UTF_8);
             PackModelValidator.Result modelResult;
             try {
-                modelResult = PackModelValidator.validate(modelJson);
+                modelResult = PackModelValidator.validate(modelJson, textureEntryNames(entries));
             } catch (RuntimeException exception) {
                 return EntryResult.failure(sourceKey, "event=model.reject archive=" + archiveName
                         + " file=" + modelFile + " reason=" + safeMessage(exception));
@@ -543,6 +543,20 @@ public final class PackZipLoader {
             }
         }
         return result;
+    }
+
+    /** Leaf file names of every {@code textures/} entry, used by the validator's warning pass. */
+    private static Set<String> textureEntryNames(Map<String, byte[]> entries) {
+        Set<String> names = new LinkedHashSet<>();
+        for (String entry : entries.keySet()) {
+            String normalized = entry.replace('\\', '/');
+            if (!normalized.toLowerCase(Locale.ROOT).contains("textures/")) {
+                continue;
+            }
+            int slash = normalized.lastIndexOf('/');
+            names.add(slash >= 0 ? normalized.substring(slash + 1) : normalized);
+        }
+        return names;
     }
 
     private static String optString(JsonObject object, String key, String fallback) {

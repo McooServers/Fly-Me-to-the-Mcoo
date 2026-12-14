@@ -26,7 +26,7 @@ public final class FlyMeToTheMcoo {
     public static final String MIN_MODEL_FORMAT = "4.0";
 
     /** Highest Blockbench model {@code meta.format_version} accepted by the platform. */
-    public static final String MAX_MODEL_FORMAT = "4.10";
+    public static final String MAX_MODEL_FORMAT = "5.0";
 
     /** Legacy PoC model-format constant kept for compatibility; V5 is a string range now. */
     public static final int MODEL_FORMAT_VERSION = 1;

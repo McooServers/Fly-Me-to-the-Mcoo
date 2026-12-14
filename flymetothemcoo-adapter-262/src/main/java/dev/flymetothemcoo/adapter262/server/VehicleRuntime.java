@@ -7,6 +7,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.PilotTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
@@ -234,6 +235,21 @@ public final class VehicleRuntime {
                 RenderSync.from(definition.render()),
                 definition.sound().loopProfile(),
                 soundAssetSha256());
+    }
+
+    /**
+     * Per-entity model orientation/animation overrides. Sent separately from
+     * {@code ProxyConfigPayload} so the legacy config frame stays byte-stable for older clients.
+     */
+    ProxyModelRenderPayload buildModelRenderPayload() {
+        return new ProxyModelRenderPayload(
+                proxy.getId(),
+                definition.model().yawOffset(),
+                definition.model().originOffset().x(),
+                definition.model().originOffset().y(),
+                definition.model().originOffset().z(),
+                definition.model().animationName(),
+                definition.model().animationSpeed());
     }
 
     /**

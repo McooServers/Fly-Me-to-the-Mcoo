@@ -198,6 +198,8 @@ config/flymetothemcoo/packs/<pack>.zip
 | `model.lod_distance` | float | 否 | `48.0`，范围 `8.0`–`256.0` | LOD 切换距离（格）；`0` 表示禁用 LOD |
 | `model.preview_scale` | float | 否 | `1.0`，范围 `0.05`–`16.0` | HiOre `OreModelPreview` 预览缩放 |
 | `model.preview_offset` | array[3] | 否 | `[0,0,0]` | 预览偏移 `[x,y,z]` |
+| `model.yaw_offset` | float | 否 | `0.0`，范围 `-360`–`360` | 模型局部偏航修正（度）；社区 `-Z` 车头模型填 `180`，几何顶点保持不动 |
+| `model.origin_offset` | array[3] | 否 | `[0,0,0]`，每分量 `-16`–`16` | 模型局部原点平移（格）；在偏航修正前应用 |
 | `animation.name` | string | 否 | 首个动画 | 选择 `.bbmodel` `animations[].name`；找不到则回退首个 |
 | `animation.speed` | float | 否 | `1.0`，范围 `0.1`–`10.0` | 动画时间倍率 |
 | `animation.variables` | object | 否 | 空 | 变量名 → 常量覆盖，仅允许 §4.3.2 白名单变量；主要用于作者调试 |
@@ -206,12 +208,12 @@ config/flymetothemcoo/packs/<pack>.zip
 
 平台按 IA 26.2 `BBModel` 解析器读取以下结构，缺失即模型无效（该包隔离）：
 
-- `meta.format_version`（string）与 `meta.model_format`（string，必须 `"free"`）；
+- `meta.format_version`（string，支持 `4.0`–`5.0`）与 `meta.model_format`（string，必须 `"free"`）；Blockbench 5.0 允许把骨骼元数据放在顶层 `groups[]`，`outliner[]` 节点可仅含 `uuid`/`isOpen`/`children`，解析时按 UUID 合并；
 - `resolution.width` / `resolution.height`（正数，≤ 4096）；
 - `textures[]`：每项必须有 `uuid`、`id`、`name`；`source` 字段（含 base64 data URI）**允许存在但一律忽略**，外部 PNG 以 `textures/<name>` 为唯一事实源；
 - `elements[]`：`type` 为 `cube` 或 `mesh`；未知类型记录警告并跳过；
-- `outliner[]`：骨骼/元素树；
-- `animations[]`（可选）：IA 关键帧结构，`animators` 位置/旋转/缩放表达式由 mXparser 求值。
+- `outliner[]`：骨骼/元素树（4.x 内嵌式或 5.0 UUID 引用式）；
+- `animations[]`（可选）：IA 关键帧结构，`animators` 位置/旋转/缩放表达式由 mXparser 求值；`loop="once"`/`"hold"` 在 `length` 后保持末帧，`loop="loop"` 或空循环播放。
 
 #### 4.3.2 物理变量动画白名单（对齐 IA `BBAnimationVariables`）
 

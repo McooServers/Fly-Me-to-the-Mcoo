@@ -2,12 +2,21 @@ package dev.flymetothemcoo.core.pack;
 
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Pure-Java structural validator for Blockbench {@code .bbmodel} files
  * ({@code VEHICLE_PACK_SPEC.md} §4.3.1 / §5.1).
+ *
+ * <p>Blockbench 5.0 moved bone metadata into a top-level {@code groups[]} array while
+ * {@code outliner[]} nodes retain only {@code uuid}/{@code isOpen}/{@code children}. Both the
+ * legacy 4.x embedded form and the 5.0 split form are accepted; 5.0 group entries participate in
+ * the bone-count and coordinate-safety limits exactly like embedded outliner bones.</p>
  */
 public final class PackModelValidator {
     private PackModelValidator() {
@@ -20,6 +29,16 @@ public final class PackModelValidator {
     }
 
     public static Result validate(String bbmodelJson) {
+        return validate(bbmodelJson, null);
+    }
+
+    /**
+     * Validates the model and optionally cross-checks declared texture names against the files
+     * actually present in the pack. Missing package PNGs remain a structured warning here because
+     * classpath/bundled models and namespaced textures are legitimate fallbacks; strict pack
+     * loading still rejects genuinely missing external textures in {@code PackZipLoader}.
+     */
+    public static Result validate(String bbmodelJson, Collection<String> availableTextureFiles) {
         String input = bbmodelJson != null && bbmodelJson.startsWith("\uFEFF")
                 ? bbmodelJson.substring(1) : bbmodelJson;
         Object parsed = StrictJson.parse(input, PackSecurity.MAX_VEHICLE_JSON_DEPTH);
@@ -42,12 +61,15 @@ public final class PackModelValidator {
         }
 
         List<Object> textures = requireArray(root, "textures");
+        Set<String> textureNames = new HashSet<>();
         for (int i = 0; i < textures.size(); i++) {
             Map<String, Object> texture = StrictJson.requireObject(textures.get(i), "textures[" + i + "]");
             requireString(texture, "uuid", "textures[" + i + "].uuid");
             requireString(texture, "id", "textures[" + i + "].id");
-            requireString(texture, "name", "textures[" + i + "].name");
+            String name = requireString(texture, "name", "textures[" + i + "].name");
+            textureNames.add(name);
         }
+        warnUnmatchedTextures(textureNames, availableTextureFiles, warnings);
 
         List<Object> elements = requireArray(root, "elements");
         if (elements.size() > PackSecurity.MAX_BBMODEL_ELEMENTS) {
@@ -64,6 +86,7 @@ public final class PackModelValidator {
                 Object faces = element.get("faces");
                 if (faces instanceof Map<?, ?> faceMap) {
                     totalFaces += faceMap.size();
+                    warnInvalidTextureIndexes(faceMap, textures.size(), i, warnings);
                 }
             }
             checkCoordinates(element, "elements[" + i + "]");
@@ -73,16 +96,78 @@ public final class PackModelValidator {
         }
 
         List<Object> outliner = requireArray(root, "outliner");
-        int bones = countBones(outliner);
+        Set<String> groupUuids = new HashSet<>();
+        int bones;
+        if (root.containsKey("groups")) {
+            List<Object> groups = requireArray(root, "groups");
+            if (groups.size() > PackSecurity.MAX_BBMODEL_BONES) {
+                throw new IllegalArgumentException("MODEL_TOO_MANY_BONES: " + groups.size());
+            }
+            for (int i = 0; i < groups.size(); i++) {
+                Map<String, Object> group = StrictJson.requireObject(groups.get(i), "groups[" + i + "]");
+                String uuid = requireString(group, "uuid", "groups[" + i + "].uuid");
+                groupUuids.add(uuid);
+            }
+            checkCoordinates(groups, "groups");
+            bones = groups.size() + countInlineBonesOutsideGroups(outliner, groupUuids);
+        } else {
+            bones = countBones(outliner);
+        }
         if (bones > PackSecurity.MAX_BBMODEL_BONES) {
             throw new IllegalArgumentException("MODEL_TOO_MANY_BONES: " + bones);
         }
+        checkCoordinates(outliner, "outliner");
 
         Object animations = root.get("animations");
         if (animations != null) {
             StrictJson.requireArray(animations, "animations");
         }
         return new Result(warnings);
+    }
+
+    private static void warnUnmatchedTextures(Set<String> textureNames,
+                                              Collection<String> availableTextureFiles,
+                                              List<String> warnings) {
+        if (availableTextureFiles == null || availableTextureFiles.isEmpty()) {
+            return;
+        }
+        Set<String> availableStems = new HashSet<>();
+        for (String file : availableTextureFiles) {
+            if (file != null && !file.isBlank()) {
+                availableStems.add(stripPngSuffix(file).toLowerCase(Locale.ROOT));
+            }
+        }
+        for (String name : textureNames) {
+            if (name == null || name.isBlank() || name.contains(":")) {
+                continue;
+            }
+            if (!availableStems.contains(stripPngSuffix(name).toLowerCase(Locale.ROOT))) {
+                warnings.add("event=model.texture_missing texture=" + name);
+            }
+        }
+    }
+
+    private static String stripPngSuffix(String value) {
+        String trimmed = value.trim();
+        return trimmed.toLowerCase(Locale.ROOT).endsWith(".png")
+                ? trimmed.substring(0, trimmed.length() - 4) : trimmed;
+    }
+
+    private static void warnInvalidTextureIndexes(Map<?, ?> faces, int textureCount, int elementIndex,
+                                                  List<String> warnings) {
+        for (Map.Entry<?, ?> face : faces.entrySet()) {
+            if (!(face.getValue() instanceof Map<?, ?> faceObject)) {
+                continue;
+            }
+            Object texture = faceObject.get("texture");
+            if (texture instanceof Number number) {
+                int index = number.intValue();
+                if (index < 0 || index >= textureCount) {
+                    warnings.add("event=model.texture_index_invalid element=" + elementIndex
+                            + " face=" + face.getKey() + " index=" + index);
+                }
+            }
+        }
     }
 
     private static void validateFormatVersion(String formatVersion, List<String> warnings) {
@@ -129,6 +214,29 @@ public final class PackModelValidator {
                 if (children instanceof List<?> childList) {
                     List<Object> childObjects = new ArrayList<>(childList);
                     count += countBones(childObjects);
+                }
+            }
+        }
+        return count;
+    }
+
+    /**
+     * 5.0 keeps one metadata entry per bone in {@code groups[]}; outliner nodes reference those
+     * UUIDs. Count group entries once and add only inline outliner bones that are not declared in
+     * {@code groups} (defensive support for mixed Blockbench exports).
+     */
+    private static int countInlineBonesOutsideGroups(List<Object> outliner, Set<String> groupUuids) {
+        int count = 0;
+        for (Object entry : outliner) {
+            if (entry instanceof Map<?, ?> bone) {
+                Object uuid = bone.get("uuid");
+                if (!(uuid instanceof String text) || !groupUuids.contains(text)) {
+                    count++;
+                }
+                Object children = bone.get("children");
+                if (children instanceof List<?> childList) {
+                    List<Object> childObjects = new ArrayList<>(childList);
+                    count += countInlineBonesOutsideGroups(childObjects, groupUuids);
                 }
             }
         }

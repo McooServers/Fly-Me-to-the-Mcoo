@@ -9,6 +9,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.PropellerBlurSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
@@ -93,6 +94,8 @@ public final class ClientProxyStateRegistry {
                 }));
         ClientPlayNetworking.registerGlobalReceiver(ProxyFlightParamsPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onFlightParams(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(ProxyModelRenderPayload.TYPE,
+                (payload, context) -> context.client().execute(() -> onModelRender(payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyRemovePayload.TYPE,
                 (payload, context) -> context.client().execute(() -> remove(payload.entityId())));
         ClientTickEvents.START_CLIENT_TICK.register(ClientProxyStateRegistry::tickClient);
@@ -482,6 +485,12 @@ public final class ClientProxyStateRegistry {
         state.flightParams = payload;
     }
 
+    private static void onModelRender(ProxyModelRenderPayload payload) {
+        ClientProxyState state = STATES.computeIfAbsent(payload.entityId(),
+                id -> new ClientProxyState());
+        state.modelRender = payload;
+    }
+
     /**
      * Mirrors the replay buffer's current/previous sample into the flat fields consumed by the
      * renderer, camera transform, trail, audio and input controllers. Runs once per client tick
@@ -765,6 +774,8 @@ public final class ClientProxyStateRegistry {
         public int actuatorFlags;
         /** Read-only flight parameters synchronized by {@code proxy_flight_params}. */
         public ProxyFlightParamsPayload flightParams;
+        /** Orientation/animation overrides; defaults keep legacy packs untouched. */
+        public ProxyModelRenderPayload modelRender = ProxyModelRenderPayload.DEFAULT;
         private ProxyFlightLimitsPayload flightLimits;
         /** Parsed actuator/render declarations; rebuilt only when a new config payload arrives. */
         public ActuatorConfig actuatorConfig = ActuatorConfig.NONE;

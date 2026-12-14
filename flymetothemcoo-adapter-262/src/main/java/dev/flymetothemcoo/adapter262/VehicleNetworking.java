@@ -10,6 +10,7 @@ import dev.flymetothemcoo.core.actuator.DoorHitbox;
 import dev.flymetothemcoo.core.actuator.LandingGearConfig;
 import dev.flymetothemcoo.core.actuator.LightsConfig;
 import dev.flymetothemcoo.core.ia.LoopSoundProfile;
+import dev.flymetothemcoo.core.ia.ModelConfig;
 import dev.flymetothemcoo.core.ia.RpmBand;
 import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import dev.flymetothemcoo.core.pack.PackSecurity;
@@ -48,6 +49,8 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.clientboundPlay().register(PilotTelemetryPayload.TYPE, PilotTelemetryPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyFlightLimitsPayload.TYPE, ProxyFlightLimitsPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyConfigPayload.TYPE, ProxyConfigPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ProxyModelRenderPayload.TYPE,
+                ProxyModelRenderPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyTelemetryPayload.TYPE, ProxyTelemetryPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyRemovePayload.TYPE, ProxyRemovePayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyFlightParamsPayload.TYPE,
@@ -661,6 +664,72 @@ public final class VehicleNetworking {
                                     engineSound, engineStartSound, soundVolume, soundPitch,
                                     actuators, render, loopProfile, soundAssets);
                         });
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * Orientation/animation overrides kept in a dedicated payload so adding them never changes the
+     * strict {@code proxy_config} frame that older v4 clients already decode byte-for-byte.
+     */
+    public record ProxyModelRenderPayload(
+            int entityId,
+            float yawOffset,
+            float originX,
+            float originY,
+            float originZ,
+            String animationName,
+            float animationSpeed) implements CustomPacketPayload {
+        public static final int MAX_ANIMATION_NAME_CHARS = ModelConfig.MAX_ANIMATION_NAME_LENGTH;
+        public static final ProxyModelRenderPayload DEFAULT =
+                new ProxyModelRenderPayload(0, 0f, 0f, 0f, 0f, "", 1f);
+
+        public ProxyModelRenderPayload {
+            yawOffset = Float.isFinite(yawOffset)
+                    ? Math.max(-ModelConfig.MAX_YAW_OFFSET,
+                    Math.min(ModelConfig.MAX_YAW_OFFSET, yawOffset)) : 0f;
+            originX = clampOrigin(originX);
+            originY = clampOrigin(originY);
+            originZ = clampOrigin(originZ);
+            animationName = animationName == null ? "" : animationName.trim();
+            if (animationName.length() > MAX_ANIMATION_NAME_CHARS) {
+                animationName = animationName.substring(0, MAX_ANIMATION_NAME_CHARS);
+            }
+            animationSpeed = Float.isFinite(animationSpeed)
+                    ? Math.max(ModelConfig.MIN_ANIMATION_SPEED,
+                    Math.min(ModelConfig.MAX_ANIMATION_SPEED, animationSpeed)) : 1f;
+        }
+
+        private static float clampOrigin(float value) {
+            if (!Float.isFinite(value)) {
+                return 0f;
+            }
+            return Math.max(-ModelConfig.MAX_ORIGIN_OFFSET,
+                    Math.min(ModelConfig.MAX_ORIGIN_OFFSET, value));
+        }
+
+        public static final Type<ProxyModelRenderPayload> TYPE = new Type<>(
+                VehicleProtocol.v4("proxy_model_render"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ProxyModelRenderPayload> CODEC =
+                StreamCodec.of(
+                        (buffer, payload) -> {
+                            buffer.writeVarInt(payload.entityId);
+                            buffer.writeFloat(payload.yawOffset);
+                            buffer.writeFloat(payload.originX);
+                            buffer.writeFloat(payload.originY);
+                            buffer.writeFloat(payload.originZ);
+                            buffer.writeUtf(payload.animationName == null ? "" : payload.animationName,
+                                    MAX_ANIMATION_NAME_CHARS);
+                            buffer.writeFloat(payload.animationSpeed);
+                        },
+                        buffer -> new ProxyModelRenderPayload(
+                                buffer.readVarInt(), buffer.readFloat(), buffer.readFloat(),
+                                buffer.readFloat(), buffer.readFloat(),
+                                ProtocolStrings.readBounded(buffer, MAX_ANIMATION_NAME_CHARS),
+                                buffer.readFloat()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {

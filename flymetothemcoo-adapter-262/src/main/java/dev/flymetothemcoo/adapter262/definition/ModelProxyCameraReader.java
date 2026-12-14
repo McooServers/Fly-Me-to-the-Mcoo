@@ -43,6 +43,8 @@ final class ModelProxyCameraReader {
         float lodDistance = 48.0f;
         float previewScale = 1.0f;
         ModelConfig.PreviewOffset previewOffset = ModelConfig.PreviewOffset.ZERO;
+        float yawOffset = 0.0f;
+        ModelConfig.OriginOffset originOffset = ModelConfig.OriginOffset.ZERO;
 
         if (root.has("model")) {
             JsonObject model = requireObject(root, "model", "model");
@@ -86,6 +88,25 @@ final class ModelProxyCameraReader {
                             numberAt(offset, 0, 0f), numberAt(offset, 1, 0f), numberAt(offset, 2, 0f));
                 }
             }
+            yawOffset = readYawOffset(model);
+            originOffset = readOriginOffset(model);
+        }
+        String animationName = "";
+        float animationSpeed = 1.0f;
+        if (root.has("animation") && root.get("animation").isJsonObject()) {
+            JsonObject animation = root.getAsJsonObject("animation");
+            animationName = optString(animation, "name", "").trim();
+            if (animationName.length() > ModelConfig.MAX_ANIMATION_NAME_LENGTH) {
+                throw new IllegalArgumentException("ANIMATION_INVALID: animation.name exceeds "
+                        + ModelConfig.MAX_ANIMATION_NAME_LENGTH + " characters");
+            }
+            animationSpeed = DefinitionJsonSupport.finiteFloat(
+                    animation, "speed", 1.0f, true, "ANIMATION_INVALID");
+            if (animationSpeed < ModelConfig.MIN_ANIMATION_SPEED
+                    || animationSpeed > ModelConfig.MAX_ANIMATION_SPEED) {
+                throw new IllegalArgumentException("ANIMATION_INVALID: animation.speed must be within ["
+                        + ModelConfig.MIN_ANIMATION_SPEED + ", " + ModelConfig.MAX_ANIMATION_SPEED + "]");
+            }
         }
         if (strictPack && modelFile.isBlank()) {
             throw new IllegalArgumentException("MANIFEST_INVALID: missing required pack field: model.file");
@@ -112,8 +133,47 @@ final class ModelProxyCameraReader {
         if (!textures.isEmpty()) {
             textureFile = textures.get(0).file();
         }
-        ModelConfig config = new ModelConfig(modelFile, textures, scale, lodDistance, previewScale, previewOffset);
+        ModelConfig config = new ModelConfig(modelFile, textures, scale, lodDistance, previewScale,
+                previewOffset, yawOffset, originOffset, animationName, animationSpeed);
         return new ModelReadResult(modelFile, textureFile, config);
+    }
+
+    private static float readYawOffset(JsonObject model) {
+        if (!model.has("yaw_offset") || model.get("yaw_offset").isJsonNull()) {
+            return 0.0f;
+        }
+        float value = DefinitionJsonSupport.finiteFloat(
+                model, "yaw_offset", 0.0f, true, "MODEL_INVALID");
+        if (Math.abs(value) > ModelConfig.MAX_YAW_OFFSET) {
+            throw new IllegalArgumentException("MODEL_INVALID: model.yaw_offset must be within [-"
+                    + (int) ModelConfig.MAX_YAW_OFFSET + ", " + (int) ModelConfig.MAX_YAW_OFFSET + "]");
+        }
+        return value;
+    }
+
+    private static ModelConfig.OriginOffset readOriginOffset(JsonObject model) {
+        if (!model.has("origin_offset") || model.get("origin_offset").isJsonNull()) {
+            return ModelConfig.OriginOffset.ZERO;
+        }
+        JsonElement element = model.get("origin_offset");
+        if (!element.isJsonArray() || element.getAsJsonArray().size() != 3) {
+            throw new IllegalArgumentException("MODEL_INVALID: model.origin_offset must be [x, y, z]");
+        }
+        JsonArray array = element.getAsJsonArray();
+        float[] values = new float[3];
+        for (int i = 0; i < 3; i++) {
+            JsonElement entry = array.get(i);
+            if (!entry.isJsonPrimitive() || !((JsonPrimitive) entry).isNumber()) {
+                throw new IllegalArgumentException("MODEL_INVALID: model.origin_offset values must be numbers");
+            }
+            float value = entry.getAsFloat();
+            if (!Float.isFinite(value) || Math.abs(value) > ModelConfig.MAX_ORIGIN_OFFSET) {
+                throw new IllegalArgumentException("MODEL_INVALID: model.origin_offset must be finite within [-"
+                        + (int) ModelConfig.MAX_ORIGIN_OFFSET + ", " + (int) ModelConfig.MAX_ORIGIN_OFFSET + "]");
+            }
+            values[i] = value;
+        }
+        return new ModelConfig.OriginOffset(values[0], values[1], values[2]);
     }
 
     record ProxyReadResult(String entity, boolean baby, String glowColor) {

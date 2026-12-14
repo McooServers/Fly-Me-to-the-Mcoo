@@ -65,7 +65,19 @@ public final class BBAnimator {
             return keyframes.get(0).evaluate();
         }
 
-        float localTime = animation.length == 0f ? 0f : time % animation.length;
+        float localTime;
+        if (animation.length == 0f) {
+            localTime = 0f;
+        } else if (animation.isLoopOnce()) {
+            float clamped = Math.max(0f, time);
+            if (clamped >= animation.length) {
+                // "once"/"hold" keeps the final authored pose instead of wrapping to frame 0.
+                return keyframes.get(keyframes.size() - 1).evaluate();
+            }
+            localTime = clamped;
+        } else {
+            localTime = time % animation.length;
+        }
         int frameIndex = animation.toFrameIndex(localTime);
         int index = frameLookup.get(channel)[frameIndex];
         BBKeyframe first = keyframes.get(index);

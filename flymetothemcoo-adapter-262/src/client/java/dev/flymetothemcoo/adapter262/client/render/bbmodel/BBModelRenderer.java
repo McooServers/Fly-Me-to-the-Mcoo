@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.flymetothemcoo.adapter262.client.render.DeferredRenderBuffer;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.core.ia.ModelConfig;
 import dev.flymetothemcoo.core.runtime.RenderFailureGate;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -66,8 +67,20 @@ public final class BBModelRenderer {
     public static void renderModel(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
                                    int light, float time, boolean near, ModelPartContext context,
                                    ModelPartRenderHandler parts) {
+        renderModel(model, matrixStack, buffer, light, time, near, context, parts, "", 1.0f);
+    }
+
+    /**
+     * Preview render with an explicit animation selection ({@code animation.name}) and speed
+     * multiplier ({@code animation.speed}). Blank names keep the legacy first-animation behavior.
+     */
+    public static void renderModel(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
+                                   int light, float time, boolean near, ModelPartContext context,
+                                   ModelPartRenderHandler parts, String animationName,
+                                   float animationSpeed) {
         try {
-            renderModelChecked(model, matrixStack, buffer, light, time, near, context, parts);
+            renderModelChecked(model, matrixStack, buffer, light, time, near, context, parts,
+                    animationName, animationSpeed);
         } catch (VirtualMachineError error) {
             throw error;
         } catch (Throwable failure) {
@@ -79,7 +92,8 @@ public final class BBModelRenderer {
     private static void renderModelChecked(BBModel model, PoseStack matrixStack,
                                            DeferredRenderBuffer buffer, int light, float time,
                                            boolean near, ModelPartContext context,
-                                           ModelPartRenderHandler parts) {
+                                           ModelPartRenderHandler parts, String animationName,
+                                           float animationSpeed) {
         if (model.root.isEmpty()) {
             return;
         }
@@ -101,7 +115,8 @@ public final class BBModelRenderer {
         BBAnimationVariables.resetReserved();
 
         LodSelection selection = LodSelection.of(near, model.hasLod1Bone);
-        renderRoot(model, matrixStack, buffer, light, time, selection, context, parts, null);
+        renderRoot(model, matrixStack, buffer, light, time, selection, context, parts, null,
+                animationName, animationSpeed);
     }
 
     /**
@@ -123,10 +138,21 @@ public final class BBModelRenderer {
                                         int light, float time, LodSelection selection,
                                         ModelPartContext context, ModelPartRenderHandler parts,
                                         ObjectRenderHook hook) {
+        renderWorldModel(model, matrixStack, buffer, light, time, selection, context, parts, hook,
+                "", 1.0f);
+    }
+
+    /** World render with pack-selected animation name and time multiplier. */
+    public static void renderWorldModel(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
+                                        int light, float time, LodSelection selection,
+                                        ModelPartContext context, ModelPartRenderHandler parts,
+                                        ObjectRenderHook hook, String animationName,
+                                        float animationSpeed) {
         if (model.root.isEmpty()) {
             return;
         }
-        renderRoot(model, matrixStack, buffer, light, time, selection, context, parts, hook);
+        renderRoot(model, matrixStack, buffer, light, time, selection, context, parts, hook,
+                animationName, animationSpeed);
     }
 
     /**
@@ -144,8 +170,11 @@ public final class BBModelRenderer {
         try {
             Highlight highlight = new Highlight(objectName, red, green, blue, alpha);
             PartTransform transform = new PoseStackPartTransform(matrixStack);
+            BBAnimation animation = model.findAnimation("");
+            float animationTime = scaleAnimationTime(time, 1.0f);
             model.root.forEach(object -> renderObject(model, object, matrixStack, buffer, light, time,
-                    selection, context, parts, transform, 1f, highlight, false, null));
+                    selection, context, parts, transform, 1f, highlight, false, null,
+                    animation, animationTime));
             return true;
         } catch (VirtualMachineError error) {
             throw error;
@@ -159,14 +188,27 @@ public final class BBModelRenderer {
         return model == null ? "unknown" : String.valueOf(model.id);
     }
 
+    /** Applies {@code animation.speed} to the render clock with a finite defensive clamp. */
+    static float scaleAnimationTime(float time, float animationSpeed) {
+        float speed = Float.isFinite(animationSpeed)
+                ? Math.max(ModelConfig.MIN_ANIMATION_SPEED,
+                Math.min(ModelConfig.MAX_ANIMATION_SPEED, animationSpeed))
+                : 1.0f;
+        return time * speed;
+    }
+
     private static void renderRoot(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
                                    int light, float time, LodSelection selection,
                                    ModelPartContext context, ModelPartRenderHandler parts,
-                                   ObjectRenderHook hook) {
+                                   ObjectRenderHook hook, String animationName,
+                                   float animationSpeed) {
         ModelPartRenderHandler handler = parts == null ? PLATFORM_PARTS : parts;
         PartTransform transform = new PoseStackPartTransform(matrixStack);
+        BBAnimation animation = model.findAnimation(animationName);
+        float animationTime = scaleAnimationTime(time, animationSpeed);
         model.root.forEach(object -> renderObject(model, object, matrixStack, buffer, light, time,
-                selection, context, handler, transform, 1f, null, false, hook));
+                selection, context, handler, transform, 1f, null, false, hook,
+                animation, animationTime));
     }
 
     private static void renderObject(BBModel model, BBObject object, PoseStack matrixStack,
@@ -174,7 +216,8 @@ public final class BBModelRenderer {
                                      LodSelection selection, ModelPartContext context,
                                      ModelPartRenderHandler parts, PartTransform transform,
                                      float inheritedAlpha, Highlight highlight,
-                                     boolean insideHighlight, ObjectRenderHook hook) {
+                                     boolean insideHighlight, ObjectRenderHook hook,
+                                     BBAnimation animation, float animationTime) {
         // Banner/weapon meshes need dedicated pipelines and are out of v1 scope (§8.5).
         if (ModelPartRenderHandler.isSuppressed(object.name)) {
             return;
@@ -184,8 +227,7 @@ public final class BBModelRenderer {
         try {
             matrixStack.translate(object.origin.x(), object.origin.y(), object.origin.z());
 
-            if (!model.animations.isEmpty()) {
-                BBAnimation animation = model.animations.get(0);
+            if (animation != null) {
                 // UUID is authoritative for every object, including meshes with historical UUIDs.
                 // Name fallback is reserved for bones: BlockBench can retain a legacy type="bone"
                 // animator whose name matches a child mesh (Comanche DoorR/door_r), and applying it
@@ -194,15 +236,17 @@ public final class BBModelRenderer {
                 BBAnimator animator = animation.findAnimator(object.uuid, object.name,
                         allowNameFallback);
                 if (animator != null) {
-                    Vector3f position = animator.sample(animation, BBAnimator.Channel.POSITION, time);
+                    Vector3f position = animator.sample(animation, BBAnimator.Channel.POSITION,
+                            animationTime);
                     position.mul(1.0f / 16.0f);
                     matrixStack.translate(position.x(), position.y(), position.z());
 
-                    Vector3f rotation = animator.sample(animation, BBAnimator.Channel.ROTATION, time);
+                    Vector3f rotation = animator.sample(animation, BBAnimator.Channel.ROTATION,
+                            animationTime);
                     rotation.mul(DEGREES_TO_RADIANS);
                     matrixStack.mulPose(BbUtil.fromXYZ(rotation));
 
-                    Vector3f scale = animator.sample(animation, BBAnimator.Channel.SCALE, time);
+                    Vector3f scale = animator.sample(animation, BBAnimator.Channel.SCALE, animationTime);
                     matrixStack.scale(scale.x(), scale.y(), scale.z());
                 }
             }
@@ -227,7 +271,7 @@ public final class BBModelRenderer {
                             || (highlight != null && highlight.matches(bone.name));
                     bone.children.forEach(child -> renderObject(model, child, matrixStack, buffer,
                             light, time, selection, context, parts, transform, boneAlpha, highlight,
-                            inside, hook));
+                            inside, hook, animation, animationTime));
                 }
             } else if (object instanceof BBFaceContainer container) {
                 boolean selected = insideHighlight
