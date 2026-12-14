@@ -68,22 +68,11 @@ public final class VehicleCleanup {
             }
         }
 
-        int instancesRemoved = 0;
-        int craftSlotsCleared = 0;
-        int unlocksRevoked = 0;
-        int favoritesCleared = 0;
-        if (store != null) {
-            PackCleanupPlan.Result result = PackCleanupPlan.purgeRemovedDefinitions(
-                    removedDefIds, store.instances(), store.profiles());
-            for (UUID instanceId : result.instanceIdsToRemove()) {
-                store.remove(instanceId);
-                instancesRemoved++;
-            }
-            craftSlotsCleared = result.craftSlotsCleared();
-            unlocksRevoked = result.unlocksRevoked();
-            favoritesCleared = result.favoritesCleared();
-            store.setDirty();
-        }
+        CleanupStats storeStats = cleanupStore(store, removedDefIds);
+        int instancesRemoved = storeStats.instancesRemoved();
+        int craftSlotsCleared = storeStats.craftSlotsCleared();
+        int unlocksRevoked = storeStats.unlocksRevoked();
+        int favoritesCleared = storeStats.favoritesCleared();
 
         CleanupStats stats = new CleanupStats(dismounted, proxiesRemoved, instancesRemoved,
                 craftSlotsCleared, unlocksRevoked, favoritesCleared);
@@ -92,6 +81,27 @@ public final class VehicleCleanup {
                 removedDefIds, dismounted, proxiesRemoved, instancesRemoved, craftSlotsCleared,
                 unlocksRevoked, favoritesCleared);
         return stats;
+    }
+
+    /**
+     * Store-side D13 purge, split from the live-entity walk so it can be exercised without a
+     * minecraft server. It removes owned instances and clears craft slots, unlocks and favorites
+     * for the removed definition ids without refunding any materials.
+     */
+    static CleanupStats cleanupStore(VehicleStore store, Set<String> removedDefIds) {
+        if (store == null || removedDefIds == null || removedDefIds.isEmpty()) {
+            return new CleanupStats(0, 0, 0, 0, 0, 0);
+        }
+        PackCleanupPlan.Result result = PackCleanupPlan.purgeRemovedDefinitions(
+                removedDefIds, store.instances(), store.profiles());
+        int instancesRemoved = 0;
+        for (UUID instanceId : result.instanceIdsToRemove()) {
+            store.remove(instanceId);
+            instancesRemoved++;
+        }
+        store.setDirty();
+        return new CleanupStats(0, 0, instancesRemoved, result.craftSlotsCleared(),
+                result.unlocksRevoked(), result.favoritesCleared());
     }
 
     private static String resolveDefinitionId(Entity proxy, VehicleStore store) {

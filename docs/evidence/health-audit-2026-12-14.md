@@ -610,3 +610,58 @@ R-01 失败处理后的最终状态：失败 runtime 不再参与 tick；`storeV
 ```
 
 新增/改动测试：`HiOreSupportVersionTest`、`RenderFailureGateTest`、`ClientHelloGateTest`、`ProtocolStringLimitsTest`、`ImmersiveAircraftCompatTest`；既有 `ProtocolV3CodecTest` 等协议回归保持全绿。
+
+---
+
+## 整改记录（2026-12-14，版本 26.44.85+26.2，批次 B）
+
+本批次为 Phase 6（GROUND）前置的 R-10 结构性拆分与 R-05 核心生命周期测试护栏；版本号保持不变，未修改 `AirPhysicsSolver.java`。
+
+| 风险/整改项 | 状态 | 整改内容与验证 |
+| :--- | :---: | :--- |
+| **R-05** 核心生命周期测试缺失 | **已修复** | 新增 5 个测试类共 31 项：`DefinitionManagerTest`（5，真实 ZIP 热加载/空目录/资产 SHA-256 查询/单包隔离/删除报告/legacy 目录忽略）、`VehicleCleanupTest`（3，D13 实例与档案清理、不返还材料、空集合无副作用）、`VehicleServiceTest`（7，owner-only lookup、非法 action、召唤前置 ResultCode、收藏、开关能力、限频与 requestId 去重）、`PackSyncManagerTest`（8，能力位协商、协议版本、差量哈希过滤、Hello 冷却、传输限额与断线清理）、`GroundPlaceholderSolverTest`（8，油门/倒车/刹车/转向/贴地/燃料/耐久下限/自然减速/摩擦稳态）。 |
+| **R-10** `DefinitionLoader` 单文件过大 | **部分完成** | `DefinitionLoader` 由 1,727 行降至 321 行；按配置段拆出包级 `DefinitionJsonSupport`、`PhysicsSectionReader`、`ModelProxyCameraReader`、`EconomySectionReader`、`MediaActuatorSectionReader`，全部 ≤ 450 行。`parse`/`parseJsonObject`/`parsePackDefinition`/`PackManifestInfo` 签名不变，错误消息、告警事件、默认值与迁移逻辑保持等价；`DefinitionLoader*Test` 与 `PackZipLoaderTest` 未改预期全绿。`AirPhysicsSolver` 保持不动，Phase 6 将以独立策略类接入 `VehiclePhysicsSolverRegistry`。 |
+
+为可测性做的最小纯逻辑抽取（无新外部依赖、未改动架构）：`VehicleCleanup.cleanupStore`（代理遍历与存档清理分离）、`VehicleService.lookup(UUID)`/`setFavorite`/`summonPrecheck`/`isSupportedAction`/`isToggleAllowed`、`PackSyncManager.protocolMatches`/`retainKnownToManifest(Set, List)`。
+
+### R-10 拆分前后行数
+
+| 文件 | 拆分前 | 拆分后 |
+| :--- | ---: | ---: |
+| `DefinitionLoader.java` | 1,727 | 321 |
+| `DefinitionJsonSupport.java` | — | 224 |
+| `PhysicsSectionReader.java` | — | 352 |
+| `ModelProxyCameraReader.java` | — | 342 |
+| `EconomySectionReader.java` | — | 261 |
+| `MediaActuatorSectionReader.java` | — | 404 |
+| 合计 | 1,727 | 1,904 |
+
+### 新增测试覆盖
+
+| 测试类 | 测试项 | 覆盖场景 |
+| :--- | ---: | :--- |
+| `DefinitionManagerTest` | 5 | 空 `packs/` 自动建目录；合法 ZIP 注册定义与 SHA-256 资产查询；坏包隔离且失败包保留旧快照；删包 `removedDefIds` 与资产清空；遗留 `vehicles/` 不加载 |
+| `VehicleCleanupTest` | 3 | 仅删除目标定义实例并清理制造槽/解锁/收藏；不返还材料；空/null 集合无副作用；多定义/多玩家聚合 |
+| `VehicleServiceTest` | 7 | owner-only 与未知/非法实例；非法 action；召唤状态/定义缺失/维度/骑乘前置；收藏落库；开关能力；GUI 限频与 `requestId` 重放 |
+| `PackSyncManagerTest` | 8 | `accepted=false` 归零；合法能力位过滤；协议精确匹配；manifest 差量哈希过滤；Hello 冷却；2 资产/tick 与断线清理；未知会话无残留 |
+| `GroundPlaceholderSolverTest` | 8 | 前进/倒车推力比例；刹车系数；转向与 ±180° 回绕；贴地与绝对高度上限；燃料逐 tick 消耗与无油滑行；D6 耐久下限；零输入归稳；摩擦稳态速度收敛 |
+
+验证命令与结果（26.44.85+26.2 批次 B）：
+
+```text
+./gradlew.bat build --console=plain --warning-mode all
+  -> BUILD SUCCESSFUL
+  -> verifyReleaseJar OK: flymetothemcoo-26.44.85+26.2-standalone.jar
+     (28 required entries, no HiOre/models/retired probes)
+  -> verifyApiJar OK: flymetothemcoo-api-26.44.85+26.2.jar (32286 bytes, pure Java, licenses bundled)
+  -> 0 条 Gradle "Invocation of Task.project at execution time" deprecation
+  -> Java 编译 0 警告（-Xlint:all,-classfile -Werror）
+
+./gradlew.bat test --console=plain --rerun-tasks
+  -> BUILD SUCCESSFUL in 14s（16 tasks executed）
+  -> adapter-262: 52 classes / 280 tests；core: 43 classes / 220 tests；api: 1 class / 10 tests
+  -> 合计 96 classes / 510 tests / 0 failures / 0 errors / 0 skipped
+
+./gradlew.bat docsCheck --console=plain
+  -> docsCheck OK (version=26.44.85+26.2, active_docs=7)
+```

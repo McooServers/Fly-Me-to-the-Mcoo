@@ -119,7 +119,7 @@ public final class VehicleService {
     }
 
     private static ActionResult dispatch(ServerPlayer player, GuiRequestPayload request) {
-        if (!VehicleProtocol.isValidAction(request.action())) {
+        if (!isSupportedAction(request.action())) {
             return ActionResult.failure(ResultCode.INVALID_REQUEST);
         }
         return switch (request.action()) {
@@ -237,9 +237,9 @@ public final class VehicleService {
 
     private static ActionResult repair(ServerPlayer player, String instanceId) {
         VehicleStore store = store(player);
-        InstanceLookup lookup = lookup(store, player, instanceId);
-        if (lookup.failure() != null) {
-            return lookup.failure();
+        InstanceLookup lookup = lookup(store, player.getUUID(), instanceId);
+        if (lookup.failureCode() != null) {
+            return ActionResult.failure(lookup.failureCode());
         }
         VehicleInstance instance = lookup.instance();
         VehicleDefinition definition = definition(instance.definitionId());
@@ -276,9 +276,9 @@ public final class VehicleService {
 
     private static ActionResult refuel(ServerPlayer player, String instanceId) {
         VehicleStore store = store(player);
-        InstanceLookup lookup = lookup(store, player, instanceId);
-        if (lookup.failure() != null) {
-            return lookup.failure();
+        InstanceLookup lookup = lookup(store, player.getUUID(), instanceId);
+        if (lookup.failureCode() != null) {
+            return ActionResult.failure(lookup.failureCode());
         }
         VehicleInstance instance = lookup.instance();
         VehicleDefinition definition = definition(instance.definitionId());
@@ -320,26 +320,20 @@ public final class VehicleService {
 
     private static ActionResult summon(ServerPlayer player, String instanceId) {
         VehicleStore store = store(player);
-        InstanceLookup lookup = lookup(store, player, instanceId);
-        if (lookup.failure() != null) {
-            return lookup.failure();
+        InstanceLookup lookup = lookup(store, player.getUUID(), instanceId);
+        if (lookup.failureCode() != null) {
+            return ActionResult.failure(lookup.failureCode());
         }
         VehicleInstance instance = lookup.instance();
-        if (instance.state() != InstanceState.STORED) {
-            return ActionResult.failure(ResultCode.ALREADY_ACTIVE);
-        }
         VehicleDefinition definition = definition(instance.definitionId());
-        if (definition == null) {
-            return ActionResult.failure(ResultCode.UNKNOWN_DEFINITION);
-        }
         String currentDimension = player.level().dimension().identifier().toString();
-        if (!definition.isDimensionAllowed(currentDimension)) {
-            LOGGER.info("event=economy.summon_denied reason=dimension_not_allowed player={} def={} dimension={}",
-                    player.getScoreboardName(), definition.id(), currentDimension);
-            return ActionResult.failure(ResultCode.DIMENSION_NOT_ALLOWED);
-        }
-        if (!player.onGround()) {
-            return ActionResult.failure(ResultCode.AIRBORNE);
+        ResultCode precheck = summonPrecheck(instance, definition, player.onGround(), currentDimension);
+        if (!precheck.isOk()) {
+            if (precheck == ResultCode.DIMENSION_NOT_ALLOWED) {
+                LOGGER.info("event=economy.summon_denied reason=dimension_not_allowed player={} def={} dimension={}",
+                        player.getScoreboardName(), instance.definitionId(), currentDimension);
+            }
+            return ActionResult.failure(precheck);
         }
         ServerLevel level = player.level();
         Entity proxy = null;
@@ -371,9 +365,9 @@ public final class VehicleService {
 
     private static ActionResult store(ServerPlayer player, String instanceId) {
         VehicleStore store = store(player);
-        InstanceLookup lookup = lookup(store, player, instanceId);
-        if (lookup.failure() != null) {
-            return lookup.failure();
+        InstanceLookup lookup = lookup(store, player.getUUID(), instanceId);
+        if (lookup.failureCode() != null) {
+            return ActionResult.failure(lookup.failureCode());
         }
         VehicleInstance instance = lookup.instance();
         if (instance.state() != InstanceState.ACTIVE
@@ -398,9 +392,9 @@ public final class VehicleService {
 
     private static ActionResult setToggle(ServerPlayer player, GuiRequestPayload request) {
         VehicleStore store = store(player);
-        InstanceLookup lookup = lookup(store, player, request.instanceId());
-        if (lookup.failure() != null) {
-            return lookup.failure();
+        InstanceLookup lookup = lookup(store, player.getUUID(), request.instanceId());
+        if (lookup.failureCode() != null) {
+            return ActionResult.failure(lookup.failureCode());
         }
         VehicleInstance instance = lookup.instance();
         VehicleDefinition definition = definition(instance.definitionId());
@@ -424,19 +418,50 @@ public final class VehicleService {
     }
 
     private static ActionResult setFavorite(ServerPlayer player, GuiRequestPayload request) {
-        VehicleStore store = store(player);
         VehicleDefinition definition = definition(request.defId());
-        if (store == null || definition == null) {
-            return ActionResult.failure(ResultCode.UNKNOWN_DEFINITION);
+        ResultCode result = setFavorite(store(player), player.getUUID(), definition, request.value());
+        if (!result.isOk()) {
+            return ActionResult.failure(result);
         }
-        PlayerProfile profile = store.profile(player.getUUID());
-        profile.setFavorite(definition.id(), request.value());
-        store.setDirty();
         return ActionResult.success((request.value() ? "已收藏 " : "已取消收藏 ")
                 + definition.id());
     }
 
-    private static boolean isToggleAllowed(VehicleDefinition definition, VehicleToggle toggle) {
+    /** Store-side favorite toggle, testable without a live {@link ServerPlayer}. */
+    static ResultCode setFavorite(VehicleStore store, UUID playerId, VehicleDefinition definition,
+                                  boolean value) {
+        if (store == null || definition == null) {
+            return ResultCode.UNKNOWN_DEFINITION;
+        }
+        PlayerProfile profile = store.profile(playerId);
+        profile.setFavorite(definition.id(), value);
+        store.setDirty();
+        return ResultCode.OK;
+    }
+
+    /** Pure summon preconditions, preserving the original check order. */
+    static ResultCode summonPrecheck(VehicleInstance instance, VehicleDefinition definition,
+                                     boolean onGround, String dimension) {
+        if (instance.state() != InstanceState.STORED) {
+            return ResultCode.ALREADY_ACTIVE;
+        }
+        if (definition == null) {
+            return ResultCode.UNKNOWN_DEFINITION;
+        }
+        if (!definition.isDimensionAllowed(dimension)) {
+            return ResultCode.DIMENSION_NOT_ALLOWED;
+        }
+        if (!onGround) {
+            return ResultCode.AIRBORNE;
+        }
+        return ResultCode.OK;
+    }
+
+    static boolean isSupportedAction(int action) {
+        return VehicleProtocol.isValidAction(action);
+    }
+
+    static boolean isToggleAllowed(VehicleDefinition definition, VehicleToggle toggle) {
         return switch (toggle) {
             case AFTERBURNER -> definition.afterburner().enabled();
             case FLIGHT_SIMULATOR -> !definition.isGround()
@@ -601,8 +626,7 @@ public final class VehicleService {
         return null;
     }
 
-    private static InstanceLookup lookup(VehicleStore store, ServerPlayer player,
-                                         String instanceId) {
+    static InstanceLookup lookup(VehicleStore store, UUID playerId, String instanceId) {
         if (store == null) {
             return InstanceLookup.failure(ResultCode.INVALID_REQUEST);
         }
@@ -610,7 +634,7 @@ public final class VehicleService {
         if (instance == null) {
             return InstanceLookup.failure(ResultCode.UNKNOWN_INSTANCE);
         }
-        if (!instance.owner().equals(player.getUUID())) {
+        if (!instance.owner().equals(playerId)) {
             return InstanceLookup.failure(ResultCode.NOT_OWNER);
         }
         return InstanceLookup.success(instance);
@@ -779,13 +803,13 @@ public final class VehicleService {
         }
     }
 
-    private record InstanceLookup(VehicleInstance instance, ActionResult failure) {
+    record InstanceLookup(VehicleInstance instance, ResultCode failureCode) {
         private static InstanceLookup success(VehicleInstance instance) {
             return new InstanceLookup(instance, null);
         }
 
         private static InstanceLookup failure(ResultCode code) {
-            return new InstanceLookup(null, ActionResult.failure(code));
+            return new InstanceLookup(null, code);
         }
     }
 }

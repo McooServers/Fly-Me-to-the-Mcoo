@@ -123,6 +123,11 @@ public final class PackSyncManager {
         return session != null && session.accepted ? session.features : 0;
     }
 
+    /** Protocol versions are compared as exact strings; a missing/mismatched version is rejected. */
+    static boolean protocolMatches(String clientProtocolVersion) {
+        return FlyMeToTheMcoo.PROTOCOL_VERSION.equals(clientProtocolVersion);
+    }
+
     private static void onHello(ServerPlayer player, ClientHelloPayload payload) {
         if (!ServerPlayNetworking.canSend(player, ServerHelloAckPayload.TYPE)) {
             return;
@@ -139,7 +144,7 @@ public final class PackSyncManager {
         }
         MinecraftServer server = player.level().getServer();
         String cacheKey = serverCacheKey(server);
-        boolean protocolOk = FlyMeToTheMcoo.PROTOCOL_VERSION.equals(payload.protocolVersion());
+        boolean protocolOk = protocolMatches(payload.protocolVersion());
         // Zero packs is a valid deployment: the handshake still succeeds so clients can open the
         // Garage and render its empty-state guidance instead of being locked out.
         HelloReason reason = protocolOk ? HelloReason.OK : HelloReason.PROTOCOL_MISMATCH;
@@ -304,11 +309,16 @@ public final class PackSyncManager {
      * and the pack is later re-added, the server must be allowed to transfer it again.
      */
     private static void retainKnownToManifest(Session session, ManifestPayload manifest) {
+        retainKnownToManifest(session.knownHashes, manifest.assets());
+    }
+
+    /** Delta filter: drop client-known hashes that the authoritative manifest no longer contains. */
+    static void retainKnownToManifest(Set<String> knownHashes, List<AssetIndexEntry> assets) {
         Set<String> current = new HashSet<>();
-        for (AssetIndexEntry entry : manifest.assets()) {
+        for (AssetIndexEntry entry : assets) {
             current.add(entry.sha256());
         }
-        session.knownHashes.retainAll(current);
+        knownHashes.retainAll(current);
     }
 
     private static void enqueueMissing(ServerPlayer player, Session session, List<AssetIndexEntry> index) {
