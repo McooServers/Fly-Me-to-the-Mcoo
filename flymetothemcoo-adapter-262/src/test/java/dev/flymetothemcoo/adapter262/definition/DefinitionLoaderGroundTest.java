@@ -1,0 +1,121 @@
+package dev.flymetothemcoo.adapter262.definition;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import dev.flymetothemcoo.core.VehicleDefinition;
+import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
+import dev.flymetothemcoo.core.physics.GroundProfile;
+import org.junit.jupiter.api.Test;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Schema v3 {@code ground} section parsing and back-compatibility for existing GROUND packs. */
+class DefinitionLoaderGroundTest {
+    private static final Logger LOGGER = LoggerFactory.getLogger("DefinitionLoaderGroundTest");
+
+    @Test
+    void groundVehicleWithoutSectionFallsBackToStreetDefaults() {
+        VehicleDefinition definition = parse("""
+                {"id":"test:legacy_ground","type":"GROUND"}
+                """);
+        GroundPhysicsConfig config = definition.groundPhysics();
+        assertNotNull(config);
+        assertEquals(GroundProfile.STREET, config.profile());
+        assertEquals(0.5f, config.stepHeight(), 1.0e-6f);
+        assertEquals(28.0f, config.maxForwardSpeed(), 1.0e-6f);
+    }
+
+    @Test
+    void airVehicleWithoutSectionKeepsNullGroundPhysics() {
+        VehicleDefinition definition = parse("""
+                {"id":"test:legacy_air","type":"AIR"}
+                """);
+        assertNull(definition.groundPhysics());
+    }
+
+    @Test
+    void allThreeProfilesParseAndSelectTheirDefaults() {
+        assertEquals(GroundProfile.STREET, parse("""
+                {"id":"test:street","type":"GROUND","ground":{"profile":"STREET"}}
+                """).groundPhysics().profile());
+        assertEquals(GroundProfile.RACE, parse("""
+                {"id":"test:race","type":"GROUND","ground":{"profile":"RACE"}}
+                """).groundPhysics().profile());
+        VehicleDefinition offroad = parse("""
+                {"id":"test:offroad","type":"GROUND","ground":{"profile":"OFFROAD"}}
+                """);
+        assertEquals(GroundProfile.OFFROAD, offroad.groundPhysics().profile());
+        assertEquals(1.0f, offroad.groundPhysics().stepHeight(), 1.0e-6f);
+        assertEquals(21.0f, offroad.groundPhysics().maxForwardSpeed(), 1.0e-6f);
+    }
+
+    @Test
+    void customValuesAndWheelPositionsOverrideTheProfileTemplate() {
+        VehicleDefinition definition = parse("""
+                {"id":"test:custom_ground","type":"GROUND","ground":{
+                 "profile":"RACE",
+                 "max_forward_speed":33.5,
+                 "step_height":0.2,
+                 "grip":0.71,
+                 "wheelbase":2.8,
+                 "track_width":1.7,
+                 "wheel_positions":[[-0.85,0,1.4],[0.85,0,1.4],[-0.85,0,-1.4],[0.85,0,-1.4]]
+                }}
+                """);
+        GroundPhysicsConfig config = definition.groundPhysics();
+        assertEquals(GroundProfile.RACE, config.profile());
+        assertEquals(33.5f, config.maxForwardSpeed(), 1.0e-6f);
+        assertEquals(0.2f, config.stepHeight(), 1.0e-6f);
+        assertEquals(0.71f, config.grip(), 1.0e-6f);
+        assertEquals(2.8f, config.wheelbase(), 1.0e-6f);
+        assertEquals(1.7f, config.trackWidth(), 1.0e-6f);
+        assertEquals(-0.85f, config.wheelPositions().get(0).x(), 1.0e-6f);
+        assertEquals(1.4f, config.wheelPositions().get(1).z(), 1.0e-6f);
+    }
+
+    @Test
+    void invalidProfileAndOutOfRangeValuesAreRejectedWithGroundInvalid() {
+        IllegalArgumentException profile = assertThrows(IllegalArgumentException.class, () -> parse("""
+                {"id":"test:bad_profile","type":"GROUND","ground":{"profile":"FLYING"}}
+                """));
+        assertTrue(profile.getMessage().startsWith("GROUND_INVALID:"), profile.getMessage());
+
+        IllegalArgumentException step = assertThrows(IllegalArgumentException.class, () -> parse("""
+                {"id":"test:bad_step","type":"GROUND","ground":{"step_height":2.5}}
+                """));
+        assertTrue(step.getMessage().startsWith("GROUND_INVALID:"), step.getMessage());
+
+        IllegalArgumentException nan = assertThrows(IllegalArgumentException.class, () -> parse("""
+                {"id":"test:bad_nan","type":"GROUND","ground":{"grip":1e999}}
+                """));
+        assertTrue(nan.getMessage().startsWith("GROUND_INVALID:"), nan.getMessage());
+    }
+
+    @Test
+    void invalidWheelPositionsAreRejected() {
+        IllegalArgumentException count = assertThrows(IllegalArgumentException.class, () -> parse("""
+                {"id":"test:bad_wheels","type":"GROUND","ground":{
+                 "wheel_positions":[[-0.75,0,1.3],[0.75,0,1.3]]
+                }}
+                """));
+        assertTrue(count.getMessage().startsWith("GROUND_INVALID:"), count.getMessage());
+
+        IllegalArgumentException triplet = assertThrows(IllegalArgumentException.class, () -> parse("""
+                {"id":"test:bad_triplet","type":"GROUND","ground":{
+                 "wheel_positions":[[-0.75,0,1.3],[0.75,0,1.3],[-0.75,0,-1.3],[0.75,0]]
+                }}
+                """));
+        assertTrue(triplet.getMessage().startsWith("GROUND_INVALID:"), triplet.getMessage());
+    }
+
+    private static VehicleDefinition parse(String json) {
+        JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+        return DefinitionLoader.parseJsonObject(root, "test", false, LOGGER);
+    }
+}

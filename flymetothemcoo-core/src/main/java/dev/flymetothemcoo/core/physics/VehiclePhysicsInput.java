@@ -8,7 +8,8 @@ import dev.flymetothemcoo.core.VehicleInput;
  * <p>All angles are degrees and all velocities use MC native blocks/tick. The control axes are
  * clamped by the solver before use, so callers may pass raw values. {@code pilotHeadYaw} is only
  * consumed by the {@code QUADCOPTER} profile (IA reads the pilot's head yaw directly); other
- * profiles ignore it.</p>
+ * profiles ignore it. {@code groundSample} is optional and defaults to a flat sample at
+ * {@code groundY}, so every airborne solver keeps its previous behaviour unchanged.</p>
  */
 public record VehiclePhysicsInput(
         VehicleInput control,
@@ -17,20 +18,32 @@ public record VehiclePhysicsInput(
         boolean inLava,
         double groundY,
         boolean afterburnerActive,
-        float pilotHeadYaw) {
+        float pilotHeadYaw,
+        GroundTerrainSample groundSample) {
 
     public VehiclePhysicsInput {
         if (control == null) {
             control = VehicleInput.idle(0);
         }
+        if (groundSample == null) {
+            groundSample = GroundTerrainSample.flat(groundY);
+        }
+    }
+
+    /** Source-compatible constructor for the pre-terrain-sample 7-component input. */
+    public VehiclePhysicsInput(VehicleInput control, boolean hasControl, boolean inWater,
+                               boolean inLava, double groundY, boolean afterburnerActive,
+                               float pilotHeadYaw) {
+        this(control, hasControl, inWater, inLava, groundY, afterburnerActive, pilotHeadYaw, null);
     }
 
     public static VehiclePhysicsInput idle(double groundY) {
-        return new VehiclePhysicsInput(VehicleInput.idle(0), false, false, false, groundY, false, 0f);
+        return new VehiclePhysicsInput(VehicleInput.idle(0), false, false, false, groundY, false, 0f,
+                null);
     }
 
-    public VehiclePhysicsInput(VehicleInput control, boolean hasControl, boolean inWater, double groundY,
-                               boolean afterburnerActive) {
-        this(control, hasControl, inWater, false, groundY, afterburnerActive, 0f);
+    public VehiclePhysicsInput(VehicleInput control, boolean hasControl, boolean inWater,
+                               double groundY, boolean afterburnerActive) {
+        this(control, hasControl, inWater, false, groundY, afterburnerActive, 0f, null);
     }
 }

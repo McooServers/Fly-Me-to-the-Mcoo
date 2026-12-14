@@ -1,0 +1,139 @@
+package dev.flymetothemcoo.adapter262.definition;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import dev.flymetothemcoo.core.VehicleType;
+import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
+import dev.flymetothemcoo.core.physics.GroundProfile;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+import static dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.finiteFloat;
+import static dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.number;
+import static dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.optString;
+import static dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.requireArray;
+
+/**
+ * Parses the optional {@code ground} section ({@code VEHICLE_PACK_SPEC.md} §9.3).
+ *
+ * <p>Every field is optional and falls back to the selected profile template, so a pack may only
+ * declare {@code {"profile": "OFFROAD"}} or override a single value. Missing sections keep the
+ * historical behaviour: {@code GROUND} vehicles get {@code STREET} defaults, {@code AIR} vehicles
+ * stay {@code null}. Invalid names or numbers raise a structured {@code GROUND_INVALID} error so
+ * the pack loader can isolate and skip exactly one package.</p>
+ */
+final class GroundSectionReader {
+    private static final Set<String> KNOWN_KEYS = Set.of(
+            "profile", "step_height", "max_forward_speed", "max_reverse_speed", "acceleration",
+            "braking", "engine_braking", "handbrake_decel", "turn_rate_max",
+            "turn_rate_high_speed_factor", "steering_smoothing", "grip", "drift_grip",
+            "drift_yaw_gain", "surface_friction_sensitivity", "suspension_travel",
+            "body_pitch_factor", "body_roll_factor", "mass_kg", "rolling_resistance",
+            "drag_coefficient", "steering_deadzone", "climb_speed", "wheel_radius", "wheelbase",
+            "track_width", "max_pitch_deg", "max_roll_deg", "wheel_positions");
+
+    private GroundSectionReader() {
+    }
+
+    static GroundPhysicsConfig read(JsonObject root, VehicleType type,
+                                    DefinitionJsonSupport.UnknownKeys unknownKeys) {
+        JsonElement element = root.get("ground");
+        if (element == null || element.isJsonNull()) {
+            return type == VehicleType.GROUND
+                    ? GroundPhysicsConfig.defaultsFor(GroundProfile.STREET) : null;
+        }
+        JsonObject ground = DefinitionJsonSupport.requireObject(element, "ground");
+        for (String key : ground.keySet()) {
+            if (!KNOWN_KEYS.contains(key)) {
+                unknownKeys.add("ground." + key);
+            }
+        }
+        GroundProfile profile = GroundProfile.parse(optString(ground, "profile", "STREET"));
+        GroundPhysicsConfig defaults = GroundPhysicsConfig.defaultsFor(profile);
+        try {
+            List<GroundPhysicsConfig.WheelPosition> wheels = ground.has("wheel_positions")
+                    ? readWheelPositions(ground.get("wheel_positions"))
+                    : defaults.wheelPositions();
+            return new GroundPhysicsConfig(profile,
+                    finiteFloat(ground, "step_height", defaults.stepHeight(), true, "GROUND_INVALID"),
+                    finiteFloat(ground, "max_forward_speed", defaults.maxForwardSpeed(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "max_reverse_speed", defaults.maxReverseSpeed(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "acceleration", defaults.acceleration(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "braking", defaults.braking(), true, "GROUND_INVALID"),
+                    finiteFloat(ground, "engine_braking", defaults.engineBraking(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "handbrake_decel", defaults.handbrakeDecel(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "turn_rate_max", defaults.turnRateMax(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "turn_rate_high_speed_factor",
+                            defaults.turnRateHighSpeedFactor(), true, "GROUND_INVALID"),
+                    finiteFloat(ground, "steering_smoothing", defaults.steeringSmoothing(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "grip", defaults.grip(), true, "GROUND_INVALID"),
+                    finiteFloat(ground, "drift_grip", defaults.driftGrip(), true, "GROUND_INVALID"),
+                    finiteFloat(ground, "drift_yaw_gain", defaults.driftYawGain(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "surface_friction_sensitivity",
+                            defaults.surfaceFrictionSensitivity(), true, "GROUND_INVALID"),
+                    finiteFloat(ground, "suspension_travel", defaults.suspensionTravel(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "body_pitch_factor", defaults.bodyPitchFactor(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "body_roll_factor", defaults.bodyRollFactor(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "mass_kg", defaults.massKg(), true, "GROUND_INVALID"),
+                    finiteFloat(ground, "rolling_resistance", defaults.rollingResistance(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "drag_coefficient", defaults.dragCoefficient(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "steering_deadzone", defaults.steeringDeadzone(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "climb_speed", defaults.climbSpeed(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "wheel_radius", defaults.wheelRadius(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "wheelbase", defaults.wheelbase(), true, "GROUND_INVALID"),
+                    finiteFloat(ground, "track_width", defaults.trackWidth(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "max_pitch_deg", defaults.maxPitchDeg(), true,
+                            "GROUND_INVALID"),
+                    finiteFloat(ground, "max_roll_deg", defaults.maxRollDeg(), true,
+                            "GROUND_INVALID"),
+                    wheels);
+        } catch (IllegalArgumentException exception) {
+            String message = exception.getMessage();
+            if (message != null && message.startsWith("GROUND_INVALID:")) {
+                throw exception;
+            }
+            throw new IllegalArgumentException("GROUND_INVALID: " + message, exception);
+        }
+    }
+
+    private static List<GroundPhysicsConfig.WheelPosition> readWheelPositions(JsonElement element) {
+        JsonArray array = requireArray(element, "ground.wheel_positions");
+        if (array.size() != 4) {
+            throw new IllegalArgumentException(
+                    "GROUND_INVALID: wheel_positions must contain exactly 4 [x,y,z] arrays");
+        }
+        List<GroundPhysicsConfig.WheelPosition> wheels = new ArrayList<>(4);
+        for (int index = 0; index < array.size(); index++) {
+            JsonElement entry = array.get(index);
+            JsonArray triplet = requireArray(entry, "ground.wheel_positions[" + index + "]");
+            if (triplet.size() != 3) {
+                throw new IllegalArgumentException("GROUND_INVALID: wheel_positions[" + index
+                        + "] must contain exactly 3 numbers");
+            }
+            wheels.add(new GroundPhysicsConfig.WheelPosition(
+                    number(triplet.get(0), "ground.wheel_positions[" + index + "].x").floatValue(),
+                    number(triplet.get(1), "ground.wheel_positions[" + index + "].y").floatValue(),
+                    number(triplet.get(2), "ground.wheel_positions[" + index + "].z").floatValue()));
+        }
+        return wheels;
+    }
+}

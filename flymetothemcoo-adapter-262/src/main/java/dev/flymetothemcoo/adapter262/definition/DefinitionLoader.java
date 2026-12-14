@@ -17,6 +17,7 @@ import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.pack.JsoncStripper;
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
+import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.render.RenderConfig;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -43,8 +44,9 @@ public final class DefinitionLoader {
     private static final Set<String> KNOWN_ROOT_KEYS = Set.of(
             "schema_version", "id", "type", "flight_profile", "display", "model", "animation",
             "proxy", "hitbox", "bounding_boxes", "boundingBoxes", "passengerPositions", "seats",
-            "camera", "properties", "physics", "altitude", "afterburner", "flight_simulator",
-            "trails", "sound", "actuators", "render", "inventorySlots", "weaponMounts", "upgrades",
+            "camera", "properties", "physics", "ground", "altitude", "afterburner",
+            "flight_simulator", "trails", "sound", "actuators", "render", "inventorySlots",
+            "weaponMounts", "upgrades",
             "research", "craft", "repair", "fuel_system", "limits", "allowed_dimensions",
             "collision", "author", "license", "destroy_confirm_seconds", "time_seconds",
             "queue_size");
@@ -231,6 +233,7 @@ public final class DefinitionLoader {
         ActuatorConfig actuators = MediaActuatorSectionReader.readActuators(root, unknownKeys);
         RenderConfig render = MediaActuatorSectionReader.readRender(root, unknownKeys);
         float engineReactionSpeed = PhysicsSectionReader.readEngineReactionSpeed(root);
+        GroundPhysicsConfig groundPhysics = GroundSectionReader.read(root, type, unknownKeys);
 
         int maxOwned = 1;
         float maxHealth = 100f;
@@ -317,6 +320,6 @@ public final class DefinitionLoader {
                 packId, description, performanceSummary, flightProfile, afterburner, flightSimulator,
                 modelResult.modelConfig(), fuel.entries(), options.lang(), repair.healthPerBatch(),
                 fuel.blocksPerFuel(), allowedDimensions, collisionSafeSpeed, collisionDamageScale,
-                trails, sound, actuators, render, engineReactionSpeed);
+                trails, sound, actuators, render, engineReactionSpeed, groundPhysics);
     }
 }

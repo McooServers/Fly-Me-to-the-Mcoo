@@ -12,15 +12,16 @@
 
 - **日期**：2026-12-15
 - **当前版本**：`26.44.88+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
-- **当前阶段**：**Phase 6 — 地面载具（进行中）**；P6-0 平台模型/动画底座已完成。
+- **当前阶段**：**Phase 6 — 地面载具（进行中）**；P6-0 平台模型/动画底座、P6-1 三剖面地面物理与台阶/地形贴合已完成。
 - **现状摘要**：
   - Stage 0、Phase 1–5 已通过单测与实机验收：平台 jar 零内置第三方模型、仅加载 `packs/*.zip`；100 实例压测、四端发布矩阵与 GPL/LGPL 合规审计完成；证据见 [Phase5 发布验证](docs/evidence/Phase5-release-verification.md)。
-  - 平台当前支持 `AIRPLANE`/`AIRSHIP`/`ROTORCRAFT`/`QUADCOPTER`/`HELICOPTER`/`SPACESHIP` 飞行剖面与 `GROUND` 占位；载具包驱动模型、动画、物理、相机、碰撞箱、灯光、舱门、起落架与 OGG 循环音效。
+  - 平台当前支持 `AIRPLANE`/`AIRSHIP`/`ROTORCRAFT`/`QUADCOPTER`/`HELICOPTER`/`SPACESHIP` 飞行剖面与 `GROUND` 三剖面地面物理；载具包驱动模型、动画、物理、相机、碰撞箱、灯光、舱门、起落架与 OGG 循环音效。
   - P6-0 已支持 Blockbench 5.0 顶层 `groups[]` 分离式 outliner、渲染一致的预览包围盒、`model.yaw_offset`/`model.origin_offset`、`animation.name`/`animation.speed`/`loop=once`；新增离线工具 `tools/prepare_ground_bbmodel.py`（干跑证据见 [P6-0 模型底座验证](docs/evidence/P6-0-model-pipeline.md)）。
+  - P6-1 已落地 `GroundPhysicsSolver`/`GroundStepResolver`：三剖面 `ground` 配置（STREET/RACE/OFFROAD + 逐字段覆盖）、油门/脚刹/倒车、无 Boost 手刹漂移、方块摩擦/涉水、四轮坡度姿态、动态俯仰/横滚、悬挂、真实重力与台阶跨越；`VehicleRuntime` 完成 4 点轮位采样与休眠快路径。100 实例地面核心基准平均 0.096 ms/tick，证据见 [P6-1 地面物理验证](docs/evidence/P6-1-ground-physics.md)。
   - API 1.0–1.2 已发布（`flymetothemcoo-api`，协议 v4 兼容）；附属接入见 [Flight Control API](docs/wiki/Flight-Control-API.md)。
   - 8 个本地载具包（天鹰、弗尔甘、日蚀、科曼奇、游侠、水滴、双翼机、竹跃机）与 `载具包/` 本地副本保持可用；中文 ZIP 文件名已支持。
 - **性能**：R-03 修复后 50/50 两轮 Avg **0.890 / 0.679**、100 全 AIR 两轮 **0.966 / 0.602 ms/tick**，满足 <1.0 ms/tick；证据见 [R03 性能修复](docs/evidence/R03-perf-fix-26.44.86.md)，修复前基线见 [R03 性能复测](docs/evidence/R03-perf-recheck-26.44.85.md)。
-- **下一阶段**：P6-1 — `GROUND` 地面载具解析器与操控物理、独立示例载具包与 `vehicle.example.jsonc` / `schema/vehicle.schema.json`。
+- **下一阶段**：P6-2 — 地面载具按键/网络输入、动画/灯光/遥测消费与实机驾驶手感验证；随后补齐独立示例载具包与 `vehicle.example.jsonc` / `schema/vehicle.schema.json`。
 
 ---
 
@@ -40,6 +41,7 @@
 
 | 日期 | 里程碑 |
 | :--- | :--- |
+| 2026-12-15 | **P6-1**：`GroundPhysicsSolver` 三剖面地面物理、`GroundStepResolver` 台阶跨越、4 点地形/摩擦采样与休眠快路径；100 实例核心基准 0.096 ms/tick，见 [P6-1 地面物理验证](docs/evidence/P6-1-ground-physics.md)。 |
 | 2026-12-15 | **P6-0**：模型底座支持 Blockbench 5.0 `groups[]`、渲染一致包围盒、`model.yaw_offset`/`origin_offset` 与 `animation.name`/`speed`/`loop=once`；离线清洗脚本完成 3 个真实模型 6 份干跑与平台校验，见 [P6-0 模型底座验证](docs/evidence/P6-0-model-pipeline.md)。 |
 | 2026-12-14 | **26.44.88+26.2**：将 `fabric.mod.json` 的 `fabric-api` 运行时最低版本放宽至 `>=0.153.0+26.2`，兼容仍在运行旧版 Fabric API 的 26.2 生存服。 |
 | 2026-12-14 | **26.44.87+26.2**：修复 CA `translation` 灯光亮度语义（landing/taxi 按 AGL 自动灭，航行/防撞随总开关）并调近地滞回 15/20 格；修复 `lever_stick`/`lever_stick_z` 轴互换与不对称截断；精简开发文档并同步 `docs_check`。 |

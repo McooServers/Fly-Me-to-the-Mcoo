@@ -10,7 +10,8 @@ import java.util.Objects;
 
 /**
  * Type-to-factory registry. The default instance contains the AIR solver (all four
- * {@code flight_profile} modes) and the Phase 6 GROUND placeholder. Never selects by definition id.
+ * {@code flight_profile} modes) and the configuration-driven GROUND solver. Never selects by
+ * definition id.
  */
 public final class VehiclePhysicsSolverRegistry {
     private static final VehiclePhysicsSolverRegistry DEFAULTS = new VehiclePhysicsSolverRegistry(
@@ -73,7 +74,7 @@ public final class VehiclePhysicsSolverRegistry {
 
         @Override
         public VehiclePhysicsSolver create(VehicleDefinition definition, VehicleInstance instance) {
-            return new GroundPlaceholderSolver(definition, instance);
+            return new GroundPhysicsSolver(definition, instance);
         }
     }
 }

@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.17（2026-12-13，载具包中文文件名）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.18（2026-12-15，GROUND 地面物理）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -1040,6 +1040,51 @@ Fly 客户端在驾驶位且游戏接受飞行输入时优先分发载具按键�
 
 ---
 
+### 4.10 GROUND 地面物理（`ground`）
+
+`type=GROUND` 的 `vehicle.jsonc` 可声明可选根键 `ground`（对象）。未声明时使用 `STREET` 模板以保证旧包 100% 向后兼容；`AIR` 不消费本节。`profile` 仅选择默认模板，任意字段可在同一节内覆盖。非法枚举名、`NaN`/`Infinity`、越界值或非 4×3 的 `wheel_positions` 以 `GROUND_INVALID` 结构化错误拒绝，单包隔离不崩溃。
+
+| 字段 | 含义 | STREET / RACE / OFFROAD 默认 | 合法范围 |
+| :--- | :--- | :--- | :--- |
+| `profile` | 默认模板 | `STREET` / `RACE` / `OFFROAD` | 三枚举之一 |
+| `step_height` | 可跨越台阶高度（格） | 0.5 / 0.0 / 1.0 | `[0, 1.5]` |
+| `max_forward_speed` | 前进极速（m/s） | 28 / 36 / 21 | `[1, 80]` |
+| `max_reverse_speed` | 倒车极速（m/s） | 8 / 9 / 7.5 | `[0, 40]` |
+| `acceleration` | 驱动加速度（m/s²） | 7.5 / 9.5 / 5.8 | `[0.5, 40]` |
+| `braking` | 脚刹减速度（m/s²） | 14 / 17 / 12.5 | `[0.5, 60]` |
+| `engine_braking` | 松油门发动机制动（m/s²） | 1.6 / 2.0 / 1.8 | `[0, 20]` |
+| `handbrake_decel` | 手刹减速度（m/s²） | 11 / 10 / 12 | `[0, 60]` |
+| `turn_rate_max` | 最大转向角速度（°/s） | 90 / 105 / 78 | `[5, 360]` |
+| `turn_rate_high_speed_factor` | 高速转向衰减系数 | 0.55 / 0.60 / 0.48 | `[0, 0.95]` |
+| `steering_smoothing` | 转向平滑系数 | 0.35 / 0.42 / 0.28 | `[0.01, 1]` |
+| `grip` | 正常横向抓地 | 0.90 / 0.88 / 0.82 | `[0.05, 1]` |
+| `drift_grip` | 手刹横向抓地 | 0.52 / 0.34 / 0.48 | `[0.05, 1]` |
+| `drift_yaw_gain` | 漂移转向增益（纯耗散，无 Boost） | 1.25 / 1.45 / 1.18 | `[0.5, 3]` |
+| `surface_friction_sensitivity` | 方块摩擦敏感度 | 0.85 / 1.0 / 0.45 | `[0, 1.5]` |
+| `suspension_travel` | 悬挂行程（格） | 0.14 / 0.08 / 0.24 | `[0, 1]` |
+| `body_pitch_factor` | 动态俯仰载荷系数 | 0.45 / 0.35 / 0.65 | `[0, 2]` |
+| `body_roll_factor` | 动态横滚载荷系数 | 0.55 / 0.40 / 0.75 | `[0, 2]` |
+| `mass_kg` | 质量（kg） | 1300 / 1150 / 1650 | `[100, 10000]` |
+| `rolling_resistance` | 滚动阻力 | 0.018 / 0.015 / 0.025 | `[0, 0.2]` |
+| `drag_coefficient` | 风阻系数 | 0.42 / 0.35 / 0.55 | `[0, 2]` |
+| `steering_deadzone` | 转向死区 | 0.03 | `[0, 0.5]` |
+| `climb_speed` | 台阶/贴地最大抬升（格/tick） | 0.28 | `[0.02, 1]` |
+| `wheel_radius` | 车轮半径（格） | 0.45 | `[0.1, 2]` |
+| `wheelbase` | 轴距（格） | 2.6 | `[0.5, 10]` |
+| `track_width` | 轮距（格） | 1.5 | `[0.5, 10]` |
+| `max_pitch_deg` | 最终俯仰限幅（°） | 32 | `[1, 89]` |
+| `max_roll_deg` | 最终横滚限幅（°） | 26 | `[1, 89]` |
+| `wheel_positions` | 4 个 `[x,y,z]`，顺序 FL/FR/RL/RR，车头 `+Z` | 前轮 `z=+wheelbase/2`、后轮 `-wheelbase/2`；左 `x=-trackWidth/2`、右 `+trackWidth/2` | 恰 4 个三元组，坐标 `[-32, 32]` |
+
+```json
+"ground": {
+  "profile": "OFFROAD",
+  "max_forward_speed": 22.0,
+  "step_height": 1.0,
+  "wheel_positions": [[-0.75,0,1.3],[0.75,0,1.3],[-0.75,0,-1.3],[0.75,0,-1.3]]
+}
+```
+
 ## 5. 安全校验、单包隔离原子热加载与 D13 清理契约（Iron Rule 4 & 6）
 
 ### 5.1 资产与归档硬上限
@@ -1521,7 +1566,7 @@ public interface VehiclePhysicsSolverFactory {
 ```
 
 - `AIR` 求解器：`AirPhysicsSolver`，完整移植 IA 26.2 `AircraftEntity`/`EngineVehicle`/`VehicleStat` 与 `flight_profile`（`AIRPLANE`/`ROTORCRAFT`/`AIRSHIP`/`QUADCOPTER`）。
-- `GROUND` 求解器：`GroundPhysicsSolver`，Phase 6 实现；使用矿车代理、地面摩擦、转向、坡度/碰撞与 `pushSpeed`，不套用升力/滑翔/风。
+- `GROUND` 求解器：`GroundPhysicsSolver`（P6-1 已落地）。使用矿车代理；`ground` 节可选地覆盖三套剖面模板（`STREET`/`RACE`/`OFFROAD`），实现油门/脚刹/停稳倒车、手刹漂移（纯耗散，无 Boost）、方块摩擦/涉水、速度敏感转向、四轮坡度姿态、动态俯仰/横滚、悬挂与真实重力；不套用升力/滑翔/风。
 - 选择规则：`VehicleType` 决定工厂；`flight_profile` 只决定 AIR 内部的控制方程；**禁止按 `definition.id()` 分支**。
 - `VehicleRuntime` 只依赖 `VehiclePhysicsSolver`；`VehicleSimulation` 可作为 `AIRPLANE` 的首个实现，Phase 3 重命名/包装为接口实现，调用方不改。
 - 服务端权威不变：求解器只在服务端主线程运行；客户端不上传位置/速度，只发送 `ControlPayload` 或协商后的 `ControlAxesPayload`。
@@ -1540,11 +1585,13 @@ public interface VehiclePhysicsSolverFactory {
 10. 在高级轴能力上另行协商 Hello bit6 与 Ack bit8 并可发送 `v4/control_rotor_axes` 后，`HELICOPTER` 可使用 `setRotorAxes`。空中机身轴支持连续俯仰与横滚。横移正值向航向右侧，工作转速下满输入目标为 6 m/s，单 tick 横向速度改变量上限为 0.045 blocks/tick。接近水平而松开横移后短暂减速。旧高级 Sink 的默认方法退回 `setAxes`，沿用对应剖面限幅。
 11. Camera 句柄支持 `setThirdPersonOffset`、`setViewPitchOffset` 与 `setViewPitchLocked`。临时位置偏移按当前镜头基底处理，横向和高度限 ±8 格、距离限 ±16 格，合成位移沿视觉碰撞路径裁剪。视线俯仰限 ±80°。锁定相对机身俯仰需请求跟随俯仰，前视取镜像，水平环顾仍可用。调用、仲裁与释放范围同第 5 条。
 
-### 9.3 GROUND 占位与 Phase 6 边界
+### 9.3 GROUND 地面物理（P6-1）
 
-- 当前 v3 允许 `type=GROUND` 包、矿车代理、黄色发光、经济/制造/召唤/维修/加注与统一碰撞箱；**完整地面操控物理留 Phase 6**。
-- Phase 6 之前，GROUND 实例可召唤但默认静止/滑行（无升力/风），GUI 不显示模拟飞行开关，加力仅当包启用。
-- `GROUND` 不注册任何新实体/物品；仍使用 `minecraft:minecart` 代理，符合铁律一。
+- `type=GROUND` 包使用矿车代理、黄色发光、经济/制造/召唤/维修/加注与统一碰撞箱；不注册任何新实体/物品，符合铁律一。完整字段见 §4.10。
+- `GroundPhysicsSolver` 以服务端 20 Hz 权威步进（`dt=0.05s`）：油门/脚刹/停稳切倒车、手刹漂移（`driftGrip` 低横向抓地 + `driftYawGain`，松手无任何提速）、方块摩擦与涉水衰减、速度敏感转向、四轮坡度姿态（≤7°/tick）、动态俯仰/横滚、悬挂行程与车轮积分、真实离地重力。
+- `GroundStepResolver` 仅在 `blockedX||blockedZ`、`stepHeight>0` 且接近地面时尝试跨越：目标包络最高支撑面必须落在 `(0, stepHeight+0.02]`，并验证抬升后车体净空；垂直目标以 `climbSpeed` 限幅的余弦弧抬升。
+- `VehicleRuntime` 对 `GROUND` 按 `wheelPositions` 做 4 点高度采样与脚下方块摩擦/涉水采样；无人静止休眠时复用上次采样（每 20 tick 复检），距最近玩家 >96 格回落单点采样。
+- GUI 不显示模拟飞行开关；`afterburner` 对地面求解器不生效。
 
 ---
 
@@ -1554,7 +1601,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.14`（2026-12-12） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.18`（2026-12-15） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |
@@ -1606,7 +1653,7 @@ public interface VehiclePhysicsSolverFactory {
 
 ### 10.6 Phase 6 — GROUND 与示例包生态
 
-- [ ] `GroundPhysicsSolver` 实现并接入 `VehiclePhysicsSolverFactory`；不改包加载/网络/持久化。
+- [x] `GroundPhysicsSolver` 实现并接入 `VehiclePhysicsSolverFactory`；不改包加载/网络/持久化。
 - [ ] 矿车代理统一 AABB/座位/相机/经济全链路可用；GROUND 默认隐藏模拟飞行。
 - [ ] 提供 `vehicle.example.jsonc` 与 `schema/vehicle.schema.json`（与本文件字段一致）。
 - [ ] 至少 1 个独立示例载具包（AIR）与 1 个 GROUND 示例包；均以 `.zip` 投放、不内置 jar。

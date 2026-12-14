@@ -7,7 +7,9 @@ import dev.flymetothemcoo.core.ia.AfterburnerConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.perf.LatencyStats;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
-import dev.flymetothemcoo.core.physics.GroundPlaceholderSolver;
+import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
+import dev.flymetothemcoo.core.physics.GroundPhysicsSolver;
+import dev.flymetothemcoo.core.physics.GroundProfile;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolver;
 import java.util.ArrayList;
@@ -43,9 +45,10 @@ class VehicleSimulationBenchmarkTest {
                         capacity, 1.0f, 256.0, i * 4.0, startY, 0.0, 0.0f, 0.0f,
                         capacity, capacity, AfterburnerConfig.DISABLED));
             } else {
-                simulations.add(new GroundPlaceholderSolver(properties, capacity, 0f, true,
-                        capacity, 1.0f, 256.0, i * 4.0, startY, 0.0, 0.0f, 0.0f,
-                        capacity, capacity, AfterburnerConfig.DISABLED));
+                simulations.add(new GroundPhysicsSolver(
+                        GroundPhysicsConfig.defaultsFor(GroundProfile.STREET), properties,
+                        capacity, 0f, true, capacity, 1.0f, 256.0, i * 4.0, startY, 0.0,
+                        0.0f, 0.0f, capacity, capacity));
             }
             groundHeights[i] = groundY;
         }

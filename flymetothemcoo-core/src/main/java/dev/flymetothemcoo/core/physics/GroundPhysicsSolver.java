@@ -1,0 +1,773 @@
+package dev.flymetothemcoo.core.physics;
+
+import dev.flymetothemcoo.core.VehicleDefinition;
+import dev.flymetothemcoo.core.VehicleInput;
+import dev.flymetothemcoo.core.VehicleInstance;
+import dev.flymetothemcoo.core.VehicleState;
+import dev.flymetothemcoo.core.VehicleType;
+import dev.flymetothemcoo.core.ia.InterpolatedFloat;
+import dev.flymetothemcoo.core.ia.VehicleProperties;
+import dev.flymetothemcoo.core.ia.VehicleStat;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Server-authoritative ground vehicle solver ({@code VEHICLE_PACK_SPEC.md} §9.3).
+ *
+ * <p>All handling behaviour is configuration driven: the solver never branches on a vehicle id or
+ * a profile name, only on the numeric {@link GroundPhysicsConfig}. It models longitudinal
+ * throttle/brake/reverse, a handbrake with a purely dissipative drift (no boost, no release
+ * acceleration), surface-friction grip, speed-sensitive smoothed steering, four-wheel terrain
+ * attitude, dynamic body pitch/roll, suspension travel, wheel spin and real gravity when leaving
+ * the support surface.</p>
+ *
+ * <p>Internal speed math is in metres per second and the authoritative position integrates
+ * {@code m/s * 0.05} into blocks/tick, matching the server's 20 Hz tick.</p>
+ */
+public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
+    private static final float TICKS_PER_SECOND = 20.0f;
+    private static final float SECONDS_PER_TICK = 0.05f;
+    private static final float GRAVITY_PER_TICK = 0.08f;
+    private static final float MAX_FALL_SPEED = 1.2f;
+    private static final float GROUND_SNAP_MARGIN = 0.08f;
+    private static final float CLIMB_MARGIN = 0.15f;
+    private static final float MAX_TERRAIN_ATTITUDE_STEP_DEG = 7.0f;
+    private static final float MAX_BODY_PITCH_DEG = 6.0f;
+    private static final float MAX_BODY_ROLL_DEG = 8.0f;
+    private static final float MAX_WHEEL_STEER_DEG = 28.0f;
+    private static final float STOP_EPSILON_MPS = 0.08f;
+    private static final float REVERSE_STOP_EPSILON_MPS = 0.15f;
+    private static final float HANDBRAKE_STOP_EPSILON_MPS = 0.8f;
+    private static final float DRIFT_MIN_SPEED_MPS = 3.0f;
+    private static final float WATER_SPEED_SCALE = 0.55f;
+
+    private final GroundPhysicsConfig config;
+    private final VehicleProperties properties;
+    private final float fuelCapacity;
+    private final float fuelConsumptionPerSecond;
+    private final boolean fuelEnabled;
+    private final float maxHealth;
+    private final float minDurability;
+    private double maxAltitudeY;
+
+    private double x;
+    private double y;
+    private double z;
+    private double velocityX;
+    private double velocityY;
+    private double velocityZ;
+    private float yaw;
+    private float pitch;
+    private float roll;
+
+    private float fuel;
+    private float health;
+    private float engineTarget;
+    private float engineRotation;
+    private float lastTickFuelConsumed;
+    private double lastTickDistanceMoved;
+
+    private final InterpolatedFloat enginePower = new InterpolatedFloat(8.0f);
+    private final InterpolatedFloat pressingX = new InterpolatedFloat(10.0f);
+    private final InterpolatedFloat pressingY = new InterpolatedFloat(10.0f);
+    private final InterpolatedFloat pressingZ = new InterpolatedFloat(10.0f);
+
+    private float smoothedSteer;
+    private double lastForwardSpeedMps;
+    private float wheelSpinDeg;
+    private float wheelSteerDeg;
+    private float terrainPitchDeg;
+    private float terrainRollDeg;
+    private float bodyPitchDynDeg;
+    private float bodyRollDynDeg;
+    private float suspensionFl;
+    private float suspensionFr;
+    private float suspensionRl;
+    private float suspensionRr;
+    private boolean braking;
+    private boolean reversing;
+    private boolean handbraking;
+    private boolean drifting;
+    private boolean onGround = true;
+    private double stepClimbTargetY = Double.NaN;
+    private final double[] wheelHeights = new double[4];
+    private final double[] wheelHeightsSorted = new double[4];
+
+    public GroundPhysicsSolver(VehicleDefinition definition, VehicleInstance instance) {
+        this(definition.groundPhysics() == null
+                        ? GroundPhysicsConfig.defaultsFor(GroundProfile.STREET)
+                        : definition.groundPhysics(),
+                definition.iaProperties(), definition.fuelCapacity(), definition.fuelConsumption(),
+                definition.fuelEnabled(), definition.maxHealth(), definition.minDurability(),
+                definition.maxAltitudeY(), instance.x(), instance.y(), instance.z(), instance.yaw(),
+                instance.pitch(), instance.fuel(), instance.health());
+    }
+
+    public GroundPhysicsSolver(GroundPhysicsConfig config, VehicleProperties properties,
+                               float fuelCapacity, float fuelConsumptionPerSecond,
+                               boolean fuelEnabled, float maxHealth, float minDurability,
+                               double maxAltitudeY, double x, double y, double z, float yaw,
+                               float pitch, float fuel, float health) {
+        if (config == null) {
+            throw new IllegalArgumentException("GROUND_INVALID: config must not be null");
+        }
+        this.config = config;
+        this.properties = properties == null ? new VehicleProperties(null) : properties;
+        this.fuelCapacity = Math.max(1.0f, fuelCapacity);
+        this.fuelConsumptionPerSecond = Math.max(0.0f, fuelConsumptionPerSecond);
+        this.fuelEnabled = fuelEnabled;
+        this.maxHealth = Math.max(1.0f, maxHealth);
+        this.minDurability = Math.min(this.maxHealth, Math.max(0.0f, minDurability));
+        this.maxAltitudeY = maxAltitudeY;
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        this.yaw = wrapDegrees(yaw);
+        this.pitch = clamp(pitch, -config.maxPitchDeg(), config.maxPitchDeg());
+        this.fuel = clamp(fuel, 0f, this.fuelCapacity);
+        this.health = clamp(health, 0f, this.maxHealth);
+    }
+
+    /** Convenience constructor for offline tests: no fuel system, full health. */
+    public GroundPhysicsSolver(GroundPhysicsConfig config, double x, double y, double z,
+                               float yaw) {
+        this(config, new VehicleProperties(null), 100f, 0f, false, 100f, 1f, 4096.0,
+                x, y, z, yaw, 0f, 100f, 100f);
+    }
+
+    @Override
+    public VehicleType type() {
+        return VehicleType.GROUND;
+    }
+
+    @Override
+    public void step(VehiclePhysicsInput input) {
+        lastTickFuelConsumed = 0f;
+        lastTickDistanceMoved = 0.0;
+
+        VehicleInput control = input.control() == null ? VehicleInput.idle(0) : input.control();
+        float throttle = clamp(control.throttle(), -1f, 1f);
+        float rawSteer = clamp(control.steer(), -1f, 1f);
+        boolean brakePedal = control.brake();
+        boolean handbrakePedal = control.handbrake();
+        boolean hasControl = input.hasControl() && !control.advanced();
+
+        GroundTerrainSample sample = input.groundSample();
+        float surfaceFriction = sample.surfaceFriction();
+        boolean inWater = input.inWater() || sample.inWater();
+
+        boolean powered = isPowered();
+        updateEngine(hasControl, powered, throttle);
+        float effectivePower = powered ? enginePower.getSmooth() : 0f;
+
+        float steerInput = applyDeadzone(rawSteer, config.steeringDeadzone());
+        smoothedSteer += (steerInput - smoothedSteer) * config.steeringSmoothing();
+
+        double yawRadians = Math.toRadians(yaw);
+        double forwardX = -Math.sin(yawRadians);
+        double forwardZ = Math.cos(yawRadians);
+        double rightX = Math.cos(yawRadians);
+        double rightZ = Math.sin(yawRadians);
+        double forwardSpeed = (velocityX * forwardX + velocityZ * forwardZ) * TICKS_PER_SECOND;
+        double lateralSpeed = (velocityX * rightX + velocityZ * rightZ) * TICKS_PER_SECOND;
+
+        double surfaceGripMultiplier = surfaceGripMultiplier(surfaceFriction);
+        double tractionScale = Math.max(0.35, surfaceGripMultiplier) * (inWater ? 0.6 : 1.0);
+
+        braking = false;
+        reversing = false;
+        handbraking = handbrakePedal;
+
+        if (handbrakePedal) {
+            forwardSpeed = moveTowardZero(forwardSpeed, config.handbrakeDecel() * SECONDS_PER_TICK);
+            if (Math.abs(forwardSpeed) < HANDBRAKE_STOP_EPSILON_MPS) {
+                forwardSpeed = 0.0;
+                braking = true;
+            }
+        }
+
+        boolean forwardDrive = false;
+        if (hasControl && powered && !handbrakePedal && !brakePedal) {
+            if (throttle > 0.05f) {
+                if (forwardSpeed < -REVERSE_STOP_EPSILON_MPS) {
+                    braking = true;
+                    forwardSpeed = moveTowardZero(forwardSpeed,
+                            config.braking() * SECONDS_PER_TICK * tractionScale);
+                } else {
+                    forwardDrive = true;
+                    double drive = Math.max(0.15, effectivePower);
+                    forwardSpeed += config.acceleration() * throttle * drive
+                            * SECONDS_PER_TICK * tractionScale;
+                }
+            } else if (throttle < -0.05f) {
+                if (forwardSpeed > REVERSE_STOP_EPSILON_MPS) {
+                    braking = true;
+                    forwardSpeed = moveTowardZero(forwardSpeed,
+                            config.braking() * SECONDS_PER_TICK * tractionScale);
+                } else {
+                    reversing = true;
+                    double drive = Math.max(0.15, effectivePower);
+                    forwardSpeed -= config.acceleration() * (-throttle) * 0.65 * drive
+                            * SECONDS_PER_TICK * tractionScale;
+                }
+            }
+        }
+
+        if (hasControl && brakePedal) {
+            braking = true;
+            forwardSpeed = moveTowardZero(forwardSpeed,
+                    config.braking() * SECONDS_PER_TICK * tractionScale);
+        }
+
+        boolean coasting = !hasControl || !powered || Math.abs(throttle) < 0.05f;
+        if (coasting && !braking) {
+            double engineBrake = config.engineBraking();
+            double rollingBrake = config.rollingResistance() * 9.81;
+            double dragBrake = config.dragCoefficient() * forwardSpeed
+                    * Math.abs(forwardSpeed) * 0.0022;
+            double deceleration = (engineBrake + rollingBrake + dragBrake) * SECONDS_PER_TICK;
+            forwardSpeed = moveTowardZero(forwardSpeed, deceleration);
+        }
+
+        if (inWater) {
+            forwardSpeed *= 0.96;
+            lateralSpeed *= 0.90;
+        }
+
+        double speedScale = inWater ? WATER_SPEED_SCALE : 1.0;
+        forwardSpeed = clamp(forwardSpeed, -config.maxReverseSpeed() * speedScale,
+                config.maxForwardSpeed() * speedScale);
+        if (Math.abs(forwardSpeed) < STOP_EPSILON_MPS && !forwardDrive && !reversing) {
+            forwardSpeed = 0.0;
+        }
+        if (reversing && forwardSpeed >= 0.0) {
+            reversing = false;
+        }
+
+        boolean driftCondition = handbrakePedal && onGround
+                && Math.abs(forwardSpeed) > DRIFT_MIN_SPEED_MPS
+                && Math.abs(rawSteer) > config.steeringDeadzone();
+        double lateralGrip = (handbrakePedal ? config.driftGrip() : config.grip())
+                * surfaceGripMultiplier;
+        lateralSpeed *= Math.exp(-lateralGrip * 12.0 * SECONDS_PER_TICK);
+        drifting = driftCondition;
+
+        double speedRatio = clamp(Math.abs(forwardSpeed) / Math.max(1.0E-3,
+                config.maxForwardSpeed()), 0.0, 1.0);
+        double lowSpeedFactor = Math.abs(forwardSpeed) < 0.15
+                ? 0.15 : Math.min(1.0, 0.25 + 0.75 * (Math.abs(forwardSpeed) / 4.0));
+        double highSpeedFactor = 1.0 - config.turnRateHighSpeedFactor() * speedRatio;
+        double directionSign = forwardSpeed < -REVERSE_STOP_EPSILON_MPS ? -1.0 : 1.0;
+        double yawRateDeg = -smoothedSteer * config.turnRateMax() * lowSpeedFactor
+                * highSpeedFactor * (drifting ? config.driftYawGain() : 1.0) * directionSign;
+        yaw = wrapDegrees((float) (yaw + yawRateDeg * SECONDS_PER_TICK));
+
+        updateWheelAndBodyDynamics(forwardSpeed, lateralSpeed, yawRateDeg, surfaceGripMultiplier);
+
+        velocityX = (forwardX * forwardSpeed + rightX * lateralSpeed) / TICKS_PER_SECOND;
+        velocityZ = (forwardZ * forwardSpeed + rightZ * lateralSpeed) / TICKS_PER_SECOND;
+
+        updateGroundContact(sample);
+        double previousX = x;
+        double previousZ = z;
+        x += velocityX;
+        z += velocityZ;
+        lastTickDistanceMoved = Math.hypot(x - previousX, z - previousZ);
+
+        updateAttitude(sample);
+        updateSuspension(sample);
+
+        if (hasControl) {
+            pressingX.update(rawSteer);
+            pressingY.update(throttle);
+            pressingZ.update(clamp(control.pitch(), -1f, 1f));
+        } else {
+            pressingX.update(0f);
+            pressingY.update(0f);
+            pressingZ.update(0f);
+        }
+    }
+
+    private void updateEngine(boolean hasControl, boolean powered, float throttle) {
+        if (!hasControl || !powered) {
+            engineTarget = Math.max(0f, engineTarget - 0.08f);
+        } else if (Math.abs(throttle) > 0.01f) {
+            engineTarget = clamp(engineTarget + 0.1f * Math.abs(throttle), 0f, 1f);
+            float burnPerTick = engineTarget * (fuelConsumptionPerSecond / TICKS_PER_SECOND)
+                    * properties.get(VehicleStat.FUEL);
+            if (fuelEnabled && burnPerTick > 0f) {
+                float before = fuel;
+                fuel = Math.max(0f, fuel - burnPerTick);
+                lastTickFuelConsumed = before - fuel;
+            }
+        } else {
+            engineTarget = Math.max(0f, engineTarget - 0.05f);
+        }
+        enginePower.update(engineTarget);
+        engineRotation = (engineRotation + enginePower.getSmooth() * 10f) % 1000f;
+    }
+
+    private double surfaceGripMultiplier(float surfaceFriction) {
+        double slipFactor = clamp((surfaceFriction - 0.6f) / 0.4f, 0f, 1f);
+        double multiplier = 1.0 - slipFactor * config.surfaceFrictionSensitivity()
+                * (1.0 - config.grip() * 0.65);
+        return clamp(multiplier, 0.15, 1.0);
+    }
+
+    private void updateWheelAndBodyDynamics(double forwardSpeed, double lateralSpeed,
+                                            double yawRateDeg, double surfaceGripMultiplier) {
+        double wheelDistance = forwardSpeed * SECONDS_PER_TICK;
+        wheelSpinDeg += (float) (wheelDistance / (2.0 * Math.PI * config.wheelRadius()) * 360.0);
+        if (surfaceGripMultiplier < 0.8 && Math.abs(forwardSpeed) > 1.0) {
+            wheelSpinDeg += (float) (Math.signum(forwardSpeed)
+                    * (1.0 - surfaceGripMultiplier) * 120.0 * SECONDS_PER_TICK);
+        }
+        wheelSteerDeg = smoothedSteer * MAX_WHEEL_STEER_DEG;
+
+        double longitudinalAcceleration = (forwardSpeed - lastForwardSpeedMps) / SECONDS_PER_TICK;
+        lastForwardSpeedMps = forwardSpeed;
+        double lateralAcceleration = Math.toRadians(yawRateDeg) * forwardSpeed;
+        float bodyPitchTarget = clamp((float) (-longitudinalAcceleration
+                * config.bodyPitchFactor() * 0.45), -MAX_BODY_PITCH_DEG, MAX_BODY_PITCH_DEG);
+        float bodyRollTarget = clamp((float) (lateralAcceleration
+                * config.bodyRollFactor() * 0.35), -MAX_BODY_ROLL_DEG, MAX_BODY_ROLL_DEG);
+        bodyPitchDynDeg += (bodyPitchTarget - bodyPitchDynDeg) * 0.25f;
+        bodyRollDynDeg += (bodyRollTarget - bodyRollDynDeg) * 0.25f;
+    }
+
+    private void updateGroundContact(GroundTerrainSample sample) {
+        double supportY = sample.hasFourWheelHeights()
+                ? sanitizedAverageHeight(sample) : sample.flHeight();
+        if (!Double.isFinite(supportY)) {
+            supportY = y;
+        }
+        double heightAboveSupport = y - supportY;
+        if (Double.isFinite(stepClimbTargetY)) {
+            double rise = Math.min(config.climbSpeed(), Math.max(0.0, stepClimbTargetY - y));
+            y += rise;
+            velocityY = 0.0;
+            onGround = true;
+            if (Math.abs(y - stepClimbTargetY) <= 1.0E-4) {
+                y = stepClimbTargetY;
+                stepClimbTargetY = Double.NaN;
+            }
+        } else if (heightAboveSupport > GROUND_SNAP_MARGIN) {
+            onGround = false;
+            velocityY = Math.max(velocityY - GRAVITY_PER_TICK, -MAX_FALL_SPEED);
+            y += velocityY;
+            if (y <= supportY) {
+                y = supportY;
+                velocityY = 0.0;
+                onGround = true;
+            }
+        } else if (heightAboveSupport < -(config.stepHeight() + CLIMB_MARGIN)) {
+            onGround = false;
+            velocityY = Math.max(velocityY - GRAVITY_PER_TICK, -MAX_FALL_SPEED);
+            y += velocityY;
+            if (y <= supportY) {
+                y = supportY;
+                velocityY = 0.0;
+                onGround = true;
+            }
+        } else {
+            onGround = true;
+            velocityY = 0.0;
+            double delta = supportY - y;
+            if (Math.abs(delta) <= 1.0E-4) {
+                y = supportY;
+            } else if (delta > 0.0) {
+                y = GroundStepResolver.smoothStepArc(y, supportY, config.climbSpeed());
+            } else {
+                double move = Math.max(-config.climbSpeed(), delta * 0.6);
+                y += move;
+                if (Math.abs(supportY - y) <= 1.0E-3) {
+                    y = supportY;
+                }
+            }
+        }
+        if (Double.isFinite(maxAltitudeY) && y > maxAltitudeY) {
+            y = maxAltitudeY;
+            velocityY = Math.min(velocityY, 0.0);
+        }
+    }
+
+    private void updateAttitude(GroundTerrainSample sample) {
+        float terrainPitchTarget = 0f;
+        float terrainRollTarget = 0f;
+        if (onGround && sample.hasFourWheelHeights()) {
+            double[] heights = sanitizeWheelHeights(sample);
+            double front = (heights[0] + heights[1]) * 0.5;
+            double rear = (heights[2] + heights[3]) * 0.5;
+            double left = (heights[0] + heights[2]) * 0.5;
+            double right = (heights[1] + heights[3]) * 0.5;
+            terrainPitchTarget = (float) -Math.toDegrees(
+                    Math.atan2(front - rear, config.wheelbase()));
+            terrainRollTarget = (float) Math.toDegrees(
+                    Math.atan2(right - left, config.trackWidth()));
+        }
+        terrainPitchDeg = approachLimited(terrainPitchDeg, terrainPitchTarget,
+                MAX_TERRAIN_ATTITUDE_STEP_DEG);
+        terrainRollDeg = approachLimited(terrainRollDeg, terrainRollTarget,
+                MAX_TERRAIN_ATTITUDE_STEP_DEG);
+        pitch = clamp(terrainPitchDeg + bodyPitchDynDeg,
+                -config.maxPitchDeg(), config.maxPitchDeg());
+        roll = clamp(terrainRollDeg + bodyRollDynDeg,
+                -config.maxRollDeg(), config.maxRollDeg());
+    }
+
+    private void updateSuspension(GroundTerrainSample sample) {
+        if (!sample.hasFourWheelHeights()) {
+            suspensionFl = 0f;
+            suspensionFr = 0f;
+            suspensionRl = 0f;
+            suspensionRr = 0f;
+            return;
+        }
+        double[] heights = sanitizeWheelHeights(sample);
+        List<GroundPhysicsConfig.WheelPosition> wheels = config.wheelPositions();
+        suspensionFl = suspensionFor(heights[0], wheels.get(0));
+        suspensionFr = suspensionFor(heights[1], wheels.get(1));
+        suspensionRl = suspensionFor(heights[2], wheels.get(2));
+        suspensionRr = suspensionFor(heights[3], wheels.get(3));
+    }
+
+    private float suspensionFor(double wheelHeight, GroundPhysicsConfig.WheelPosition wheel) {
+        float travel = config.suspensionTravel();
+        float value = (float) (wheelHeight - (y + wheel.y()));
+        return Math.max(-travel, Math.min(travel, value));
+    }
+
+    private double sanitizedAverageHeight(GroundTerrainSample sample) {
+        double[] heights = sanitizeWheelHeights(sample);
+        return (heights[0] + heights[1] + heights[2] + heights[3]) * 0.25;
+    }
+
+    private double[] sanitizeWheelHeights(GroundTerrainSample sample) {
+        wheelHeights[0] = sample.flHeight();
+        wheelHeights[1] = sample.frHeight();
+        wheelHeights[2] = sample.rlHeight();
+        wheelHeights[3] = sample.rrHeight();
+        System.arraycopy(wheelHeights, 0, wheelHeightsSorted, 0, 4);
+        Arrays.sort(wheelHeightsSorted);
+        double median = (wheelHeightsSorted[1] + wheelHeightsSorted[2]) * 0.5;
+        double threshold = config.stepHeight() + 0.6;
+        for (int index = 0; index < 4; index++) {
+            if (Math.abs(wheelHeights[index] - median) > threshold) {
+                wheelHeights[index] = median;
+            }
+        }
+        return wheelHeights;
+    }
+
+    @Override
+    public VehiclePhysicsState state() {
+        return new VehiclePhysicsState(x, y, z, velocityX, velocityY, velocityZ, yaw, pitch, roll,
+                enginePower.getSmooth(), engineTarget, engineRotation, fuel, fuelCapacity, health,
+                maxHealth, onGround, isPowered(), false, pressingX.getSmooth(),
+                pressingY.getSmooth(), pressingZ.getSmooth());
+    }
+
+    @Override
+    public void restore(VehiclePhysicsState saved) {
+        if (saved == null) {
+            return;
+        }
+        x = saved.x();
+        y = saved.y();
+        z = saved.z();
+        velocityX = saved.velocityX();
+        velocityY = saved.velocityY();
+        velocityZ = saved.velocityZ();
+        yaw = wrapDegrees(saved.yaw());
+        pitch = clamp(saved.pitch(), -config.maxPitchDeg(), config.maxPitchDeg());
+        roll = clamp(saved.roll(), -config.maxRollDeg(), config.maxRollDeg());
+        fuel = clamp(saved.fuel(), 0f, fuelCapacity);
+        health = clamp(saved.health(), 0f, maxHealth);
+        engineTarget = clamp(saved.engineTarget(), 0f, 1f);
+        enginePower.reset(saved.enginePower());
+        engineRotation = saved.engineRotation();
+        pressingX.reset(saved.pressingX());
+        pressingY.reset(saved.pressingY());
+        pressingZ.reset(saved.pressingZ());
+        onGround = saved.onGround();
+        double yawRadians = Math.toRadians(yaw);
+        lastForwardSpeedMps = (velocityX * -Math.sin(yawRadians)
+                + velocityZ * Math.cos(yawRadians)) * TICKS_PER_SECOND;
+        stepClimbTargetY = Double.NaN;
+    }
+
+    @Override
+    public void setMaxAltitudeY(double maxAltitudeY) {
+        this.maxAltitudeY = maxAltitudeY;
+    }
+
+    @Override
+    public void setFuel(float fuel) {
+        this.fuel = clamp(fuel, 0f, fuelCapacity);
+    }
+
+    @Override
+    public void setHealth(float health) {
+        this.health = clamp(health, 0f, maxHealth);
+    }
+
+    @Override
+    public void addFuel(float amount) {
+        if (amount > 0f) {
+            fuel = Math.min(fuelCapacity, fuel + amount);
+        }
+    }
+
+    @Override
+    public void resolveCollision(double resolvedX, double resolvedY, double resolvedZ,
+                                 double dampVx, double dampVy, double dampVz, boolean grounded) {
+        if (!Double.isFinite(resolvedX) || !Double.isFinite(resolvedY)
+                || !Double.isFinite(resolvedZ)) {
+            return;
+        }
+        x = resolvedX;
+        y = resolvedY;
+        z = resolvedZ;
+        velocityX *= clamp((float) dampVx, 0f, 1f);
+        velocityY *= clamp((float) dampVy, 0f, 1f);
+        velocityZ *= clamp((float) dampVz, 0f, 1f);
+        if (grounded) {
+            velocityY = 0.0;
+            onGround = true;
+        }
+    }
+
+    /** Starts a cosine-eased climb toward the given support top. */
+    public void beginStepClimb(double targetY) {
+        if (Double.isFinite(targetY) && targetY > y) {
+            stepClimbTargetY = targetY;
+        }
+    }
+
+    @Override
+    public float applyDamage(float amount) {
+        if (!Float.isFinite(amount) || amount <= 0f) {
+            return 0f;
+        }
+        float before = health;
+        health = Math.max(minDurability, health - amount);
+        return before - health;
+    }
+
+    @Override
+    public boolean isPowered() {
+        boolean healthOk = minDurability <= 0f ? health > 0f : health > minDurability;
+        return healthOk && (!fuelEnabled || fuel > 0f);
+    }
+
+    @Override
+    public boolean afterburnerActive() {
+        // Ground vehicles deliberately have no afterburner/boost path.
+        return false;
+    }
+
+    @Override
+    public float lastTickFuelConsumed() {
+        return lastTickFuelConsumed;
+    }
+
+    @Override
+    public double lastTickDistanceMoved() {
+        return lastTickDistanceMoved;
+    }
+
+    @Override
+    public double x() {
+        return x;
+    }
+
+    @Override
+    public double y() {
+        return y;
+    }
+
+    @Override
+    public double z() {
+        return z;
+    }
+
+    @Override
+    public double vx() {
+        return velocityX;
+    }
+
+    @Override
+    public double vy() {
+        return velocityY;
+    }
+
+    @Override
+    public double vz() {
+        return velocityZ;
+    }
+
+    @Override
+    public float yaw() {
+        return yaw;
+    }
+
+    @Override
+    public float pitch() {
+        return pitch;
+    }
+
+    @Override
+    public float roll() {
+        return roll;
+    }
+
+    @Override
+    public float enginePower() {
+        return enginePower.getSmooth();
+    }
+
+    @Override
+    public float engineTarget() {
+        return engineTarget;
+    }
+
+    @Override
+    public float engineRotation() {
+        return engineRotation;
+    }
+
+    @Override
+    public float pressingX() {
+        return pressingX.getSmooth();
+    }
+
+    @Override
+    public float pressingY() {
+        return pressingY.getSmooth();
+    }
+
+    @Override
+    public float pressingZ() {
+        return pressingZ.getSmooth();
+    }
+
+    @Override
+    public boolean onGround() {
+        return onGround;
+    }
+
+    @Override
+    public float fuel() {
+        return fuel;
+    }
+
+    @Override
+    public float maxFuel() {
+        return fuelCapacity;
+    }
+
+    @Override
+    public float health() {
+        return health;
+    }
+
+    @Override
+    public float maxHealth() {
+        return maxHealth;
+    }
+
+    @Override
+    public double maxAltitudeY() {
+        return maxAltitudeY;
+    }
+
+    @Override
+    public double speedBlocksPerTick() {
+        return Math.sqrt(velocityX * velocityX + velocityZ * velocityZ);
+    }
+
+    @Override
+    public double speedMetersPerSecond() {
+        return speedBlocksPerTick() * TICKS_PER_SECOND;
+    }
+
+    @Override
+    public VehicleState snapshot() {
+        return new VehicleState(x, y, z, yaw, pitch, roll, speedMetersPerSecond(), fuel, health,
+                fuelCapacity, maxHealth, isPowered());
+    }
+
+    /** Full ground telemetry for animation/HUD consumers (P6-2). */
+    public GroundStateSnapshot groundState() {
+        double forwardSpeed = (velocityX * -Math.sin(Math.toRadians(yaw))
+                + velocityZ * Math.cos(Math.toRadians(yaw))) * TICKS_PER_SECOND;
+        double rightSpeed = (velocityX * Math.cos(Math.toRadians(yaw))
+                + velocityZ * Math.sin(Math.toRadians(yaw))) * TICKS_PER_SECOND;
+        float driftAngle = (float) Math.toDegrees(Math.atan2(rightSpeed,
+                Math.max(0.5, Math.abs(forwardSpeed))));
+        return new GroundStateSnapshot(wheelSpinDeg, wheelSteerDeg, smoothedSteer,
+                (float) forwardSpeed, (float) speedMetersPerSecond(), driftAngle, bodyPitchDynDeg,
+                bodyRollDynDeg, suspensionFl, suspensionFr, suspensionRl, suspensionRr, braking,
+                reversing, handbraking, drifting, onGround);
+    }
+
+    /** Resolved configuration (never null). */
+    public GroundPhysicsConfig config() {
+        return config;
+    }
+
+    private static float applyDeadzone(float steer, float deadzone) {
+        float magnitude = Math.abs(steer);
+        if (magnitude <= deadzone) {
+            return 0f;
+        }
+        float normalized = (magnitude - deadzone) / Math.max(1.0E-4f, 1f - deadzone);
+        return Math.signum(steer) * Math.min(1f, normalized);
+    }
+
+    private static double moveTowardZero(double value, double amount) {
+        if (value > 0.0) {
+            return Math.max(0.0, value - amount);
+        }
+        if (value < 0.0) {
+            return Math.min(0.0, value + amount);
+        }
+        return 0.0;
+    }
+
+    private static float approachLimited(float current, float target, float maxStep) {
+        float delta = target - current;
+        if (Math.abs(delta) <= maxStep) {
+            return target;
+        }
+        return current + Math.signum(delta) * maxStep;
+    }
+
+    private static double clamp(double value, double min, double max) {
+        if (!Double.isFinite(value)) {
+            return min;
+        }
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static float clamp(float value, float min, float max) {
+        if (!Float.isFinite(value)) {
+            return min;
+        }
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static float wrapDegrees(float value) {
+        if (!Float.isFinite(value)) {
+            return 0f;
+        }
+        float wrapped = value % 360.0f;
+        if (wrapped >= 180.0f) {
+            wrapped -= 360.0f;
+        }
+        if (wrapped < -180.0f) {
+            wrapped += 360.0f;
+        }
+        return wrapped;
+    }
+}

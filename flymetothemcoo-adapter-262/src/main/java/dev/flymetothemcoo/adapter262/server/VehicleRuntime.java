@@ -28,7 +28,12 @@ import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
+import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
+import dev.flymetothemcoo.core.physics.GroundPhysicsSolver;
 import dev.flymetothemcoo.core.physics.GroundScan;
+import dev.flymetothemcoo.core.physics.GroundStateSnapshot;
+import dev.flymetothemcoo.core.physics.GroundStepResolver;
+import dev.flymetothemcoo.core.physics.GroundTerrainSample;
 import dev.flymetothemcoo.core.physics.SweptBlockCollision;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolver;
@@ -99,8 +104,16 @@ public final class VehicleRuntime {
     private final BlockPos.MutableBlockPos terrainScanPos = new BlockPos.MutableBlockPos();
     private final GroundScan.SurfaceProbe terrainProbe = this::probeTerrainSurface;
     private final SweptBlockCollision.Result collisionResult = new SweptBlockCollision.Result();
+    private final GroundStepResolver.Result stepResult = new GroundStepResolver.Result();
+    private final GroundStepResolver.SupportSurfaceProbe stepSurfaceProbe = this::probeStepSurface;
     private final LevelCollisionQuery collisionQuery = new LevelCollisionQuery();
     private final List<AABB> collisionBoxes = new ArrayList<>();
+    private final float[] wheelSampleHeights = new float[4];
+    private GroundTerrainSample lastGroundSample;
+    private double groundSampleX;
+    private double groundSampleY;
+    private double groundSampleZ;
+    private int groundSampleRecheck;
     private int terrainScanX;
     private int terrainScanZ;
     private ServerLevel terrainScanLevel;
@@ -192,6 +205,12 @@ public final class VehicleRuntime {
 
     VehicleState snapshot() {
         return solver.snapshot();
+    }
+
+    /** Ground-only animation/telemetry snapshot; {@code null} for airborne vehicles. */
+    GroundStateSnapshot groundState() {
+        return solver instanceof GroundPhysicsSolver groundSolver
+                ? groundSolver.groundState() : null;
     }
 
     ProxyConfigPayload buildConfigPayload() {
@@ -498,6 +517,8 @@ public final class VehicleRuntime {
         }
 
         double groundY = sampleTerrainHeight(level);
+        GroundTerrainSample groundSample = definition.isGround()
+                ? sampleGroundTerrain(level, groundY, hasControl) : null;
         VehiclePhysicsInput physicsInput = new VehiclePhysicsInput(
                 input,
                 hasControl,
@@ -505,7 +526,8 @@ public final class VehicleRuntime {
                 proxy.isInLava(),
                 groundY,
                 instance.toggles().afterburner(),
-                pilot != null ? pilot.getYHeadRot() : solver.yaw());
+                pilot != null ? pilot.getYHeadRot() : solver.yaw(),
+                groundSample);
         double previousX = solver.x();
         double previousY = solver.y();
         double previousZ = solver.z();
@@ -635,6 +657,132 @@ public final class VehicleRuntime {
         return GroundScan.findSupportTop(solver.y(), level.getMinY(), columnTop, terrainProbe);
     }
 
+    /**
+     * Samples the ground contact state for a {@code GROUND} vehicle.
+     *
+     * <p>Dormant fast path: an unmanned, stationary vehicle that was already steady on the ground
+     * reuses the previous sample and only rechecks once every 20 ticks. Four-wheel sampling is
+     * skipped for vehicles more than 96 blocks from every player and replaced by a single center
+     * sample, keeping the tick cost negligible for parked/remote vehicles.</p>
+     */
+    private GroundTerrainSample sampleGroundTerrain(ServerLevel level, double groundY,
+                                                    boolean hasControl) {
+        GroundPhysicsConfig config = definition.groundPhysics();
+        boolean inWater = proxy.isInWater();
+        if (config == null) {
+            return GroundTerrainSample.singlePoint(
+                    GroundTerrainSample.DEFAULT_SURFACE_FRICTION, groundY, inWater);
+        }
+        boolean stationary = Math.abs(solver.vx()) < 1.0E-4 && Math.abs(solver.vz()) < 1.0E-4
+                && Math.abs(solver.vy()) < 1.0E-4;
+        double movedSq = square(solver.x() - groundSampleX) + square(solver.y() - groundSampleY)
+                + square(solver.z() - groundSampleZ);
+        if (!hasControl && solver.onGround() && stationary && movedSq < 1.0E-6
+                && lastGroundSample != null) {
+            groundSampleRecheck++;
+            if (groundSampleRecheck < 20) {
+                return lastGroundSample;
+            }
+        } else {
+            groundSampleRecheck = 0;
+        }
+        float friction = sampleSurfaceFriction(level);
+        GroundTerrainSample sample;
+        if (level.getNearestPlayer(proxy, 96.0) == null) {
+            sample = GroundTerrainSample.singlePoint(friction, groundY, inWater);
+        } else {
+            sample = sampleFourWheelTerrain(level, config, friction, inWater);
+        }
+        lastGroundSample = sample;
+        groundSampleX = solver.x();
+        groundSampleY = solver.y();
+        groundSampleZ = solver.z();
+        groundSampleRecheck = 0;
+        return sample;
+    }
+
+    private GroundTerrainSample sampleFourWheelTerrain(ServerLevel level, GroundPhysicsConfig config,
+                                                       float friction, boolean inWater) {
+        double yawRadians = Math.toRadians(solver.yaw());
+        double cos = Math.cos(yawRadians);
+        double sin = Math.sin(yawRadians);
+        List<GroundPhysicsConfig.WheelPosition> wheels = config.wheelPositions();
+        double maxRise = config.stepHeight() + 0.6;
+        for (int index = 0; index < 4; index++) {
+            GroundPhysicsConfig.WheelPosition wheel = wheels.get(index);
+            double worldX = solver.x() + wheel.x() * cos - wheel.z() * sin;
+            double worldZ = solver.z() + wheel.x() * sin + wheel.z() * cos;
+            wheelSampleHeights[index] = sampleColumnTop(level, worldX, worldZ, maxRise);
+        }
+        return GroundTerrainSample.fourWheel(friction, wheelSampleHeights[0],
+                wheelSampleHeights[1], wheelSampleHeights[2], wheelSampleHeights[3], inWater);
+    }
+
+    private float sampleColumnTop(ServerLevel level, double worldX, double worldZ, double maxRise) {
+        int blockX = Mth.floor(worldX);
+        int blockZ = Mth.floor(worldZ);
+        LevelChunk chunk = level.getChunkSource().getChunkNow(blockX >> 4, blockZ >> 4);
+        if (chunk == null) {
+            return (float) level.getMinY();
+        }
+        int columnTop = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                blockX & 15, blockZ & 15);
+        terrainScanX = blockX;
+        terrainScanZ = blockZ;
+        terrainScanLevel = level;
+        return (float) GroundScan.findSupportTop(solver.y(), level.getMinY(), columnTop,
+                terrainProbe, maxRise);
+    }
+
+    private float sampleSurfaceFriction(ServerLevel level) {
+        int blockX = Mth.floor(solver.x());
+        int blockZ = Mth.floor(solver.z());
+        int blockY = Mth.floor(solver.y() - 0.05);
+        BlockState state = level.getBlockState(terrainScanPos.set(blockX, blockY, blockZ));
+        float friction = state.getBlock().getFriction();
+        return Float.isFinite(friction) ? friction : GroundTerrainSample.DEFAULT_SURFACE_FRICTION;
+    }
+
+    /** Reusable probe: no per-tick lambda allocation for the step support lookup. */
+    private double probeStepSurface(double minX, double maxX, double minZ, double maxZ,
+                                    double minY, double maxY) {
+        if (collisionLevel == null) {
+            return Double.NaN;
+        }
+        int minBlockX = SweptBlockCollision.blockMin(minX);
+        int maxBlockX = SweptBlockCollision.blockMax(maxX);
+        int minBlockZ = SweptBlockCollision.blockMin(minZ);
+        int maxBlockZ = SweptBlockCollision.blockMax(maxZ);
+        int startY = (int) Math.floor(maxY);
+        int endY = Math.max((int) Math.floor(minY), startY - 8);
+        double highest = Double.NEGATIVE_INFINITY;
+        for (int blockX = minBlockX; blockX <= maxBlockX; blockX++) {
+            for (int blockZ = minBlockZ; blockZ <= maxBlockZ; blockZ++) {
+                for (int blockY = startY; blockY >= endY; blockY--) {
+                    terrainScanPos.set(blockX, blockY, blockZ);
+                    BlockState state = collisionLevel.getBlockState(terrainScanPos);
+                    if (state.isAir()) {
+                        continue;
+                    }
+                    VoxelShape shape = state.getCollisionShape(collisionLevel, terrainScanPos);
+                    if (shape.isEmpty()) {
+                        continue;
+                    }
+                    double top = blockY + shape.max(Direction.Axis.Y);
+                    if (Double.isFinite(top) && top <= maxY && top >= minY) {
+                        highest = Math.max(highest, top);
+                        break;
+                    }
+                }
+            }
+        }
+        return highest == Double.NEGATIVE_INFINITY ? Double.NaN : highest;
+    }
+
+    private static double square(double value) {
+        return value * value;
+    }
+
     /** Reusable probe: no per-tick lambda allocation for the overhead-block scan. */
     private double probeTerrainSurface(int blockY) {
         terrainScanPos.set(terrainScanX, blockY, terrainScanZ);
@@ -704,6 +852,25 @@ public final class VehicleRuntime {
                     profileCollisionNoMoveNanos += collisionNanos;
                     profileCollisionNoMoveCount++;
                 }
+            }
+        }
+        if (collisionResult.outcome == SweptBlockCollision.OUTCOME_BLOCKED
+                && definition.isGround()
+                && definition.groundPhysics() != null
+                && (collisionResult.blockedX || collisionResult.blockedZ)
+                && definition.groundPhysics().stepHeight() > 0f
+                && (solver.onGround() || wasOnGround)) {
+            GroundStepResolver.resolve(collisionQuery, stepSurfaceProbe,
+                    previousX, nextY, previousZ, nextX, nextZ, width, height,
+                    definition.groundPhysics().stepHeight(),
+                    definition.groundPhysics().climbSpeed(), stepResult);
+            if (stepResult.allowed) {
+                if (solver instanceof GroundPhysicsSolver groundSolver) {
+                    groundSolver.beginStepClimb(stepResult.stepTopY);
+                }
+                solver.resolveCollision(stepResult.nextX, stepResult.nextY, stepResult.nextZ,
+                        1.0, 1.0, 1.0, true);
+                return;
             }
         }
         if (collisionResult.outcome == SweptBlockCollision.OUTCOME_NO_MOVE

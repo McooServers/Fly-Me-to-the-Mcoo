@@ -8,7 +8,9 @@ import dev.flymetothemcoo.core.ia.AfterburnerConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.physics.AdvancedControls;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
-import dev.flymetothemcoo.core.physics.GroundPlaceholderSolver;
+import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
+import dev.flymetothemcoo.core.physics.GroundPhysicsSolver;
+import dev.flymetothemcoo.core.physics.GroundProfile;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsState;
 import java.util.Map;
@@ -51,8 +53,9 @@ class AdvancedControlsTest {
             assertAttitude(solver, 0, 0, 0);
             assertEquals(0, solver.engineTarget());
         }
-        GroundPlaceholderSolver ground = new GroundPlaceholderSolver(PROPS, 100, 0, false, 100,
-                1, 512, 0, 64, 0, 0, 0, 100, 100, AfterburnerConfig.DISABLED);
+        GroundPhysicsSolver ground = new GroundPhysicsSolver(
+                GroundPhysicsConfig.defaultsFor(GroundProfile.STREET), PROPS, 100, 0, false, 100,
+                1, 512, 0, 64, 0, 0, 0, 100, 100);
         ground.step(new VehiclePhysicsInput(full, true, false, 64, false));
         assertEquals(0, ground.engineTarget());
         assertEquals(0, ground.speedBlocksPerTick());

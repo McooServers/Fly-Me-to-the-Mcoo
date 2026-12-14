@@ -13,7 +13,9 @@ import dev.flymetothemcoo.core.ia.ModelConfig;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
 import dev.flymetothemcoo.core.ia.VehicleProperties;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
-import dev.flymetothemcoo.core.physics.GroundPlaceholderSolver;
+import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
+import dev.flymetothemcoo.core.physics.GroundPhysicsSolver;
+import dev.flymetothemcoo.core.physics.GroundProfile;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolver;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolverRegistry;
@@ -317,40 +319,42 @@ class AirPhysicsSolverTest {
     }
 
     @Test
-    void groundPlaceholderStaysGroundedSlidesAndRespectsCaps() {
-        GroundPlaceholderSolver solver = new GroundPlaceholderSolver(
+    void groundSolverLandsSlidesAndRespectsCaps() {
+        GroundPhysicsSolver solver = new GroundPhysicsSolver(
+                GroundPhysicsConfig.defaultsFor(GroundProfile.STREET),
                 VehicleProperties.bambooHopperDefaults(), MAX_FUEL, 1.5f, true, MAX_HEALTH, 1f,
-                70.0, 0.0, 80.0, 0.0, 0f, 0f, MAX_FUEL, MAX_HEALTH,
-                AfterburnerConfig.DISABLED);
-        for (int tick = 0; tick < 10; tick++) {
+                70.0, 0.0, 80.0, 0.0, 0f, 0f, MAX_FUEL, MAX_HEALTH);
+        for (int tick = 0; tick < 80; tick++) {
             solver.step(new VehiclePhysicsInput(VehicleInput.idle(tick), false, false, false,
                     64.0, false, 0f));
         }
-        assertEquals(64.0, solver.y(), 1.0E-9);
+        assertEquals(64.0, solver.y(), 1.0E-6);
         assertTrue(solver.onGround());
         assertEquals(0.0, solver.speedBlocksPerTick(), 1.0E-9);
         assertEquals(MAX_FUEL, solver.fuel(), 1.0E-6);
 
         float startFuel = solver.fuel();
-        for (int tick = 10; tick < 70; tick++) {
+        for (int tick = 80; tick < 140; tick++) {
             step(solver, tick, 1f, 1f, 0f, false, 64.0, false, 0f);
         }
-        assertTrue(solver.speedBlocksPerTick() > 0.01, "throttle should push the ground placeholder");
-        assertTrue(Math.abs(solver.yaw()) > 1.0, "steering should turn the ground placeholder");
+        assertTrue(solver.speedBlocksPerTick() > 0.01, "throttle should push the ground vehicle");
+        assertTrue(Math.abs(solver.yaw()) > 1.0, "steering should turn the ground vehicle");
         assertTrue(solver.fuel() < startFuel, "powered ground movement should consume fuel");
         assertTrue(solver.lastTickDistanceMoved() >= 0.0);
 
-        for (int tick = 70; tick < 300; tick++) {
+        for (int tick = 140; tick < 400; tick++) {
             step(solver, tick, 0f, 0f, 0f, true, 64.0, false, 0f);
         }
         assertTrue(solver.speedBlocksPerTick() < 0.01, "ground friction/brake should stop the slide");
 
-        GroundPlaceholderSolver capped = new GroundPlaceholderSolver(
+        GroundPhysicsSolver capped = new GroundPhysicsSolver(
+                GroundPhysicsConfig.defaultsFor(GroundProfile.STREET),
                 VehicleProperties.bambooHopperDefaults(), MAX_FUEL, 1.5f, true, MAX_HEALTH, 1f,
-                60.0, 0.0, 80.0, 0.0, 0f, 0f, MAX_FUEL, MAX_HEALTH,
-                AfterburnerConfig.DISABLED);
-        capped.step(new VehiclePhysicsInput(VehicleInput.idle(0), false, false, false, 64.0,
-                false, 0f));
+                60.0, 0.0, 80.0, 0.0, 0f, 0f, MAX_FUEL, MAX_HEALTH);
+        for (int tick = 0; tick < 40; tick++) {
+            capped.step(new VehiclePhysicsInput(VehicleInput.idle(tick), false, false, false,
+                    64.0, false, 0f));
+        }
         assertTrue(capped.y() <= 60.0, "GROUND must still obey the absolute Y ceiling");
     }
 
@@ -372,7 +376,7 @@ class AirPhysicsSolverTest {
         VehiclePhysicsSolver groundSolver = registry.create(ground, instance);
         assertInstanceOf(AirPhysicsSolver.class, airshipSolver);
         assertInstanceOf(AirPhysicsSolver.class, quadSolver);
-        assertInstanceOf(GroundPlaceholderSolver.class, groundSolver);
+        assertInstanceOf(GroundPhysicsSolver.class, groundSolver);
         assertEquals(VehicleDefinition.FLIGHT_PROFILE_AIRSHIP,
                 ((AirPhysicsSolver) airshipSolver).flightProfile());
         assertEquals(VehicleDefinition.FLIGHT_PROFILE_QUADCOPTER,

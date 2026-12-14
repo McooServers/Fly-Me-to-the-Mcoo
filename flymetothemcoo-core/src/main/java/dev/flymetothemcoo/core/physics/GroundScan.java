@@ -34,17 +34,33 @@ public final class GroundScan {
      */
     public static double findSupportTop(double feetY, int minY, int columnTopY,
                                         SurfaceProbe probe) {
-        if (!Double.isFinite(feetY)) {
+        return findSupportTop(feetY, minY, columnTopY, probe, OVERHEAD_MARGIN);
+    }
+
+    /**
+     * Finds the supporting surface below {@code feetY} while allowing a bounded rise.
+     *
+     * <p>Used by the four-wheel sampler: a front wheel may already sit on a step up to
+     * {@code maxRise} above the current feet. The heightmap fast path is kept whenever the whole
+     * column is within reach; only columns with blocks above the allowed rise pay for the exact
+     * downward scan, which prevents a roof or bridge from being mistaken for the wheel ground.</p>
+     *
+     * @param maxRise maximum support height above {@code feetY}, in blocks
+     */
+    public static double findSupportTop(double feetY, int minY, int columnTopY,
+                                        SurfaceProbe probe, double maxRise) {
+        if (!Double.isFinite(feetY) || !Double.isFinite(maxRise)) {
             return minY;
         }
-        // Open sky (99%+ of flight time): the heightmap already is the exact top, O(1).
-        if (feetY >= columnTopY) {
+        double ceiling = feetY + Math.max(0.0, maxRise);
+        // Heightmap top is fully within reach: O(1) answer for the common case.
+        if (columnTopY <= ceiling) {
             return columnTopY;
         }
-        int startY = (int) Math.floor(feetY + 0.1);
+        int startY = (int) Math.floor(ceiling);
         for (int y = startY; y >= minY; y--) {
             double top = probe.solidTopAt(y);
-            if (Double.isFinite(top) && top <= feetY + OVERHEAD_MARGIN) {
+            if (Double.isFinite(top) && top <= ceiling) {
                 return top;
             }
         }
