@@ -54,6 +54,15 @@ public final class VehicleInputSender {
         }
         boolean autoDrive = DevHooks.flag("flymetothemcoo.autodrive");
         ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
+        if (isGroundVehicle(state)) {
+            // Ground packs use W/Space for throttle, S for brake/reverse and Shift for the
+            // handbrake. MouseFlight never owns the mouse on a ground vehicle, so the player keeps
+            // a free look camera while A/D steer.
+            MouseFlight.syncCameraOverride(minecraft);
+            sampleGroundNative(state, autoDrive);
+            T5TrafficProbe.onInputSent();
+            return;
+        }
         boolean spaceship = state != null && state.flightParams != null && isSpaceship(state.flightParams);
         boolean spaceshipControl = spaceship && state.controlId != null
                 && axesAvailable(state.flightParams, true, spaceshipChannel());
@@ -98,7 +107,39 @@ public final class VehicleInputSender {
         return vehicle != null && !vehicle.isRemoved() && vehicle.level() == client.level
                 && vehicle.getFirstPassenger() == player && isProxy(vehicle)
                 && ClientHandshake.isOperational()
-                && ClientPlayNetworking.canSend(VehicleNetworking.ControlPayload.TYPE) ? vehicle : null;
+                && (ClientPlayNetworking.canSend(VehicleNetworking.ControlPayload.TYPE)
+                || ClientPlayNetworking.canSend(VehicleNetworking.ControlGroundPayload.TYPE))
+                ? vehicle : null;
+    }
+
+    /** True when the synced config describes a {@link VehicleType.GROUND} proxy. */
+    public static boolean isGroundVehicle(ClientProxyState state) {
+        return state != null && state.config != null && !state.config.airplane();
+    }
+
+    /**
+     * Samples the ground key set and sends the dedicated ground frame. If the server predates the
+     * channel the legacy {@code control} payload is used instead; the handbrake bit is then
+     * unavailable, matching the documented backward-compatible fallback.
+     */
+    private static void sampleGroundNative(ClientProxyState state, boolean autoDrive) {
+        GroundControlMapper.Controls controls = autoDrive
+                ? new GroundControlMapper.Controls(1f, 0f, false, false)
+                : GroundControlMapper.map(
+                        VehicleKeyBindings.PITCH_DOWN_KEY.isDown(),
+                        VehicleKeyBindings.THROTTLE_UP_KEY.isDown(),
+                        VehicleKeyBindings.PITCH_UP_KEY.isDown(),
+                        VehicleKeyBindings.STEER_LEFT_KEY.isDown(),
+                        VehicleKeyBindings.STEER_RIGHT_KEY.isDown(),
+                        VehicleKeyBindings.THROTTLE_DOWN_KEY.isDown());
+        if (ClientPlayNetworking.canSend(VehicleNetworking.ControlGroundPayload.TYPE)) {
+            ClientPlayNetworking.send(new VehicleNetworking.ControlGroundPayload(sequence++,
+                    state == null ? null : state.controlId, controls.throttle(),
+                    controls.steer(), controls.brake(), controls.handbrake()));
+        } else {
+            ClientPlayNetworking.send(new VehicleNetworking.ControlPayload(sequence++,
+                    controls.throttle(), controls.steer(), 0f, controls.brake()));
+        }
     }
 
     private static boolean supportsProvider(ClientProxyState state) {

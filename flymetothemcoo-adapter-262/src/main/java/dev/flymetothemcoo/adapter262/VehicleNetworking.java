@@ -45,7 +45,12 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.serverboundPlay().register(DismountPayload.TYPE, DismountPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ActuatorActionPayload.TYPE,
                 ActuatorActionPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ControlGroundPayload.TYPE,
+                ControlGroundPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(HornPayload.TYPE, HornPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ProxyGroundTelemetryPayload.TYPE,
+                ProxyGroundTelemetryPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(PilotTelemetryPayload.TYPE, PilotTelemetryPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyFlightLimitsPayload.TYPE, ProxyFlightLimitsPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyConfigPayload.TYPE, ProxyConfigPayload.CODEC);
@@ -214,6 +219,65 @@ public final class VehicleNetworking {
         public VehicleInput toInput() {
             return new VehicleInput(seq, throttle, steer, pitch, brake);
         }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * Ground-only control sample. Kept in its own payload so older v4 servers that only know
+     * {@code control} still accept a ground client's legacy fallback, while new servers receive the
+     * explicit handbrake bit. Every float is clamped to the shared axis range on construction and
+     * again by {@link VehicleInput#clamped()} on the server.
+     */
+    public record ControlGroundPayload(int seq, UUID instanceId, float throttle, float steer,
+                                       boolean brake, boolean handbrake)
+            implements CustomPacketPayload {
+        public static final Type<ControlGroundPayload> TYPE = new Type<>(
+                VehicleProtocol.v4("control_ground"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ControlGroundPayload> CODEC =
+                StreamCodec.of(
+                        (buffer, payload) -> {
+                            buffer.writeVarInt(payload.seq);
+                            buffer.writeUUID(payload.instanceId);
+                            buffer.writeFloat(payload.throttle);
+                            buffer.writeFloat(payload.steer);
+                            buffer.writeBoolean(payload.brake);
+                            buffer.writeBoolean(payload.handbrake);
+                        },
+                        buffer -> new ControlGroundPayload(buffer.readVarInt(), buffer.readUUID(),
+                                buffer.readFloat(), buffer.readFloat(), buffer.readBoolean(),
+                                buffer.readBoolean()));
+
+        public ControlGroundPayload {
+            instanceId = instanceId == null ? new UUID(0L, 0L) : instanceId;
+            throttle = clampAxis(throttle);
+            steer = clampAxis(steer);
+        }
+
+        public VehicleInput toInput() {
+            return new VehicleInput(seq, throttle, steer, 0f, brake, handbrake);
+        }
+
+        private static float clampAxis(float value) {
+            return Float.isFinite(value) ? Math.max(-1f, Math.min(1f, value)) : 0f;
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /** Ground horn request; the server validates the pilot and applies an 8-tick cooldown. */
+    public record HornPayload(int seq) implements CustomPacketPayload {
+        public static final Type<HornPayload> TYPE = new Type<>(VehicleProtocol.v4("horn"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, HornPayload> CODEC =
+                StreamCodec.of(
+                        (buffer, payload) -> buffer.writeVarInt(payload.seq),
+                        buffer -> new HornPayload(buffer.readVarInt()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
@@ -824,6 +888,119 @@ public final class VehicleNetworking {
 
         public ProxyRemovePayload(int entityId) {
             this(entityId, REASON_DESPAWN);
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * Ground-only 10 Hz telemetry consumed by the client animation writer, light renderer, HUD and
+     * ground effects. Sent exclusively to modded clients that can decode the payload and only for
+     * {@code VehicleType.GROUND}; the airborne {@link ProxyTelemetryPayload} frame stays untouched.
+     *
+     * <p>{@code flags} is a bit mask: {@link #FLAG_BRAKING}, {@link #FLAG_REVERSING},
+     * {@link #FLAG_HANDBRAKING}, {@link #FLAG_DRIFTING}, {@link #FLAG_ON_GROUND}.</p>
+     */
+    public record ProxyGroundTelemetryPayload(
+            int entityId,
+            float wheelSpinDeg,
+            float wheelSteerDeg,
+            float steeringWheelNorm,
+            float forwardSpeedMps,
+            float driftAngleDeg,
+            float bodyPitchDynDeg,
+            float bodyRollDynDeg,
+            float suspensionFl,
+            float suspensionFr,
+            float suspensionRl,
+            float suspensionRr,
+            int flags) implements CustomPacketPayload {
+        public static final int FLAG_BRAKING = 1;
+        public static final int FLAG_REVERSING = 2;
+        public static final int FLAG_HANDBRAKING = 4;
+        public static final int FLAG_DRIFTING = 8;
+        public static final int FLAG_ON_GROUND = 16;
+        public static final int FLAG_MASK = FLAG_BRAKING | FLAG_REVERSING | FLAG_HANDBRAKING
+                | FLAG_DRIFTING | FLAG_ON_GROUND;
+
+        public ProxyGroundTelemetryPayload {
+            // Wheel angle is monotonic and may exceed one revolution, so it is only made finite.
+            wheelSpinDeg = finiteOrZero(wheelSpinDeg);
+            wheelSteerDeg = finiteOrZero(wheelSteerDeg);
+            steeringWheelNorm = clampUnit(steeringWheelNorm);
+            forwardSpeedMps = finiteOrZero(forwardSpeedMps);
+            driftAngleDeg = finiteOrZero(driftAngleDeg);
+            bodyPitchDynDeg = finiteOrZero(bodyPitchDynDeg);
+            bodyRollDynDeg = finiteOrZero(bodyRollDynDeg);
+            suspensionFl = finiteOrZero(suspensionFl);
+            suspensionFr = finiteOrZero(suspensionFr);
+            suspensionRl = finiteOrZero(suspensionRl);
+            suspensionRr = finiteOrZero(suspensionRr);
+            flags &= FLAG_MASK;
+        }
+
+        public boolean braking() {
+            return (flags & FLAG_BRAKING) != 0;
+        }
+
+        public boolean reversing() {
+            return (flags & FLAG_REVERSING) != 0;
+        }
+
+        public boolean handbraking() {
+            return (flags & FLAG_HANDBRAKING) != 0;
+        }
+
+        public boolean drifting() {
+            return (flags & FLAG_DRIFTING) != 0;
+        }
+
+        public boolean onGround() {
+            return (flags & FLAG_ON_GROUND) != 0;
+        }
+
+        /** Reconstructs the scalar total speed from the signed forward speed and slip angle. */
+        public float speedMps() {
+            double radians = Math.toRadians(driftAngleDeg);
+            double cosine = Math.max(0.5, Math.cos(radians));
+            return (float) Math.min(Short.MAX_VALUE, Math.abs(forwardSpeedMps) / cosine);
+        }
+
+        public static final Type<ProxyGroundTelemetryPayload> TYPE = new Type<>(
+                VehicleProtocol.v4("proxy_ground_telemetry"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ProxyGroundTelemetryPayload> CODEC =
+                StreamCodec.of(
+                        (buffer, payload) -> {
+                            buffer.writeVarInt(payload.entityId);
+                            buffer.writeFloat(payload.wheelSpinDeg);
+                            buffer.writeFloat(payload.wheelSteerDeg);
+                            buffer.writeFloat(payload.steeringWheelNorm);
+                            buffer.writeFloat(payload.forwardSpeedMps);
+                            buffer.writeFloat(payload.driftAngleDeg);
+                            buffer.writeFloat(payload.bodyPitchDynDeg);
+                            buffer.writeFloat(payload.bodyRollDynDeg);
+                            buffer.writeFloat(payload.suspensionFl);
+                            buffer.writeFloat(payload.suspensionFr);
+                            buffer.writeFloat(payload.suspensionRl);
+                            buffer.writeFloat(payload.suspensionRr);
+                            buffer.writeVarInt(payload.flags);
+                        },
+                        buffer -> new ProxyGroundTelemetryPayload(
+                                buffer.readVarInt(),
+                                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                                buffer.readFloat(), buffer.readFloat(), buffer.readVarInt()));
+
+        private static float clampUnit(float value) {
+            return Float.isFinite(value) ? Math.max(-1f, Math.min(1f, value)) : 0f;
+        }
+
+        private static float finiteOrZero(float value) {
+            return Float.isFinite(value) ? value : 0f;
         }
 
         @Override

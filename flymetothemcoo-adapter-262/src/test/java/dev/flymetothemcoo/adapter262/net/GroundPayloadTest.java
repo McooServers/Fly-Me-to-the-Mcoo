@@ -1,0 +1,134 @@
+package dev.flymetothemcoo.adapter262.net;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ControlGroundPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.HornPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTelemetryPayload;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import java.util.UUID;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import org.junit.jupiter.api.Test;
+
+/** Wire contracts for the P6-2 ground control, horn and telemetry payloads. */
+class GroundPayloadTest {
+    private static final float EPSILON = 1.0E-4f;
+
+    @Test
+    void identifiersAreVersionedV4Channels() {
+        assertEquals("flymetothemcoo:v4/control_ground",
+                ControlGroundPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v4/horn", HornPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v4/proxy_ground_telemetry",
+                ProxyGroundTelemetryPayload.TYPE.id().toString());
+    }
+
+    @Test
+    void controlGroundRoundTripsAndPreservesHandbrake() {
+        UUID instance = UUID.randomUUID();
+        ControlGroundPayload payload = new ControlGroundPayload(17, instance,
+                -0.82f, 0.34f, true, true);
+        ControlGroundPayload decoded = roundTrip(ControlGroundPayload.CODEC, payload);
+        assertEquals(payload, decoded);
+        assertEquals(17, decoded.seq());
+        assertEquals(instance, decoded.instanceId());
+        assertEquals(-0.82f, decoded.throttle(), EPSILON);
+        assertEquals(0.34f, decoded.steer(), EPSILON);
+        assertTrue(decoded.brake());
+        assertTrue(decoded.handbrake());
+    }
+
+    @Test
+    void controlGroundClampsNonFiniteAndOutOfRangeAxes() {
+        ControlGroundPayload payload = new ControlGroundPayload(1, null,
+                Float.NaN, Float.POSITIVE_INFINITY, false, false);
+        assertEquals(0f, payload.throttle(), EPSILON);
+        assertEquals(0f, payload.steer(), EPSILON);
+        assertEquals(new UUID(0L, 0L), payload.instanceId());
+
+        ControlGroundPayload bounded = new ControlGroundPayload(2, UUID.randomUUID(),
+                9f, -9f, false, false);
+        assertEquals(1f, bounded.throttle(), EPSILON);
+        assertEquals(-1f, bounded.steer(), EPSILON);
+
+        ControlGroundPayload decoded = roundTrip(ControlGroundPayload.CODEC, bounded);
+        assertEquals(bounded, decoded);
+        assertEquals(1f, decoded.toInput().throttle(), EPSILON);
+        assertEquals(-1f, decoded.toInput().steer(), EPSILON);
+        assertTrue(decoded.toInput().handbrake() == false);
+    }
+
+    @Test
+    void hornRoundTrips() {
+        HornPayload payload = new HornPayload(1234);
+        assertEquals(payload, roundTrip(HornPayload.CODEC, payload));
+    }
+
+    @Test
+    void groundTelemetryRoundTripsAllChannels() {
+        ProxyGroundTelemetryPayload payload = new ProxyGroundTelemetryPayload(42,
+                720.5f, 14f, 0.5f, -12.5f, 4.25f, 1.5f, -2.5f,
+                0.1f, -0.2f, 0.3f, -0.4f,
+                ProxyGroundTelemetryPayload.FLAG_BRAKING
+                        | ProxyGroundTelemetryPayload.FLAG_ON_GROUND);
+        ProxyGroundTelemetryPayload decoded = roundTrip(
+                ProxyGroundTelemetryPayload.CODEC, payload);
+        assertEquals(payload, decoded);
+        assertEquals(720.5f, decoded.wheelSpinDeg(), EPSILON);
+        assertEquals(14f, decoded.wheelSteerDeg(), EPSILON);
+        assertEquals(0.5f, decoded.steeringWheelNorm(), EPSILON);
+        assertEquals(-12.5f, decoded.forwardSpeedMps(), EPSILON);
+        assertEquals(4.25f, decoded.driftAngleDeg(), EPSILON);
+        assertTrue(decoded.braking());
+        assertFalse(decoded.handbraking());
+        assertTrue(decoded.onGround());
+    }
+
+    @Test
+    void groundTelemetryNormalizesUnsafeValuesAndMasksFlags() {
+        ProxyGroundTelemetryPayload payload = new ProxyGroundTelemetryPayload(7,
+                Float.NaN, Float.POSITIVE_INFINITY, 5f, Float.NEGATIVE_INFINITY, Float.NaN,
+                Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, 0x7FFFFFFF);
+        assertEquals(0f, payload.wheelSpinDeg(), EPSILON);
+        assertEquals(0f, payload.wheelSteerDeg(), EPSILON);
+        assertEquals(1f, payload.steeringWheelNorm(), EPSILON);
+        assertEquals(0f, payload.forwardSpeedMps(), EPSILON);
+        assertEquals(0f, payload.driftAngleDeg(), EPSILON);
+        assertEquals(ProxyGroundTelemetryPayload.FLAG_MASK, payload.flags());
+        assertTrue(payload.braking());
+        assertTrue(payload.reversing());
+        assertTrue(payload.handbraking());
+        assertTrue(payload.drifting());
+        assertTrue(payload.onGround());
+    }
+
+    @Test
+    void totalSpeedIsNonNegativeAndFinite() {
+        ProxyGroundTelemetryPayload forward = new ProxyGroundTelemetryPayload(1,
+                0f, 0f, 0f, 10f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0);
+        assertEquals(10f, forward.speedMps(), EPSILON);
+        ProxyGroundTelemetryPayload reverse = new ProxyGroundTelemetryPayload(1,
+                0f, 0f, 0f, -10f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0);
+        assertEquals(10f, reverse.speedMps(), EPSILON);
+        assertTrue(forward.speedMps() >= 0f);
+    }
+
+    private static <T> T roundTrip(
+            StreamCodec<RegistryFriendlyByteBuf, T> codec, T payload) {
+        ByteBuf raw = Unpooled.buffer();
+        try {
+            RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(raw, RegistryAccess.EMPTY);
+            codec.encode(buffer, payload);
+            T result = codec.decode(buffer);
+            assertEquals(0, buffer.readableBytes());
+            return result;
+        } finally {
+            raw.release();
+        }
+    }
+}

@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.46（2026-12-14）**。本文件是**唯一产品需求与决策（D1–D17）事实源**；变更历史见 `git log`。
+> 状态：**v0.47（2026-12-15）**。本文件是**唯一产品需求与决策（D1–D17）事实源**；变更历史见 `git log`。
 > 开发约束见 `AGENTS.md`；阶段进度见 `PLAN.md`；GUI 映射见 `GUI_DESIGN_MAPPING.md`；载具包/协议详规见 `VEHICLE_PACK_SPEC.md`；HiOre 3D 预览见 `HIORE_MODEL_PREVIEW.md`；Phase 0 调研见 `docs/archive/FEASIBILITY.md`。
 
 ---
@@ -86,7 +86,7 @@ AIR 代理为幼年 `minecraft:happy_ghast` + 红色发光；GROUND 为 `minecra
 
 ### FR-14 地面载具
 
-定义类型、代理实体（矿车 + 黄发光）、状态机与 GUI 过滤器支持 `GROUND`；P6-1 已实现三剖面地面物理、4 点地形/摩擦采样、台阶跨越与真实重力，地面载具示例包按 Phase 6 后续批次补齐。
+定义类型、代理实体（矿车 + 黄发光）、状态机与 GUI 过滤器支持 `GROUND`；P6-1 已实现三剖面地面物理、4 点地形/摩擦采样、台阶跨越与真实重力；P6-2 已打通地面驾驶闭环：W/Space 兼容油门、S 停稳自动倒车、Shift 手刹、G 地面喇叭、鼠标自由观察、`control_ground`/`horn`/`proxy_ground_telemetry` v4 通道、20 个地面动画变量、骨骼锚点大灯/刹车灯/倒车灯、原版轮胎烟/尘土与 m/s+km/h 地面 HUD。地面载具示例包按 Phase 6 后续批次补齐。
 
 ---
 

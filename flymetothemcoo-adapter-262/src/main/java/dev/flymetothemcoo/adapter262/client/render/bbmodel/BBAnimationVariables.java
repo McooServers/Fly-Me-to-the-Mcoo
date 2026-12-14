@@ -56,6 +56,33 @@ public final class BBAnimationVariables {
             "stick_animation",
             "throttle");
 
+    /**
+     * Ground physics variables (P6-2). Written from the smoothed ground telemetry before every
+     * world render and reset to zero for airborne vehicles so a ground pack's last frame never
+     * leaks into a plane animation.
+     */
+    public static final List<String> GROUND_VARIABLES = List.of(
+            "wheel_spin",
+            "wheel_steer",
+            "steering_wheel",
+            "speed",
+            "forward_speed",
+            "brake",
+            "handbrake",
+            "drift_angle",
+            "body_pitch_dyn",
+            "body_roll_dyn",
+            "suspension_fl",
+            "suspension_fr",
+            "suspension_rl",
+            "suspension_rr",
+            "on_ground",
+            "headlights",
+            "brake_lights",
+            "reverse_lights",
+            "hood",
+            "trunk");
+
     private static final Map<String, Argument> REGISTRY = new LinkedHashMap<>();
 
     static {
@@ -69,6 +96,7 @@ public final class BBAnimationVariables {
         ACTIVE_VARIABLES.forEach(BBAnimationVariables::register);
         RESERVED_VARIABLES.forEach(BBAnimationVariables::register);
         DYNAMIC_VARIABLES.forEach(BBAnimationVariables::register);
+        GROUND_VARIABLES.forEach(BBAnimationVariables::register);
     }
 
     private BBAnimationVariables() {
@@ -113,6 +141,13 @@ public final class BBAnimationVariables {
      */
     public static void resetAllDynamic() {
         for (String name : DYNAMIC_VARIABLES) {
+            set(name, 0f);
+        }
+    }
+
+    /** Clears every ground variable; used by previews and by every airborne world render. */
+    public static void resetGround() {
+        for (String name : GROUND_VARIABLES) {
             set(name, 0f);
         }
     }

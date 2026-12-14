@@ -51,6 +51,16 @@ public final class BBModelRenderer {
         void onFaceContainer(BBModel model, BBFaceContainer container, PoseStack matrixStack,
                              float time, LodSelection selection, ModelPartContext context,
                              ModelPartRenderHandler parts);
+
+        /**
+         * Called once per rendered bone after the local bone transform has been applied. At call
+         * time the pose origin is the bone origin, so {@code component.pos} can be used directly
+         * as a bone-local coordinate. Default no-op keeps every existing cube/mesh hook working.
+         */
+        default void onBone(BBModel model, BBBone bone, PoseStack matrixStack, float time,
+                            LodSelection selection, ModelPartContext context,
+                            ModelPartRenderHandler parts) {
+        }
     }
 
     /**
@@ -113,6 +123,7 @@ public final class BBModelRenderer {
         BBAnimationVariables.set("velocity_y", 0f);
         BBAnimationVariables.set("velocity_z", 0f);
         BBAnimationVariables.resetReserved();
+        BBAnimationVariables.resetGround();
 
         LodSelection selection = LodSelection.of(near, model.hasLod1Bone);
         renderRoot(model, matrixStack, buffer, light, time, selection, context, parts, null,
@@ -255,7 +266,6 @@ public final class BBModelRenderer {
 
             if (object instanceof BBBone bone) {
                 parts.animate(bone.name, context, transform);
-                matrixStack.translate(-object.origin.x(), -object.origin.y(), -object.origin.z());
                 boolean shouldRender = bone.visibility;
                 if ("lod0".equals(bone.name)) {
                     shouldRender = selection.renderLod0();
@@ -266,6 +276,12 @@ public final class BBModelRenderer {
                     shouldRender = parts.isVisible(bone.name, context, shouldRender);
                 }
                 if (shouldRender) {
+                    // The pose still has its origin at the bone origin here; light anchors use
+                    // this exact transform so a flare mounted on an animated door/body follows it.
+                    if (hook != null) {
+                        hook.onBone(model, bone, matrixStack, time, selection, context, parts);
+                    }
+                    matrixStack.translate(-object.origin.x(), -object.origin.y(), -object.origin.z());
                     float boneAlpha = parts.alpha(bone.name, context, inheritedAlpha);
                     boolean inside = insideHighlight
                             || (highlight != null && highlight.matches(bone.name));

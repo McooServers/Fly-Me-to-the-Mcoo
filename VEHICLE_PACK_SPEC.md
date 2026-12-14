@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.18（2026-12-15，GROUND 地面物理）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.19（2026-12-15，P6-2 地面驾驶反馈闭环）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -217,7 +217,7 @@ config/flymetothemcoo/packs/<pack>.zip
 
 #### 4.3.2 物理变量动画白名单（对齐 IA `BBAnimationVariables`）
 
-平台注册且每帧写入以下 **29 个变量**（客户端渲染前）：11 个活动变量、6 个保留变量、12 个执行器/操纵杆动态变量。`animation.variables` 只允许下表中的键。
+平台注册且每帧写入以下 **49 个变量**（客户端渲染前）：11 个活动变量、6 个保留变量、12 个执行器/操纵杆动态变量、20 个地面物理变量（P6-2）。`animation.variables` 只允许下表中的键。
 
 | 变量 | 来源 | 状态 |
 | :--- | :--- | :--- |
@@ -246,8 +246,27 @@ config/flymetothemcoo/packs/<pack>.zip
 | `lever_stick` / `lever_stick_z` | 驾驶杆横向/纵向位移 | 动态（输入插值） |
 | `stick` / `stick_animation` | 驾驶杆姿态/动画总线 | 动态（输入插值） |
 | `throttle` | 油门杆位移 | 动态（输入插值） |
+| `wheel_spin` | 车轮累计旋转角（度，连续外推） | 地面（P6-2） |
+| `wheel_steer` | 前轮标准化转向 `[-1,1]`；A 左转为正、D 右转为负，与 `variable.wheel_steer * 28`（度）对齐 | 地面（P6-2） |
+| `steering_wheel` | 方向盘标准化转向 `[-1,1]`，与 `variable.steering_wheel * 180`（度）对齐 | 地面（P6-2） |
+| `speed` | 总速度（m/s，非负） | 地面（P6-2） |
+| `forward_speed` | 纵向速度（m/s，倒车为负） | 地面（P6-2） |
+| `brake` | 脚刹状态 `0/1` | 地面（P6-2） |
+| `handbrake` | 手刹状态 `0/1` | 地面（P6-2） |
+| `drift_angle` | 侧滑角（度） | 地面（P6-2） |
+| `body_pitch_dyn` | 加速抬头/刹车点头动态俯仰（度） | 地面（P6-2） |
+| `body_roll_dyn` | 过弯动态侧倾（度） | 地面（P6-2） |
+| `suspension_fl` / `suspension_fr` | 前左/前右悬挂行程 | 地面（P6-2） |
+| `suspension_rl` / `suspension_rr` | 后左/后右悬挂行程 | 地面（P6-2） |
+| `on_ground` | 接地状态 `0/1` | 地面（P6-2） |
+| `headlights` | 大灯总开关 `0/1`（仅跟随 `lightsOn`，不依赖 AGL） | 地面/灯光（P6-2） |
+| `brake_lights` | 刹车灯 `0/1`（脚刹或手刹点亮） | 地面/灯光（P6-2） |
+| `reverse_lights` | 倒车灯 `0/1` | 地面/灯光（P6-2） |
+| `hood` / `trunk` | 机盖/后备箱执行器预留，默认 `0` | 地面（P6-2） |
 
-任何 `animation.variables` 覆盖键不在上表内 → 整包拒绝 `UNKNOWN_ANIMATION_VARIABLE`；覆盖值为有限 float。执行器变量每帧由 `ClientActuatorController` 的服务端权威状态与本地插值写入，不来自 `animation.variables` 常量。
+任何 `animation.variables` 覆盖键不在上表内 → 整包拒绝 `UNKNOWN_ANIMATION_VARIABLE`；覆盖值为有限 float。执行器变量每帧由 `ClientActuatorController` 的服务端权威状态与本地插值写入，不来自 `animation.variables` 常量。地面变量由 `ProxyGroundTelemetryPayload` 的 10 Hz 遥测经 `GroundTelemetrySmoother` 插值后写入；非地面载具每帧归零，禁止跨载具复用上一帧值。
+
+**地面车灯配置约定（P6-2）**：`lights.json` 的 `objectName` 既可命中 cube/mesh 名称（原有 `emissive` 灯面），也可命中**骨骼组名**（如 `mustang2` / `jeep-body`）。命中骨骼时只渲染 `blendableComponents[]` 的 flare/beam，`pos` 作为骨骼局部坐标；若声明 `center`，则按 `pos - center` 换算（无 `center` 时直接用 `pos`）。刹车灯/倒车灯建议配置 `independent: true`，使 `lightsOn=false` 时仍能作为安全信号点亮。
 
 ### 4.4 代理实体与统一碰撞箱（D3 / D17 + T3 实测）
 
@@ -1194,6 +1213,9 @@ reload 请求
 | S2C | `v4/proxy_remove` | `ProxyRemovePayload` | 移除/收纳/删除时 | `entityId`、`reason` | reason ∈ `STORE`/`D13`/`TRACKING`/`DESPAWN` |
 | S2C | `v4/proxy_telemetry` | `ProxyTelemetryPayload` | ≤ 10 Hz（每 tracking viewer） | `entityId`、`serverTick`、权威 `x/y/z`、yaw/pitch/roll、enginePower/engineTarget、pressingXYZ、velocityXYZ、onGround、flags、`actuatorFlags` | 在 112 B 预算内保持 10 Hz；`actuatorFlags` 为 VarInt，仅门/灯光/起落架状态 |
 | C2S | `v4/control` | `ControlPayload` | ≤ 20 Hz；服务端上限 25 包/s | `seq`、`throttle`、`steer`、`pitch`、`brake` | 轴值 ∈ `[-1,1]`；`seq` 单调；4 tick 无输入自动 idle |
+| C2S | `v4/control_ground` | `ControlGroundPayload` | 与地面输入共享 20 Hz；服务端上限 25 包/s | `seq`、`instanceId`、`throttle`、`steer`、`brake`、`handbrake` | 仅 GROUND 客户端使用；轴值 clamp 到 `[-1,1]`；旧服务端回退到 `v4/control`（无手刹位） |
+| C2S | `v4/horn` | `HornPayload` | 事件驱动；服务端 8 tick（400 ms）冷却 | `seq` | 服务端校验 owner/驾驶位后播放原版山羊号角，附近未装客户端也可听见 |
+| S2C | `v4/proxy_ground_telemetry` | `ProxyGroundTelemetryPayload` | ≤ 10 Hz；仅 `VehicleType.GROUND` | `entityId`、wheelSpin/Steer、steeringWheel、forwardSpeed、driftAngle、bodyPitch/Roll、4 × suspension、`flags`（braking/reversing/handbraking/drifting/onGround） | 每次发送前 `canSend`；只发已安装客户端的 tracking viewer 与 pilot；连续量由客户端平滑，`wheelSpin` 按角速度外推 |
 | C2S | `v4/control_axes` | `ControlAxesPayload` | 与其他输入帧共享频率和序号，每 tick 至多一帧 | seq (VarInt)、instanceId (UUID)、throttle/yaw/pitch/roll (4 × float)、brake (boolean) | §9.2；双端协商，服务端校验有限值、范围、实例、驾驶权和剖面 |
 | C2S | `v4/control_rotor_axes` | `ControlRotorAxesPayload` | 三种输入帧共享频率与序号，每 tick 至多一帧 | `ControlAxesPayload` 原布局后接 lateral (float) | §9.2；仅协商后用于 `HELICOPTER`，横移输入须有限且在 [-1,1] |
 | C2S | `v4/actuator_action` | `ActuatorActionPayload` | 事件驱动；每玩家 ≤ 4 次/s | `entityId`、`action`、`targetIndex`、`requestId` | action ∈ 开门/全关/灯光/起落架；服务端校验归属、射线距离、requestId 去重 |
@@ -1585,13 +1607,17 @@ public interface VehiclePhysicsSolverFactory {
 10. 在高级轴能力上另行协商 Hello bit6 与 Ack bit8 并可发送 `v4/control_rotor_axes` 后，`HELICOPTER` 可使用 `setRotorAxes`。空中机身轴支持连续俯仰与横滚。横移正值向航向右侧，工作转速下满输入目标为 6 m/s，单 tick 横向速度改变量上限为 0.045 blocks/tick。接近水平而松开横移后短暂减速。旧高级 Sink 的默认方法退回 `setAxes`，沿用对应剖面限幅。
 11. Camera 句柄支持 `setThirdPersonOffset`、`setViewPitchOffset` 与 `setViewPitchLocked`。临时位置偏移按当前镜头基底处理，横向和高度限 ±8 格、距离限 ±16 格，合成位移沿视觉碰撞路径裁剪。视线俯仰限 ±80°。锁定相对机身俯仰需请求跟随俯仰，前视取镜像，水平环顾仍可用。调用、仲裁与释放范围同第 5 条。
 
-### 9.3 GROUND 地面物理（P6-1）
+### 9.3 GROUND 地面物理与驾驶反馈（P6-1 / P6-2）
 
 - `type=GROUND` 包使用矿车代理、黄色发光、经济/制造/召唤/维修/加注与统一碰撞箱；不注册任何新实体/物品，符合铁律一。完整字段见 §4.10。
 - `GroundPhysicsSolver` 以服务端 20 Hz 权威步进（`dt=0.05s`）：油门/脚刹/停稳切倒车、手刹漂移（`driftGrip` 低横向抓地 + `driftYawGain`，松手无任何提速）、方块摩擦与涉水衰减、速度敏感转向、四轮坡度姿态（≤7°/tick）、动态俯仰/横滚、悬挂行程与车轮积分、真实离地重力。
 - `GroundStepResolver` 仅在 `blockedX||blockedZ`、`stepHeight>0` 且接近地面时尝试跨越：目标包络最高支撑面必须落在 `(0, stepHeight+0.02]`，并验证抬升后车体净空；垂直目标以 `climbSpeed` 限幅的余弦弧抬升。
 - `VehicleRuntime` 对 `GROUND` 按 `wheelPositions` 做 4 点高度采样与脚下方块摩擦/涉水采样；无人静止休眠时复用上次采样（每 20 tick 复检），距最近玩家 >96 格回落单点采样。
 - GUI 不显示模拟飞行开关；`afterburner` 对地面求解器不生效。
+- **地面键位（P6-2）**：`W` 与 `Space` 任一或同时按下均为 `throttle=+1`（绝不叠加）；`S` 在未按前进时发送 `throttle=-1, brake=false`，由求解器先脚刹停稳再自动倒车；`W`+`S` 为 `throttle=0, brake=true` 双踩紧急制动；`A`/`D` 左/右转（左正）；`Left Shift` 为手刹/漂移；`R` 下车；`G` 在地面载具上改为喇叭请求（不再触发起落架）；`L` 沿用灯光总开关；鼠标不接管地面转向/俯仰，保持自由观察。
+- **地面网络（P6-2）**：`v4/control_ground` 承载 `handbrake`，旧客户端继续发 `v4/control`（服务端默认 `handbrake=false`）；`v4/horn` 由服务端校验 owner/驾驶位并执行 8 tick 冷却；`v4/proxy_ground_telemetry` 仅对 GROUND 且 `canSend` 的客户端以 ≤10 Hz 发送，客户端插值后驱动动画/灯光/HUD/轮胎粒子。
+- **地面动画/灯光（P6-2）**：§4.3.2 的 20 个地面变量每帧写入；`LightEvaluator` 新增 `headlights`（不依赖 AGL）、`brake_lights`（脚刹或手刹）、`reverse_lights`（倒车）变量；`VehicleLightRenderer` 支持 `objectName` 命中骨骼组并从 `blendableComponents[].pos` 挂载左右双大灯/尾灯的 flare 与 beam。
+- **地面粒子/HUD（P6-2）**：漂移或高速急刹每 2 tick 在后轮生成原版 `CAMPFIRE_COSY_SMOKE`/`SMOKE`；车速 >5 m/s 时每 3 tick 生成原版 `BLOCK` 尘土（脚下空气跳过）；HUD 显示 m/s、km/h、油量、耐久与 `REV`/`BRAKE`/`DRIFT`/`HANDBRAKE`/`LIGHTS` 状态标签，隐藏高度/油门等纯飞机项。
 
 ---
 

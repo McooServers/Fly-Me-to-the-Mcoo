@@ -14,8 +14,23 @@ import java.util.Map;
 public final class LightEvaluator {
     private static final Map<String, CycleVariable> CYCLE_CACHE = new HashMap<>();
     private static final CycleVariable INVALID = new CycleVariable(0, 0, 0);
+    private static final GroundLightState NO_GROUND_STATE = GroundLightState.NONE;
 
     private LightEvaluator() {
+    }
+
+    /**
+     * Ground-only lamp context. Brake lights also light up while the handbrake is engaged, and
+     * neither the master switch nor the near-ground hysteresis gates brake/reverse lamps: they
+     * are safety signals and stay independent of the headlight switch.
+     */
+    public record GroundLightState(boolean braking, boolean handbraking, boolean reversing) {
+        /** Self-contained sentinel: never references the enclosing class's static field. */
+        public static final GroundLightState NONE = new GroundLightState(false, false, false);
+
+        public GroundLightState {
+            // Records are value carriers; the renderer only feeds authoritative solver bits.
+        }
     }
 
     /** Mutable per-light result, reused by the renderer to avoid per-frame allocations. */
@@ -35,20 +50,50 @@ public final class LightEvaluator {
                                  float terrainDistance, float fuelRatio, boolean gearDeployed,
                                  boolean gearMoving, long tick) {
         return variable(name, lightsOn, nearGround, terrainDistance, fuelRatio,
-                gearDeployed, gearMoving, tick, 0f);
+                gearDeployed, gearMoving, tick, 0f, NO_GROUND_STATE);
     }
 
-    private static float variable(String name, boolean lightsOn, boolean nearGround,
-                                  float terrainDistance, float fuelRatio, boolean gearDeployed,
-                                  boolean gearMoving, long tick, float flightSpeedMps) {
+    /** Airborne overload kept byte-compatible with the pre-P6-2 call sites. */
+    public static float variable(String name, boolean lightsOn, boolean nearGround,
+                                 float terrainDistance, float fuelRatio, boolean gearDeployed,
+                                 boolean gearMoving, long tick, float flightSpeedMps) {
+        return variable(name, lightsOn, nearGround, terrainDistance, fuelRatio,
+                gearDeployed, gearMoving, tick, flightSpeedMps, NO_GROUND_STATE);
+    }
+
+    /** Ground overload for callers that do not carry the airborne speed scalar. */
+    public static float variable(String name, boolean lightsOn, boolean nearGround,
+                                 float terrainDistance, float fuelRatio, boolean gearDeployed,
+                                 boolean gearMoving, long tick, GroundLightState ground) {
+        return variable(name, lightsOn, nearGround, terrainDistance, fuelRatio,
+                gearDeployed, gearMoving, tick, 0f, ground == null ? NO_GROUND_STATE : ground);
+    }
+
+    /**
+     * Evaluates one variable with both the airborne speed scalar and the ground lamp bits.
+     *
+     * <p>{@code headlight}/{@code headlights} follow only {@code lightsOn} and deliberately ignore
+     * the AGL hysteresis (a ground vehicle turns its headlights on with {@code L} at any terrain
+     * distance). {@code brake_light}/{@code brake_lights} light for pedal braking or handbraking;
+     * {@code reverse_light}/{@code reverse_lights} light while reversing.</p>
+     */
+    public static float variable(String name, boolean lightsOn, boolean nearGround,
+                                 float terrainDistance, float fuelRatio, boolean gearDeployed,
+                                 boolean gearMoving, long tick, float flightSpeedMps,
+                                 GroundLightState ground) {
         if (name == null || name.isEmpty()) {
             return 0f;
         }
+        GroundLightState groundState = ground == null ? NO_GROUND_STATE : ground;
         String variable = name.trim().toLowerCase(Locale.ROOT);
         return switch (variable) {
             case "navigation_light", "strobe_light", "beacon_light", "running_light",
                  "engines_on", "engines_running" -> lightsOn ? 1f : 0f;
             case "taxi_light", "landing_light" -> lightsOn && nearGround ? 1f : 0f;
+            case "headlight", "headlights" -> lightsOn ? 1f : 0f;
+            case "brake_light", "brake_lights" ->
+                    groundState.braking() || groundState.handbraking() ? 1f : 0f;
+            case "reverse_light", "reverse_lights" -> groundState.reversing() ? 1f : 0f;
             case "terrain_distance" -> clampFinite(Math.max(0f, terrainDistance));
             case "flight_speed" -> clamp01(clampFinite(flightSpeedMps) / 8f);
             case "fuel" -> clamp01(fuelRatio);
@@ -97,7 +142,7 @@ public final class LightEvaluator {
                                        float terrainDistance, float fuelRatio,
                                        boolean gearDeployed, boolean gearMoving, long tick) {
         applyAnimations(animations, result, lightsOn, nearGround, terrainDistance,
-                fuelRatio, gearDeployed, gearMoving, tick, 0f);
+                fuelRatio, gearDeployed, gearMoving, tick, 0f, NO_GROUND_STATE);
     }
 
     public static void applyAnimations(List<LightDefinition.BrightnessAnimation> animations,
@@ -105,10 +150,31 @@ public final class LightEvaluator {
                                        float terrainDistance, float fuelRatio,
                                        boolean gearDeployed, boolean gearMoving, long tick,
                                        float flightSpeedMps) {
+        applyAnimations(animations, result, lightsOn, nearGround, terrainDistance,
+                fuelRatio, gearDeployed, gearMoving, tick, flightSpeedMps, NO_GROUND_STATE);
+    }
+
+    /** Ground overload for callers that do not carry the airborne speed scalar. */
+    public static void applyAnimations(List<LightDefinition.BrightnessAnimation> animations,
+                                       Brightness result, boolean lightsOn, boolean nearGround,
+                                       float terrainDistance, float fuelRatio,
+                                       boolean gearDeployed, boolean gearMoving, long tick,
+                                       GroundLightState ground) {
+        applyAnimations(animations, result, lightsOn, nearGround, terrainDistance,
+                fuelRatio, gearDeployed, gearMoving, tick, 0f,
+                ground == null ? NO_GROUND_STATE : ground);
+    }
+
+    public static void applyAnimations(List<LightDefinition.BrightnessAnimation> animations,
+                                       Brightness result, boolean lightsOn, boolean nearGround,
+                                       float terrainDistance, float fuelRatio,
+                                       boolean gearDeployed, boolean gearMoving, long tick,
+                                       float flightSpeedMps, GroundLightState ground) {
         result.reset();
         if (animations == null || animations.isEmpty()) {
             return;
         }
+        GroundLightState groundState = ground == null ? NO_GROUND_STATE : ground;
         float gate = 1f;
         float translated = 0f;
         boolean hasTranslation = false;
@@ -117,7 +183,7 @@ public final class LightEvaluator {
                 continue;
             }
             float raw = variable(animation.variable(), lightsOn, nearGround, terrainDistance,
-                    fuelRatio, gearDeployed, gearMoving, tick, flightSpeedMps);
+                    fuelRatio, gearDeployed, gearMoving, tick, flightSpeedMps, groundState);
             if (animation.negated()) {
                 raw = 1f - raw;
             }

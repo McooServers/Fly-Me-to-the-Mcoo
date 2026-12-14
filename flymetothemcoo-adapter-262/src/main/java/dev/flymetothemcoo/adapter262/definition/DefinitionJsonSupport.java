@@ -22,7 +22,12 @@ final class DefinitionJsonSupport {
             "velocity_z", "turret_yaw", "turret_pitch", "turret_cooldown", "balloon_pitch",
             "balloon_roll", "chest", "door_l", "door_r", "sidedoor_l", "sidedoor_r",
             "landing_gear", "gear_hatch", "gear_state", "lever_stick", "lever_stick_z",
-            "stick", "stick_animation", "throttle");
+            "stick", "stick_animation", "throttle",
+            // P6-2 ground physics variables, exactly matching BBAnimationVariables.
+            "wheel_spin", "wheel_steer", "steering_wheel", "speed", "forward_speed",
+            "brake", "handbrake", "drift_angle", "body_pitch_dyn", "body_roll_dyn",
+            "suspension_fl", "suspension_fr", "suspension_rl", "suspension_rr",
+            "on_ground", "headlights", "brake_lights", "reverse_lights", "hood", "trunk");
 
     private DefinitionJsonSupport() {
     }

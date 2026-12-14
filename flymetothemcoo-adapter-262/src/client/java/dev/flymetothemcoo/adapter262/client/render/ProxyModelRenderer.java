@@ -16,6 +16,7 @@ import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.Clien
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.actuator.DoorConfig;
 import dev.flymetothemcoo.core.actuator.LandingGearConfig;
+import dev.flymetothemcoo.core.net.GroundTelemetrySmoother;
 import dev.flymetothemcoo.core.render.StickAnimationMapping;
 import dev.flymetothemcoo.core.runtime.RenderFailureGate;
 import java.util.List;
@@ -204,6 +205,7 @@ public final class ProxyModelRenderer<T extends Entity>
         BBAnimationVariables.resetAllDynamic();
         BBAnimationVariables.resetReserved();
         writeActuatorVariables(state, state.proxyState, state.partialTick);
+        writeGroundVariables(state.proxyState, state.partialTick);
         PARTS.setTranslucentParts(state.proxyState == null
                 ? List.of() : state.proxyState.renderConfig.translucentParts());
         PARTS.setPropellerBlurs(state.proxyState == null
@@ -312,6 +314,51 @@ public final class ProxyModelRenderer<T extends Entity>
                     proxyState.prevHatchProgress, proxyState.gearAnimation.hatch));
         }
     }
+
+    /**
+     * Writes every P6-2 ground variable from the smoothed telemetry. Airborne vehicles (or a
+     * ground vehicle whose first telemetry frame has not arrived) get all zeros so a previous
+     * model's wheel spin/hood values can never leak into the next render submission.
+     */
+    private static void writeGroundVariables(ClientProxyState proxyState, float partialTick) {
+        if (proxyState == null || proxyState.config == null || proxyState.config.airplane()
+                || !proxyState.hasGroundTelemetry
+                || !proxyState.groundTelemetry.isInitialized()) {
+            BBAnimationVariables.resetGround();
+            return;
+        }
+        GroundTelemetrySmoother telemetry = proxyState.groundTelemetry;
+        float tick = Float.isFinite(partialTick) ? Math.max(0f, Math.min(1f, partialTick)) : 0f;
+        // The prepare tool binds front-wheel steering to `variable.wheel_steer * 28`, so the
+        // normalized variable is the solver's ±28 degree wheel angle divided by 28.
+        BBAnimationVariables.set("wheel_steer",
+                telemetry.wheelSteerDeg(tick) / GROUND_WHEEL_STEER_DEGREES);
+        BBAnimationVariables.set("wheel_spin", telemetry.wheelSpinDeg(tick));
+        BBAnimationVariables.set("steering_wheel", telemetry.steeringWheelNorm(tick));
+        BBAnimationVariables.set("speed", Math.max(0f, telemetry.speedMps(tick)));
+        BBAnimationVariables.set("forward_speed", telemetry.forwardSpeedMps(tick));
+        BBAnimationVariables.set("brake", proxyState.groundBraking ? 1f : 0f);
+        BBAnimationVariables.set("handbrake", proxyState.groundHandbraking ? 1f : 0f);
+        BBAnimationVariables.set("drift_angle", telemetry.driftAngleDeg(tick));
+        BBAnimationVariables.set("body_pitch_dyn", telemetry.bodyPitchDynDeg(tick));
+        BBAnimationVariables.set("body_roll_dyn", telemetry.bodyRollDynDeg(tick));
+        BBAnimationVariables.set("suspension_fl", telemetry.suspensionFl(tick));
+        BBAnimationVariables.set("suspension_fr", telemetry.suspensionFr(tick));
+        BBAnimationVariables.set("suspension_rl", telemetry.suspensionRl(tick));
+        BBAnimationVariables.set("suspension_rr", telemetry.suspensionRr(tick));
+        BBAnimationVariables.set("on_ground", proxyState.groundOnGround ? 1f : 0f);
+        BBAnimationVariables.set("headlights", proxyState.lightsOn() ? 1f : 0f);
+        BBAnimationVariables.set("brake_lights",
+                proxyState.groundBraking || proxyState.groundHandbraking ? 1f : 0f);
+        BBAnimationVariables.set("reverse_lights", proxyState.groundReversing ? 1f : 0f);
+        // Reserved hood/trunk actuators: always present (0 by default) so the prepared
+        // `45 * variable.hood` style expressions validate and evaluate without errors.
+        BBAnimationVariables.set("hood", 0f);
+        BBAnimationVariables.set("trunk", 0f);
+    }
+
+    /** Must match {@code GroundPhysicsSolver.MAX_WHEEL_STEER_DEG} and the prepare tool's * 28. */
+    private static final float GROUND_WHEEL_STEER_DEGREES = 28f;
 
     public static final class ProxyRenderState<T extends Entity> extends EntityRenderState {
         public T entity;

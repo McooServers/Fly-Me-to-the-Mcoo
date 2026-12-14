@@ -3,6 +3,8 @@ package dev.flymetothemcoo.adapter262.client.hud;
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
+import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
+import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import java.util.IllegalFormatException;
 import java.util.List;
 import java.util.Locale;
@@ -31,6 +33,7 @@ public final class VehicleHud implements HudElement {
     private static final int HEALTH_COLOR = 0xFFFF6B6B;
     private static final int THROTTLE_COLOR = 0xFF4ADE80;
     private static final int ALTITUDE_COLOR = 0xFFB8BBC0;
+    private static final int STATUS_COLOR = 0xFF7DD3FC;
     private static final int MARGIN = 6;
     private static final int PADDING = 3;
     private static final int ROWS = 5;
@@ -81,21 +84,12 @@ public final class VehicleHud implements HudElement {
                 ? pulseTint(ALERT_FUEL_TEXT_COLOR, pulse) : FUEL_COLOR;
         int healthColor = payload.lowHealthAlert()
                 ? pulseTint(ALERT_HEALTH_TEXT_COLOR, pulse) : HEALTH_COLOR;
-        List<Row> rows = List.of(
-                new Row(tr("hud.flymetothemcoo.speed", "Speed"),
-                        String.format(Locale.ROOT, "%.1f", payload.speed()),
-                        tr("hud.flymetothemcoo.unit.mps", "m/s"), SPEED_COLOR),
-                new Row(tr("hud.flymetothemcoo.fuel", "Fuel"),
-                        payload.maxFuel() > 0f ? Integer.toString(percent(payload.fuel(), payload.maxFuel())) : "—",
-                        percent, fuelColor),
-                new Row(tr("hud.flymetothemcoo.health", "Durability"),
-                        Integer.toString(percent(payload.health(), payload.maxHealth())),
-                        percent, healthColor),
-                new Row(tr("hud.flymetothemcoo.throttle", "Throttle"),
-                        Integer.toString(percent(payload.throttle(), 1f)), percent, THROTTLE_COLOR),
-                new Row(tr("hud.flymetothemcoo.altitude", "Altitude"),
-                        Long.toString(Math.round(payload.altitude())),
-                        tr("hud.flymetothemcoo.unit.meters", "m"), ALTITUDE_COLOR));
+        ClientProxyState pilotState = ClientProxyStateRegistry.currentPilot();
+        boolean ground = pilotState != null && pilotState.config != null
+                && !pilotState.config.airplane();
+        List<Row> rows = ground
+                ? groundRows(payload, pilotState, fuelColor, healthColor, percent)
+                : airRows(payload, fuelColor, healthColor, percent);
 
         // Font-measured columns: compact but stable, so changing digits never shifts the unit column.
         float labelWidth = 0f;
@@ -137,6 +131,81 @@ public final class VehicleHud implements HudElement {
             extractor.text(font, row.value(), valueX, rowY, row.color());
             extractor.text(font, row.unit(), unitX, rowY, row.color());
         }
+    }
+
+    /** Aircraft rows: speed, fuel, durability, throttle and altitude. */
+    private static List<Row> airRows(VehicleNetworking.HudPayload payload, int fuelColor,
+                                     int healthColor, String percent) {
+        return List.of(
+                new Row(tr("hud.flymetothemcoo.speed", "Speed"),
+                        String.format(Locale.ROOT, "%.1f", payload.speed()),
+                        tr("hud.flymetothemcoo.unit.mps", "m/s"), SPEED_COLOR),
+                new Row(tr("hud.flymetothemcoo.fuel", "Fuel"),
+                        payload.maxFuel() > 0f ? Integer.toString(percent(payload.fuel(), payload.maxFuel())) : "—",
+                        percent, fuelColor),
+                new Row(tr("hud.flymetothemcoo.health", "Durability"),
+                        Integer.toString(percent(payload.health(), payload.maxHealth())),
+                        percent, healthColor),
+                new Row(tr("hud.flymetothemcoo.throttle", "Throttle"),
+                        Integer.toString(percent(payload.throttle(), 1f)), percent, THROTTLE_COLOR),
+                new Row(tr("hud.flymetothemcoo.altitude", "Altitude"),
+                        Long.toString(Math.round(payload.altitude())),
+                        tr("hud.flymetothemcoo.unit.meters", "m"), ALTITUDE_COLOR));
+    }
+
+    /**
+     * Ground rows: m/s and km/h speeds, fuel, durability and the concise ground status tag. The
+     * airborne-only altitude/throttle rows are deliberately hidden ({@code VEHICLE_PACK_SPEC.md}
+     * §9.3 ground HUD).
+     */
+    private static List<Row> groundRows(VehicleNetworking.HudPayload payload,
+                                        ClientProxyState state, int fuelColor, int healthColor,
+                                        String percent) {
+        return List.of(
+                new Row(tr("hud.flymetothemcoo.speed", "Speed"),
+                        String.format(Locale.ROOT, "%.1f", payload.speed()),
+                        tr("hud.flymetothemcoo.unit.mps", "m/s"), SPEED_COLOR),
+                new Row(tr("hud.flymetothemcoo.speed_kmh", "Speed"),
+                        String.format(Locale.ROOT, "%.1f", payload.speed() * 3.6f),
+                        tr("hud.flymetothemcoo.unit.kmh", "km/h"), SPEED_COLOR),
+                new Row(tr("hud.flymetothemcoo.fuel", "Fuel"),
+                        payload.maxFuel() > 0f
+                                ? Integer.toString(percent(payload.fuel(), payload.maxFuel())) : "—",
+                        percent, fuelColor),
+                new Row(tr("hud.flymetothemcoo.health", "Durability"),
+                        Integer.toString(percent(payload.health(), payload.maxHealth())),
+                        percent, healthColor),
+                new Row(tr("hud.flymetothemcoo.status", "Status"), groundStatus(state), "",
+                        STATUS_COLOR));
+    }
+
+    /** Concise ground driving tags: REV / BRAKE / DRIFT / HANDBRAKE / LIGHTS. */
+    static String groundStatus(ClientProxyState state) {
+        if (state == null) {
+            return tr("hud.flymetothemcoo.status.idle", "—");
+        }
+        StringBuilder status = new StringBuilder();
+        appendStatus(status, state.groundReversing,
+                tr("hud.flymetothemcoo.status.rev", "REV"));
+        appendStatus(status, state.groundBraking,
+                tr("hud.flymetothemcoo.status.brake", "BRAKE"));
+        appendStatus(status, state.groundDrifting,
+                tr("hud.flymetothemcoo.status.drift", "DRIFT"));
+        appendStatus(status, state.groundHandbraking,
+                tr("hud.flymetothemcoo.status.handbrake", "HANDBRAKE"));
+        appendStatus(status, state.lightsOn(),
+                tr("hud.flymetothemcoo.status.lights", "LIGHTS"));
+        return status.length() == 0 ? tr("hud.flymetothemcoo.status.idle", "—") : status.toString();
+    }
+
+    private static void appendStatus(StringBuilder status, boolean active, String label) {
+        if (!active || label == null || label.isBlank()) {
+            return;
+        }
+        if (status.length() > 0) {
+            status.append(' ');
+        }
+        status.append(label);
     }
 
     /**

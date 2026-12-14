@@ -72,6 +72,12 @@ public final class VehicleRuntimeRegistry {
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ControlSpaceshipAxesPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleInput(context.player(), payload.axes().instanceId(), payload.toInput())));
+        ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ControlGroundPayload.TYPE,
+                (payload, context) -> context.server().execute(() ->
+                        handleInput(context.player(), payload.instanceId(), payload.toInput())));
+        ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.HornPayload.TYPE,
+                (payload, context) -> context.server().execute(() ->
+                        handleHorn(context.player())));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             VehicleRuntime runtime = current(handler.getPlayer());
             if (runtime != null) {
@@ -178,6 +184,19 @@ public final class VehicleRuntimeRegistry {
                 throw error;
             } catch (Throwable failure) {
                 logTransportFailure(player, runtime, "telemetry", failure);
+            }
+        }
+        if (ServerPlayNetworking.canSend(player,
+                dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTelemetryPayload.TYPE)) {
+            try {
+                var ground = runtime.buildGroundTelemetryPayload();
+                if (ground != null) {
+                    ServerPlayNetworking.send(player, ground);
+                }
+            } catch (VirtualMachineError error) {
+                throw error;
+            } catch (Throwable failure) {
+                logTransportFailure(player, runtime, "ground_telemetry", failure);
             }
         }
     }
@@ -425,6 +444,29 @@ public final class VehicleRuntimeRegistry {
         if (movement.y > 0.0) {
             player.setDeltaMovement(movement.x, 0.0, movement.z);
         }
+    }
+
+    /**
+     * Ground horn request. The shared control budget stops spam before the per-vehicle 8-tick
+     * cooldown; the runtime then re-validates owner and pilot seat before the world sound plays.
+     */
+    private static void handleHorn(ServerPlayer player) {
+        VehicleRequestGate gate = VehicleService.requestGate();
+        UUID sender = player.getUUID();
+        if (!gate.allowControlPacket(sender)) {
+            if (gate.shouldLogControlRateLimit(sender)) {
+                LOGGER.warn("event=net.rate_horn player={} channel=horn limit={}/s",
+                        player.getScoreboardName(), VehicleRequestGate.CONTROL_PACKETS_PER_SECOND);
+            }
+            return;
+        }
+        Entity vehicle = player.getVehicle();
+        VehicleRuntime runtime = vehicle != null && ProxyTags.isProxy(vehicle.entityTags())
+                ? find(vehicle) : null;
+        if (runtime == null || !runtime.owner().equals(sender)) {
+            return;
+        }
+        runtime.triggerHorn(player);
     }
 
     private static void handleInput(ServerPlayer player, UUID instanceId, VehicleInput input) {

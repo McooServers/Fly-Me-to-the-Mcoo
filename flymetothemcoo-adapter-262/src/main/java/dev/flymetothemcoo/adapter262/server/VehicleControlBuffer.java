@@ -45,10 +45,12 @@ final class VehicleControlBuffer {
         if (!pilot || !instance.owner().equals(sender) || !active()) {
             return Result.NOT_PILOT;
         }
+        // Instance-tagged channels (axes, ground) must match the mounted instance even when the
+        // frame is not an advanced-axes sample. Legacy control carries no target and stays valid.
+        if (target != null && !instance.instanceId().equals(target)) {
+            return Result.WRONG_INSTANCE;
+        }
         if (input.advanced()) {
-            if (!instance.instanceId().equals(target)) {
-                return Result.WRONG_INSTANCE;
-            }
             boolean nativeSpaceshipFrame = spaceship && input.spaceshipAxes() && !input.bodyAxes();
             if (!supportsAxes || (!flightSimulatorSupported && !nativeSpaceshipFrame)
                     || (features & VehicleProtocol.FEATURE_CONTROL_AXES) == 0) {

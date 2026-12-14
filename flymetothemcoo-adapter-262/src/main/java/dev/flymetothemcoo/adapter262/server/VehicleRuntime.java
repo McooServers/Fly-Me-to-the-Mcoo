@@ -7,6 +7,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.PilotTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
@@ -71,6 +72,8 @@ public final class VehicleRuntime {
     private static final int HUD_INTERVAL = 2;
     private static final int PERSIST_INTERVAL_TICKS = 20;
     private static final int COLLISION_DAMAGE_COOLDOWN_TICKS = 10;
+    /** Eight ticks at 20 Hz = 400 ms between accepted horn requests (anti-spam). */
+    private static final int HORN_COOLDOWN_TICKS = 8;
     private static final float ALERT_RATIO = 0.2f;
     private static boolean profiling;
     private static long profileTicks;
@@ -100,6 +103,7 @@ public final class VehicleRuntime {
     private VehicleInput debugInput;
     private int debugTicks;
     private int collisionDamageCooldownTicks;
+    private int hornCooldownTicks;
     private boolean dirty;
     private final BlockPos.MutableBlockPos terrainScanPos = new BlockPos.MutableBlockPos();
     private final GroundScan.SurfaceProbe terrainProbe = this::probeTerrainSurface;
@@ -211,6 +215,54 @@ public final class VehicleRuntime {
     GroundStateSnapshot groundState() {
         return solver instanceof GroundPhysicsSolver groundSolver
                 ? groundSolver.groundState() : null;
+    }
+
+    /** Ground-only 10 Hz telemetry; {@code null} for airborne vehicles. */
+    ProxyGroundTelemetryPayload buildGroundTelemetryPayload() {
+        GroundStateSnapshot state = groundState();
+        if (state == null) {
+            return null;
+        }
+        int flags = 0;
+        if (state.braking()) {
+            flags |= ProxyGroundTelemetryPayload.FLAG_BRAKING;
+        }
+        if (state.reversing()) {
+            flags |= ProxyGroundTelemetryPayload.FLAG_REVERSING;
+        }
+        if (state.handbraking()) {
+            flags |= ProxyGroundTelemetryPayload.FLAG_HANDBRAKING;
+        }
+        if (state.drifting()) {
+            flags |= ProxyGroundTelemetryPayload.FLAG_DRIFTING;
+        }
+        if (state.onGround()) {
+            flags |= ProxyGroundTelemetryPayload.FLAG_ON_GROUND;
+        }
+        return new ProxyGroundTelemetryPayload(proxy.getId(), state.wheelSpinDeg(),
+                state.wheelSteerDeg(), state.steeringWheelNorm(), state.forwardSpeedMps(),
+                state.driftAngleDeg(), state.bodyPitchDynDeg(), state.bodyRollDynDeg(),
+                state.suspensionFl(), state.suspensionFr(), state.suspensionRl(),
+                state.suspensionRr(), flags);
+    }
+
+    /**
+     * Plays the vanilla goat-horn cue for a validated ground pilot. Returns {@code false} when the
+     * vehicle is airborne, the player is not the seated pilot, or the 8-tick cooldown is active.
+     * The pack's optional {@code sound.horn} OGG binding is a future client-side extension: the
+     * vanilla event is deliberately used here so unmodded nearby players hear it too.
+     */
+    boolean triggerHorn(ServerPlayer player) {
+        if (!definition.isGround() || hornCooldownTicks > 0 || !isRidingPilot(player)) {
+            return false;
+        }
+        if (!(proxy.level() instanceof ServerLevel level)) {
+            return false;
+        }
+        hornCooldownTicks = HORN_COOLDOWN_TICKS;
+        level.playSound(null, proxy.getX(), proxy.getY(), proxy.getZ(),
+                SoundEvents.GOAT_HORN_SOUND_VARIANTS.get(0).value(), SoundSource.NEUTRAL, 1.0f, 1.0f);
+        return true;
     }
 
     ProxyConfigPayload buildConfigPayload() {
@@ -541,6 +593,9 @@ public final class VehicleRuntime {
         resolveBlockCollision(level, previousX, previousY, previousZ, previousVy, wasOnGround);
         if (collisionDamageCooldownTicks > 0) {
             collisionDamageCooldownTicks--;
+        }
+        if (hornCooldownTicks > 0) {
+            hornCooldownTicks--;
         }
         long entityStart = profiled ? System.nanoTime() : 0L;
         applyToEntity();
@@ -1053,6 +1108,7 @@ public final class VehicleRuntime {
             return;
         }
         ProxyTelemetryPayload telemetry = buildTelemetryPayload();
+        ProxyGroundTelemetryPayload groundTelemetry = buildGroundTelemetryPayload();
         boolean combined = pilot != null && ServerPlayNetworking.canSend(pilot, PilotTelemetryPayload.TYPE);
         if (combined || (pilot != null && ServerPlayNetworking.canSend(pilot, HudPayload.TYPE))) {
             VehicleState state = solver.snapshot();
@@ -1075,9 +1131,20 @@ public final class VehicleRuntime {
             if (viewer != pilot && ServerPlayNetworking.canSend(viewer, ProxyTelemetryPayload.TYPE)) {
                 ServerPlayNetworking.send(viewer, telemetry);
             }
+            // Ground telemetry is a separate channel: vanilla clients never receive it because
+            // canSend is false, and airborne vehicles never build it at all. The pilot is served
+            // exactly once below, like the airborne telemetry frame.
+            if (viewer != pilot && groundTelemetry != null
+                    && ServerPlayNetworking.canSend(viewer, ProxyGroundTelemetryPayload.TYPE)) {
+                ServerPlayNetworking.send(viewer, groundTelemetry);
+            }
         }
         if (pilot != null && !combined && ServerPlayNetworking.canSend(pilot, ProxyTelemetryPayload.TYPE)) {
             ServerPlayNetworking.send(pilot, telemetry);
+        }
+        if (pilot != null && groundTelemetry != null
+                && ServerPlayNetworking.canSend(pilot, ProxyGroundTelemetryPayload.TYPE)) {
+            ServerPlayNetworking.send(pilot, groundTelemetry);
         }
     }
 

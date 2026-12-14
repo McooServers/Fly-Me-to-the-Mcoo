@@ -14,23 +14,26 @@ import org.joml.Vector3f;
 import org.mariuszgromada.math.mxparser.Expression;
 
 /**
- * Phase 3B/Wave-2 contracts: the full 29-variable animation registry (11 active + 6 reserved +
- * 12 actuator), mXparser safety, and data-driven LOD selection.
+ * Phase 3B/Wave-2/P6-2 contracts: the full 49-variable animation registry (11 active + 6 reserved
+ * + 12 actuator + 20 ground), mXparser safety, and data-driven LOD selection.
  */
 class AnimationVariablesLodTest {
     @Test
-    void registersExactlyTheTwentyNineAnimationVariables() {
-        assertEquals(29, BBAnimationVariables.ACTIVE_VARIABLES.size()
+    void registersExactlyThe49AnimationVariables() {
+        assertEquals(49, BBAnimationVariables.ACTIVE_VARIABLES.size()
                 + BBAnimationVariables.RESERVED_VARIABLES.size()
-                + BBAnimationVariables.DYNAMIC_VARIABLES.size());
+                + BBAnimationVariables.DYNAMIC_VARIABLES.size()
+                + BBAnimationVariables.GROUND_VARIABLES.size());
         assertEquals(11, BBAnimationVariables.ACTIVE_VARIABLES.size());
         assertEquals(6, BBAnimationVariables.RESERVED_VARIABLES.size());
         assertEquals(12, BBAnimationVariables.DYNAMIC_VARIABLES.size());
+        assertEquals(20, BBAnimationVariables.GROUND_VARIABLES.size());
 
         Set<String> all = new HashSet<>(BBAnimationVariables.ACTIVE_VARIABLES);
         all.addAll(BBAnimationVariables.RESERVED_VARIABLES);
         all.addAll(BBAnimationVariables.DYNAMIC_VARIABLES);
-        assertEquals(29, all.size(), "variable names must be unique");
+        all.addAll(BBAnimationVariables.GROUND_VARIABLES);
+        assertEquals(49, all.size(), "variable names must be unique");
         for (String name : all) {
             assertTrue(BBAnimationVariables.isRegistered(name), "missing variable " + name);
         }

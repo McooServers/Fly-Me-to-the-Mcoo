@@ -68,8 +68,9 @@ public final class MouseFlight {
         }
 
         boolean acceptsInput = client.gui.screen() == null && client.isWindowActive();
+        boolean groundVehicle = current != null && isGroundVehicle(current);
         while (MOUSE_CONTROL_KEY.consumeClick()) {
-            if (activeProxy == null || player == null || !acceptsInput) {
+            if (activeProxy == null || player == null || !acceptsInput || groundVehicle) {
                 continue;
             }
             setEnabled(client, player, !requested);
@@ -174,7 +175,10 @@ public final class MouseFlight {
             freeLooking = false;
             return;
         }
-        boolean value = CameraPolicyResolver.mouseFlightEnabled(requested,
+        // Ground vehicles keep a free look camera: the mouse must never drive steering/pitch,
+        // even if the player enabled mouse flight while flying another vehicle earlier.
+        boolean value = !isGroundVehicle(activeProxy)
+                && CameraPolicyResolver.mouseFlightEnabled(requested,
                 McooFlightSimCompat.cameraOverride());
         if (enabled == value) {
             return;
@@ -222,7 +226,16 @@ public final class MouseFlight {
     }
 
     public static boolean isEnabledFor(Entity vehicle) {
-        return activeProxy == vehicle && isEnabled();
+        return activeProxy == vehicle && !isGroundVehicle(vehicle) && isEnabled();
+    }
+
+    /** Ground proxies never let MouseFlight read or move the player's view axes. */
+    private static boolean isGroundVehicle(Entity vehicle) {
+        if (vehicle == null) {
+            return false;
+        }
+        ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
+        return state != null && state.config != null && !state.config.airplane();
     }
 
     public static boolean isPiloting(Entity vehicle) {

@@ -9,6 +9,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.PropellerBlurSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
@@ -24,6 +25,8 @@ import dev.flymetothemcoo.adapter262.client.render.WingWake;
 import dev.flymetothemcoo.adapter262.proxy.EntityProxyAccess;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.ProxyModelRegistry;
+import dev.flymetothemcoo.core.net.GroundTelemetrySmoother;
+import dev.flymetothemcoo.core.physics.GroundStateSnapshot;
 import dev.flymetothemcoo.core.actuator.ActuatorConfig;
 import dev.flymetothemcoo.core.actuator.ActuatorFlags;
 import dev.flymetothemcoo.core.actuator.DoorAnimator;
@@ -83,6 +86,8 @@ public final class ClientProxyStateRegistry {
                 (payload, context) -> context.client().execute(() -> onConfig(context.client(), payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyTelemetryPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onTelemetry(context.client(), payload)));
+        ClientPlayNetworking.registerGlobalReceiver(ProxyGroundTelemetryPayload.TYPE,
+                (payload, context) -> context.client().execute(() -> onGroundTelemetry(payload)));
         ClientPlayNetworking.registerGlobalReceiver(PilotTelemetryPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onPilotTelemetry(context.client(), payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyFlightLimitsPayload.TYPE,
@@ -479,6 +484,31 @@ public final class ClientProxyStateRegistry {
         state.telemetryTick = clientTick;
     }
 
+    /**
+     * Accepts one 10 Hz ground telemetry frame. Flags take effect immediately (lamp/HUD state),
+     * while continuous channels are smoothed by {@link GroundTelemetrySmoother}; wheel spin is
+     * extrapolated from its measured angular velocity so 10 Hz packets never stutter the wheels.
+     */
+    private static void onGroundTelemetry(ProxyGroundTelemetryPayload payload) {
+        ClientProxyState state = STATES.get(payload.entityId());
+        if (state == null) {
+            return;
+        }
+        state.hasGroundTelemetry = true;
+        state.groundBraking = payload.braking();
+        state.groundHandbraking = payload.handbraking();
+        state.groundReversing = payload.reversing();
+        state.groundDrifting = payload.drifting();
+        state.groundOnGround = payload.onGround();
+        state.groundTelemetry.accept(new GroundStateSnapshot(
+                payload.wheelSpinDeg(), payload.wheelSteerDeg(), payload.steeringWheelNorm(),
+                payload.forwardSpeedMps(), payload.speedMps(), payload.driftAngleDeg(),
+                payload.bodyPitchDynDeg(), payload.bodyRollDynDeg(),
+                payload.suspensionFl(), payload.suspensionFr(), payload.suspensionRl(),
+                payload.suspensionRr(), payload.braking(), payload.reversing(),
+                payload.handbraking(), payload.drifting(), payload.onGround()));
+    }
+
     private static void onFlightParams(ProxyFlightParamsPayload payload) {
         ClientProxyState state = STATES.computeIfAbsent(payload.entityId(),
                 id -> new ClientProxyState());
@@ -539,6 +569,7 @@ public final class ClientProxyStateRegistry {
             }
             state.missingTicks = 0;
             state.lightState.tick(client, entity);
+            state.groundTelemetry.tick();
 
             if (state.config != null && !((EntityProxyAccess) entity).flyme$hasCustomDimensions()) {
                 applyConfigToEntity(entity, state.config);
@@ -599,6 +630,7 @@ public final class ClientProxyStateRegistry {
             return;
         }
         VehicleTrailController.tick(client, STATES);
+        VehicleGroundEffectsController.tick(client, STATES);
         VehicleEngineSoundController.tick(client, STATES);
         DynamicOggSoundEngine.tick(client);
         VehicleMountSoundController.tick(client);
@@ -772,6 +804,15 @@ public final class ClientProxyStateRegistry {
         public boolean lowHealthAlert;
         public boolean flightSimulator;
         public int actuatorFlags;
+        /** Latest ground state flags; false/true defaults match an unloaded ground vehicle. */
+        public boolean hasGroundTelemetry;
+        public boolean groundBraking;
+        public boolean groundHandbraking;
+        public boolean groundReversing;
+        public boolean groundDrifting;
+        public boolean groundOnGround = true;
+        /** Continuous 10 Hz ground channels with wheel-spin angular extrapolation. */
+        public final GroundTelemetrySmoother groundTelemetry = new GroundTelemetrySmoother();
         /** Read-only flight parameters synchronized by {@code proxy_flight_params}. */
         public ProxyFlightParamsPayload flightParams;
         /** Orientation/animation overrides; defaults keep legacy packs untouched. */

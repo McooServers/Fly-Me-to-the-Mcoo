@@ -293,6 +293,56 @@ class LightEvaluatorTest {
     }
 
     @Test
+    void groundHeadlightsFollowOnlyTheMasterSwitchAndIgnoreAgl() {
+        assertEquals(1f, LightEvaluator.variable("headlight", true, false, 128f, 0.4f,
+                true, false, 0L, 0f, LightEvaluator.GroundLightState.NONE), EPSILON,
+                "a ground headlight must not depend on the near-ground band");
+        assertEquals(1f, LightEvaluator.variable("headlights", true, true, 0f, 0.4f,
+                true, false, 0L, LightEvaluator.GroundLightState.NONE), EPSILON);
+        assertEquals(0f, LightEvaluator.variable("headlight", false, true, 0f, 0.4f,
+                true, false, 0L, LightEvaluator.GroundLightState.NONE), EPSILON);
+        assertEquals(0f, LightEvaluator.variable("headlight", false, false, 128f, 0.4f,
+                true, false, 0L, 0f, LightEvaluator.GroundLightState.NONE), EPSILON);
+    }
+
+    @Test
+    void brakeLightsLightForPedalBrakingAndHandbrakingEvenWithLightsOff() {
+        var brake = LightDefinition.parse("""
+                {"objectName":"&BrakeLight","emissive":true,"independent":true,
+                 "brightnessAnimations":[{"variable":"brake_light","clampMin":1,"clampMax":1}]}
+                """).lights().getFirst();
+        assertTrue(brake.independent());
+        LightEvaluator.Brightness brightness = new LightEvaluator.Brightness();
+
+        LightEvaluator.applyAnimations(brake.brightnessAnimations(), brightness, false, false,
+                40f, 0.5f, true, false, 0L, 0f,
+                new LightEvaluator.GroundLightState(true, false, false));
+        assertEquals(1f, brightness.brightness, EPSILON,
+                "independent brake lamps light while braking with the master switch off");
+
+        LightEvaluator.applyAnimations(brake.brightnessAnimations(), brightness, false, false,
+                40f, 0.5f, true, false, 0L, 0f,
+                new LightEvaluator.GroundLightState(false, true, false));
+        assertEquals(1f, brightness.brightness, EPSILON, "handbraking also lights brake lamps");
+
+        LightEvaluator.applyAnimations(brake.brightnessAnimations(), brightness, true, true,
+                0f, 0.5f, true, false, 0L, 0f, LightEvaluator.GroundLightState.NONE);
+        assertEquals(0f, brightness.brightness, EPSILON, "no brake input keeps the lamp off");
+    }
+
+    @Test
+    void reverseLightsFollowTheReversingBit() {
+        assertEquals(1f, LightEvaluator.variable("reverse_light", true, false, 30f, 0.5f,
+                true, false, 0L, 0f, new LightEvaluator.GroundLightState(false, false, true)),
+                EPSILON);
+        assertEquals(1f, LightEvaluator.variable("reverse_lights", false, false, 30f, 0.5f,
+                true, false, 0L, new LightEvaluator.GroundLightState(false, false, true)),
+                EPSILON, "reverse lamps are safety signals and ignore the headlight switch");
+        assertEquals(0f, LightEvaluator.variable("reverse_light", true, true, 0f, 0.5f,
+                true, false, 0L, 0f, LightEvaluator.GroundLightState.NONE), EPSILON);
+    }
+
+    @Test
     void nearGroundHysteresisNeedsTenTicksAboveExit() {
         NearGroundHysteresis hysteresis = new NearGroundHysteresis();
         assertFalse(hysteresis.nearGround());

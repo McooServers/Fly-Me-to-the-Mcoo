@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.client.input;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ActuatorActionPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.HornPayload;
 import dev.flymetothemcoo.adapter262.client.net.ClientHandshake;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
@@ -45,13 +46,29 @@ public final class ClientActuatorController {
             }
         }
         while (VehicleKeyBindings.TOGGLE_LANDING_GEAR_KEY.consumeClick()) {
-            if (accepts && player != null) {
+            if (!accepts || player == null) {
+                continue;
+            }
+            ClientProxyState state = ridingState(player);
+            if (GroundControlMapper.hornInsteadOfGear(state != null && !state.config.airplane())) {
+                // Ground vehicles repurpose G as the horn; the landing-gear request must never
+                // fire for a pack that has no landing gear anyway.
+                sendHorn(state);
+            } else {
                 toggleLandingGear(player);
             }
         }
         if (player != null) {
             updateFeedback(player);
         }
+    }
+
+    private static void sendHorn(ClientProxyState state) {
+        if (state == null || !ClientHandshake.isOperational()
+                || !ClientPlayNetworking.canSend(HornPayload.TYPE)) {
+            return;
+        }
+        ClientPlayNetworking.send(new HornPayload(nextRequestId()));
     }
 
     private static void toggleLights(LocalPlayer player) {

@@ -114,6 +114,18 @@ class DefinitionLoaderGroundTest {
         assertTrue(triplet.getMessage().startsWith("GROUND_INVALID:"), triplet.getMessage());
     }
 
+    @Test
+    void groundAnimationVariablesAreAllowedByTheDefinitionSchema() {
+        assertTrue(DefinitionJsonSupport.KNOWN_ANIMATION_VARIABLES.containsAll(
+                        dev.flymetothemcoo.adapter262.client.render.bbmodel.BBAnimationVariables
+                                .GROUND_VARIABLES),
+                "every registered ground variable must pass DefinitionLoader validation");
+        for (String name : new String[] {"wheel_spin", "wheel_steer", "steering_wheel",
+                "hood", "trunk", "headlights", "brake_lights", "reverse_lights"}) {
+            assertTrue(DefinitionJsonSupport.KNOWN_ANIMATION_VARIABLES.contains(name), name);
+        }
+    }
+
     private static VehicleDefinition parse(String json) {
         JsonObject root = JsonParser.parseString(json).getAsJsonObject();
         return DefinitionLoader.parseJsonObject(root, "test", false, LOGGER);

@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBAnimationVariables;
+import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBBone;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBFace;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBFaceContainer;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModel;
@@ -128,6 +129,7 @@ public final class VehicleLightRenderer {
         private final float time;
         private final float darkness;
         private final float flightSpeedMps;
+        private final LightEvaluator.GroundLightState groundLightState;
         private final LodSelection selection;
         private final ModelPartContext context;
         private final ModelPartRenderHandler parts;
@@ -146,6 +148,9 @@ public final class VehicleLightRenderer {
             this.flightSpeedMps = proxyState.hasLiveTelemetry() && !proxyState.onGround
                     ? 20f * (float) Math.sqrt(proxyState.vx * proxyState.vx
                         + proxyState.vy * proxyState.vy + proxyState.vz * proxyState.vz) : 0f;
+            this.groundLightState = new LightEvaluator.GroundLightState(
+                    proxyState.groundBraking, proxyState.groundHandbraking,
+                    proxyState.groundReversing);
             this.selection = selection;
             this.context = context;
             this.parts = parts;
@@ -167,60 +172,113 @@ public final class VehicleLightRenderer {
             if (matches == null || matches.isEmpty()) {
                 return;
             }
-            PoseStack.Pose pose = matrixStack.last();
-            Matrix4f matrix = pose.pose();
+            Matrix4f matrix = matrixStack.last().pose();
             // EntityRenderDispatcher already translated by (entityPos - cameraPos), so the pose
             // maps model-local coordinates into camera space. The inverse origin is the camera in
             // this object's local space; feeding (cameraPos - entityPos) through the inverse would
             // add that translation twice and shift the flare's facing test.
             LightCameraAnchor.inverseOrigin(matrix, INVERSE, cameraLocal);
             Vector3f center = containerCenter(container);
-            boolean deployed = proxyState.gearDeployed();
-            boolean moving = proxyState.gearMoving;
-            float fuelRatio = fuelRatio(proxyState);
-            long tick = Minecraft.getInstance().level == null
-                    ? 0L : Minecraft.getInstance().level.getGameTime();
+            long tick = gameTick();
 
             for (LightDefinition light : matches) {
-                if (!proxyState.lightsOn() && !light.independent()) {
+                if (!prepareLight(light, tick)) {
                     continue;
                 }
-                LightEvaluator.applyAnimations(light.brightnessAnimations(), BRIGHTNESS,
-                        proxyState.lightsOn(), proxyState.lightState.nearGround(),
-                        proxyState.lightState.terrainDistance(), fuelRatio, deployed, moving, tick, flightSpeedMps);
                 float brightness = BRIGHTNESS.brightness;
-                if (!(brightness > 0.01f)) {
-                    continue;
-                }
                 float red = ((light.colorRgb() >> 16) & 0xFF) / 255f;
                 float green = ((light.colorRgb() >> 8) & 0xFF) / 255f;
                 float blue = (light.colorRgb() & 0xFF) / 255f;
                 if (light.emissive()) {
                     renderLampFaces(container, matrix, red, green, blue, brightness);
                 }
-                float[] definedCenter = light.center();
+                emitComponents(light, matrix, center, red, green, blue, brightness);
+            }
+        }
+
+        /**
+         * Bone-anchored lights. The callback runs with the pose origin at the bone origin, so a
+         * pack author can point {@code objectName} at a body group (for example {@code mustang2})
+         * and hang two headlight flares/beams from {@code blendableComponents[].pos} without
+         * splitting the vehicle model into per-lamp meshes.
+         */
+        @Override
+        public void onBone(BBModel model, BBBone bone, PoseStack matrixStack, float ignoredTime,
+                           LodSelection ignored, ModelPartContext ignoredContext,
+                           ModelPartRenderHandler ignoredParts) {
+            List<LightDefinition> matches = byName.get(bone.name.toLowerCase(Locale.ROOT));
+            if (matches == null || matches.isEmpty()) {
+                return;
+            }
+            Matrix4f matrix = matrixStack.last().pose();
+            LightCameraAnchor.inverseOrigin(matrix, INVERSE, cameraLocal);
+            long tick = gameTick();
+            for (LightDefinition light : matches) {
+                if (!prepareLight(light, tick)) {
+                    continue;
+                }
+                float brightness = BRIGHTNESS.brightness;
+                float red = ((light.colorRgb() >> 16) & 0xFF) / 255f;
+                float green = ((light.colorRgb() >> 8) & 0xFF) / 255f;
+                float blue = (light.colorRgb() & 0xFF) / 255f;
                 for (LightDefinition.BlendableComponent component : light.blendableComponents()) {
-                    float[] pos = component.pos();
-                    float offsetX = definedCenter == null ? 0f : pos[0] - definedCenter[0];
-                    float offsetY = definedCenter == null ? 0f : pos[1] - definedCenter[1];
-                    float offsetZ = definedCenter == null ? 0f : pos[2] - definedCenter[2];
-                    Vector3f local = new Vector3f(
-                            center.x + offsetX,
-                            center.y + offsetY,
-                            center.z + offsetZ);
-                    float[] axis = component.axis();
-                    float flareWidth = component.flareWidth();
-                    float flareHeight = component.flareHeight();
-                    float beamLength = component.beamLength();
-                    float beamDiameter = component.beamDiameter();
-                    submitFlare(matrix, local, axis, flareWidth, flareHeight,
+                    float[] local = boneComponentLocal(component.pos(), light.center());
+                    emitComponent(matrix, new Vector3f(local[0], local[1], local[2]), component,
                             red, green, blue, brightness);
-                    if (beamLength > 0f && beamDiameter > 0f && darkness > 0.05f) {
-                        submitBeam(matrix, local, axis, beamLength, beamDiameter,
-                                red, green, blue, brightness);
-                    }
                 }
             }
+        }
+
+        /** Applies the master/independent gate and brightness animations; false skips the light. */
+        private boolean prepareLight(LightDefinition light, long tick) {
+            if (!proxyState.lightsOn() && !light.independent()) {
+                return false;
+            }
+            LightEvaluator.applyAnimations(light.brightnessAnimations(), BRIGHTNESS,
+                    proxyState.lightsOn(), proxyState.lightState.nearGround(),
+                    proxyState.lightState.terrainDistance(), fuelRatio(proxyState),
+                    proxyState.gearDeployed(), proxyState.gearMoving, tick, flightSpeedMps,
+                    groundLightState);
+            return BRIGHTNESS.brightness > 0.01f;
+        }
+
+        /**
+         * Face-container anchors keep the original CA semantics: without {@code center} the
+         * component sits at the container centre; with {@code center} its {@code pos} is an
+         * offset from the authored model-space pivot.
+         */
+        private void emitComponents(LightDefinition light, Matrix4f matrix, Vector3f base,
+                                    float red, float green, float blue, float brightness) {
+            float[] definedCenter = light.center();
+            for (LightDefinition.BlendableComponent component : light.blendableComponents()) {
+                float[] pos = component.pos();
+                float offsetX = definedCenter == null ? 0f : pos[0] - definedCenter[0];
+                float offsetY = definedCenter == null ? 0f : pos[1] - definedCenter[1];
+                float offsetZ = definedCenter == null ? 0f : pos[2] - definedCenter[2];
+                Vector3f local = new Vector3f(
+                        base.x + offsetX,
+                        base.y + offsetY,
+                        base.z + offsetZ);
+                emitComponent(matrix, local, component, red, green, blue, brightness);
+            }
+        }
+
+        private void emitComponent(Matrix4f matrix, Vector3f local,
+                                   LightDefinition.BlendableComponent component,
+                                   float red, float green, float blue, float brightness) {
+            float[] axis = component.axis();
+            submitFlare(matrix, local, axis, component.flareWidth(), component.flareHeight(),
+                    red, green, blue, brightness);
+            if (component.beamLength() > 0f && component.beamDiameter() > 0f
+                    && darkness > 0.05f) {
+                submitBeam(matrix, local, axis, component.beamLength(),
+                        component.beamDiameter(), red, green, blue, brightness);
+            }
+        }
+
+        private static long gameTick() {
+            Minecraft client = Minecraft.getInstance();
+            return client == null || client.level == null ? 0L : client.level.getGameTime();
         }
 
         private void renderLampFaces(BBFaceContainer container, Matrix4f matrix,
@@ -355,6 +413,27 @@ public final class VehicleLightRenderer {
             }
             return Mth.clamp(hud.fuel() / hud.maxFuel(), 0f, 1f);
         }
+    }
+
+    /**
+     * Converts one authored component position into bone-local coordinates (P6-2).
+     *
+     * <p>With no authored {@code center}, {@code pos} is already relative to the bone origin and
+     * is used as-is. With a {@code center}, the light set is authored in model space, so the
+     * component's offset from that pivot is what belongs in bone-local space:
+     * {@code pos - center}. Pure math, covered by {@code VehicleLightAnchorMathTest}.</p>
+     */
+    static float[] boneComponentLocal(float[] componentPos, float[] center) {
+        if (componentPos == null || componentPos.length < 3) {
+            return new float[] {0f, 0f, 0f};
+        }
+        if (center == null || center.length < 3) {
+            return new float[] {componentPos[0], componentPos[1], componentPos[2]};
+        }
+        return new float[] {
+                componentPos[0] - center[0],
+                componentPos[1] - center[1],
+                componentPos[2] - center[2]};
     }
 
     private static Vector3f containerCenter(BBFaceContainer container) {
