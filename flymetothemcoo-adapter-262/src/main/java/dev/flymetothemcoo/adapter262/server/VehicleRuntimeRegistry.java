@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.EntityTrackingEvents;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
@@ -107,6 +108,7 @@ public final class VehicleRuntimeRegistry {
         });
 
         ServerTickEvents.START_SERVER_TICK.register(VehicleRuntimeRegistry::tickServer);
+        ServerLifecycleEvents.SERVER_STOPPED.register(VehicleStoreManager::clear);
         LOGGER.info("Authoritative IA runtime registered (20 Hz input, 10 Hz HUD/telemetry, SavedData persistence).");
     }
 

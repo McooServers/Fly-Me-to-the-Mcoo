@@ -28,12 +28,15 @@ import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
 import dev.flymetothemcoo.core.physics.GroundScan;
+import dev.flymetothemcoo.core.physics.SweptBlockCollision;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolver;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolverRegistry;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
@@ -47,9 +50,12 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -65,6 +71,17 @@ public final class VehicleRuntime {
     private static long profilePhysicsNanos;
     private static long profileEntityNanos;
     private static long profileTelemetryNanos;
+    private static long profileCollisionClearNanos;
+    private static long profileCollisionOverlapNanos;
+    private static long profileCollisionBlockedNanos;
+    private static long profileCollisionNoMoveNanos;
+    private static long profileCollisionClearCount;
+    private static long profileCollisionOverlapCount;
+    private static long profileCollisionBlockedCount;
+    private static long profileCollisionNoMoveCount;
+    private static long profileCollisionBlockedXCount;
+    private static long profileCollisionBlockedYCount;
+    private static long profileCollisionBlockedZCount;
 
     private final Entity proxy;
     private final VehicleInstance instance;
@@ -80,9 +97,13 @@ public final class VehicleRuntime {
     private boolean dirty;
     private final BlockPos.MutableBlockPos terrainScanPos = new BlockPos.MutableBlockPos();
     private final GroundScan.SurfaceProbe terrainProbe = this::probeTerrainSurface;
+    private final SweptBlockCollision.Result collisionResult = new SweptBlockCollision.Result();
+    private final LevelCollisionQuery collisionQuery = new LevelCollisionQuery();
+    private final List<AABB> collisionBoxes = new ArrayList<>();
     private int terrainScanX;
     private int terrainScanZ;
     private ServerLevel terrainScanLevel;
+    private ServerLevel collisionLevel;
 
     VehicleRuntime(Entity proxy, VehicleInstance instance, VehicleDefinition definition) {
         this.proxy = proxy;
@@ -515,6 +536,17 @@ public final class VehicleRuntime {
         profilePhysicsNanos = 0L;
         profileEntityNanos = 0L;
         profileTelemetryNanos = 0L;
+        profileCollisionClearNanos = 0L;
+        profileCollisionOverlapNanos = 0L;
+        profileCollisionBlockedNanos = 0L;
+        profileCollisionNoMoveNanos = 0L;
+        profileCollisionClearCount = 0L;
+        profileCollisionOverlapCount = 0L;
+        profileCollisionBlockedCount = 0L;
+        profileCollisionNoMoveCount = 0L;
+        profileCollisionBlockedXCount = 0L;
+        profileCollisionBlockedYCount = 0L;
+        profileCollisionBlockedZCount = 0L;
     }
 
     /** Average microseconds per vehicle-tick for each measured phase. */
@@ -526,8 +558,24 @@ public final class VehicleRuntime {
         double entity = profileEntityNanos / (double) profileTicks / 1000.0;
         double telemetry = profileTelemetryNanos / (double) profileTicks / 1000.0;
         return String.format(java.util.Locale.ROOT,
-                "profile vehicleTicks=%d physics=%.3f us entityWrite=%.3f us telemetry=%.3f us total=%.3f us",
-                profileTicks, physics, entity, telemetry, physics + entity + telemetry);
+                "profile vehicleTicks=%d physics=%.3f us entityWrite=%.3f us telemetry=%.3f us "
+                        + "total=%.3f us | collision clear=%.3f us(n=%d) overlap=%.3f us(n=%d) "
+                        + "blocked=%.3f us(n=%d) noMove=%.3f us(n=%d) blockedAxes x=%d y=%d z=%d",
+                profileTicks, physics, entity, telemetry, physics + entity + telemetry,
+                averageMicros(profileCollisionClearNanos, profileCollisionClearCount),
+                profileCollisionClearCount,
+                averageMicros(profileCollisionOverlapNanos, profileCollisionOverlapCount),
+                profileCollisionOverlapCount,
+                averageMicros(profileCollisionBlockedNanos, profileCollisionBlockedCount),
+                profileCollisionBlockedCount,
+                averageMicros(profileCollisionNoMoveNanos, profileCollisionNoMoveCount),
+                profileCollisionNoMoveCount,
+                profileCollisionBlockedXCount, profileCollisionBlockedYCount,
+                profileCollisionBlockedZCount);
+    }
+
+    private static double averageMicros(long nanos, long count) {
+        return count <= 0L ? 0.0 : nanos / (double) count / 1000.0;
     }
 
     private void accumulateStats(ServerPlayer pilot) {
@@ -554,11 +602,14 @@ public final class VehicleRuntime {
     private double sampleTerrainHeight(ServerLevel level) {
         int blockX = Mth.floor(solver.x());
         int blockZ = Mth.floor(solver.z());
-        if (!level.hasChunk(blockX >> 4, blockZ >> 4)) {
+        // One chunk-table lookup replaces the previous hasChunk + getHeight pair. getChunkNow
+        // never forces generation, so an unloaded column still falls back to minY immediately.
+        LevelChunk chunk = level.getChunkSource().getChunkNow(blockX >> 4, blockZ >> 4);
+        if (chunk == null) {
             return level.getMinY();
         }
-        int columnTop = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                blockX, blockZ);
+        int columnTop = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                blockX & 15, blockZ & 15);
         // Roofs, bridges and cave ceilings above the vehicle must never be treated as ground.
         // The heightmap fast path keeps the common open-sky case O(1); only a column with
         // overhead blocks pays for the exact downward scan.
@@ -588,65 +639,76 @@ public final class VehicleRuntime {
      * <p>The body box is lifted 0.15 above the feet and deflated by 0.05 so flat-ground taxiing
      * never produces false wall hits. Each axis is tested separately against the real level
      * collision shape, so a vehicle slides along walls and ceilings instead of clipping through a
-     * mountain or getting permanently stuck. Impacts above the pack's safe speed subtract
-     * durability on a 10-tick cooldown; all feedback uses vanilla sounds and particles only.</p>
+     * mountain or getting permanently stuck.</p>
+     *
+     * <p>Stage 0 skips the vanilla block scan entirely when every covered chunk section is air or
+     * every covered column is more than two blocks below the swept body. Stage 1 first lets an
+     * already-overlapping body slide out (the normal grounded state), then probes the swept union
+     * once; the exact per-axis probes only run when that union really intersects a block. A clear
+     * sweep still falls through to the {@code verticalSlamMps} damage path.</p>
      */
     private void resolveBlockCollision(ServerLevel level, double previousX, double previousY,
                                        double previousZ, double previousVy, boolean wasOnGround) {
         double nextX = solver.x();
         double nextY = solver.y();
         double nextZ = solver.z();
-        double dx = nextX - previousX;
-        double dy = nextY - previousY;
-        double dz = nextZ - previousZ;
-        if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 1.0E-7) {
-            return;
-        }
         BoundingBoxDescriptor.UnifiedHitbox hitbox = definition.hitbox();
         float width = Math.max(0.1f, hitbox.width());
         float height = Math.max(0.1f, hitbox.height());
-        // Already overlapping a block (e.g. shoved into terrain): let the solver slide out instead
-        // of trapping the vehicle with a permanent zero-distance clamp.
-        if (!level.noBlockCollision(null, bodyBox(previousX, previousY, previousZ, width, height))) {
+        collisionLevel = level;
+        long collisionStart = profiling ? System.nanoTime() : 0L;
+        SweptBlockCollision.resolve(collisionQuery, collisionQuery,
+                previousX, previousY, previousZ, nextX, nextY, nextZ,
+                width, height, solver.onGround(), collisionResult);
+        if (profiling) {
+            long collisionNanos = System.nanoTime() - collisionStart;
+            switch (collisionResult.outcome) {
+                case SweptBlockCollision.OUTCOME_CLEAR -> {
+                    profileCollisionClearNanos += collisionNanos;
+                    profileCollisionClearCount++;
+                }
+                case SweptBlockCollision.OUTCOME_OVERLAPPING -> {
+                    profileCollisionOverlapNanos += collisionNanos;
+                    profileCollisionOverlapCount++;
+                }
+                case SweptBlockCollision.OUTCOME_BLOCKED -> {
+                    profileCollisionBlockedNanos += collisionNanos;
+                    profileCollisionBlockedCount++;
+                    if (collisionResult.blockedX) {
+                        profileCollisionBlockedXCount++;
+                    }
+                    if (collisionResult.blockedY) {
+                        profileCollisionBlockedYCount++;
+                    }
+                    if (collisionResult.blockedZ) {
+                        profileCollisionBlockedZCount++;
+                    }
+                }
+                default -> {
+                    profileCollisionNoMoveNanos += collisionNanos;
+                    profileCollisionNoMoveCount++;
+                }
+            }
+        }
+        if (collisionResult.outcome == SweptBlockCollision.OUTCOME_NO_MOVE
+                || collisionResult.outcome == SweptBlockCollision.OUTCOME_OVERLAPPING) {
             return;
         }
-        boolean blockedX = false;
-        boolean blockedY = false;
-        boolean blockedZ = false;
-        double resolvedX = nextX;
-        double resolvedY = nextY;
-        double resolvedZ = nextZ;
-        if (dx != 0.0
-                && !level.noBlockCollision(null, bodyBox(nextX, previousY, previousZ, width, height))) {
-            blockedX = true;
-            resolvedX = previousX;
-        }
-        if (dz != 0.0
-                && !level.noBlockCollision(null,
-                bodyBox(resolvedX, previousY, nextZ, width, height))) {
-            blockedZ = true;
-            resolvedZ = previousZ;
-        }
-        if (dy != 0.0
-                && !level.noBlockCollision(null,
-                bodyBox(resolvedX, nextY, resolvedZ, width, height))) {
-            blockedY = true;
-            resolvedY = previousY;
-        }
-        boolean blocked = blockedX || blockedY || blockedZ;
-        double blockedSpeedMps = Math.sqrt(
-                square(blockedX ? dx : 0.0) + square(blockedY ? dy : 0.0)
-                        + square(blockedZ ? dz : 0.0)) * 20.0;
-        double verticalSlamMps = !wasOnGround && solver.onGround()
-                ? Math.abs(Math.min(0.0, previousVy)) * 20.0 : 0.0;
-        double impactSpeedMps = Math.max(blockedSpeedMps, verticalSlamMps);
+        boolean blocked = collisionResult.outcome == SweptBlockCollision.OUTCOME_BLOCKED;
+        double verticalSlamMps = SweptBlockCollision.verticalSlamMps(
+                wasOnGround, solver.onGround(), previousVy);
+        double impactSpeedMps = SweptBlockCollision.impactSpeedMps(
+                blocked, collisionResult.blockedSpeedMps, verticalSlamMps);
         if (!blocked && impactSpeedMps <= definition.collisionSafeSpeed()) {
             return;
         }
-        boolean grounded = solver.onGround() || (blockedY && dy < 0.0);
         if (blocked) {
-            solver.resolveCollision(resolvedX, resolvedY, resolvedZ,
-                    blockedX ? 0.0 : 1.0, blockedY ? 0.0 : 1.0, blockedZ ? 0.0 : 1.0, grounded);
+            solver.resolveCollision(collisionResult.resolvedX, collisionResult.resolvedY,
+                    collisionResult.resolvedZ,
+                    collisionResult.blockedX ? 0.0 : 1.0,
+                    collisionResult.blockedY ? 0.0 : 1.0,
+                    collisionResult.blockedZ ? 0.0 : 1.0,
+                    collisionResult.grounded);
         }
         if (impactSpeedMps <= definition.collisionSafeSpeed()
                 || collisionDamageCooldownTicks > 0) {
@@ -675,15 +737,121 @@ public final class VehicleRuntime {
                 definition.collisionSafeSpeed(), applied, solver.health());
     }
 
-    private static AABB bodyBox(double x, double y, double z, float width, float height) {
-        double half = Math.max(0.05, width * 0.5 - 0.05);
-        double bottom = y + 0.15;
-        double top = y + Math.max(0.2, height - 0.05);
-        return new AABB(x - half, bottom, z - half, x + half, top, z + half);
+    /**
+     * Stage 0: conservative proof that the swept box contains no collision blocks. Any missing
+     * chunk or non-air section without a safe heightmap column falls back to Stage 1.
+     */
+    private static boolean sweptBoxIsAir(ServerLevel level,
+                                         double minX, double minY, double minZ,
+                                         double maxX, double maxY, double maxZ) {
+        if (!Double.isFinite(minX) || !Double.isFinite(minY) || !Double.isFinite(minZ)
+                || !Double.isFinite(maxX) || !Double.isFinite(maxY) || !Double.isFinite(maxZ)) {
+            return false;
+        }
+        if (maxY <= level.getMinY() || minY >= level.getMaxY()) {
+            return true;
+        }
+        int minBlockX = SweptBlockCollision.blockMin(minX);
+        int maxBlockX = SweptBlockCollision.blockMax(maxX);
+        int minBlockZ = SweptBlockCollision.blockMin(minZ);
+        int maxBlockZ = SweptBlockCollision.blockMax(maxZ);
+        if (maxBlockX < minBlockX || maxBlockZ < minBlockZ) {
+            return true;
+        }
+        for (int chunkX = minBlockX >> 4; chunkX <= maxBlockX >> 4; chunkX++) {
+            for (int chunkZ = minBlockZ >> 4; chunkZ <= maxBlockZ >> 4; chunkZ++) {
+                LevelChunk chunk = level.getChunkSource().getChunkNow(chunkX, chunkZ);
+                if (chunk == null) {
+                    return false;
+                }
+                if (sectionRangeHasOnlyAir(chunk, minY, maxY)) {
+                    continue;
+                }
+                if (columnsAboveSurface(chunk, minBlockX, maxBlockX, minBlockZ, maxBlockZ, minY)) {
+                    continue;
+                }
+                return false;
+            }
+        }
+        return true;
     }
 
-    private static double square(double value) {
-        return value * value;
+    private static boolean sectionRangeHasOnlyAir(LevelChunk chunk, double minY, double maxY) {
+        LevelChunkSection[] sections = chunk.getSections();
+        int minIndex = Math.max(0, chunk.getSectionIndex(Mth.floor(minY)));
+        int maxIndex = Math.min(sections.length - 1,
+                chunk.getSectionIndex(Mth.floor(maxY - SweptBlockCollision.EDGE_EPSILON)));
+        for (int index = minIndex; index <= maxIndex; index++) {
+            if (!sections[index].hasOnlyAir()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean columnsAboveSurface(LevelChunk chunk, int minBlockX, int maxBlockX,
+                                               int minBlockZ, int maxBlockZ, double minY) {
+        int minX = Math.max(minBlockX, chunk.getPos().getMinBlockX());
+        int maxX = Math.min(maxBlockX, chunk.getPos().getMaxBlockX());
+        int minZ = Math.max(minBlockZ, chunk.getPos().getMinBlockZ());
+        int maxZ = Math.min(maxBlockZ, chunk.getPos().getMaxBlockZ());
+        for (int blockX = minX; blockX <= maxX; blockX++) {
+            for (int blockZ = minZ; blockZ <= maxZ; blockZ++) {
+                int topmostBlockY = chunk.getHeight(Heightmap.Types.WORLD_SURFACE,
+                        blockX & 15, blockZ & 15);
+                if (!SweptBlockCollision.aboveSurface(minY, topmostBlockY)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Reusable probe bridge: no per-tick lambda or result allocation on the tick path. */
+    private final class LevelCollisionQuery
+            implements SweptBlockCollision.SweepProbe, SweptBlockCollision.BlockProbe {
+        private boolean collisionBoxesReady;
+
+        @Override
+        public boolean isSweptClear(double minX, double minY, double minZ,
+                                    double maxX, double maxY, double maxZ) {
+            return sweptBoxIsAir(collisionLevel, minX, minY, minZ, maxX, maxY, maxZ);
+        }
+
+        /**
+         * One {@code getBlockCollisions} pass over the swept union, flattened into exact
+         * world-space AABBs. {@code VoxelShape#toAabbs()} is the canonical decomposition, so
+         * "any cached AABB intersects the sub-box" is exactly what {@code noBlockCollision}
+         * checks for that sub-box; the previous path re-walked the whole block grid up to five
+         * times per tick.
+         */
+        @Override
+        public void prepare(double minX, double minY, double minZ,
+                            double maxX, double maxY, double maxZ) {
+            collisionBoxes.clear();
+            AABB union = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+            for (VoxelShape shape : collisionLevel.getBlockCollisions(null, union)) {
+                for (AABB box : shape.toAabbs()) {
+                    collisionBoxes.add(box);
+                }
+            }
+            collisionBoxesReady = true;
+        }
+
+        @Override
+        public boolean isFree(double minX, double minY, double minZ,
+                              double maxX, double maxY, double maxZ) {
+            if (!collisionBoxesReady) {
+                return collisionLevel.noBlockCollision(null,
+                        new AABB(minX, minY, minZ, maxX, maxY, maxZ));
+            }
+            for (int index = 0; index < collisionBoxes.size(); index++) {
+                if (collisionBoxes.get(index).intersects(minX, minY, minZ, maxX, maxY, maxZ)) {
+                    return false;
+                }
+            }
+            return true;
+        }
     }
 
     private void applyToEntity() {

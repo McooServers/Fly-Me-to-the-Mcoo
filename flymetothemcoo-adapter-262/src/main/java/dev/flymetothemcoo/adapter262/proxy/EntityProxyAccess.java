@@ -33,4 +33,12 @@ public interface EntityProxyAccess {
     float flyme$flightRoll();
 
     void flyme$setRot(float yaw, float pitch);
+
+    /**
+     * Writes the authoritative ground flag without triggering vanilla's supporting-block
+     * rescan. A managed proxy has no gravity/AI and never needs {@code mainSupportingBlockPos};
+     * skipping that scan removes a per-tick block iteration for every ground vehicle while
+     * keeping the entity flag, tracking and client sync identical.
+     */
+    void flyme$setOnGround(boolean onGround);
 }

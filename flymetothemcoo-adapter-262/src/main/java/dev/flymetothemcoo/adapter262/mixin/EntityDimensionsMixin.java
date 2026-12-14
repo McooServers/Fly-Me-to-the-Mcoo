@@ -21,6 +21,9 @@ public abstract class EntityDimensionsMixin implements EntityProxyAccess {
     @Shadow
     protected abstract void setRot(float yaw, float pitch);
 
+    @Shadow
+    private boolean onGround;
+
     @Unique
     private EntityDimensions flyme$customDimensions;
 
@@ -124,6 +127,11 @@ public abstract class EntityDimensionsMixin implements EntityProxyAccess {
     @Override
     public void flyme$setRot(float yaw, float pitch) {
         setRot(yaw, pitch);
+    }
+
+    @Override
+    public void flyme$setOnGround(boolean onGround) {
+        this.onGround = onGround;
     }
 
     @Inject(method = "getDimensions", at = @At("HEAD"), cancellable = true)

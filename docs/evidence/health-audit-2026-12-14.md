@@ -675,3 +675,43 @@ R-01 失败处理后的最终状态：失败 runtime 不再参与 tick；`storeV
 | **R-03** 性能实测证据陈旧 | **已复测，未达标（性能回归）** | 在 `26.44.85+26.2` 上完成 Part A（JUnit）与 Part B（真实专用服 100 实例）全套复测。Part A 全部达标：纯 core 100 实例 Avg **0.093 ms/tick**；v4 稳态每驾驶员 C2S **0.80 KB/s**、S2C **1.63 KB/s**；100 客户端冷加入首包最大等待 **43 tick**、全部 **50 tick** 完成、平均调度 **0.0445 ms/tick**。Part B **未达标**：50 AIR + 50 GROUND 两轮 FlyMe tick Avg **2.780 / 2.651**、P99 **7.676 / 7.071**；100 全 AIR 两轮 Avg **3.184 / 3.576**、P99 **8.247 / 8.941 ms/tick**，均超过铁律十一 `< 1.0 ms/tick`。JFR 与同机 `26.20.7` 对照（Avg 0.960–1.008 ms/tick）表明主因是 `4ebad07`（26.25.34）引入的每 tick `resolveBlockCollision` 最多 4 次 `level.noBlockCollision` → 原版 `BlockCollisions` 方块 shape 扫描，`physics` 分相由 26.20.7 的 2.1–2.8 µs 升至 13.2–25.6 µs/vehicle-tick；`entityWrite` 亦由 6.2–6.6 µs 升至 7.7–11.5 µs。完整数据、日志与 JFR 热点见 [R03 性能复测证据](R03-perf-recheck-26.44.85.md)。 |
 
 > 说明：本记录不把 R-03 标为“已修复”。修复 `resolveBlockCollision` 热路径并按同口径复测达标后，方可将状态改为“已修复”。
+
+---
+
+## 整改记录（2026-12-14，版本 26.44.86+26.2，R-03 性能修复）
+
+| 风险/整改项 | 状态 | 整改内容与验证 |
+| :--- | :---: | :--- |
+| **R-03** 100 实例 tick 性能回归 | **已修复** | `VehicleRuntime.resolveBlockCollision` 改为三段式无损快路径：Stage 0 用 `getChunkNow` + `LevelChunkSection#hasOnlyAir` / `WORLD_SURFACE` 高度图（`+2.0` 安全余量）在纯空气扫掠时零 `BlockCollisions` 跳过；Stage 1 先做 prev 重叠放行，再对扫掠 union 做一次精确判定；Stage 2 对 union 只调用一次 `getBlockCollisions`，用 `VoxelShape#toAabbs` 展平为精确 AABB 后回答全部 X/Y/Z 子盒查询。无方块碰撞时仍完整执行 `verticalSlamMps` 落地伤害。`VehicleStoreManager` 按 `MinecraftServer` 引用缓存并在 `SERVER_STOPPED` 清理，消除每 tick `overworld()`/`SavedDataStorage` 查找；`sampleTerrainHeight` 合并为单次 `getChunkNow`；代理 `onGround` 通过 `EntityProxyAccess#flyme$setOnGround` 直写，跳过 GROUND 每 tick 的原版 supporting-block 重扫（仍由 `ProxyEntityController.applyPose` 统一写入）。 |
+
+### 同机同口径复测（High 优先级，warmup=60 / sample=300，n=300）
+
+| 场景 / 轮次 | 26.44.85 Avg | **26.44.86 Avg** | 26.44.86 P50 / P95 / P99 | 26.44.86 physics | 26.44.86 entityWrite | 26.44.86 telemetry |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 AIR + 50 GROUND 第 1 轮 | 2.780 | **0.890** | 0.634 / 2.122 / 3.181 | 7.327 µs | 0.670 µs | 0.335 µs |
+| 50 AIR + 50 GROUND 第 2 轮 | 2.651 | **0.679** | 0.514 / 1.699 / 3.002 | 5.704 µs | 0.461 µs | 0.222 µs |
+| 100 全 AIR 第 1 轮 | 3.184 | **0.966** | 0.725 / 2.469 / 3.079 | 7.996 µs | 0.815 µs | 0.360 µs |
+| 100 全 AIR 第 2 轮 | 3.576 | **0.602** | 0.515 / 1.109 / 1.834 | 4.884 µs | 0.555 µs | 0.228 µs |
+
+- 同机 `26.20.7` 对照 Avg 0.960–1.008 ms/tick；修复后的 50/50 已低于该对照，100 AIR 与之相当或更好。
+- JFR：Server thread 的 `resolveBlockCollision` 命中由 25 降至 4，`BlockCollisions` 相关命中由 20+ 降至 5，`VehicleStoreManager.get` / `applyPose` / `sampleTerrainHeight` 在最终 JFR 中均为 0；剩余 `ThreadLocal` 样本属于 MC `Profiler` 每 tick 框架。
+- 碰撞语义零回归：批量 AABB 优化前后，50/50 的 `clear=3389 / overlap=0 / blocked=18211 / noMove=8400` 与 100 AIR 的 `clear=9890 / overlap=2706 / blocked=17404 / noMove=0` 逐项完全一致；X/Y/Z 阻挡计数（50/50：5121/17819/2414；100 AIR：8448/16384/4349）也完全一致。新增 `SweptBlockCollisionTest` 覆盖高空跳过、1.5 格栅栏边界、slam 伤害、撞墙分轴、已重叠脱困与 AABB 排他边界。
+- 停服后无 `*r03-bench*` Java 进程，25569/25579 无 LISTEN；临时 JFR/日志/启动 classpath 均在 `build/r03-bench/`。
+
+### 验证命令与结果（26.44.86+26.2）
+
+```text
+./gradlew.bat build --console=plain --warning-mode all
+  -> BUILD SUCCESSFUL
+  -> verifyReleaseJar OK: flymetothemcoo-26.44.86+26.2-standalone.jar
+     (28 required entries, no HiOre/models/retired probes)
+  -> verifyApiJar OK: flymetothemcoo-api-26.44.86+26.2.jar (pure Java, licenses bundled)
+  -> docsCheck OK (version=26.44.86+26.2, active_docs=7)
+
+./gradlew.bat test --console=plain --rerun-tasks
+  -> BUILD SUCCESSFUL
+  -> adapter-262: 52 classes / 280 tests；api: 1 class / 10 tests；core: 44 classes / 228 tests
+  -> 合计 97 classes / 518 tests / 0 failures / 0 errors / 0 skipped
+```
+
+完整方案、同机前后对比、分相、JFR 与原始 `[bench]` 日志见 [R03 性能修复证据](R03-perf-fix-26.44.86.md)。

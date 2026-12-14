@@ -79,7 +79,7 @@ public final class ProxyEntityController {
         access.flyme$setFlightAttitude(yaw, pitch, roll);
         proxy.setYHeadRot(yaw);
         proxy.setDeltaMovement(velocityX, velocityY, velocityZ);
-        proxy.setOnGround(onGround);
+        access.flyme$setOnGround(onGround);
     }
 
 public static void register() {
