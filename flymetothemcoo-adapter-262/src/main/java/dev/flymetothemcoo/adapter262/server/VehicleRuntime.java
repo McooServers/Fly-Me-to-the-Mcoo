@@ -11,7 +11,6 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.definition.LoadedPack.PackAssetData;
-import dev.flymetothemcoo.adapter262.proxy.EntityProxyAccess;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleInput;
@@ -688,13 +687,10 @@ public final class VehicleRuntime {
     }
 
     private void applyToEntity() {
-        proxy.setPos(solver.x(), solver.y(), solver.z());
-        EntityProxyAccess access = (EntityProxyAccess) proxy;
-        access.flyme$setRot(solver.yaw(), solver.pitch());
-        access.flyme$setFlightAttitude(solver.yaw(), solver.pitch(), solver.roll());
-        proxy.setYHeadRot(solver.yaw());
-        proxy.setDeltaMovement(solver.vx(), solver.vy(), solver.vz());
-        proxy.setOnGround(solver.onGround());
+        // Iron Law 7: all proxy pose writes go through ProxyEntityController.
+        ProxyEntityController.applyPose(proxy, solver.x(), solver.y(), solver.z(),
+                solver.yaw(), solver.pitch(), solver.roll(),
+                solver.vx(), solver.vy(), solver.vz(), solver.onGround());
     }
 
     private void tickTelemetryAndHud(ServerPlayer pilot) {

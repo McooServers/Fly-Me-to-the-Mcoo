@@ -12,8 +12,10 @@ import dev.flymetothemcoo.adapter262.client.render.bbmodel.ModelPartRenderHandle
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
+import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.actuator.DoorConfig;
 import dev.flymetothemcoo.core.actuator.LandingGearConfig;
+import dev.flymetothemcoo.core.runtime.RenderFailureGate;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -24,6 +26,8 @@ import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Dynamic client renderer for proxy entities. Resolves each entity's BlockBench model by
@@ -35,7 +39,11 @@ import net.minecraft.world.entity.Entity;
  */
 public final class ProxyModelRenderer<T extends Entity>
         extends EntityRenderer<T, ProxyModelRenderer.ProxyRenderState<T>> {
+    private static final Logger LOGGER = LoggerFactory.getLogger(
+            FlyMeToTheMcoo.MOD_ID + "/render");
     private static final ModelPartRenderHandler PARTS = ModelPartRenderHandler.platformDefault();
+    private static final RenderFailureGate RENDER_FAILURES = new RenderFailureGate(
+            ProxyModelRenderer::logRenderFailure);
 
     private final EntityRenderer<?, ?> fallback;
 
@@ -64,6 +72,20 @@ public final class ProxyModelRenderer<T extends Entity>
 
     @Override
     public void extractRenderState(T entity, ProxyRenderState<T> state, float tickDelta) {
+        try {
+            extractProxyRenderState(entity, state, tickDelta);
+        } catch (VirtualMachineError error) {
+            throw error;
+        } catch (Throwable failure) {
+            // A broken model/state degrades this entity to the vanilla proxy renderer; it must not
+            // abort the whole frame (Iron Law 10).
+            reportRenderFailure(state, entity, failure);
+            state.proxy = false;
+            state.proxyState = null;
+        }
+    }
+
+    private void extractProxyRenderState(T entity, ProxyRenderState<T> state, float tickDelta) {
         super.extractRenderState(entity, state, tickDelta);
         Identifier resolvedModel = ClientProxyStateRegistry.resolveModelId(entity).orElse(null);
         state.modelId = resolvedModel;
@@ -134,6 +156,18 @@ public final class ProxyModelRenderer<T extends Entity>
     @Override
     public void submit(ProxyRenderState<T> state, PoseStack matrixStack,
                        SubmitNodeCollector collector, CameraRenderState cameraState) {
+        try {
+            submitProxyModel(state, matrixStack, collector, cameraState);
+        } catch (VirtualMachineError error) {
+            throw error;
+        } catch (Throwable failure) {
+            reportRenderFailure(state, state.entity, failure);
+            submitFallbackSafely(state.fallbackState, matrixStack, collector, cameraState);
+        }
+    }
+
+    private void submitProxyModel(ProxyRenderState<T> state, PoseStack matrixStack,
+                                  SubmitNodeCollector collector, CameraRenderState cameraState) {
         Minecraft client = Minecraft.getInstance();
         boolean firstPersonPilot = state.proxy && client.options.getCameraType().isFirstPerson()
                 && client.player != null && client.getCameraEntity() == client.player
@@ -179,18 +213,21 @@ public final class ProxyModelRenderer<T extends Entity>
                 state.distanceToCameraSq, state.lodDistance);
         DeferredRenderBuffer buffer = new DeferredRenderBuffer();
         matrixStack.pushPose();
-        matrixStack.mulPose(Axis.YP.rotationDegrees(-state.yaw));
-        matrixStack.mulPose(Axis.XP.rotationDegrees(state.pitch));
-        matrixStack.mulPose(Axis.ZP.rotationDegrees(state.roll));
-        float scale = Float.isFinite(state.modelScale) && state.modelScale > 0f
-                ? state.modelScale : 1.0f;
-        matrixStack.scale(scale, scale, scale);
-        BBModelRenderer.renderWorldModel(model, matrixStack, buffer, state.light, state.time, lod,
-                state.context, PARTS,
-                VehicleLightRenderer.begin(state.proxyState, matrixStack, buffer, cameraState,
-                        model, lod, state.context, PARTS, state.time, state.light,
-                        state.x, state.y, state.z, state.partialTick));
-        matrixStack.popPose();
+        try {
+            matrixStack.mulPose(Axis.YP.rotationDegrees(-state.yaw));
+            matrixStack.mulPose(Axis.XP.rotationDegrees(state.pitch));
+            matrixStack.mulPose(Axis.ZP.rotationDegrees(state.roll));
+            float scale = Float.isFinite(state.modelScale) && state.modelScale > 0f
+                    ? state.modelScale : 1.0f;
+            matrixStack.scale(scale, scale, scale);
+            BBModelRenderer.renderWorldModel(model, matrixStack, buffer, state.light, state.time, lod,
+                    state.context, PARTS,
+                    VehicleLightRenderer.begin(state.proxyState, matrixStack, buffer, cameraState,
+                            model, lod, state.context, PARTS, state.time, state.light,
+                            state.x, state.y, state.z, state.partialTick));
+        } finally {
+            matrixStack.popPose();
+        }
         buffer.submit(collector);
     }
 
@@ -203,6 +240,34 @@ public final class ProxyModelRenderer<T extends Entity>
     private void submitFallback(EntityRenderState state, PoseStack matrixStack,
                                 SubmitNodeCollector collector, CameraRenderState cameraState) {
         ((EntityRenderer) fallback).submit(state, matrixStack, collector, cameraState);
+    }
+
+    private void submitFallbackSafely(EntityRenderState state, PoseStack matrixStack,
+                                      SubmitNodeCollector collector, CameraRenderState cameraState) {
+        if (state == null) {
+            return;
+        }
+        try {
+            submitFallback(state, matrixStack, collector, cameraState);
+        } catch (VirtualMachineError error) {
+            throw error;
+        } catch (Throwable failure) {
+            // The vanilla fallback itself failed: skip this entity for this frame only.
+            LOGGER.debug("event=render.fallback_failed action=skip_frame");
+        }
+    }
+
+    private static void reportRenderFailure(ProxyRenderState<?> state, Entity entity,
+                                            Throwable failure) {
+        int entityId = entity == null ? -1 : entity.getId();
+        String defId = state != null && state.proxyState != null
+                && state.proxyState.config != null
+                ? state.proxyState.config.definitionId() : "unknown";
+        RENDER_FAILURES.report(defId + ":" + entityId, failure);
+    }
+
+    private static void logRenderFailure(String key, Throwable failure) {
+        LOGGER.error("event=render.model_failed model={} action=fallback", key, failure);
     }
 
     private static void writeActuatorVariables(ProxyRenderState<?> state,

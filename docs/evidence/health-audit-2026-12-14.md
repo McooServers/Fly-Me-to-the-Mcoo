@@ -572,3 +572,41 @@ $ git status --short
 ```
 
 R-01 失败处理后的最终状态：失败 runtime 不再参与 tick；`storeVehicle` 会 eject 乘客、向追踪者发送 `ProxyRemovePayload(reason=STORE)`、移除该实例在所有维度的代理、将 `VehicleInstance` 状态设为 `STORED` 并 `store.put`/`setDirty`；不删除实例记录、不返还材料、不执行 D13 定义删除。若 `storeVehicle` 失败，fallback 仍按同一语义清理代理并持久化 `STORED`，无法取得 `VehicleStore` 时记录 `event=runtime.isolate_unpersisted` 并保留内存状态。
+
+---
+
+## 整改记录（2026-12-14，版本 26.44.85+26.2）
+
+本批次为健康度整改批次 A，范围严格限定为 R-06、R-07（仅客户端渲染异常兜底）、R-08、R-09、R-11、R-12、R-16；不包含 R-07 的对象池复用与客户端帧时间实测（留待性能复测轮次）。
+
+| 风险/整改项 | 状态 | 整改内容与验证 |
+| :--- | :---: | :--- |
+| **R-06** HiOre 最低版本校验与安全降级 | **已修复** | `HiOreSupport` 在零 `dev.hiore.*` import 前提下，用 Fabric Loader `getModContainer` 读取已安装版本，并以 `VersionPredicate.parse(">=26.53.62+26.2")` 做语义比较；区分“未安装”与“已安装但版本过低/不可解析”的日志与聊天提示，提示包含检测版本与最低要求；`notifyMissing` 仍每会话最多一次（`force=true` 除外）。新增 `HiOreSupportVersionTest` 覆盖低于/等于/高于最低版、build metadata、空白/非法版本。 |
+| **R-07** 客户端渲染单载具故障隔离（异常兜底部分） | **已修复**（对象池复用与帧时间实测待后续） | 新增纯 Java `RenderFailureGate`（复用 `FailureLogGate`）：`VirtualMachineError` 必定重抛，其它 `Throwable` 按 `defId:entityId` 仅记录一次 `event=render.model_failed`；`ProxyModelRenderer.extractRenderState/submit` 失败时回退原版代理渲染，`BBModelRenderer` 预览/自发光入口兜底、`renderObject` 以 `finally` 保证 PoseStack 平衡；正常热路径不新增每帧对象分配。新增 `RenderFailureGateTest` 覆盖不外抛、同类错误仅一次日志、VM Error 重抛、reporter 失败不扩散。 |
+| **R-08** 协议字符串最大长度补齐 | **已修复** | 新增 `ProtocolStrings.readBounded` 严格字符上限校验（同时限制 Netty 预分配字节）；`VehicleProtocol` 与 `VehicleNetworking` 所有 `readUtf()`/无上限 `writeUtf()` 均改为显式上限：defId 128、instanceId 36、itemId 128、display name 256、lang key 256、description/message 512、type 16、state 32，均 ≥ `PackSecurity`/`DefinitionLoader` 的合法业务上限；字段顺序与协议版本不变。新增 `ProtocolStringLimitsTest` 覆盖最大合法长度往返与超长解码拒绝。 |
+| **R-09** 代理实体位置/旋转写入收口 | **已修复** | `ProxyEntityController.applyPose(...)` 以全原始类型参数承接代理位置、速度、头部旋转与飞行姿态写入；`VehicleRuntime.applyToEntity()` 与 dev 基准 `VehicleBenchmark` 改走该入口。全仓复查后，服务端代理写入仅剩 `ProxyEntityController`（召唤初始化）与 Mixin 内部座位钩子，均符合铁律七边界。 |
+| **R-11** FR-13 ImmersiveAircraft 共存检测 | **已修复** | 公共初始化 `FlyMeToTheMcooMod.onInitialize` 调用 `ImmersiveAircraftCompat.warnIfPresent()`；检测到 `immersive_aircraft` 时仅打印一次性结构化 WARN（版本 + 快捷键/物理/渲染共存注意事项），不阻止启动。新增 `ImmersiveAircraftCompatTest` 核对告警文本。 |
+| **R-12** `ClientHelloPayload` 服务端限频 | **已修复** | `PackSyncManager` 每个连接使用 `ClientHelloGate`：首次 Hello 无条件放行；已发送 Ack/Manifest 后 5 s 窗口内重复 Hello 在 `buildManifest` 之前短路并记录 debug；窗口过后允许一次重试；`DISCONNECT` 清理会话，重连的新 gate 首次 Hello 立即放行。`ClientHandshake` 的 1 Hz×10 重试节奏因此不受破坏。新增 `ClientHelloGateTest` 覆盖首次/窗口内/窗口后/断线重连/握手完成前重试。 |
+| **R-16** `fabric-api` 最低版本声明 | **已修复** | `fabric.mod.json` 的 `depends.fabric-api` 由 `*` 收紧为 `>=0.161.0+26.2`；`verifyReleaseJar` 新增 `depends.fabric-api` 强断言，构建审计继续通过。 |
+
+验证命令与结果（26.44.85+26.2）：
+
+```text
+./gradlew.bat build --console=plain --warning-mode all
+  -> BUILD SUCCESSFUL in 17s（31 actionable tasks: 20 executed, 11 up-to-date）
+  -> verifyReleaseJar OK: flymetothemcoo-26.44.85+26.2-standalone.jar
+     (28 required entries, no HiOre/models/retired probes)
+  -> verifyApiJar OK: flymetothemcoo-api-26.44.85+26.2.jar (32286 bytes, pure Java, licenses bundled)
+  -> 0 条 Gradle "Invocation of Task.project at execution time" deprecation
+  -> Java 编译 0 警告（-Xlint:all,-classfile -Werror）；javadoc 任务保留 8 条既有 API 注释提示
+
+./gradlew.bat test --console=plain --rerun-tasks
+  -> BUILD SUCCESSFUL in 22s（16 tasks executed）
+  -> adapter-262: 48 classes / 257 tests；core: 42 classes / 212 tests；api: 1 class / 10 tests
+  -> 合计 91 classes / 479 tests / 0 failures / 0 errors / 0 skipped
+
+./gradlew.bat docsCheck --console=plain
+  -> docsCheck OK (version=26.44.85+26.2, active_docs=7)
+```
+
+新增/改动测试：`HiOreSupportVersionTest`、`RenderFailureGateTest`、`ClientHelloGateTest`、`ProtocolStringLimitsTest`、`ImmersiveAircraftCompatTest`；既有 `ProtocolV3CodecTest` 等协议回归保持全绿。

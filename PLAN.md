@@ -11,8 +11,8 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-14
-- **当前版本**：`26.44.84+26.2`（唯一事实源 `gradle.properties`。HiOre 依赖 **`26.53.62+26.2`**）
-- **健康度整改**：`26.44.84+26.2` 完成 R-01 服务端 tick 单载具故障隔离、Gradle 10 弃用警告修复与 `AGENTS.md`/`REQUIREMENTS.md` 事实源同步；审计与验证见[健康度审计报告](docs/evidence/health-audit-2026-12-14.md)。
+- **当前版本**：`26.44.85+26.2`（唯一事实源 `gradle.properties`。HiOre 依赖 **`26.53.62+26.2`**）
+- **健康度整改**：`26.44.85+26.2` 完成批次 A：R-06 HiOre 最低版本安全降级、R-07 客户端渲染异常兜底、R-08 协议字符串上限、R-09 代理姿态写入收口、R-11 ImmersiveAircraft 共存检测、R-12 ClientHello 限频、R-16 `fabric-api` 最低版本；`26.44.84+26.2` 已完成 R-01 服务端 tick 单载具故障隔离、Gradle 10 弃用警告修复与 `AGENTS.md`/`REQUIREMENTS.md` 事实源同步。审计与验证见[健康度审计报告](docs/evidence/health-audit-2026-12-14.md)。
 - **载具包命名**支持中文 ZIP 文件名。现有英文包仍可加载，本地同步要求见 `AGENTS.md` §6.4，验证见[中文包名实测](docs/evidence/chinese-pack-names.md)。
 - **航天器**支持悬停、正反推、横移、制动、特技机身轴、中轴涡流、速度灯及模型第一人称隐藏。已修正原生飞控许可、独立速度目标和附属仲裁。见[航天器验证](docs/evidence/spaceship-local.md)。
 - **当前阶段**：**Phase 5 — 发布清理、兼容压测与合规收口（已完成）**；Wave 4 民用航空适配与 Playtest Round 7–8 修复已完成，下一阶段 Phase 6 待启动
@@ -118,3 +118,4 @@
 | 2026-12-12 | 鼠标回中（`26.40.77+26.2`）按日蚀普通飞控满舵稳态偏航调至 32°/s。计算与验证见 `docs/evidence/mouse-flight-recenter.md`。 |
 | 2026-12-12 | 鼠标回中（`26.40.78+26.2`）峰值降至 24°/s，从零渐增到峰值延长至 1 秒。验证见 `docs/evidence/mouse-flight-recenter.md`。 |
 | 2026-12-14 | 完成 **26.44.84+26.2 健康度整改**：R-01 服务端 tick 单载具故障隔离（失败实例安全收纳为 `STORED`，不返还材料、不丢实例）、Gradle 10 `Task.project` 弃用修复、`AGENTS.md`/`REQUIREMENTS.md` 事实源同步；审计与验证见 `docs/evidence/health-audit-2026-12-14.md`。 |
+| 2026-12-14 | 完成 **26.44.85+26.2 健康度整改批次 A**：R-06 HiOre 版本校验与缺失/过期分流、R-07 客户端渲染单载具异常兜底与日志去重、R-08 协议字符串硬上限、R-09 `ProxyEntityController.applyPose` 统一代理姿态写入、R-11 ImmersiveAircraft 共存一次性 WARN、R-12 ClientHello 每连接 5 s 限频、R-16 `fabric-api >=0.161.0+26.2`；验证见 `docs/evidence/health-audit-2026-12-14.md` 整改记录。 |

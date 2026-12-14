@@ -16,6 +16,7 @@ import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.pack.AssetDiff;
 import dev.flymetothemcoo.core.pack.AssetIndexEntry;
 import dev.flymetothemcoo.core.pack.AssetTransferScheduler;
+import dev.flymetothemcoo.core.pack.ClientHelloGate;
 import dev.flymetothemcoo.core.pack.CooldownGate;
 import dev.flymetothemcoo.core.pack.PackSecurity;
 import java.util.HashSet;
@@ -58,6 +59,7 @@ public final class PackSyncManager {
         private final Set<String> knownHashes = ConcurrentHashMap.newKeySet();
         private final CooldownGate syncGate = CooldownGate.ofSeconds(5);
         private final CooldownGate manifestGate = CooldownGate.ofSeconds(5);
+        private final ClientHelloGate helloGate = new ClientHelloGate(5);
         private volatile ManifestPayload pendingManifest;
         private volatile List<AssetIndexEntry> pendingIndex = List.of();
         private volatile boolean accepted;
@@ -125,6 +127,16 @@ public final class PackSyncManager {
         if (!ServerPlayNetworking.canSend(player, ServerHelloAckPayload.TYPE)) {
             return;
         }
+        UUID playerId = player.getUUID();
+        Session existingSession = SESSIONS.get(playerId);
+        long helloNow = System.nanoTime();
+        if (existingSession != null && !existingSession.helloGate.tryAcquire(helloNow)) {
+            // Already sent Ack/Manifest inside the 5 s window: short-circuit before any
+            // definition/asset traversal so a hello flood cannot rebuild the manifest per packet.
+            LOGGER.debug("event=net.rate_hello player={} action=skip_manifest",
+                    player.getScoreboardName());
+            return;
+        }
         MinecraftServer server = player.level().getServer();
         String cacheKey = serverCacheKey(server);
         boolean protocolOk = FlyMeToTheMcoo.PROTOCOL_VERSION.equals(payload.protocolVersion());
@@ -171,6 +183,7 @@ public final class PackSyncManager {
                 session.knownHashes.size(), manifest.assets().size(),
                 SCHEDULER.pendingAssetCount(player.getUUID().toString()),
                 SCHEDULER.pendingBytes(player.getUUID().toString()), !sent);
+        session.helloGate.markHandshakeCompleted(System.nanoTime());
     }
 
     private static void onSyncRequest(ServerPlayer player, SyncRequestPayload payload) {

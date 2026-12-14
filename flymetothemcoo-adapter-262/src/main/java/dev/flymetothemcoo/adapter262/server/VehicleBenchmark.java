@@ -194,7 +194,10 @@ public final class VehicleBenchmark {
                 if (proxy == null) {
                     throw new IllegalStateException("proxy creation failed for " + definition.id());
                 }
-                proxy.setPos(x, y, z);
+                var initialVelocity = proxy.getDeltaMovement();
+                ProxyEntityController.applyPose(proxy, x, y, z, proxy.getYRot(), proxy.getXRot(),
+                        0.0f, initialVelocity.x, initialVelocity.y, initialVelocity.z,
+                        proxy.onGround());
                 proxy.addTag(ProxyTags.instanceTag(instance.instanceId()));
                 proxy.addTag(ProxyTags.ownerTag(owner));
                 proxy.addTag(ProxyTags.PROXY);

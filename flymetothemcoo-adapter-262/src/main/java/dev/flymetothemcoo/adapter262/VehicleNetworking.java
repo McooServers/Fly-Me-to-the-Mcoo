@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262;
 
+import dev.flymetothemcoo.adapter262.net.ProtocolStrings;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.VehicleInput;
@@ -527,8 +528,10 @@ public final class VehicleNetworking {
                 StreamCodec.of(
                         (buffer, p) -> {
                             buffer.writeVarInt(p.entityId);
-                            buffer.writeUtf(p.definitionId == null ? "" : p.definitionId);
-                            buffer.writeUtf(p.modelFile == null ? "" : p.modelFile);
+                            buffer.writeUtf(p.definitionId == null ? "" : p.definitionId,
+                                    VehicleProtocol.MAX_DEFINITION_ID_CHARS);
+                            buffer.writeUtf(p.modelFile == null ? "" : p.modelFile,
+                                    VehicleProtocol.MAX_DEFINITION_ID_CHARS);
                             buffer.writeFloat(p.hitboxWidth);
                             buffer.writeFloat(p.hitboxHeight);
                             buffer.writeFloat(p.seatX);
@@ -549,7 +552,8 @@ public final class VehicleNetworking {
                             buffer.writeFloat(p.mouseFlightSensitivity);
                             buffer.writeFloat(p.mouseFlightDeadzone);
                             buffer.writeBoolean(p.airplane);
-                            buffer.writeUtf(p.instanceId == null ? "" : p.instanceId, 36);
+                            buffer.writeUtf(p.instanceId == null ? "" : p.instanceId,
+                                    VehicleProtocol.MAX_INSTANCE_ID_CHARS);
                             buffer.writeBoolean(p.flightSimulatorSupported);
                             buffer.writeBoolean(p.flightSimulatorToggle);
                             List<TrailEmitterConfig> trails = p.trails();
@@ -563,8 +567,10 @@ public final class VehicleNetworking {
                                 buffer.writeVarInt(emitter.lifetime());
                                 buffer.writeFloat(emitter.spread());
                             }
-                            buffer.writeUtf(p.engineSound == null ? "" : p.engineSound);
-                            buffer.writeUtf(p.engineStartSound == null ? "" : p.engineStartSound);
+                            buffer.writeUtf(p.engineSound == null ? "" : p.engineSound,
+                                    VehicleProtocol.MAX_ITEM_ID_CHARS);
+                            buffer.writeUtf(p.engineStartSound == null ? "" : p.engineStartSound,
+                                    VehicleProtocol.MAX_ITEM_ID_CHARS);
                             buffer.writeFloat(p.soundVolume);
                             buffer.writeFloat(p.soundPitch);
                             boolean extended = hasExtendedConfig(p);
@@ -583,8 +589,10 @@ public final class VehicleNetworking {
                         },
                         buffer -> {
                             int entityId = buffer.readVarInt();
-                            String definitionId = buffer.readUtf();
-                            String modelFile = buffer.readUtf();
+                            String definitionId = ProtocolStrings.readBounded(buffer,
+                                    VehicleProtocol.MAX_DEFINITION_ID_CHARS);
+                            String modelFile = ProtocolStrings.readBounded(buffer,
+                                    VehicleProtocol.MAX_DEFINITION_ID_CHARS);
                             float hitboxWidth = buffer.readFloat();
                             float hitboxHeight = buffer.readFloat();
                             float seatX = buffer.readFloat();
@@ -605,7 +613,8 @@ public final class VehicleNetworking {
                             float mouseFlightSensitivity = buffer.readFloat();
                             float mouseFlightDeadzone = buffer.readFloat();
                             boolean airplane = buffer.readBoolean();
-                            String instanceId = buffer.readUtf(36);
+                            String instanceId = ProtocolStrings.readBounded(buffer,
+                                    VehicleProtocol.MAX_INSTANCE_ID_CHARS);
                             boolean flightSimulatorSupported = buffer.readBoolean();
                             boolean flightSimulatorToggle = buffer.readBoolean();
                             int trailCount = Math.min(TrailEmitterConfig.MAX_TRAILS,
@@ -618,8 +627,10 @@ public final class VehicleNetworking {
                                         buffer.readVarInt(), buffer.readVarInt(),
                                         buffer.readFloat()));
                             }
-                            String engineSound = buffer.readUtf();
-                            String engineStartSound = buffer.readUtf();
+                            String engineSound = ProtocolStrings.readBounded(buffer,
+                                    VehicleProtocol.MAX_ITEM_ID_CHARS);
+                            String engineStartSound = ProtocolStrings.readBounded(buffer,
+                                    VehicleProtocol.MAX_ITEM_ID_CHARS);
                             float soundVolume = buffer.readFloat();
                             float soundPitch = buffer.readFloat();
                             boolean extended = buffer.readBoolean();

@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262;
 
+import dev.flymetothemcoo.adapter262.compat.ImmersiveAircraftCompat;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.adapter262.server.PackSyncManager;
@@ -23,6 +24,8 @@ public final class FlyMeToTheMcooMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        // FR-13: coexistence is supported but must be visible once at startup (never blocks boot).
+        ImmersiveAircraftCompat.warnIfPresent();
         Path configDir = FabricLoader.getInstance().getConfigDir();
         DefinitionManager.ensurePacksDirectory(configDir, LOGGER);
         DefinitionManager.reload(configDir, LOGGER);

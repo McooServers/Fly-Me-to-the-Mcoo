@@ -163,6 +163,10 @@ tasks.register('verifyReleaseJar') {
                     if ((meta.depends ?: [:]).containsKey('hiore')) {
                         problems.add('depends must not contain hiore')
                     }
+                    def fabricApi = (meta.depends ?: [:])['fabric-api']
+                    if (fabricApi != '>=0.161.0+26.2') {
+                        problems.add("depends.fabric-api must be >=0.161.0+26.2: ${fabricApi}")
+                    }
                     def jarRefs = meta.jars ?: []
                     if (jarRefs.any {
                         it.toString().toLowerCase(java.util.Locale.ROOT).contains('dev.hiore')

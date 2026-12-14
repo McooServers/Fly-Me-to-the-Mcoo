@@ -4,12 +4,16 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.flymetothemcoo.adapter262.client.render.DeferredRenderBuffer;
+import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.core.runtime.RenderFailureGate;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.LightCoordsUtil;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Static and animated renderer for the ported ImmersiveAircraft 26.2 BlockBench graph.
@@ -24,6 +28,14 @@ public final class BBModelRenderer {
     private static final float ALPHA_CUTOFF = 0.004f;
     private static final ModelPartRenderHandler PLATFORM_PARTS = ModelPartRenderHandler.platformDefault();
     private static final ModelPartRenderHandler PREVIEW_PARTS = ModelPartRenderHandler.previewDefault();
+    private static final Logger LOGGER = LoggerFactory.getLogger(
+            FlyMeToTheMcoo.MOD_ID + "/render");
+    private static final RenderFailureGate PREVIEW_FAILURES = new RenderFailureGate(
+            (key, failure) -> LOGGER.error("event=render.preview_failed model={} action=skip",
+                    key, failure));
+    private static final RenderFailureGate EMISSIVE_FAILURES = new RenderFailureGate(
+            (key, failure) -> LOGGER.error("event=render.emissive_failed model={} action=skip",
+                    key, failure));
 
     private BBModelRenderer() {
     }
@@ -54,6 +66,20 @@ public final class BBModelRenderer {
     public static void renderModel(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
                                    int light, float time, boolean near, ModelPartContext context,
                                    ModelPartRenderHandler parts) {
+        try {
+            renderModelChecked(model, matrixStack, buffer, light, time, near, context, parts);
+        } catch (VirtualMachineError error) {
+            throw error;
+        } catch (Throwable failure) {
+            // GUI preview must never abort the whole frame because one model is malformed.
+            PREVIEW_FAILURES.report(modelKey(model), failure);
+        }
+    }
+
+    private static void renderModelChecked(BBModel model, PoseStack matrixStack,
+                                           DeferredRenderBuffer buffer, int light, float time,
+                                           boolean near, ModelPartContext context,
+                                           ModelPartRenderHandler parts) {
         if (model.root.isEmpty()) {
             return;
         }
@@ -115,11 +141,22 @@ public final class BBModelRenderer {
         if (model == null || objectName == null || objectName.isBlank()) {
             return false;
         }
-        Highlight highlight = new Highlight(objectName, red, green, blue, alpha);
-        PartTransform transform = new PoseStackPartTransform(matrixStack);
-        model.root.forEach(object -> renderObject(model, object, matrixStack, buffer, light, time,
-                selection, context, parts, transform, 1f, highlight, false, null));
-        return true;
+        try {
+            Highlight highlight = new Highlight(objectName, red, green, blue, alpha);
+            PartTransform transform = new PoseStackPartTransform(matrixStack);
+            model.root.forEach(object -> renderObject(model, object, matrixStack, buffer, light, time,
+                    selection, context, parts, transform, 1f, highlight, false, null));
+            return true;
+        } catch (VirtualMachineError error) {
+            throw error;
+        } catch (Throwable failure) {
+            EMISSIVE_FAILURES.report(modelKey(model) + "#" + objectName, failure);
+            return false;
+        }
+    }
+
+    private static String modelKey(BBModel model) {
+        return model == null ? "unknown" : String.valueOf(model.id);
     }
 
     private static void renderRoot(BBModel model, PoseStack matrixStack, DeferredRenderBuffer buffer,
@@ -144,67 +181,71 @@ public final class BBModelRenderer {
         }
 
         matrixStack.pushPose();
-        matrixStack.translate(object.origin.x(), object.origin.y(), object.origin.z());
+        try {
+            matrixStack.translate(object.origin.x(), object.origin.y(), object.origin.z());
 
-        if (!model.animations.isEmpty()) {
-            BBAnimation animation = model.animations.get(0);
-            // UUID is authoritative for every object, including meshes with historical UUIDs.
-            // Name fallback is reserved for bones: BlockBench can retain a legacy type="bone"
-            // animator whose name matches a child mesh (Comanche DoorR/door_r), and applying it to
-            // the mesh too rotates the door a second time around the mesh's origin=0.
-            boolean allowNameFallback = allowsNameFallback(object);
-            BBAnimator animator = animation.findAnimator(object.uuid, object.name,
-                    allowNameFallback);
-            if (animator != null) {
-                Vector3f position = animator.sample(animation, BBAnimator.Channel.POSITION, time);
-                position.mul(1.0f / 16.0f);
-                matrixStack.translate(position.x(), position.y(), position.z());
+            if (!model.animations.isEmpty()) {
+                BBAnimation animation = model.animations.get(0);
+                // UUID is authoritative for every object, including meshes with historical UUIDs.
+                // Name fallback is reserved for bones: BlockBench can retain a legacy type="bone"
+                // animator whose name matches a child mesh (Comanche DoorR/door_r), and applying it
+                // to the mesh too rotates the door a second time around the mesh's origin=0.
+                boolean allowNameFallback = allowsNameFallback(object);
+                BBAnimator animator = animation.findAnimator(object.uuid, object.name,
+                        allowNameFallback);
+                if (animator != null) {
+                    Vector3f position = animator.sample(animation, BBAnimator.Channel.POSITION, time);
+                    position.mul(1.0f / 16.0f);
+                    matrixStack.translate(position.x(), position.y(), position.z());
 
-                Vector3f rotation = animator.sample(animation, BBAnimator.Channel.ROTATION, time);
-                rotation.mul(DEGREES_TO_RADIANS);
-                matrixStack.mulPose(BbUtil.fromXYZ(rotation));
+                    Vector3f rotation = animator.sample(animation, BBAnimator.Channel.ROTATION, time);
+                    rotation.mul(DEGREES_TO_RADIANS);
+                    matrixStack.mulPose(BbUtil.fromXYZ(rotation));
 
-                Vector3f scale = animator.sample(animation, BBAnimator.Channel.SCALE, time);
-                matrixStack.scale(scale.x(), scale.y(), scale.z());
+                    Vector3f scale = animator.sample(animation, BBAnimator.Channel.SCALE, time);
+                    matrixStack.scale(scale.x(), scale.y(), scale.z());
+                }
             }
+
+            matrixStack.mulPose(BbUtil.fromXYZ(object.rotation));
+
+            if (object instanceof BBBone bone) {
+                parts.animate(bone.name, context, transform);
+                matrixStack.translate(-object.origin.x(), -object.origin.y(), -object.origin.z());
+                boolean shouldRender = bone.visibility;
+                if ("lod0".equals(bone.name)) {
+                    shouldRender = selection.renderLod0();
+                } else if ("lod1".equals(bone.name)) {
+                    shouldRender = selection.renderLod1();
+                }
+                if (parts.hasVisibility(bone.name)) {
+                    shouldRender = parts.isVisible(bone.name, context, shouldRender);
+                }
+                if (shouldRender) {
+                    float boneAlpha = parts.alpha(bone.name, context, inheritedAlpha);
+                    boolean inside = insideHighlight
+                            || (highlight != null && highlight.matches(bone.name));
+                    bone.children.forEach(child -> renderObject(model, child, matrixStack, buffer,
+                            light, time, selection, context, parts, transform, boneAlpha, highlight,
+                            inside, hook));
+                }
+            } else if (object instanceof BBFaceContainer container) {
+                boolean selected = insideHighlight
+                        || (highlight != null && highlight.matches(container.getName()));
+                if (highlight == null || selected) {
+                    float alpha = parts.alpha(container.getName(), context, inheritedAlpha);
+                    renderFaces(container, matrixStack, buffer, light, alpha, parts,
+                            selected ? highlight : null);
+                }
+                if (hook != null) {
+                    hook.onFaceContainer(model, container, matrixStack, time, selection, context, parts);
+                }
+            }
+        } finally {
+            // Always restore the pose stack even when a malformed child aborts this subtree; the
+            // exception is isolated by the owning world/preview render entry point.
+            matrixStack.popPose();
         }
-
-        matrixStack.mulPose(BbUtil.fromXYZ(object.rotation));
-
-        if (object instanceof BBBone bone) {
-            parts.animate(bone.name, context, transform);
-            matrixStack.translate(-object.origin.x(), -object.origin.y(), -object.origin.z());
-            boolean shouldRender = bone.visibility;
-            if ("lod0".equals(bone.name)) {
-                shouldRender = selection.renderLod0();
-            } else if ("lod1".equals(bone.name)) {
-                shouldRender = selection.renderLod1();
-            }
-            if (parts.hasVisibility(bone.name)) {
-                shouldRender = parts.isVisible(bone.name, context, shouldRender);
-            }
-            if (shouldRender) {
-                float boneAlpha = parts.alpha(bone.name, context, inheritedAlpha);
-                boolean inside = insideHighlight
-                        || (highlight != null && highlight.matches(bone.name));
-                bone.children.forEach(child -> renderObject(model, child, matrixStack, buffer, light,
-                        time, selection, context, parts, transform, boneAlpha, highlight, inside,
-                        hook));
-            }
-        } else if (object instanceof BBFaceContainer container) {
-            boolean selected = insideHighlight
-                    || (highlight != null && highlight.matches(container.getName()));
-            if (highlight == null || selected) {
-                float alpha = parts.alpha(container.getName(), context, inheritedAlpha);
-                renderFaces(container, matrixStack, buffer, light, alpha, parts,
-                        selected ? highlight : null);
-            }
-            if (hook != null) {
-                hook.onFaceContainer(model, container, matrixStack, time, selection, context, parts);
-            }
-        }
-
-        matrixStack.popPose();
     }
 
     /**

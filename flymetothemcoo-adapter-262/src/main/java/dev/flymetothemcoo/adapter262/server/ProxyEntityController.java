@@ -9,6 +9,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.flymetothemcoo.adapter262.DevHooks;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
+import dev.flymetothemcoo.adapter262.proxy.EntityProxyAccess;
 import dev.flymetothemcoo.adapter262.store.VehicleStore;
 import dev.flymetothemcoo.adapter262.store.VehicleStoreManager;
 import dev.flymetothemcoo.core.CommandInput;
@@ -59,6 +60,26 @@ public final class ProxyEntityController {
     private static final Set<Entity> PROXIES = new HashSet<>();
 
     private ProxyEntityController() {
+    }
+
+    /**
+     * Single authoritative server-side pose write for a managed proxy entity (Iron Law 7).
+     *
+     * <p>All parameters are primitives, so the per-tick control path performs no allocation. The
+     * runtime tick must call this method instead of touching proxy position, velocity, head
+     * rotation or flight attitude directly.</p>
+     */
+    public static void applyPose(Entity proxy, double x, double y, double z,
+                                 float yaw, float pitch, float roll,
+                                 double velocityX, double velocityY, double velocityZ,
+                                 boolean onGround) {
+        proxy.setPos(x, y, z);
+        EntityProxyAccess access = (EntityProxyAccess) proxy;
+        access.flyme$setRot(yaw, pitch);
+        access.flyme$setFlightAttitude(yaw, pitch, roll);
+        proxy.setYHeadRot(yaw);
+        proxy.setDeltaMovement(velocityX, velocityY, velocityZ);
+        proxy.setOnGround(onGround);
     }
 
 public static void register() {

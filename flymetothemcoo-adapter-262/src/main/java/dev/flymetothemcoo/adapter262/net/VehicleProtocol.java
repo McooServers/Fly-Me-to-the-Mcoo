@@ -71,6 +71,22 @@ public final class VehicleProtocol {
     public static final int MAX_REQUEST_ID_CHARS = 64;
     public static final int MAX_MESSAGE_KEY_CHARS = 128;
     public static final int MAX_PREVIEW_ENTRIES = 64;
+    /** Must stay >= the largest legitimate {@code definition.id} (PackSecurity 128). */
+    public static final int MAX_DEFINITION_ID_CHARS = 128;
+    /** UUID string form is exactly 36 chars; keep the historical wire cap. */
+    public static final int MAX_INSTANCE_ID_CHARS = 36;
+    /** Item ids and block tags are resource locations; 128 matches asset-name limits. */
+    public static final int MAX_ITEM_ID_CHARS = 128;
+    /** Display fallback names are free text; 256 is well above normal pack names (manifest 64). */
+    public static final int MAX_DISPLAY_NAME_CHARS = 256;
+    /** PackLang keys allow 256 chars; name_key/description_key are lang keys. */
+    public static final int MAX_LANG_KEY_CHARS = 256;
+    /** DefinitionLoader rejects display descriptions over 512 chars. */
+    public static final int MAX_DESCRIPTION_CHARS = 512;
+    /** Server-provided safe result messages; never stack traces. */
+    public static final int MAX_MESSAGE_CHARS = 512;
+    public static final int MAX_TYPE_CHARS = 16;
+    public static final int MAX_STATE_CHARS = 32;
 
     private VehicleProtocol() {
     }
@@ -117,11 +133,11 @@ public final class VehicleProtocol {
                     buffer.writeVarInt(payload.capabilities);
                 },
                 buffer -> {
-                    String protocolVersion = buffer.readUtf(16);
+                    String protocolVersion = ProtocolStrings.readBounded(buffer, 16);
                     int count = Math.min(MAX_HELLO_HASHES, Math.max(0, buffer.readVarInt()));
                     List<String> hashes = new ArrayList<>(count);
                     for (int i = 0; i < count; i++) {
-                        hashes.add(buffer.readUtf(64));
+                        hashes.add(ProtocolStrings.readBounded(buffer, 64));
                     }
                     int capabilities = buffer.readVarInt();
                     return new ClientHelloPayload(protocolVersion, hashes, capabilities);
@@ -190,15 +206,19 @@ public final class VehicleProtocol {
                 (buffer, payload) -> {
                     buffer.writeUtf(nullToEmpty(payload.requestId), MAX_REQUEST_ID_CHARS);
                     buffer.writeVarInt(payload.action);
-                    buffer.writeUtf(nullToEmpty(payload.defId));
-                    buffer.writeUtf(nullToEmpty(payload.instanceId));
-                    buffer.writeUtf(nullToEmpty(payload.itemId));
+                    buffer.writeUtf(nullToEmpty(payload.defId), MAX_DEFINITION_ID_CHARS);
+                    buffer.writeUtf(nullToEmpty(payload.instanceId), MAX_INSTANCE_ID_CHARS);
+                    buffer.writeUtf(nullToEmpty(payload.itemId), MAX_ITEM_ID_CHARS);
                     buffer.writeUtf(nullToEmpty(payload.toggle), 32);
                     buffer.writeBoolean(payload.value);
                 },
-                buffer -> new GuiRequestPayload(buffer.readUtf(MAX_REQUEST_ID_CHARS),
-                        buffer.readVarInt(), buffer.readUtf(), buffer.readUtf(), buffer.readUtf(),
-                        buffer.readUtf(32), buffer.readBoolean()));
+                buffer -> new GuiRequestPayload(
+                        ProtocolStrings.readBounded(buffer, MAX_REQUEST_ID_CHARS),
+                        buffer.readVarInt(),
+                        ProtocolStrings.readBounded(buffer, MAX_DEFINITION_ID_CHARS),
+                        ProtocolStrings.readBounded(buffer, MAX_INSTANCE_ID_CHARS),
+                        ProtocolStrings.readBounded(buffer, MAX_ITEM_ID_CHARS),
+                        ProtocolStrings.readBounded(buffer, 32), buffer.readBoolean()));
 
         public GuiRequestPayload(String requestId, int action, String defId, String instanceId,
                                  String itemId) {
@@ -356,18 +376,18 @@ public final class VehicleProtocol {
                     ResultCode code = payload.resultCode == null ? ResultCode.OK : payload.resultCode;
                     buffer.writeUtf(code.name(), 32);
                     buffer.writeUtf(nullToEmpty(payload.messageKey), MAX_MESSAGE_KEY_CHARS);
-                    buffer.writeUtf(nullToEmpty(payload.message));
+                    buffer.writeUtf(nullToEmpty(payload.message), MAX_MESSAGE_CHARS);
                     buffer.writeVarInt(payload.defs.size());
                     for (DefView def : payload.defs) {
-                        buffer.writeUtf(def.id());
-                        buffer.writeUtf(def.name());
-                        buffer.writeUtf(def.nameKey());
-                        buffer.writeUtf(def.type());
+                        buffer.writeUtf(def.id(), MAX_DEFINITION_ID_CHARS);
+                        buffer.writeUtf(def.name(), MAX_DISPLAY_NAME_CHARS);
+                        buffer.writeUtf(def.nameKey(), MAX_LANG_KEY_CHARS);
+                        buffer.writeUtf(def.type(), MAX_TYPE_CHARS);
                         buffer.writeVarInt(def.researchLevels());
                         buffer.writeBoolean(def.unlocked());
                         buffer.writeBoolean(def.submitted());
                         buffer.writeBoolean(def.craftable());
-                        buffer.writeUtf(def.description());
+                        buffer.writeUtf(def.description(), MAX_DESCRIPTION_CHARS);
                         buffer.writeFloat(def.maxSpeed());
                         buffer.writeVarInt(def.maxAltitude());
                         buffer.writeFloat(def.maxHealth());
@@ -378,7 +398,7 @@ public final class VehicleProtocol {
                         writeMaterials(buffer, def.repairMaterials(), false);
                         buffer.writeVarInt(def.fuels().size());
                         for (FuelView fuel : def.fuels()) {
-                            buffer.writeUtf(fuel.itemOrTag());
+                            buffer.writeUtf(fuel.itemOrTag(), MAX_ITEM_ID_CHARS);
                             buffer.writeVarInt(fuel.required());
                             buffer.writeVarInt(fuel.available());
                             buffer.writeFloat(fuel.fuelValue());
@@ -386,15 +406,15 @@ public final class VehicleProtocol {
                     }
                     buffer.writeVarInt(payload.instances.size());
                     for (InstView inst : payload.instances) {
-                        buffer.writeUtf(inst.instanceId());
-                        buffer.writeUtf(inst.defId());
-                        buffer.writeUtf(inst.name());
-                        buffer.writeUtf(inst.nameKey());
+                        buffer.writeUtf(inst.instanceId(), MAX_INSTANCE_ID_CHARS);
+                        buffer.writeUtf(inst.defId(), MAX_DEFINITION_ID_CHARS);
+                        buffer.writeUtf(inst.name(), MAX_DISPLAY_NAME_CHARS);
+                        buffer.writeUtf(inst.nameKey(), MAX_LANG_KEY_CHARS);
                         buffer.writeFloat(inst.health());
                         buffer.writeFloat(inst.maxHealth());
                         buffer.writeFloat(inst.fuel());
                         buffer.writeFloat(inst.maxFuel());
-                        buffer.writeUtf(inst.state());
+                        buffer.writeUtf(inst.state(), MAX_STATE_CHARS);
                         writeToggles(buffer, inst.toggles());
                         writeStats(buffer, inst.stats());
                         buffer.writeLong(inst.lastUsedAt());
@@ -402,27 +422,28 @@ public final class VehicleProtocol {
                     List<String> favorites = payload.favorites == null ? List.of() : payload.favorites;
                     buffer.writeVarInt(favorites.size());
                     for (String favorite : favorites) {
-                        buffer.writeUtf(favorite);
+                        buffer.writeUtf(favorite, MAX_DEFINITION_ID_CHARS);
                     }
                 },
                 buffer -> {
-                    String requestId = buffer.readUtf(MAX_REQUEST_ID_CHARS);
+                    String requestId = ProtocolStrings.readBounded(buffer, MAX_REQUEST_ID_CHARS);
                     int experienceLevel = buffer.readVarInt();
                     ResultCode resultCode = ResultCode.byName(buffer.readUtf(32));
-                    String messageKey = buffer.readUtf(MAX_MESSAGE_KEY_CHARS);
-                    String message = buffer.readUtf();
+                    String messageKey = ProtocolStrings.readBounded(buffer, MAX_MESSAGE_KEY_CHARS);
+                    String message = ProtocolStrings.readBounded(buffer, MAX_MESSAGE_CHARS);
                     int defCount = Math.min(MAX_MANIFEST_DEFINITIONS, Math.max(0, buffer.readVarInt()));
                     List<DefView> defs = new ArrayList<>(defCount);
                     for (int i = 0; i < defCount; i++) {
-                        String id = buffer.readUtf();
-                        String name = buffer.readUtf();
-                        String nameKey = buffer.readUtf();
-                        String type = buffer.readUtf();
+                        String id = ProtocolStrings.readBounded(buffer, MAX_DEFINITION_ID_CHARS);
+                        String name = ProtocolStrings.readBounded(buffer, MAX_DISPLAY_NAME_CHARS);
+                        String nameKey = ProtocolStrings.readBounded(buffer, MAX_LANG_KEY_CHARS);
+                        String type = ProtocolStrings.readBounded(buffer, MAX_TYPE_CHARS);
                         int researchLevels = buffer.readVarInt();
                         boolean unlocked = buffer.readBoolean();
                         boolean submitted = buffer.readBoolean();
                         boolean craftable = buffer.readBoolean();
-                        String description = buffer.readUtf();
+                        String description = ProtocolStrings.readBounded(buffer,
+                                MAX_DESCRIPTION_CHARS);
                         float maxSpeed = buffer.readFloat();
                         int maxAltitude = buffer.readVarInt();
                         float maxHealth = buffer.readFloat();
@@ -435,8 +456,9 @@ public final class VehicleProtocol {
                                 Math.max(0, buffer.readVarInt()));
                         List<FuelView> fuels = new ArrayList<>(fuelCount);
                         for (int j = 0; j < fuelCount; j++) {
-                            fuels.add(new FuelView(buffer.readUtf(), buffer.readVarInt(),
-                                    buffer.readVarInt(), buffer.readFloat()));
+                            fuels.add(new FuelView(
+                                    ProtocolStrings.readBounded(buffer, MAX_ITEM_ID_CHARS),
+                                    buffer.readVarInt(), buffer.readVarInt(), buffer.readFloat()));
                         }
                         defs.add(new DefView(id, name, nameKey, type, researchLevels, unlocked, submitted,
                                 craftMaterials, repairMaterials, fuels, craftable, description,
@@ -446,16 +468,21 @@ public final class VehicleProtocol {
                     int instCount = Math.min(MAX_MANIFEST_DEFINITIONS, Math.max(0, buffer.readVarInt()));
                     List<InstView> instances = new ArrayList<>(instCount);
                     for (int i = 0; i < instCount; i++) {
-                        instances.add(new InstView(buffer.readUtf(), buffer.readUtf(), buffer.readUtf(),
-                                buffer.readUtf(), buffer.readFloat(), buffer.readFloat(),
-                                buffer.readFloat(), buffer.readFloat(), buffer.readUtf(),
+                        instances.add(new InstView(
+                                ProtocolStrings.readBounded(buffer, MAX_INSTANCE_ID_CHARS),
+                                ProtocolStrings.readBounded(buffer, MAX_DEFINITION_ID_CHARS),
+                                ProtocolStrings.readBounded(buffer, MAX_DISPLAY_NAME_CHARS),
+                                ProtocolStrings.readBounded(buffer, MAX_LANG_KEY_CHARS),
+                                buffer.readFloat(), buffer.readFloat(),
+                                buffer.readFloat(), buffer.readFloat(),
+                                ProtocolStrings.readBounded(buffer, MAX_STATE_CHARS),
                                 readToggles(buffer), readStats(buffer), buffer.readLong()));
                     }
                     int favoriteCount = Math.min(MAX_MANIFEST_DEFINITIONS,
                             Math.max(0, buffer.readVarInt()));
                     List<String> favorites = new ArrayList<>(favoriteCount);
                     for (int i = 0; i < favoriteCount; i++) {
-                        favorites.add(buffer.readUtf());
+                        favorites.add(ProtocolStrings.readBounded(buffer, MAX_DEFINITION_ID_CHARS));
                     }
                     return new GuiStatePayload(requestId, experienceLevel, resultCode, messageKey,
                             message, defs, instances, favorites);
@@ -493,7 +520,7 @@ public final class VehicleProtocol {
                                        boolean withSubmitted) {
         buffer.writeVarInt(materials.size());
         for (MatView mat : materials) {
-            buffer.writeUtf(mat.itemOrTag());
+            buffer.writeUtf(mat.itemOrTag(), MAX_ITEM_ID_CHARS);
             buffer.writeVarInt(mat.required());
             buffer.writeVarInt(mat.available());
             if (withSubmitted) {
@@ -507,7 +534,7 @@ public final class VehicleProtocol {
         int count = Math.min(MAX_PREVIEW_ENTRIES, Math.max(0, buffer.readVarInt()));
         List<MatView> materials = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            String item = buffer.readUtf();
+            String item = ProtocolStrings.readBounded(buffer, MAX_ITEM_ID_CHARS);
             int required = buffer.readVarInt();
             int available = buffer.readVarInt();
             int submitted = withSubmitted ? buffer.readVarInt() : 0;
@@ -623,7 +650,7 @@ public final class VehicleProtocol {
                     buffer.writeUtf(nullToEmpty(payload.serverCacheKey), 32);
                     buffer.writeVarInt(payload.definitions.size());
                     for (DefinitionAssetSummary def : payload.definitions) {
-                        buffer.writeUtf(nullToEmpty(def.id()));
+                        buffer.writeUtf(nullToEmpty(def.id()), MAX_DEFINITION_ID_CHARS);
                         buffer.writeUtf(nullToEmpty(def.modelFile()), 128);
                         buffer.writeUtf(nullToEmpty(def.modelSha256()), 64);
                         buffer.writeVarInt(def.textures().size());
@@ -664,7 +691,7 @@ public final class VehicleProtocol {
                     int defCount = Math.min(MAX_MANIFEST_DEFINITIONS, Math.max(0, buffer.readVarInt()));
                     List<DefinitionAssetSummary> defs = new ArrayList<>(defCount);
                     for (int i = 0; i < defCount; i++) {
-                        String id = buffer.readUtf();
+                        String id = ProtocolStrings.readBounded(buffer, MAX_DEFINITION_ID_CHARS);
                         String modelFile = buffer.readUtf(128);
                         String modelSha = buffer.readUtf(64);
                         int texCount = Math.min(MAX_DEFINITION_TEXTURES,
