@@ -665,3 +665,13 @@ R-01 失败处理后的最终状态：失败 runtime 不再参与 tick；`storeV
 ./gradlew.bat docsCheck --console=plain
   -> docsCheck OK (version=26.44.85+26.2, active_docs=7)
 ```
+
+---
+
+## 复测记录（2026-12-14，版本 26.44.85+26.2，R-03）
+
+| 风险/整改项 | 状态 | 复测内容与结论 |
+| :--- | :---: | :--- |
+| **R-03** 性能实测证据陈旧 | **已复测，未达标（性能回归）** | 在 `26.44.85+26.2` 上完成 Part A（JUnit）与 Part B（真实专用服 100 实例）全套复测。Part A 全部达标：纯 core 100 实例 Avg **0.093 ms/tick**；v4 稳态每驾驶员 C2S **0.80 KB/s**、S2C **1.63 KB/s**；100 客户端冷加入首包最大等待 **43 tick**、全部 **50 tick** 完成、平均调度 **0.0445 ms/tick**。Part B **未达标**：50 AIR + 50 GROUND 两轮 FlyMe tick Avg **2.780 / 2.651**、P99 **7.676 / 7.071**；100 全 AIR 两轮 Avg **3.184 / 3.576**、P99 **8.247 / 8.941 ms/tick**，均超过铁律十一 `< 1.0 ms/tick`。JFR 与同机 `26.20.7` 对照（Avg 0.960–1.008 ms/tick）表明主因是 `4ebad07`（26.25.34）引入的每 tick `resolveBlockCollision` 最多 4 次 `level.noBlockCollision` → 原版 `BlockCollisions` 方块 shape 扫描，`physics` 分相由 26.20.7 的 2.1–2.8 µs 升至 13.2–25.6 µs/vehicle-tick；`entityWrite` 亦由 6.2–6.6 µs 升至 7.7–11.5 µs。完整数据、日志与 JFR 热点见 [R03 性能复测证据](R03-perf-recheck-26.44.85.md)。 |
+
+> 说明：本记录不把 R-03 标为“已修复”。修复 `resolveBlockCollision` 热路径并按同口径复测达标后，方可将状态改为“已修复”。
