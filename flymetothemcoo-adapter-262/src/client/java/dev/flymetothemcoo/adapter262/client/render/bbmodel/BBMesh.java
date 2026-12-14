@@ -18,11 +18,26 @@ public class BBMesh extends BBObject implements BBFaceContainer {
 
     private static Map<String, float[]> getArrayMap(JsonElement element, int size) {
         Map<String, float[]> vertices = new HashMap<>();
+        if (element == null || element.isJsonNull() || !element.isJsonObject()) {
+            return vertices;
+        }
         element.getAsJsonObject().entrySet().forEach(entry -> {
+            JsonElement raw = entry.getValue();
+            if (raw == null || !raw.isJsonArray()) {
+                return;
+            }
+            JsonArray j = raw.getAsJsonArray();
             float[] v = new float[size];
-            JsonArray j = entry.getValue().getAsJsonArray();
             for (int i = 0; i < size; i++) {
-                v[i] = j.get(i).getAsFloat();
+                JsonElement value = i < j.size() ? j.get(i) : null;
+                if (value == null || !value.isJsonPrimitive()
+                        || !value.getAsJsonPrimitive().isNumber()) {
+                    // Community meshes routinely leave a few face UVs as [null, null]; treating
+                    // them as (0,0) would render a visible texture-corner artefact, so the face is
+                    // dropped by the missing-UV guard in addFace instead.
+                    return;
+                }
+                v[i] = value.getAsFloat();
             }
             vertices.put(entry.getKey(), v);
         });

@@ -8,7 +8,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本 **26.44.88+26.2**
+当前版本 **26.45.88+26.2**
 
 ## Aerobatics 兼容
 
@@ -25,8 +25,10 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - **1 包 1 载具 `.zip`**：载具的模型、纹理、动画、物理参数、相机、碰撞箱、经济与燃料全部写在
   包内；投放后执行 `/flymetothemcoo reload` 即可热加载，单包损坏只隔离该包。
 - **SHA-256 差量同步**：客户端只下载缺失资产并按哈希校验缓存；服务器是唯一事实源。
-- **按距离耗油**：以 `blocks_per_fuel` 计算实际飞行距离消耗；每件燃料默认 +1 点，维护页按住
-  「加注燃料」可连续补充。
+- **地面载具三剖面**：`STREET`/`RACE`/`OFFROAD` 分别提供街道抓地、赛道漂移与越野台阶能力；
+  W/Space 前进、S 刹停后倒车、A/D 转向、Shift 手刹漂移、L 车灯、G 喇叭。
+- **按距离耗油**：以 `blocks_per_fuel` 计算实际行驶/飞行距离消耗；每件燃料默认 +1 点，维护页
+  按住「加注燃料」可连续补充。
 - **可配置维度限制**：`allowed_dimensions` 决定载具可以在哪些维度召唤，默认仅主世界。
 - **撞击安全速度**：低速碰撞不扣耐久；超过包内安全速度后按超速量递增扣耐久，载具**永不永久
   销毁**，耐久见底只会停机，可维修恢复。
@@ -62,7 +64,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 安装
 
-发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.44.88+26.2.jar`。请以 Releases 页面
+发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.45.88+26.2.jar`。请以 Releases 页面
 实际提供的文件名为准。
 
 ### 服务端

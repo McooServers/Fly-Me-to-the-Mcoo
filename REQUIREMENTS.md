@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.47（2026-12-15）**。本文件是**唯一产品需求与决策（D1–D17）事实源**；变更历史见 `git log`。
+> 状态：**v0.48（2026-12-15）**。本文件是**唯一产品需求与决策（D1–D17）事实源**；变更历史见 `git log`。
 > 开发约束见 `AGENTS.md`；阶段进度见 `PLAN.md`；GUI 映射见 `GUI_DESIGN_MAPPING.md`；载具包/协议详规见 `VEHICLE_PACK_SPEC.md`；HiOre 3D 预览见 `HIORE_MODEL_PREVIEW.md`；Phase 0 调研见 `docs/archive/FEASIBILITY.md`。
 
 ---
@@ -13,7 +13,7 @@ Fly Me to the Mcoo 是 Minecraft **26.2**（Fabric）的**通用载具平台（�
 - **原版客户端兼容**：不注册同步 registry；以原版代理实体（映射载具包碰撞箱）呈现。
 - **纯客户端 HiOre GUI**：管理与交互在客户端界面完成，不打开原版容器。
 - **1 包 1 载具 `.zip` 与热加载**：仅服主手动投放；服务端唯一事实源，客户端按 SHA-256 差量缓存。
-- **明确不做**：玩家上传、主动销毁（D9）、武器、物品/合成、多人乘客、共享/转让、需同步 registry 的自定义粒子/音效、跨服携带（D12 作废）、多版本单包；`GROUND` 完整操控留待 Phase 6。
+- **明确不做**：玩家上传、主动销毁（D9）、武器、物品/合成、多人乘客、共享/转让、需同步 registry 的自定义粒子/音效、跨服携带（D12 作废）、多版本单包；`GROUND` 三剖面物理与完整驾驶操控已随 Phase 6 交付（STREET/RACE/OFFROAD）。
 
 ## 2. 部署形态与角色
 
@@ -86,7 +86,7 @@ AIR 代理为幼年 `minecraft:happy_ghast` + 红色发光；GROUND 为 `minecra
 
 ### FR-14 地面载具
 
-定义类型、代理实体（矿车 + 黄发光）、状态机与 GUI 过滤器支持 `GROUND`；P6-1 已实现三剖面地面物理、4 点地形/摩擦采样、台阶跨越与真实重力；P6-2 已打通地面驾驶闭环：W/Space 兼容油门、S 停稳自动倒车、Shift 手刹、G 地面喇叭、鼠标自由观察、`control_ground`/`horn`/`proxy_ground_telemetry` v4 通道、20 个地面动画变量、骨骼锚点大灯/刹车灯/倒车灯、原版轮胎烟/尘土与 m/s+km/h 地面 HUD。地面载具示例包按 Phase 6 后续批次补齐。
+定义类型、代理实体（矿车 + 黄发光）、状态机与 GUI 过滤器支持 `GROUND`；P6-1 已实现三剖面地面物理、4 点地形/摩擦采样、台阶跨越与真实重力；P6-2 已打通地面驾驶闭环：W/Space 兼容油门、S 停稳自动倒车、Shift 手刹、G 地面喇叭、鼠标自由观察、`control_ground`/`horn`/`proxy_ground_telemetry` v4 通道、20 个地面动画变量、骨骼锚点大灯/刹车灯/倒车灯、原版轮胎烟/尘土与 m/s+km/h 地面 HUD。P6-3 已交付三款地面载具包（福特野马 65/福特野马 65 改装/侏罗纪公园吉普）与 `examples/vehicle.example.jsonc`/`schema/vehicle.schema.json`。
 
 ---
 

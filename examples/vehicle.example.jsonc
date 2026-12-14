@@ -1,0 +1,235 @@
+// ============================================================================
+// Fly Me to the Mcoo 载具定义示例（JSONC）
+// 目标：Minecraft 26.2 / 平台 schema v4 / 载具包格式 1
+//
+// 本示例是一辆完整的 GROUND 街道载具，展示地面物理、模型朝向修正、
+// 动画、驾驶位/相机、灯光、经济与燃料的全部常用字段。
+// 真实载具包请把本文件另存为 vehicle.jsonc，并放在 .zip 根目录。
+// ============================================================================
+{
+  // 定义 schema 版本。平台当前支持 1–4；新包一律写 4。
+  "schema_version": 4,
+
+  // 全局唯一 ID：命名空间必须与 manifest.json 的 pack_id 完全一致。
+  "id": "example_ground:example_street_car",
+
+  // AIR（飞行载具）或 GROUND（地面载具），必须与 manifest.vehicle_type 一致。
+  "type": "GROUND",
+
+  // GROUND 固定为 GROUND_BASIC；AIR 可用 AIRPLANE / ROTORCRAFT / AIRSHIP /
+  // QUADCOPTER / SPACESHIP。留空时 AIR 默认 AIRPLANE、GROUND 默认 GROUND_BASIC。
+  "flight_profile": "GROUND_BASIC",
+
+  // 名称与简介。name_key/description_key 会优先从包内 lang/*.json 读取；
+  // name/description 是语言文件缺失时的可读回退值。
+  "display": {
+    "name": "示例街道车",
+    "name_key": "vehicle.example_ground.example_street_car.name",
+    "description": "用于展示 schema v4 全部地面载具字段的示例。",
+    "description_key": "vehicle.example_ground.example_street_car.description"
+  },
+
+  // Blockbench 模型。模型必须位于包根或 models/ 下，纹理位于 textures/ 下。
+  "model": {
+    "file": "example_ground.bbmodel",
+    "textures": [
+      { "name": "example_ground.png", "file": "example_ground.png" }
+    ],
+
+    // 渲染缩放。碰撞箱、座位、轮位和相机都是世界坐标，必须按同一比例手工对齐。
+    "scale": 0.9,
+
+    // 超过该距离后使用 lod1 骨骼（若模型没有 lod1，则继续渲染 lod0）。
+    "lod_distance": 48.0,
+
+    // HiOre GUI 3D 预览专用缩放与偏移，不影响世界渲染。
+    "preview_scale": 1.0,
+    "preview_offset": [0.0, 0.0, 0.0],
+
+    // 模型朝向修正（度）。Blockbench 车头常指向 -Z，平台约定车头 +Z；
+    // 若不方便烘焙进几何，可设 180。烘焙过 180° 的包保持 0。
+    "yaw_offset": 0.0,
+
+    // 模型整体平移（格），用于把轮胎底面精确对齐到实体 y=0。
+    "origin_offset": [0.0, 0.0, 0.0]
+  },
+
+  // 模型主动画。GROUND 包通常由 prepare_ground_bbmodel.py 生成 ground_drive，
+  // 动画里的 variable.* 由物理遥测每帧驱动；speed 最终被限制在 [0.1, 10]。
+  "animation": {
+    "name": "ground_drive",
+    "speed": 1.0
+  },
+
+  // 原版代理实体。GROUND 只能使用 minecraft:minecart；服务端权威、无 AI、
+  // 无重力、静音、无敌、持久化。客户端未安装 mod 时看到的就是这个矿车。
+  "proxy": {
+    "entity": "minecraft:minecart",
+    "baby": false,
+    "glow_color": "yellow",
+    "max_passengers": 1,
+    "owner_only": true
+  },
+
+  // 统一碰撞箱（宽、高，格）。会直接反映到代理实体，防止原版玩家误放方块。
+  "hitbox": { "width": 2.14, "height": 1.58 },
+
+  // 可选局部多碰撞箱（x/y/z 为相对载具原点的中心偏移）。
+  "boundingBoxes": [
+    { "width": 1.8, "height": 1.2, "x": 0.0, "y": 0.6, "z": 0.0 }
+  ],
+
+  // 驾驶位：第一层数组的第 0 项是唯一的驾驶员。x/y/z 为载具局部世界坐标；
+  // cameraOffset* 是第一人称相机额外偏移。
+  "passengerPositions": [
+    [
+      {
+        "x": 0.45,
+        "y": -0.10,
+        "z": -0.11,
+        "cameraOffsetX": 0.0,
+        "cameraOffsetY": 0.0,
+        "cameraOffsetZ": 0.10
+      }
+    ]
+  ],
+
+  // 相机。first_person 的 x/y/z 会覆盖 passengerPositions 的 cameraOffset*；
+  // eye_height 同时用于载具代理尺寸、下机安全位置和视线高度。
+  "camera": {
+    "first_person": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.10,
+      "eye_height": 1.40
+    },
+    "third_person": {
+      "distance": 5.8,
+      "y_offset": 1.0,
+      "pitch_offset": 0.0
+    },
+    "mouse_flight": {
+      "enabled_by_default": false,
+      "sensitivity": 1.0,
+      "deadzone": 0.005
+    }
+  },
+
+  // ==========================================================================
+  // GROUND 物理（schema v4 §4.10）
+  // profile 只选择模板，任意字段可在同一节内覆盖：
+  //   STREET  : 0.5 格台阶、28 m/s、高抓地，适合街道
+  //   RACE    : 0 格台阶、36 m/s、低漂移抓地，只适合平地竞速
+  //   OFFROAD : 1.0 格台阶、21 m/s、软悬挂，适合越野
+  // 键位（P6-2）：W/Space 前进，S 刹车后自动倒车，A/D 转向，
+  // Left Shift 手刹/漂移，L 灯光，G 喇叭，R 下车。
+  // ==========================================================================
+  "ground": {
+    "profile": "STREET",
+    "step_height": 0.5,
+    "max_forward_speed": 28.0,
+    "max_reverse_speed": 8.0,
+    "acceleration": 7.5,
+    "braking": 14.0,
+    "engine_braking": 1.6,
+    "handbrake_decel": 11.0,
+    "turn_rate_max": 90.0,
+    "turn_rate_high_speed_factor": 0.55,
+    "steering_smoothing": 0.35,
+    "grip": 0.90,
+    "drift_grip": 0.52,
+    "drift_yaw_gain": 1.25,
+    "surface_friction_sensitivity": 0.85,
+    "suspension_travel": 0.14,
+    "body_pitch_factor": 0.45,
+    "body_roll_factor": 0.55,
+    "mass_kg": 1300.0,
+    "rolling_resistance": 0.018,
+    "drag_coefficient": 0.42,
+    "steering_deadzone": 0.03,
+    "climb_speed": 0.28,
+    "wheel_radius": 0.408,
+    "wheelbase": 2.588,
+    "track_width": 1.367,
+
+    // 4 个车轮 [x,y,z]，顺序 FL/FR/RL/RR；车头 +Z，局部 +X 为右侧。
+    // y 是轮轴中心高度，不是地面高度。
+    "wheel_positions": [
+      [-0.684, 0.408, 1.434],
+      [0.684, 0.408, 1.434],
+      [-0.684, 0.408, -1.153],
+      [0.684, 0.408, -1.153]
+    ],
+    "max_pitch_deg": 32.0,
+    "max_roll_deg": 26.0
+  },
+
+  // 地面载具不使用 altitude / afterburner / flight_simulator / trails；
+  // 保留这些键仅为兼容同一套 schema 的 AIR 载具（见下方注释）。
+  //
+  // "altitude": { "max_y": 320.0 },
+  // "afterburner": { "enabled": true, "speed_multiplier": 2.0, "fuel_multiplier": 2.0 },
+  // "flight_simulator": { "supported": true },
+  // "trails": [{ "x": 0.0, "y": 0.5, "z": -1.0, "min_speed": 2.0,
+  //              "interval": 3, "lifetime": 20, "spread": 0.04 }],
+
+  // 可选引擎音效。GROUND_BASIC 未配置时使用原版低速引擎音色。
+  "sound": {
+    "engine": "propeller_small",
+    "engine_start": "engine_start",
+    "volume": 0.30,
+    "pitch": 0.85
+  },
+
+  // 研发、制造、维修与燃料。v4 严格包要求四节都存在且材料非空。
+  "research": { "levels": 8 },
+  "craft": {
+    "materials": [
+      { "item": "minecraft:iron_ingot", "count": 24 },
+      { "item": "minecraft:copper_ingot", "count": 8 },
+      { "item": "minecraft:glass", "count": 6 },
+      { "item": "minecraft:redstone", "count": 8 }
+    ]
+  },
+  "repair": {
+    "materials": [
+      { "item": "minecraft:iron_ingot", "count": 4 }
+    ],
+    "health_per_batch": 60.0
+  },
+  "fuel_system": {
+    "enabled": true,
+    "capacity": 500.0,
+    "blocks_per_fuel": 70.0,
+    // 可直接写 "vanilla_furnace_fuel"，也可写物品/标签数组。
+    "accepted": "vanilla_furnace_fuel"
+  },
+
+  // 所有权、血量、维度与碰撞伤害限制。
+  "limits": {
+    "max_owned": 1,
+    "max_health": 100.0,
+    "min_durability": 1.0,
+    "allowed_dimensions": ["minecraft:overworld"],
+    "collision_safe_speed": 5.0,
+    "collision_damage_scale": 3.0
+  },
+
+  // 执行器：灯光定义位于包内 lights/<name>.json。
+  // 灯光 objectName 必须命中模型骨骼或面容器名；blendableComponents[].pos
+  // 是相对该骨骼原点的、未经 model.scale 缩放的模型方块坐标。
+  "actuators": {
+    "lights": {
+      "enabled": true,
+      "default_on": false,
+      "definition_file": "lights/example_ground.json",
+      "lod_distance": 96.0
+    }
+  },
+
+  // 可选渲染细节：半透明部件名称与螺旋桨模糊盘（AIR 常用）。
+  "render": {
+    "translucent_parts": [],
+    "propeller_blurs": []
+  }
+}

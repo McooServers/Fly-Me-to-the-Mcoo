@@ -11,18 +11,19 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-15
-- **当前版本**：`26.44.88+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
-- **当前阶段**：**Phase 6 — 地面载具（进行中）**；P6-0 平台模型/动画底座、P6-1 三剖面地面物理与台阶/地形贴合、P6-2 地面驾驶反馈闭环已完成。
+- **当前版本**：`26.45.88+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **当前阶段**：**Phase 6 — 地面载具（已完成）**；P6-0 平台模型/动画底座、P6-1 三剖面地面物理与台阶/地形贴合、P6-2 地面驾驶反馈闭环、P6-3 三款地面载具包/schema/示例与版本收口全部完成。
 - **现状摘要**：
   - Stage 0、Phase 1–5 已通过单测与实机验收：平台 jar 零内置第三方模型、仅加载 `packs/*.zip`；100 实例压测、四端发布矩阵与 GPL/LGPL 合规审计完成；证据见 [Phase5 发布验证](docs/evidence/Phase5-release-verification.md)。
   - 平台当前支持 `AIRPLANE`/`AIRSHIP`/`ROTORCRAFT`/`QUADCOPTER`/`HELICOPTER`/`SPACESHIP` 飞行剖面与 `GROUND` 三剖面地面物理；载具包驱动模型、动画、物理、相机、碰撞箱、灯光、舱门、起落架与 OGG 循环音效。
   - P6-0 已支持 Blockbench 5.0 顶层 `groups[]` 分离式 outliner、渲染一致的预览包围盒、`model.yaw_offset`/`model.origin_offset`、`animation.name`/`animation.speed`/`loop=once`；新增离线工具 `tools/prepare_ground_bbmodel.py`（干跑证据见 [P6-0 模型底座验证](docs/evidence/P6-0-model-pipeline.md)）。
   - P6-1 已落地 `GroundPhysicsSolver`/`GroundStepResolver`：三剖面 `ground` 配置（STREET/RACE/OFFROAD + 逐字段覆盖）、油门/脚刹/倒车、无 Boost 手刹漂移、方块摩擦/涉水、四轮坡度姿态、动态俯仰/横滚、悬挂、真实重力与台阶跨越；`VehicleRuntime` 完成 4 点轮位采样与休眠快路径。100 实例地面核心基准平均 0.096 ms/tick，证据见 [P6-1 地面物理验证](docs/evidence/P6-1-ground-physics.md)。
   - P6-2 已打通地面驾驶闭环：W/Space 兼容油门、S 停稳自动倒车、Shift 手刹、G 地面喇叭（原版山羊号角 + 8 tick 冷却）、鼠标自由观察；新增 `control_ground`/`horn`/`proxy_ground_telemetry` 三个 v4 通道（全部 `canSend` 门禁，旧客户端零影响）；20 个地面动画变量与 `LightEvaluator`/`VehicleLightRenderer` 骨骼灯锚点；原版轮胎烟/尘土与 m/s+km/h 地面 HUD。证据见 [P6-2 地面反馈验证](docs/evidence/P6-2-ground-feedback.md)。
+  - P6-3 已交付 `福特野马65`（STREET）、`福特野马65改装`（RACE）、`侏罗纪公园吉普`（OFFROAD）三个真实地面载具包，以及 `examples/vehicle.example.jsonc` 与 `schema/vehicle.schema.json`；端到端真实包加载、BBModel 解析、骨骼灯光锚点、PNG 纹理校验全部通过，见 [P6-3 地面载具包验证](docs/evidence/P6-3-ground-packs-verification.md)。
   - API 1.0–1.2 已发布（`flymetothemcoo-api`，协议 v4 兼容）；附属接入见 [Flight Control API](docs/wiki/Flight-Control-API.md)。
-  - 8 个本地载具包（天鹰、弗尔甘、日蚀、科曼奇、游侠、水滴、双翼机、竹跃机）与 `载具包/` 本地副本保持可用；中文 ZIP 文件名已支持。
+  - 11 个本地载具包（8 架飞行器：天鹰、弗尔甘、日蚀、科曼奇、游侠、水滴、双翼机、竹跃机；3 辆地面车：福特野马 65、福特野马 65 改装、侏罗纪公园吉普）与 `载具包/` 本地副本保持可用；中文 ZIP 文件名已支持。
 - **性能**：R-03 修复后 50/50 两轮 Avg **0.890 / 0.679**、100 全 AIR 两轮 **0.966 / 0.602 ms/tick**，满足 <1.0 ms/tick；证据见 [R03 性能修复](docs/evidence/R03-perf-fix-26.44.86.md)，修复前基线见 [R03 性能复测](docs/evidence/R03-perf-recheck-26.44.85.md)。
-- **下一阶段**：补齐独立示例载具包与 `vehicle.example.jsonc` / `schema/vehicle.schema.json`；随后进行地面载具实机驾驶手感验收。
+- **下一阶段**：三款地面载具包实机驾驶手感验收与公开发布前的模型署名补全（`CREDITS.txt` 已占位）；随后按发布流程收口 `26.45.88+26.2`。
 
 ---
 
@@ -34,7 +35,7 @@
 - [x] **Phase 3 — IA 核心移植与多模型渲染**：纯 Java 物理求解器、SavedData 持久化/自愈、动画变量、LOD 与数据驱动相机。
 - [x] **Phase 4 — 8 屏机库 GUI、经济与安全**：背包材料/燃料、限频与去重、OP 管理命令、HiOre GUI 与跨 Mod 切换。
 - [x] **Phase 5 — 发布清理、兼容压测与合规收口**：零内置模型、压测、四端矩阵、GPL/LGPL 审计与正式发布。
-- [ ] **Phase 6 — 生态扩展**：`GROUND` 地面载具解析与操控物理、独立示例包与 schema 文件。
+- [x] **Phase 6 — 生态扩展**：`GROUND` 地面载具解析与操控物理、三款真实地面载具包、独立示例包与 schema 文件。
 
 ---
 
@@ -42,6 +43,7 @@
 
 | 日期 | 里程碑 |
 | :--- | :--- |
+| 2026-12-15 | **26.45.88+26.2 / P6-3**：三款地面载具包（STREET/RACE/OFFROAD）、`vehicle.example.jsonc`、`schema/vehicle.schema.json`、真实包端到端测试与 BBModel 缺失 UV 容错；全量单测与 `docsCheck` 通过，见 [P6-3 地面载具包验证](docs/evidence/P6-3-ground-packs-verification.md)。 |
 | 2026-12-15 | **P6-2**：地面键位重解释、`control_ground`/`horn`/`proxy_ground_telemetry` 协议、20 个地面动画变量、骨骼锚点车灯、原版轮胎粒子与 m/s+km/h 地面 HUD；全量单测与 `docsCheck` 通过，见 [P6-2 地面反馈验证](docs/evidence/P6-2-ground-feedback.md)。 |
 | 2026-12-15 | **P6-1**：`GroundPhysicsSolver` 三剖面地面物理、`GroundStepResolver` 台阶跨越、4 点地形/摩擦采样与休眠快路径；100 实例核心基准 0.096 ms/tick，见 [P6-1 地面物理验证](docs/evidence/P6-1-ground-physics.md)。 |
 | 2026-12-15 | **P6-0**：模型底座支持 Blockbench 5.0 `groups[]`、渲染一致包围盒、`model.yaw_offset`/`origin_offset` 与 `animation.name`/`speed`/`loop=once`；离线清洗脚本完成 3 个真实模型 6 份干跑与平台校验，见 [P6-0 模型底座验证](docs/evidence/P6-0-model-pipeline.md)。 |

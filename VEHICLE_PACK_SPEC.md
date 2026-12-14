@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.19（2026-12-15，P6-2 地面驾驶反馈闭环）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.20（2026-12-15，P6-3 地面载具包与 schema 示例）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -1627,7 +1627,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.18`（2026-12-15） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.20`（2026-12-15） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |
@@ -1680,10 +1680,10 @@ public interface VehiclePhysicsSolverFactory {
 ### 10.6 Phase 6 — GROUND 与示例包生态
 
 - [x] `GroundPhysicsSolver` 实现并接入 `VehiclePhysicsSolverFactory`；不改包加载/网络/持久化。
-- [ ] 矿车代理统一 AABB/座位/相机/经济全链路可用；GROUND 默认隐藏模拟飞行。
-- [ ] 提供 `vehicle.example.jsonc` 与 `schema/vehicle.schema.json`（与本文件字段一致）。
-- [ ] 至少 1 个独立示例载具包（AIR）与 1 个 GROUND 示例包；均以 `.zip` 投放、不内置 jar。
-- [ ] 独立示例包许可声明完整；IA 派生资产保留 GPL-3.0 署名。
+- [x] 矿车代理统一 AABB/座位/相机/经济全链路可用；GROUND 默认隐藏模拟飞行。
+- [x] 提供 `vehicle.example.jsonc` 与 `schema/vehicle.schema.json`（与本文件字段一致）。
+- [x] 至少 1 个独立示例载具包（AIR）与 3 个 GROUND 载具包（STREET/RACE/OFFROAD）；均以 `.zip` 投放、不内置 jar。
+- [x] 独立示例包许可声明完整；三款地面包声明 CC-BY-4.0 并在 `CREDITS.txt` 预留原作者署名位；IA 派生资产保留 GPL-3.0 署名。
 
 ### 10.7 Playtest Round 7 — 平台运行时契约（2026-12-11）
 

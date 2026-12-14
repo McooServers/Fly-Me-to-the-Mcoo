@@ -333,6 +333,41 @@ def bone_world_origins(tree: list[Any]) -> dict[str, list[float]]:
     return origins
 
 
+def describe_bones(tree: list[Any]) -> list[dict[str, Any]]:
+    """World-space bone origins in block units, used to author ``lights`` anchors precisely.
+
+    ``VehicleLightRenderer.onBone`` runs with the pose origin at the bone origin and treats
+    ``blendableComponents[].pos`` (without a matching ``center``) as a bone-local block offset.
+    Reporting each bone's world origin therefore explains exactly why a lamp anchor is
+    ``worldLamp - boneOrigin``; the model scale applied by ``ProxyModelRenderer`` is deliberately
+    absent because the scale happens before the BBModel renderer walks the bone graph.
+    """
+    rows: list[dict[str, Any]] = []
+
+    def walk(nodes: Iterable[Any], parent: list[list[float]], parent_name: str | None) -> None:
+        for node in nodes:
+            if not isinstance(node, dict):
+                continue
+            origin_px = [float(value) for value in (node.get("origin") or [0, 0, 0])[:3]]
+            origin = [value / 16.0 for value in origin_px]
+            local = mat_mul(parent, mat_mul(mat_translate(*origin),
+                                            mat_rotate_deg(node.get("rotation") or [0, 0, 0])))
+            world = transform_point(local, (0, 0, 0))
+            rows.append({
+                "name": node.get("name"),
+                "uuid": node.get("uuid"),
+                "parent": parent_name,
+                "origin_px": round_list(origin_px),
+                "world": round_list(world),
+                "rotation": round_list(node.get("rotation") or [0, 0, 0]),
+            })
+            child_matrix = mat_mul(local, mat_translate(-origin[0], -origin[1], -origin[2]))
+            walk(node.get("children", []), child_matrix, str(node.get("name", "")))
+
+    walk(tree, mat_identity(), None)
+    return rows
+
+
 # ---------------------------------------------------------------------------
 # Transformations
 # ---------------------------------------------------------------------------
@@ -704,12 +739,22 @@ def is_front_wheel(name: Any) -> bool:
 
 
 def wheel_side(name: Any, origin: Iterable[float]) -> str:
+    """Classify a wheel by the platform frame, not by the author's bone label.
+
+    ``GroundPhysicsConfig`` documents local ``+X`` as the wheel row labelled "right" and orders
+    ``wheel_positions`` as FL/FR/RL/RR. A ``--rotate-y-180`` bake mirrors every bone, so a model's
+    historical ``left_*`` bone can end up on the platform's right row. Geometry is therefore the
+    only trustworthy signal; the name is a fallback for a wheel sitting exactly on the axis.
+    """
+    x = float(list(origin)[0])
+    if abs(x) > 1.0e-6:
+        return "left" if x < 0 else "right"
     token = normal_name(name)
     if "left" in token:
         return "left"
     if "right" in token:
         return "right"
-    return "left" if float(list(origin)[0]) < 0 else "right"
+    return "left"
 
 
 def find_steering_group(tree: list[Any]) -> dict[str, Any] | None:
@@ -1218,6 +1263,7 @@ def main(argv: list[str] | None = None) -> int:
             "bones_ok": bones <= PLATFORM_MAX_BONES,
         },
         "world_bbox": bbox,
+        "bone_origins": describe_bones(tree),
         "center_before_ground_center": before_center,
         "wheel_centers": wheel_centers,
         "front_wheel_center": front_center,

@@ -5,3 +5,15 @@
 机库名称读取 `vehicle.json` 的 `display.name`，当前值为「Droplet / 水滴」。要设置固定简介，可填写 `display.description`。要区分游戏语言，可在包内添加 `lang/zh_cn.json` 和 `lang/en_us.json`，再配置 `display.name_key` 和 `display.description_key`。
 
 Fly 客户端提供普通飞行、机身模型和尾部效果。独立的 Mcoo Aerobatics 客户端附属可提供三轴特技操纵和 Controlify 映射。
+
+## 地面载具完整定义示例
+
+`vehicle.example.jsonc` 是一辆可对照 `schema/vehicle.schema.json` 的完整 `GROUND` 载具定义，
+包含三剖面（`STREET`/`RACE`/`OFFROAD`）说明、地面键位、四轮位置、灯光锚点、
+`model.yaw_offset`/`origin_offset`、`animation.name`/`speed`、经济与燃料字段。
+
+`schema/vehicle.schema.json` 为 Draft 2020-12 JSON Schema，覆盖 `AIR` 与 `GROUND` 的
+`ground`、`model`、`animation`、`hitbox`、`camera`、`fuel_system`、`research`/`craft`/`repair`/`limits`
+等核心字段。三款本地地面包（`载具包/福特野马65.zip`、`载具包/福特野马65改装.zip`、
+`载具包/侏罗纪公园吉普.zip`）可直接放入服务器 `config/flymetothemcoo/packs/` 试驾；它们属于
+用户本地资产，不随 Mod JAR 分发。
