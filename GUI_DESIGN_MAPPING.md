@@ -1,7 +1,7 @@
 # Fly Me to the Mcoo — GUI 设计映射规范（GUI_DESIGN_MAPPING）
 
 > 状态：**v1.0（2026-12-09）**，基于即时设计工程《Fly Me to the Mcoo GUI》（全部 8 个页面经 `jsdesign` MCP 实测导出）与 HiOre `26.45.52+26.2` 源码核对编写。
-> 关联：`REQUIREMENTS.md`（FR-07 / D4 / D5 / D7 / D9）、`HIORE_MODEL_PREVIEW.md`、`HIORE_GUI_EXTENSION_REQUIREMENTS.md`。
+> 关联：`REQUIREMENTS.md`（FR-07 / D4 / D5 / D7 / D9）、`HIORE_MODEL_PREVIEW.md`。
 
 ---
 
@@ -21,7 +21,7 @@
 
 ### 1.2 三层自适应策略（防溢出、防重叠、兼容竖屏与多 GUI Scale）
 
-1. **设计基准坐标系**：主面板以 `800×450` 为固定逻辑基准画布，5 个弹窗以 `640×360` 或 `320×180` 在其内部居中叠加（见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md` §2.1）。
+1. **设计基准坐标系**：主面板以 `800×450` 为固定逻辑基准画布，5 个弹窗以 `640×360` 或 `320×180` 在其内部居中叠加。
 2. **外层等比 Fit-Scale**：由 HiOre `HiOreHost` 的 `FitPolicy.CONTAIN` 计算统一缩放比：
    - `fitScale = min(1.0f, min((viewportW - margin) / baseW, (viewportH - margin) / baseH))`（窗口足够大时保持 `1.0` 像素级锐利；窗口较小、高 GUI Scale 或竖屏时自动等比缩小并居中留边，绝不堆叠错位）。
    - 若未来需要大屏放大，可配置 `maxScale`（如 `1.5f`），默认 `1.0f` 保持与原版字体清晰度一致。
@@ -68,7 +68,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | 外壳面板 | `(0,0) 1600×900` | `[0,0] 800×450` | `OreSurface(CARD)` | 根容器 |
 | 标题栏 | `(0,0) 1600×40` | `[0,0] 800×20` | `OreSurface(RAISED)` / 标题行 | 背景 `#454647`，下边 1px `#141415` |
-| 展开按钮 `☰` | `(13,8) 24×24` | `[7,4] 12×12` | **`OreIconButton`** + **`OreModSwitcherDrawer`** | 打开 HiOre 跨 Mod 全局 GUI 切换抽屉（MASA 风格，见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md` §2.6） |
+| 展开按钮 `☰` | `(13,8) 24×24` | `[7,4] 12×12` | **`OreIconButton`** + **`OreModSwitcherDrawer`** | 打开 HiOre 跨 Mod 全局 GUI 切换抽屉（MASA 风格） |
 | 标题文本 | `(48,5) 235×29` | `[24,3] 118×15` | `OreLabel(BODY)` | `Fly Me to the Mcoo!` |
 | 关闭按钮 `×` | `(1566,6) 28×28` | `[783,3] 14×14` | **`OreIconButton`** (`OreIcons.CLOSE`) | 关闭主屏（再次按打开快捷键或 `ESC` 同效） |
 | 标签页栏 | `(0,41) 1600×40` | `[0,21] 800×20` | `OreTabs`（`TabMetrics.fixed(90, 20)`） | 3 个固定标签：`仓库`、`设置`、`关于`（不可关闭，左图标 + 文本 + 底部 `2px` 绿高亮条） |

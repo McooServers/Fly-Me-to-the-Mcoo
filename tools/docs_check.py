@@ -6,7 +6,7 @@ Checks (fails with non-zero exit so it can gate commits / `gradle check`):
   2. No un-marked stale terms (Velocity / D12 / G7 / 跨服) or overturned facts
      (REPAIRING / 切子服 / 会同步 scoreboard tags) in active docs.
   3. D12 must not read "已确认" alongside "Velocity".
-  4. REQUIREMENTS.md header version (vX.Y) is recorded in its changelog table.
+  4. REQUIREMENTS.md header carries a well-formed version (vX.Y); history lives in git log.
   5. Historical docs stay archived in docs/archive/ (not duplicated in root) and G1..G5 evidence exists.
   6. Table rows contain no accidental " || " concatenation.
   7. README.md does not reference internal development documents.
@@ -24,7 +24,6 @@ ACTIVE_DOCS = [
     "REQUIREMENTS.md",
     "HIORE_MODEL_PREVIEW.md",
     "GUI_DESIGN_MAPPING.md",
-    "HIORE_GUI_EXTENSION_REQUIREMENTS.md",
     "VEHICLE_PACK_SPEC.md",
 ]
 ARCHIVED_DOCS = [
@@ -79,15 +78,11 @@ for fn in ACTIVE_DOCS:
         if "Velocity" in line and "已确认" in line and "D12" in line:
             errors.append(f"{fn}:{i}: D12 仍写“已确认 Velocity”")
 
-# 4) REQUIREMENTS.md header version matches changelog
+# 4) REQUIREMENTS.md header version is well formed (changelog now lives in git log)
 req_text = read("REQUIREMENTS.md")
 req_ver_match = re.search(r"状态：\*\*v(\d+\.\d+)", req_text)
 if not req_ver_match:
     errors.append("REQUIREMENTS.md: 顶部缺少 '状态：**vX.Y' 版本标注")
-else:
-    req_ver = req_ver_match.group(1)
-    if not re.search(rf"^\|\s*\d{{4}}-\d{{2}}-\d{{2}}\s*\|\s*{re.escape(req_ver)}\s*\|", req_text, re.M):
-        errors.append(f"REQUIREMENTS.md: 变更记录缺少当前版本 {req_ver} 的条目")
 
 # 5) archive cleanliness & G1..G5 evidence presence
 for archived in ARCHIVED_DOCS:

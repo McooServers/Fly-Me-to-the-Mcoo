@@ -106,28 +106,217 @@ class LightEvaluatorTest {
         LightEvaluator.Brightness brightness = new LightEvaluator.Brightness();
         LightEvaluator.applyAnimations(animations, brightness, true, true, 8f, 0.5f,
                 true, false, 0L);
-        assertEquals(1f, brightness.brightness, EPSILON);
-        assertEquals(0f, brightness.translationX, EPSILON);
-        assertEquals(2f, brightness.translationY, EPSILON,
-                "!gear_setpoint is 1 when deployed and translates by axis*offset");
+        assertEquals(1f, brightness.brightness, EPSILON,
+                "translation contributes brightness and is clamped to the condition range");
 
         LightEvaluator.applyAnimations(animations, brightness, true, true, 8f, 0.5f,
                 false, true, 0L);
         assertEquals(0f, brightness.brightness, EPSILON,
                 "inhibitor zeroes the light while the gear is moving");
-        assertEquals(0f, brightness.translationY, EPSILON);
+    }
+
+    @Test
+    void landingAndTaxiLightsTurnOffAboveTheNearGroundBand() {
+        var landing = LightDefinition.parse("""
+                {"objectName":"&LandingLight","emissive":true,"brightnessAnimations":[
+                  {"animationType":"translation","variable":"landing_light","axis":[0.0,0.9,0.0]}]}
+                """).lights().getFirst();
+        var taxi = LightDefinition.parse("""
+                {"objectName":"&TaxiLight","emissive":true,"brightnessAnimations":[
+                  {"animationType":"translation","variable":"taxi_light","axis":[0.0,0.9,0.0]}]}
+                """).lights().getFirst();
+        LightEvaluator.Brightness brightness = new LightEvaluator.Brightness();
+
+        LightEvaluator.applyAnimations(landing.brightnessAnimations(), brightness, true, true,
+                3f, 0.8f, true, false, 0L, 22f);
+        assertEquals(0.9f, brightness.brightness, EPSILON,
+                "the authored 0.9 axis value is the lamp brightness, not a model offset");
+
+        LightEvaluator.applyAnimations(landing.brightnessAnimations(), brightness, true, false,
+                30f, 0.8f, true, false, 0L, 22f);
+        assertEquals(0f, brightness.brightness, EPSILON,
+                "landing light must be fully dark away from the ground");
+
+        LightEvaluator.applyAnimations(taxi.brightnessAnimations(), brightness, true, false,
+                30f, 0.8f, true, false, 0L, 22f);
+        assertEquals(0f, brightness.brightness, EPSILON,
+                "taxi light must be fully dark away from the ground");
+
+        LightEvaluator.applyAnimations(landing.brightnessAnimations(), brightness, false, true,
+                3f, 0.8f, true, false, 0L, 22f);
+        assertEquals(0f, brightness.brightness, EPSILON,
+                "the master light switch also gates taxi/landing lamps");
+        LightEvaluator.applyAnimations(taxi.brightnessAnimations(), brightness, false, true,
+                3f, 0.8f, true, false, 0L, 22f);
+        assertEquals(0f, brightness.brightness, EPSILON);
+    }
+
+    @Test
+    void dualMagnetoTranslatedIndicatorAccumulatesAndClamps() {
+        var magneto = LightDefinition.parse("""
+                {"objectName":"&light_mag","emissive":true,"brightnessAnimations":[
+                  {"animationType":"translation","variable":"engine_magneto_1",
+                   "axis":[0.0,1.0,0.0],"clampMin":0,"clampMax":1},
+                  {"animationType":"translation","variable":"unknown_magneto_2",
+                   "axis":[0.0,1.0,0.0],"clampMin":0,"clampMax":1}]}
+                """).lights().getFirst();
+        LightEvaluator.Brightness brightness = new LightEvaluator.Brightness();
+
+        LightEvaluator.applyAnimations(magneto.brightnessAnimations(), brightness, true, false,
+                30f, 0.5f, true, false, 0L, 0f);
+        assertEquals(1f, brightness.brightness, EPSILON,
+                "one live magneto already saturates the shared indicator");
+
+        LightEvaluator.applyAnimations(magneto.brightnessAnimations(), brightness, false, false,
+                30f, 0.5f, true, false, 0L, 0f);
+        assertEquals(0f, brightness.brightness, EPSILON,
+                "both magnetos off leave the indicator at zero");
+    }
+
+    @Test
+    void visibilityRangeGateTurnsLandingAndTaxiOffAwayFromGround() {
+        var landing = LightDefinition.parse("""
+                {"objectName":"&LandingLight","emissive":true,"brightnessAnimations":[
+                  {"animationType":"visibility","variable":"landing_light",
+                   "clampMin":1,"clampMax":1}]}
+                """).lights().getFirst();
+        var taxi = LightDefinition.parse("""
+                {"objectName":"&light_taxi","emissive":true,"brightnessAnimations":[
+                  {"animationType":"visibility","variable":"taxi_light",
+                   "clampMin":1,"clampMax":1}]}
+                """).lights().getFirst();
+        LightEvaluator.Brightness brightness = new LightEvaluator.Brightness();
+
+        LightEvaluator.applyAnimations(landing.brightnessAnimations(), brightness, true, true,
+                3f, 0.8f, true, false, 0L, 0f);
+        assertEquals(1f, brightness.brightness, EPSILON, "landing range gate passes near ground");
+        LightEvaluator.applyAnimations(taxi.brightnessAnimations(), brightness, true, true,
+                3f, 0.8f, true, false, 0L, 0f);
+        assertEquals(1f, brightness.brightness, EPSILON, "taxi range gate passes near ground");
+
+        LightEvaluator.applyAnimations(landing.brightnessAnimations(), brightness, true, false,
+                30f, 0.8f, true, false, 0L, 0f);
+        assertEquals(0f, brightness.brightness, EPSILON,
+                "visibility [1,1] must fail when landing_light is zero at altitude");
+        LightEvaluator.applyAnimations(taxi.brightnessAnimations(), brightness, true, false,
+                30f, 0.8f, true, false, 0L, 0f);
+        assertEquals(0f, brightness.brightness, EPSILON,
+                "visibility [1,1] must fail when taxi_light is zero at altitude");
+        LightEvaluator.applyAnimations(landing.brightnessAnimations(), brightness, false, true,
+                3f, 0.8f, true, false, 0L, 0f);
+        assertEquals(0f, brightness.brightness, EPSILON, "master switch still gates visibility");
+    }
+
+    @Test
+    void fuelVisibilityRangeGateMatchesWarningLamp() {
+        var warning = LightDefinition.parse("""
+                {"objectName":"&fuellowwarn","emissive":true,"brightnessAnimations":[
+                  {"animationType":"visibility","variable":"fuel",
+                   "clampMin":0.001,"clampMax":0.15}]}
+                """).lights().getFirst();
+        LightEvaluator.Brightness brightness = new LightEvaluator.Brightness();
+
+        LightEvaluator.applyAnimations(warning.brightnessAnimations(), brightness, true, false,
+                30f, 1.0f, true, false, 0L, 0f);
+        assertEquals(0f, brightness.brightness, EPSILON, "full fuel is outside the warning band");
+        LightEvaluator.applyAnimations(warning.brightnessAnimations(), brightness, true, false,
+                30f, 0.10f, true, false, 0L, 0f);
+        assertEquals(1f, brightness.brightness, EPSILON, "low fuel is inside the warning band");
+        LightEvaluator.applyAnimations(warning.brightnessAnimations(), brightness, true, false,
+                30f, 0.0f, true, false, 0L, 0f);
+        assertEquals(0f, brightness.brightness, EPSILON, "empty fuel is outside the warning band");
+    }
+
+    @Test
+    void inhibitorRangeGateOnlySuppressesInsideTheBand() {
+        var gearLight = LightDefinition.parse("""
+                {"objectName":"&light_gearin","emissive":true,"brightnessAnimations":[
+                  {"animationType":"inhibitor","variable":"gear_moving",
+                   "clampMin":1,"clampMax":1}]}
+                """).lights().getFirst();
+        LightEvaluator.Brightness brightness = new LightEvaluator.Brightness();
+
+        LightEvaluator.applyAnimations(gearLight.brightnessAnimations(), brightness, true, false,
+                30f, 0.5f, true, false, 0L, 0f);
+        assertEquals(1f, brightness.brightness, EPSILON,
+                "a zero inhibitor value is outside [1,1] and does not suppress");
+        LightEvaluator.applyAnimations(gearLight.brightnessAnimations(), brightness, true, false,
+                30f, 0.5f, true, true, 0L, 0f);
+        assertEquals(0f, brightness.brightness, EPSILON,
+                "an inhibitor value of one inside [1,1] suppresses the lamp");
+    }
+
+    @Test
+    void navigationVisibilityRangeGateRespectsTheMasterSwitch() {
+        var navigation = LightDefinition.parse("""
+                {"objectName":"&NavigationLight_rear","emissive":true,"brightnessAnimations":[
+                  {"animationType":"visibility","variable":"navigation_light",
+                   "clampMin":1,"clampMax":1}]}
+                """).lights().getFirst();
+        LightEvaluator.Brightness brightness = new LightEvaluator.Brightness();
+        LightEvaluator.applyAnimations(navigation.brightnessAnimations(), brightness, true, false,
+                40f, 0.5f, true, false, 0L, 0f);
+        assertEquals(1f, brightness.brightness, EPSILON);
+        LightEvaluator.applyAnimations(navigation.brightnessAnimations(), brightness, false, false,
+                40f, 0.5f, true, false, 0L, 0f);
+        assertEquals(0f, brightness.brightness, EPSILON, "the range gate fails when lights are off");
+    }
+
+    @Test
+    void cycleVisibilityConditionsBlinkStrobeLamps() {
+        var strobe = LightDefinition.parse("""
+                {"objectName":"&StrobeLight_top","emissive":true,"brightnessAnimations":[
+                  {"animationType":"visibility","variable":"strobe_light","clampMin":1,"clampMax":1},
+                  {"animationType":"visibility","variable":"10_10_0_cycle","clampMin":1,"clampMax":1}]}
+                """).lights().getFirst();
+        LightEvaluator.Brightness brightness = new LightEvaluator.Brightness();
+        LightEvaluator.applyAnimations(strobe.brightnessAnimations(), brightness, true, false,
+                40f, 0.5f, true, false, 0L, 0f);
+        assertEquals(1f, brightness.brightness, EPSILON, "the on phase is visible");
+        LightEvaluator.applyAnimations(strobe.brightnessAnimations(), brightness, true, false,
+                40f, 0.5f, true, false, 10L, 0f);
+        assertEquals(0f, brightness.brightness, EPSILON, "the off phase must blink the strobe");
+    }
+
+    @Test
+    void navigationAndStrobeOnlyFollowTheMasterSwitch() {
+        assertEquals(1f, LightEvaluator.variable("navigation_light", true, false, 40f, 0.4f,
+                true, false, 0L), EPSILON);
+        assertEquals(1f, LightEvaluator.variable("strobe_light", true, false, 40f, 0.4f,
+                true, false, 0L), EPSILON);
+        assertEquals(1f, LightEvaluator.variable("beacon_light", true, true, 0f, 0.4f,
+                true, false, 0L), EPSILON);
+        assertEquals(0f, LightEvaluator.variable("navigation_light", false, false, 40f, 0.4f,
+                true, false, 0L), EPSILON);
+        assertEquals(0f, LightEvaluator.variable("strobe_light", false, false, 40f, 0.4f,
+                true, false, 0L), EPSILON);
     }
 
     @Test
     void nearGroundHysteresisNeedsTenTicksAboveExit() {
         NearGroundHysteresis hysteresis = new NearGroundHysteresis();
         assertFalse(hysteresis.nearGround());
-        assertTrue(hysteresis.update(12f));
-        assertTrue(hysteresis.update(23f), "inside the band keeps the state");
+        assertTrue(hysteresis.update(14.9f), "below 15 blocks the lamp turns on immediately");
+        assertTrue(hysteresis.update(17f), "inside the 15..20 band keeps the state");
         for (int i = 0; i < 9; i++) {
-            assertTrue(hysteresis.update(26f), "exit needs ten continuous ticks");
+            assertTrue(hysteresis.update(20.1f), "exit needs ten continuous ticks above 20");
         }
-        assertFalse(hysteresis.update(26f));
-        assertTrue(hysteresis.update(19.9f), "re-entering is immediate");
+        assertFalse(hysteresis.update(20.1f));
+        assertTrue(hysteresis.update(14.9f), "re-entering is immediate");
+    }
+
+    @Test
+    void defaultHysteresisUsesFifteenAndTwentyBlocks() {
+        NearGroundHysteresis hysteresis = new NearGroundHysteresis();
+        assertFalse(hysteresis.update(15.0f), "entering requires a distance strictly below 15");
+        assertTrue(hysteresis.update(14.99f));
+        assertTrue(hysteresis.update(20.0f), "the exit boundary itself stays in the band");
+        for (int i = 0; i < 10; i++) {
+            hysteresis.update(20.01f);
+        }
+        assertFalse(hysteresis.nearGround());
+        assertEquals(15f, NearGroundHysteresis.DEFAULT_ENTER_DISTANCE, EPSILON);
+        assertEquals(20f, NearGroundHysteresis.DEFAULT_EXIT_DISTANCE, EPSILON);
+        assertEquals(10, NearGroundHysteresis.DEFAULT_HOLD_TICKS);
     }
 }

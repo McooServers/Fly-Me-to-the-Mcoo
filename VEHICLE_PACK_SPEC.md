@@ -1,9 +1,9 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
 > 状态：**v1.17（2026-12-13，载具包中文文件名）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
-> 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；HiOre 通用能力扩展见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；阶段进度见 `PLAN.md`。
+> 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
-> 本规格只冻结契约，不代表当前 PoC 代码已实现全部条款；Phase 2/3/4/6 按 §10 验收映射逐项落地。
+> 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
 
 ---
 
@@ -23,7 +23,7 @@
 
 ### 1.2 五版本独立演进
 
-| 编号 | 版本维度 | PoC 现状 | 平台冻结值 | 声明位置 | 独立性要求 |
+| 编号 | 版本维度 | 当前值 | 冻结值 | 声明位置 | 独立性要求 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | V1 | Minecraft / 适配层版本 | `26.2` | **`26.2`** | `gradle.properties` 的 `minecraft_version`、`fabric.mod.json` 的 `depends.minecraft` | 只允许 `adapter-262` 引用 MC/Fabric API；未来跨 MC 版本另建 `adapter-<ver>`，不得在同一适配层混用 |
 | V2 | 网络协议版本 | `4`（`FlyMeToTheMcoo.PROTOCOL_VERSION`） | **`4`** | `ClientHelloPayload.protocolVersion` / `ServerHelloAckPayload.serverProtocolVersion` | 与 schema、包格式、模型格式互不绑定；协议升级不得强制载具包改格式；v4 客户端只注册 v2/v3 丢弃接收器，v4 服务端不注册旧标识 |
@@ -58,7 +58,7 @@
 
 - 唯一投放路径：服务端 `config/flymetothemcoo/packs/*.zip`。
 - **仅服主可手动投放**；平台不提供任何玩家 GUI 上传/删除/替换载具包的入口，也不接受客户端通过 payload 传输定义或资产。
-- 平台 jar 在 Phase 5 发布形态下**不内置任何第三方载具模型/纹理**；PoC 的 `flymetothemcoo:bamboo_hopper`/`biplane` 仅作为开发与兼容回退存在，不属于平台内置内容。
+- 平台 jar **不内置任何第三方载具模型/纹理**；所有载具内容只来自服主投放的 `.zip` 包。
 - 客户端本地 `config/flymetothemcoo/cache/<serverKey>/` 只缓存当前服务器下发的资产，不是事实源，不与其他服务器复用。
 
 ### 2.2 严格目录布局
@@ -109,7 +109,7 @@ config/flymetothemcoo/packs/<pack>.zip
   - `pack_id` 必须与 `manifest.pack_id` 完全一致；
   - `minecraft` 命名空间保留给原版，禁止使用；
   - **`flymetothemcoo` 命名空间保留给平台开发/兼容回退定义**，第三方载具包禁止使用。
-- **解除 PoC 限制**：schema v2 强制 `flymetothemcoo:<id>` 的规则在 v3 废止；第三方包必须使用自己的 `pack_id` 命名空间（如 `example:sky_hopper`）。
+- **命名空间规则**：第三方包必须使用自己的 `pack_id` 命名空间（如 `example:sky_hopper`）；仅 `minecraft` 与 `flymetothemcoo` 保留。
 
 ### 2.5 加载顺序与重复 ID 判定
 
@@ -1006,15 +1006,14 @@ Fly 客户端在驾驶位且游戏接受飞行输入时优先分发载具按键�
 }
 ```
 
-### 4.9 PoC v1/v2/v3 → 平台 v4 迁移与 legacy 处置
+### 4.9 v1/v2/v3 → v4 迁移与 legacy 处置
 
 #### 4.9.1 legacy 定义目录
 
-- 路径：`config/flymetothemcoo/vehicles/<id>/vehicle.json`（PoC v1/v2 目录形态）。
-- 平台过渡期只读兼容：启动/reload 时仍扫描；与 `.zip` 同 ID 时 **`.zip` 胜出**，legacy 目录跳过并警告。
+- 路径：`config/flymetothemcoo/vehicles/<id>/vehicle.json`（v1/v2 目录形态）。
+- 只读兼容：启动/reload 时仍扫描；与 `.zip` 同 ID 时 **`.zip` 胜出**，legacy 目录跳过并警告。
 - 新功能（afterburner / flight_simulator / camera 扩展 / altitude 等）只能写入 v4 包；legacy 目录不自动改写。
 - 删除 legacy 目录并 reload 触发与 zip 相同的 D13 清理。
-- Phase 5 发布前正式移除 legacy 目录支持；移除前必须在 `PLAN.md` 与证据中记录迁移完成。
 
 #### 4.9.2 v2/v3 → v4 字段迁移表
 
@@ -1629,8 +1628,8 @@ public interface VehiclePhysicsSolverFactory {
 - `REQUIREMENTS.md`：D1–D17、FR-01–FR-14、NFR-01–NFR-06。
 - `GUI_DESIGN_MAPPING.md`：8 屏坐标、HiOre 组件、红/绿材料预览与开关布局。
 - `HIORE_MODEL_PREVIEW.md`：`OreModelPreview`/`IModelPreviewHandle`/`IModelPreviewRenderer` 契约与 LGPL 边界。
-- `HIORE_GUI_EXTENSION_REQUIREMENTS.md`：E1–E6 HiOre 扩展能力。
-- `docs/evidence/T1-dynamic-model.md`、`docs/evidence/T2-pack-sync-reload.md`、`docs/evidence/T3-ia-port-hitbox-camera.md`、`docs/evidence/T4-G6-packaging.md`、`docs/evidence/T5-perf-bandwidth.md`：本规格所有“已验证”结论的实测依据。
+
+
 
 ## 附录 B：术语
 

@@ -15,6 +15,7 @@ import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.Clien
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.actuator.DoorConfig;
 import dev.flymetothemcoo.core.actuator.LandingGearConfig;
+import dev.flymetothemcoo.core.render.StickAnimationMapping;
 import dev.flymetothemcoo.core.runtime.RenderFailureGate;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -274,11 +275,13 @@ public final class ProxyModelRenderer<T extends Entity>
                                                ClientProxyState proxyState, float partialTick) {
         float tick = Float.isFinite(partialTick) ? Math.max(0f, Math.min(1f, partialTick)) : 0f;
         BBAnimationVariables.set("throttle", state.enginePower);
-        BBAnimationVariables.set("lever_stick", state.pressingX);
-        BBAnimationVariables.set("lever_stick_z",
-                Math.max(-0.5f, Math.min(1f, state.pressingZ)));
-        BBAnimationVariables.set("stick", state.pressingX);
-        BBAnimationVariables.set("stick_animation", state.pressingX);
+        // CA authors lever_stick as the longitudinal (pitch) axis and lever_stick_z as the lateral
+        // axis; the older binding swapped them and crushed left roll with an asymmetric -0.5 clamp.
+        BBAnimationVariables.set("lever_stick", StickAnimationMapping.leverStick(state.pressingZ));
+        BBAnimationVariables.set("lever_stick_z", StickAnimationMapping.leverStickZ(state.pressingX));
+        BBAnimationVariables.set("stick", StickAnimationMapping.stick(state.pressingX));
+        BBAnimationVariables.set("stick_animation",
+                StickAnimationMapping.stickAnimation(state.pressingX));
         BBAnimationVariables.set("gear_state", 0f);
         if (proxyState == null) {
             return;

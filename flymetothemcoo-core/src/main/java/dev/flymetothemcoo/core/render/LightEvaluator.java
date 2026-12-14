@@ -21,15 +21,9 @@ public final class LightEvaluator {
     /** Mutable per-light result, reused by the renderer to avoid per-frame allocations. */
     public static final class Brightness {
         public float brightness = 1f;
-        public float translationX;
-        public float translationY;
-        public float translationZ;
 
         public void reset() {
             brightness = 1f;
-            translationX = 0f;
-            translationY = 0f;
-            translationZ = 0f;
         }
     }
 
@@ -87,9 +81,16 @@ public final class LightEvaluator {
     }
 
     /**
-     * Applies all brightness animations of one light to {@code result}. Visibility multiplies the
-     * clamped value; inhibitor multiplies by one minus the clamped value; translation offsets the
-     * glow anchor along the animation axis.
+     * Applies all brightness animations of one light to {@code result}.
+     *
+     * <p>{@code visibility}/{@code inhibitor} conditions with an authored point or positive-min
+     * range (for example {@code [1,1]}, {@code [0,0]}, {@code [0.001,0.15]}) are boolean
+     * membership gates; a range starting at zero with a positive max is a continuous dimmer, so
+     * droplet's {@code flight_speed} ring still fades instead of snapping. {@code translation}
+     * contributes the Civilian Aviation brightness scalar: the {@code y} axis accumulates, the
+     * {@code x} axis multiplies and the {@code z} axis replaces, matching the authored packs
+     * where {@code axis: [0, 0.9, 0]} means "lamp on at 0.9" instead of a model-space offset.
+     * Without any translation condition the visibility-only result is kept.</p>
      */
     public static void applyAnimations(List<LightDefinition.BrightnessAnimation> animations,
                                        Brightness result, boolean lightsOn, boolean nearGround,
@@ -108,6 +109,9 @@ public final class LightEvaluator {
         if (animations == null || animations.isEmpty()) {
             return;
         }
+        float gate = 1f;
+        float translated = 0f;
+        boolean hasTranslation = false;
         for (LightDefinition.BrightnessAnimation animation : animations) {
             if (animation == null) {
                 continue;
@@ -117,23 +121,46 @@ public final class LightEvaluator {
             if (animation.negated()) {
                 raw = 1f - raw;
             }
-            float clamped = Math.max(animation.clampMin(),
-                    Math.min(animation.clampMax(), raw));
+            // MTS/IV range-gate conditions (for example [1,1], [0,0] or [0.001,0.15]) are
+            // boolean membership tests; only [0, positive] conditions are continuous dimmers
+            // used by lamps such as droplet's flight_speed ring.
+            boolean rangeGate = animation.clampMin() > 0f || animation.clampMax() == 0f;
+            float clamped = Math.max(0f, Math.min(animation.clampMax(), raw));
             switch (animation.animationType()) {
-                case "inhibitor" -> result.brightness *= 1f - clamped;
+                case "inhibitor" -> gate *= rangeGate
+                        ? (inRange(animation, raw) ? 0f : 1f)
+                        : (1f - clamped);
+                case "visibility" -> gate *= rangeGate
+                        ? (inRange(animation, raw) ? 1f : 0f)
+                        : clamped;
                 case "translation" -> {
+                    hasTranslation = true;
                     float[] axis = animation.axis();
-                    result.translationX += axis[0] * clamped * animation.offset();
-                    result.translationY += axis[1] * clamped * animation.offset();
-                    result.translationZ += axis[2] * clamped * animation.offset();
+                    float offset = animation.offset();
+                    if (axis[1] != 0f) {
+                        translated += clampToAnimation(animation, raw * axis[1] + offset);
+                    }
+                    if (axis[0] != 0f) {
+                        translated *= clampToAnimation(animation, raw * axis[0] + offset);
+                    }
+                    if (axis[2] != 0f) {
+                        translated = clampToAnimation(animation, raw * axis[2] + offset);
+                    }
                 }
-                default -> result.brightness *= clamped;
+                default -> gate *= clamped;
             }
         }
-        if (!Float.isFinite(result.brightness)) {
-            result.brightness = 0f;
-        }
-        result.brightness = Math.max(0f, result.brightness);
+        float brightness = hasTranslation ? translated * gate : gate;
+        result.brightness = clamp01(brightness);
+    }
+
+    private static float clampToAnimation(LightDefinition.BrightnessAnimation animation,
+                                          float value) {
+        return Math.max(animation.clampMin(), Math.min(animation.clampMax(), value));
+    }
+
+    private static boolean inRange(LightDefinition.BrightnessAnimation animation, float value) {
+        return value >= animation.clampMin() && value <= animation.clampMax();
     }
 
     private static CycleVariable cycle(String variable) {

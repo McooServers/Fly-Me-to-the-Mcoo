@@ -7,8 +7,8 @@ package dev.flymetothemcoo.core.render;
  * threshold for a continuous hold period. The terrain probe itself is supplied by the client.</p>
  */
 public final class NearGroundHysteresis {
-    public static final float DEFAULT_ENTER_DISTANCE = 20f;
-    public static final float DEFAULT_EXIT_DISTANCE = 25f;
+    public static final float DEFAULT_ENTER_DISTANCE = 15f;
+    public static final float DEFAULT_EXIT_DISTANCE = 20f;
     public static final int DEFAULT_HOLD_TICKS = 10;
 
     private final float enterDistance;

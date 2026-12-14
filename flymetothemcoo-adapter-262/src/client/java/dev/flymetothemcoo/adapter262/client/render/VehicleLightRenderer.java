@@ -198,9 +198,6 @@ public final class VehicleLightRenderer {
                 if (light.emissive()) {
                     renderLampFaces(container, matrix, red, green, blue, brightness);
                 }
-                float tx = BRIGHTNESS.translationX;
-                float ty = BRIGHTNESS.translationY;
-                float tz = BRIGHTNESS.translationZ;
                 float[] definedCenter = light.center();
                 for (LightDefinition.BlendableComponent component : light.blendableComponents()) {
                     float[] pos = component.pos();
@@ -208,9 +205,9 @@ public final class VehicleLightRenderer {
                     float offsetY = definedCenter == null ? 0f : pos[1] - definedCenter[1];
                     float offsetZ = definedCenter == null ? 0f : pos[2] - definedCenter[2];
                     Vector3f local = new Vector3f(
-                            center.x + offsetX + tx,
-                            center.y + offsetY + ty,
-                            center.z + offsetZ + tz);
+                            center.x + offsetX,
+                            center.y + offsetY,
+                            center.z + offsetZ);
                     float[] axis = component.axis();
                     float flareWidth = component.flareWidth();
                     float flareHeight = component.flareHeight();

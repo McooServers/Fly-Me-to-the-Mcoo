@@ -22,7 +22,11 @@ public interface FlightSimControlProvider {
      */
     boolean sample(FlightSimContext context, VehicleInputSink sink);
 
-    /** Registered Minecraft key mapping IDs to prioritize while this provider owns the controls. */
+    /**
+     * Registered Minecraft key mapping IDs to prioritize while this provider owns the controls.
+     *
+     * @return key mapping IDs, empty when the provider has no preference
+     */
     default List<String> priorityKeyMappings() {
         return List.of();
     }
@@ -31,6 +35,8 @@ public interface FlightSimControlProvider {
      * Optional controller axes for native spaceship travel while no provider claims the flight
      * sample. Return null when no controller is in use, or an array containing exactly three
      * normalized values in order: vertical, yaw, longitudinal. Positive means up, right, forward.
+     *
+     * @return the three controller axes, or {@code null} when no controller is in use
      */
     default float[] spaceshipTravelInput() {
         return null;
