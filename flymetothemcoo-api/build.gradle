@@ -16,9 +16,12 @@ dependencies {
 
 // The API is a standalone lightweight artifact: it must remain pure Java and carry the
 // project's license files at its own root, even when nested inside the main mod jar.
+// Capture files during configuration so task execution never touches Task.project (Gradle 10).
+def licenseFile = rootProject.file('LICENSE')
+def noticeFile = rootProject.file('NOTICE')
 tasks.withType(Jar).configureEach {
-    from(rootProject.file('LICENSE'))
-    from(rootProject.file('NOTICE'))
+    from(licenseFile)
+    from(noticeFile)
 }
 
 tasks.register('verifyApiJar') {

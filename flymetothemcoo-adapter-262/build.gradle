@@ -20,6 +20,12 @@ loom {
     }
 }
 
+// Capture configuration-time values so task actions never access Task.project (Gradle 10).
+def licenseFile = rootProject.file('LICENSE')
+def noticeFile = rootProject.file('NOTICE')
+def releaseVersion = project.version
+def modResources = project(':flymetothemcoo-mod').file('src/main/resources')
+
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
 
@@ -48,18 +54,18 @@ dependencies {
 }
 
 processResources {
-    inputs.property 'version', project.version
+    inputs.property 'version', releaseVersion
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 
     filesMatching('fabric.mod.json') {
-        expand 'version': project.version
+        expand 'version': releaseVersion
     }
 
-    from(project(':flymetothemcoo-mod').file('src/main/resources'))
+    from(modResources)
 }
 tasks.withType(Jar).configureEach {
-    from(rootProject.file('LICENSE'))
-    from(rootProject.file('NOTICE'))
+    from(licenseFile)
+    from(noticeFile)
 }
 
 // Loom's jar is the production artifact in this non-remapping setup: it contains the processed
@@ -96,8 +102,8 @@ tasks.register('verifyReleaseJar') {
                 'LICENSE',
                 'NOTICE',
                 'fabric.mod.json',
-                "META-INF/jars/flymetothemcoo-core-" + project.version + ".jar",
-                "META-INF/jars/flymetothemcoo-api-" + project.version + ".jar",
+                "META-INF/jars/flymetothemcoo-core-" + releaseVersion + ".jar",
+                "META-INF/jars/flymetothemcoo-api-" + releaseVersion + ".jar",
                 'META-INF/jars/MathParser.org-mXparser-5.2.1.jar',
                 'assets/flymetothemcoo/lang/en_us.json',
                 'assets/flymetothemcoo/lang/zh_cn.json',

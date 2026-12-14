@@ -11,6 +11,7 @@ Checks (fails with non-zero exit so it can gate commits / `gradle check`):
   6. Table rows contain no accidental " || " concatenation.
   7. README.md does not reference internal development documents.
   8. Local .md file references in active docs resolve on disk (excluding planned/external docs).
+  9. AGENTS.md §2 module boundary covers every module included by settings.gradle.
 """
 import pathlib
 import re
@@ -136,6 +137,19 @@ for fn in ACTIVE_DOCS:
                 continue
             if not (ROOT / ref).is_file():
                 errors.append(f"{fn}:{i}: 引用了不存在的本地文档 `{ref}`")
+
+# 9) AGENTS.md §2 module boundary must cover every settings.gradle include
+settings_text = read("settings.gradle")
+included_modules = sorted(set(re.findall(r"include\s+['\"]([^'\"]+)['\"]", settings_text)))
+agents_text = read("AGENTS.md")
+if "## 2. 模块边界" not in agents_text:
+    errors.append("AGENTS.md: 缺少 '## 2. 模块边界' 章节")
+else:
+    module_section = agents_text.split("## 2. 模块边界", 1)[1].split("\n---", 1)[0]
+    for module in included_modules:
+        if module not in module_section:
+            errors.append(
+                f"AGENTS.md §2 模块表缺少 settings.gradle include 的模块: {module}")
 
 if errors:
     print("docsCheck FAILED:")

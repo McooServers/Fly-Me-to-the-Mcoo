@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.44（2026-12-13）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
+> 状态：**v0.45（2026-12-14）**。本文件是**唯一产品需求与决策（D1–D17）事实源**。
 > 开发约束见 `AGENTS.md`；阶段进度与平台化路线见 `PLAN.md`；HiOre 3D 预览契约见 `HIORE_MODEL_PREVIEW.md`；GUI 8 屏映射见 `GUI_DESIGN_MAPPING.md`；HiOre 扩展需求见 `HIORE_GUI_EXTENSION_REQUIREMENTS.md`；Phase 0 历史调研归档见 `docs/archive/FEASIBILITY.md`。
 > 后续平台化详细规格：`VEHICLE_PACK_SPEC.md`（载具包与 IA 移植对照）。
 > 术语：载具包（Vehicle Pack）、载具定义（Vehicle Definition）、载具实例（Vehicle Instance）、代理实体（Proxy Entity）、未装客户端（Vanilla Client）。
@@ -191,59 +191,19 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 
 ---
 
-## 5. 载具定义 Schema（PoC v2 → 平台化 v3）
+## 5. 载具定义 Schema（当前 v4）
 
-当前前期验证代码采用 **schema v2**（兼容 v1 迁移，忽略已取消的 `time_seconds`/`queue_size` 字段）：
-
-```json
-{
-  "schema_version": 2,
-  "id": "flymetothemcoo:bamboo_hopper",
-  "type": "AIR",
-  "display": { "name_key": "vehicle.flymetothemcoo.bamboo_hopper" },
-  "model": { "file": "bamboo_hopper.bbmodel", "texture": "bamboo_hopper.png", "scale": 1.0, "lod": true },
-  "proxy": { "entity": "minecraft:happy_ghast", "baby": true, "glow_color": "red", "max_passengers": 1, "owner_only": true },
-  "physics": { "engineSpeed": 0.025, "lift": 0.18, "yawSpeed": 3.5, "pitchSpeed": 3.5, "rollFactor": 30.0, "mass": 2.0 },
-  "fuel_system": { "enabled": true, "capacity": 1000, "consumption": 1.25, "accepted": "vanilla_furnace_fuel" },
-  "seats": [{ "x": 0.0, "y": 0.625, "z": 0.9375 }],
-  "bounding_boxes": [{ "width": 1.1, "height": 1.0, "x": 0.0, "y": 0.0, "z": 2.0 }],
-  "research": { "levels": 3 },
-  "craft": { "materials": [{ "item": "minecraft:bamboo", "count": 64 }], "instant": true },
-  "repair": { "materials": [{ "item": "minecraft:bamboo", "count": 16 }], "instant": true, "health_per_batch": 100 },
-  "limits": { "max_owned": 1, "destroy_confirm_seconds": 10, "max_health": 100, "min_durability": 1 }
-}
-```
-
-**平台化 schema v3 演进方向（待 `VEHICLE_PACK_SPEC.md` 冻结）**：
-- 采用 **1 包 1 载具 `.zip`**（`packs/*.zip`），解除 `id` 命名空间固定 `flymetothemcoo` 的限制，改为 `<pack_id>:<vehicle_id>`；
-- **沿用 IA `VehicleData` 字段骨架**（`properties`/`passengerPositions`/`boundingBoxes`/`trails`，v1 保留 `inventorySlots`/`weaponMounts` 等字段兼容但不启用），同时叠加平台扩展字段，并复刻 `VehicleData` 的 `FriendlyByteBuf` 编解码范式用于服务端分发；
-- **支持 JSONC 中文注释**（加载前剥离 `//` 与 `/* */`），配套 `vehicle.example.jsonc` 注释模板与 `schema/vehicle.schema.json`；
-- 包清单（`manifest.json`）必含 `license`、`author`、包格式版本与载具类型（`AIR`/`GROUND`，决定解析器）；
-- 必含解锁经验、制造材料、维修材料与燃料声明（支持单种或多种物品，支持物品 ID 与 `#tag`）；
-- 新增**绝对 Y 最大飞行高度**、**第一人称驾驶位/相机坐标**、**第三人称相机距离**、统一碰撞箱定义与外置多纹理/物理变量动画配置。
+- 当前平台唯一写入格式为 **schema v4**（`FlyMeToTheMcoo.SCHEMA_VERSION = 4`，`flymetothemcoo-core/src/main/java/dev/flymetothemcoo/core/FlyMeToTheMcoo.java`）；加载器兼容 v1/v2/v3 迁移，完整字段字典见 `VEHICLE_PACK_SPEC.md` §4，不在本文件复制。
+- 五版本独立演进：MC/Fabric 适配 `26.2`、网络协议 `v4`、定义 schema `v4`、载具包格式 `pack_format=1`、模型格式支持 Blockbench `4.0–4.10`；常量的唯一代码事实源为 `FlyMeToTheMcoo`。
+- 历史记录：PoC 阶段曾使用 schema v2（含 v1 迁移），平台化过渡期使用 v3；v2/v3 的字段语义与迁移表见 `VEHICLE_PACK_SPEC.md` §4.9，仅作兼容读取，不再作为新包写入格式。
 
 ---
 
-## 6. 网络协议（PoC v2 → 平台化 v3）
+## 6. 网络协议（当前 v4）
 
-### 6.1 当前 PoC 已验证基线（协议 v2）
-
-| 方向 | Payload | 频率 | 说明 |
-| :--- | :--- | :--- | :--- |
-| C2S | `ControlPayload` | ≤ 20 Hz | 油门、转向、俯仰、刹车、`seq` |
-| S2C | `HudPayload` | ≤ 10 Hz | 速度、燃料、耐久、动力状态 |
-| C2S | `GuiRequestPayload` | 事件 | `OPEN`/`RESEARCH`/`SUBMIT`/`CRAFT`/`REPAIR`/`SUMMON`/`STORE`/`DESTROY`/`REFUEL` |
-| S2C | `GuiStatePayload` | 变化时 | 玩家经验、载具定义与制造槽视图、实例视图、结果消息 |
-| S2C | `ManifestPayload` | join/reload | 定义版本 + 各载具 SHA-256 摘要 |
-| S2C | `ModelDataPayload` | 按需 | 通过 `registerLarge`（8 MB 上限）传输 `.bbmodel` 字节 |
-
-### 6.2 平台化目标协议（v3 演进项）
-
-在进入平台化开发时补齐以下契约：
-- **握手与真差量同步**：新增 `Hello`(C2S，携带协议版本与本地已有 SHA-256 集合) / `HelloAck`(S2C，版本不匹配安全降级)，服务端仅下发客户端缺失或变更的资产；
-- **统一资产分片与限速**：将 `ModelDataPayload` 演进为按内容 SHA-256 寻址的 `AssetData`（同时覆盖 `.bbmodel` 与外置 `.png` 纹理），单玩家按 tick 限速排队；
-- **动态代理映射**：新增轻量实体映射同步（`entityId ↔ definitionId`），解除客户端按代理实体类型硬编码模型；
-- **安全与反馈**：新增服务端请求限频、requestId 去重、实例快捷开关同步、手动“同步服务端模型”触发与结构化错误码（原 `DestroyConfirm` 随 D9 弃用销毁而移除）。
+- 当前协议为 **v4**（`FlyMeToTheMcoo.PROTOCOL_VERSION = "4"`），payload 标识统一为 `flymetothemcoo:v4/<短名>`；完整 payload 表、频率、限速与编解码约束见 `VEHICLE_PACK_SPEC.md` §6，不在本文件复制。
+- 关键约束保持不变：所有自定义通信走 Fabric `CustomPacketPayload`；所有 S2C 发送前 `ServerPlayNetworking.canSend`；C2S 在服务端主线程处理并校验归属/驾驶位/距离/频率/`requestId`/输入范围；未装客户端不发送任何载具 payload。
+- 历史记录：PoC 阶段使用协议 v2，平台化目标曾写为 v3；两者均已被 v4 取代，旧标识仅由客户端注册“只丢弃”接收器，服务端不注册旧标识。
 
 ---
 
@@ -334,3 +294,4 @@ Fly Me to the Mcoo 是面向 Minecraft Java Edition **26.2**（Fabric）的**通
 | 2026-12-12 | 0.42 | 增强翼尖凝结雾的白度与厚度，以柔边纹理和疏密变化表现下游扩散。 |
 | 2026-12-13 | 0.43 | 新增航天器飞控和水滴示例。修正普通驾驶许可、航天器各方向速度目标及飞行附属的接管顺序。 |
 | 2026-12-13 | 0.44 | 载具包支持中文 ZIP 外部文件名，并保留旧包兼容。 |
+| 2026-12-14 | 0.45 | 同步 §5/§6 至 schema v4/协议 v4 现状并补记 `flymetothemcoo-api` 模块边界；R-01 tick 故障隔离与 Gradle 弃用修复见 `docs/evidence/health-audit-2026-12-14.md`。 |

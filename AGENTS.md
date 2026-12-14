@@ -8,7 +8,7 @@
 
 ## 1. 项目定位与技术基线
 
-**定位**：Minecraft Java Edition **26.2**（Fabric）的**通用载具平台（载具包驱动）**。服务端权威、客户端可选安装、全部交互在客户端 GUI（HiOre）；各载具差异由“载具包”配置与模型驱动并支持热加载。当前仓库代码处于**前期技术验证（PoC）收尾阶段**，待剩余技术细节验证完成后全面转向平台化开发（规格待 `VEHICLE_PACK_SPEC.md` 落档）。
+**定位**：Minecraft Java Edition **26.2**（Fabric）的**通用载具平台（载具包驱动）**。服务端权威、客户端可选安装、全部交互在客户端 GUI（HiOre）；各载具差异由“载具包”配置与模型驱动并支持热加载。当前阶段与路线图以 `PLAN.md` 为唯一事实源；载具包、协议与持久化规格已由 `VEHICLE_PACK_SPEC.md` 落档。
 
 | 项 | 值 | 说明 |
 | :--- | :--- | :--- |
@@ -31,14 +31,16 @@
 
 ```text
 flymetothemcoo-core        → 纯 Java：定义/物理/状态机/协议 DTO/校验
+flymetothemcoo-api         → 纯 Java 公开集成 API（GPL-3.0-only）：飞行附属 Provider、姿态/包线与驾驶状态契约
 flymetothemcoo-adapter-262 → 唯一可引用 MC 26.2 / Fabric 的模块（含 main/client、fabric.mod.json、standaloneJar 打包）
-flymetothemcoo-mod         → 纯静态资源（语言文件、默认/示例载具资产），打包时由 adapter-262 合入
+flymetothemcoo-mod         → 纯静态资源（语言文件、GUI 图标等），打包时由 adapter-262 合入
 ```
 
 - `core`：零 MC / Fabric / Gson / AWT / Swing 依赖；通用算法、物理与状态机的唯一归口。
+- `api`：纯 Java 公开 API，仅依赖 JDK；供第三方飞行附属 `compileOnly` 使用，运行时由 `adapter-262` 通过 Jar-in-Jar 提供；不得依赖 `core` / `adapter-262`。
 - `adapter-262`：实体代理、网络、渲染、HUD、命令、存档、生命周期；内含 `main` / `client` 源集，客户端包不得在专用服务器加载。
 - `mod`：只放静态资源，不放业务 Java 代码。
-- 依赖方向：`core ← adapter-262`（编译依赖），`mod resources → adapter-262`（打包合入）；禁止反向依赖。
+- 依赖方向：`core ← adapter-262`、`api ← adapter-262`（编译与 JiJ）；`core` 与 `api` 相互独立；`mod resources → adapter-262`（打包合入）；禁止反向依赖。
 - 客户端 GUI 只依赖 HiOre 公开 API；不得复制 HiOre 内部渲染代码绕过主题。
 
 ---
@@ -191,4 +193,4 @@ flymetothemcoo-mod         → 纯静态资源（语言文件、默认/示例载
 
 - **唯一版本号事实源**：`gradle.properties` 中的 `mod_version`（由 `fabric.mod.json` 的 `${version}` 展开；`PLAN.md` 当前状态引用该值，本文件不硬编码具体版本号）。
 - 累计计数不随发布重置，版本号单调递增不可回退；目标 MC 跨年时年份 +1、功能数 +1（移植计为 1 个功能）、修复数不变。
-- 前期技术验证（PoC）期间按已通过验证的核心能力累计；全面转向平台化后，每个通过验收的用户可见里程碑功能使功能数 +1，每个非平凡修复使修复数 +1。
+- 历史说明：前期技术验证（PoC）期间按已通过验证的核心能力累计；当前已进入平台化阶段（阶段以 `PLAN.md` 为准），每个通过验收的用户可见里程碑功能使功能数 +1，每个非平凡修复使修复数 +1。
