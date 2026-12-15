@@ -10,8 +10,10 @@
     "HappyGhastSoundMixin",
     "LivingEntityDimensionsMixin",
     "LivingEntityDismountMixin",
+    "LivingEntityDamageMixin",
     "LivingEntitySpearMixin",
-    "PlayerMixin"
+    "PlayerMixin",
+    "VehicleEntityDamageMixin"
   ],
   "injectors": {
     "defaultRequire": 1

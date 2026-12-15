@@ -921,9 +921,12 @@ public final class VehicleRuntime {
                     definition.groundPhysics().climbSpeed(), stepResult);
             if (stepResult.allowed) {
                 if (solver instanceof GroundPhysicsSolver groundSolver) {
-                    groundSolver.beginStepClimb(stepResult.stepTopY);
+                    // Vanilla-style authoritative snap: leaving the obstacle's side box in the
+                    // same tick avoids the next tick's overlap escape pushing the vehicle back
+                    // before a 1.0-block climb can finish. Client Y interpolation stays smooth.
+                    groundSolver.snapToStepTop(stepResult.stepTopY);
                 }
-                solver.resolveCollision(stepResult.nextX, stepResult.nextY, stepResult.nextZ,
+                solver.resolveCollision(stepResult.nextX, stepResult.stepTopY, stepResult.nextZ,
                         1.0, 1.0, 1.0, true);
                 return;
             }

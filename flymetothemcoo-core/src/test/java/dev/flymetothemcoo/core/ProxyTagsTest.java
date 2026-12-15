@@ -21,4 +21,18 @@ class ProxyTagsTest {
         assertFalse(ProxyTags.isOwner(tags, OTHER));
         assertFalse(ProxyTags.isAir(Set.of(ProxyTags.PROXY)));
     }
+
+    @Test
+    void proxyIgnoresPlayerExplosionAndProjectileDamageButNotGenericKill() {
+        Set<String> ground = Set.of(ProxyTags.PROXY, ProxyTags.TYPE_GROUND);
+        // Survival punch, creative punch, weapons, projectiles and explosions all arrive as a
+        // regular damage source; none of them may destroy a managed proxy.
+        assertTrue(ProxyTags.shouldIgnoreDamage(ground, false));
+        assertTrue(ProxyTags.shouldIgnoreDamage(Set.of(ProxyTags.PROXY, ProxyTags.TYPE_AIR), false));
+        // /kill remains available to operators.
+        assertFalse(ProxyTags.shouldIgnoreDamage(ground, true));
+        // Ordinary vanilla vehicles are untouched.
+        assertFalse(ProxyTags.shouldIgnoreDamage(Set.of(ProxyTags.TYPE_GROUND), false));
+        assertFalse(ProxyTags.shouldIgnoreDamage(Set.of(), false));
+    }
 }

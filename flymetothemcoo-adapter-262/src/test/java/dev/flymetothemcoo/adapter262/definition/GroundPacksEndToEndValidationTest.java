@@ -57,16 +57,19 @@ class GroundPacksEndToEndValidationTest {
 
     static {
         EXPECTED.put("福特野马65.zip", new ExpectedPack(
-                "ford_mustang_65:mustang_65", GroundProfile.STREET, 0.5f, 500.0f, 70.0f));
-        EXPECTED.put("福特野马65改装.zip", new ExpectedPack(
-                "ford_mustang_65_race:mustang_65_race", GroundProfile.RACE, 0.0f, 260.0f, 45.0f));
+                "ford_mustang_65:mustang_65", GroundProfile.STREET, 0.5f, 500.0f, 70.0f,
+                0.25f, 1.58f));
+        EXPECTED.put("福特野马65赛道版.zip", new ExpectedPack(
+                "ford_mustang_65_race:mustang_65_race", GroundProfile.RACE, 0.0f, 260.0f, 45.0f,
+                0.19f, 1.52f));
         EXPECTED.put("侏罗纪公园吉普.zip", new ExpectedPack(
                 "jurassic_park_jeep:jurassic_park_jeep", GroundProfile.OFFROAD, 1.0f, 900.0f,
-                80.0f));
+                80.0f, 0.72f, 1.88f));
     }
 
     private record ExpectedPack(String definitionId, GroundProfile profile, float stepHeight,
-                                float fuelCapacity, float blocksPerFuel) {
+                                float fuelCapacity, float blocksPerFuel, float seatY,
+                                float eyeHeight) {
     }
 
     @Test
@@ -87,8 +90,12 @@ class GroundPacksEndToEndValidationTest {
             assertEquals(4, definition.groundPhysics().wheelPositions().size());
             assertTrue(definition.author().contains("CC-BY-4.0"), definition.author());
             assertEquals("CC-BY-4.0", definition.license());
+            assertEquals(expected.seatY(), definition.seatCamera().seatY(), 1.0e-6f,
+                    entry.getKey() + " seat height");
+            assertEquals(expected.eyeHeight(), definition.seatCamera().eyeHeight(), 1.0e-6f,
+                    entry.getKey() + " eye height");
         }
-        float race = packs.get("福特野马65改装.zip").definition().fuelCapacity();
+        float race = packs.get("福特野马65赛道版.zip").definition().fuelCapacity();
         float street = packs.get("福特野马65.zip").definition().fuelCapacity();
         float offroad = packs.get("侏罗纪公园吉普.zip").definition().fuelCapacity();
         assertTrue(race < street && street < offroad,
@@ -122,6 +129,111 @@ class GroundPacksEndToEndValidationTest {
             assertLightsResolveToRealBones(archive, pack, model);
             assertTexturesPresent(archive, pack, textureFiles);
         }
+    }
+
+    @Test
+    void groundDriveHasNoIdleBounceAndSteeringUsesTheCorrectSign() {
+        Map<String, LoadedPack> packs = loadRealPacks();
+        for (String archive : EXPECTED.keySet()) {
+            LoadedPack pack = packs.get(archive);
+            JsonObject root = JsonParser.parseString(new String(
+                    asset(pack, PackAssetRef.KIND_MODEL), StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonObject animators = root.getAsJsonArray("animations").get(0).getAsJsonObject()
+                    .getAsJsonObject("animators");
+            boolean steeringFound = false;
+            boolean steerWheelFound = false;
+            for (String key : animators.keySet()) {
+                JsonObject animator = animators.getAsJsonObject(key);
+                String name = animator.get("name").getAsString();
+                JsonArray keyframes = animator.getAsJsonArray("keyframes");
+                for (JsonElement keyframeElement : keyframes) {
+                    JsonObject keyframe = keyframeElement.getAsJsonObject();
+                    // Source "running"/"driving" body tracks are position-bounce loops; any
+                    // position channel left in ground_drive makes the parked/GUI model shake.
+                    assertEquals("rotation", keyframe.get("channel").getAsString(),
+                            () -> archive + " keeps a body bounce track on " + name);
+                    for (JsonElement pointElement : keyframe.getAsJsonArray("data_points")) {
+                        JsonObject point = pointElement.getAsJsonObject();
+                        for (String axis : List.of("x", "y", "z")) {
+                            if (!point.has(axis)) {
+                                continue;
+                            }
+                            String expression = point.get(axis).getAsString();
+                            if (expression.contains("variable.steering_wheel")) {
+                                assertEquals("variable.steering_wheel * -180", expression,
+                                        () -> archive + " steering wheel sign/axis");
+                                assertEquals("z", axis, () -> archive + " steering axis");
+                                steeringFound = true;
+                            } else if (expression.contains("variable.wheel_steer")) {
+                                assertEquals("variable.wheel_steer * 28", expression,
+                                        () -> archive + " front wheel steer expression");
+                                steerWheelFound = true;
+                            }
+                        }
+                    }
+                }
+            }
+            assertTrue(steeringFound, () -> archive + " has no steering wheel animator");
+            assertTrue(steerWheelFound, () -> archive + " has no front wheel steer animator");
+        }
+    }
+
+    @Test
+    void jeepWindshieldGlassPaneIsGoneButTheFrameStays() {
+        LoadedPack jeep = loadRealPacks().get("侏罗纪公园吉普.zip");
+        JsonObject root = JsonParser.parseString(new String(
+                asset(jeep, PackAssetRef.KIND_MODEL), StandardCharsets.UTF_8)).getAsJsonObject();
+        // The source has 45 meshes: shadow (removed) and the flat double-sided glass filler
+        // (removed). Pillars, wiper and the rest of the body remain.
+        assertEquals(43, root.getAsJsonArray("elements").size());
+        JsonObject glass = findOutlinerNode(root.getAsJsonArray("outliner"), "jeep-front-glass");
+        assertNotNull(glass, "windshield frame bone must stay");
+        int frameChildren = 0;
+        for (JsonElement child : glass.getAsJsonArray("children")) {
+            if (child.isJsonPrimitive() && child.getAsJsonPrimitive().isString()) {
+                frameChildren++;
+            }
+        }
+        assertEquals(3, frameChildren, "A-pillars and wiper must remain, glass pane removed");
+    }
+
+    @Test
+    void groundPacksShipLoopProfileAssetsWithOggHeaders() {
+        Map<String, LoadedPack> packs = loadRealPacks();
+        for (String archive : EXPECTED.keySet()) {
+            LoadedPack pack = packs.get(archive);
+            assertFalse(pack.definition().sound().loopProfile().silent(),
+                    () -> archive + " must declare a loop_profile");
+            assertEquals(4, pack.definition().sound().loopProfile().bands().size(),
+                    () -> archive + " needs four RPM bands");
+            assertFalse(pack.definition().sound().loopProfile().startKey().isEmpty(),
+                    () -> archive + " needs a start cue");
+            assertEquals(5, pack.definition().sound().assets().size(),
+                    () -> archive + " must bind five OGG assets");
+            long soundAssets = pack.assets().stream()
+                    .filter(asset -> PackAssetRef.KIND_SOUND.equals(asset.ref().kind()))
+                    .peek(asset -> PackSecurity.validateOggHeader(asset.bytes()))
+                    .count();
+            assertEquals(5, soundAssets, () -> archive + " OGG asset count");
+        }
+    }
+
+    private static JsonObject findOutlinerNode(JsonArray nodes, String name) {
+        for (JsonElement element : nodes) {
+            if (!element.isJsonObject()) {
+                continue;
+            }
+            JsonObject node = element.getAsJsonObject();
+            if (node.has("name") && name.equals(node.get("name").getAsString())) {
+                return node;
+            }
+            JsonArray children = node.has("children") ? node.getAsJsonArray("children") : new JsonArray();
+            JsonObject found = findOutlinerNode(children, name);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     @Test

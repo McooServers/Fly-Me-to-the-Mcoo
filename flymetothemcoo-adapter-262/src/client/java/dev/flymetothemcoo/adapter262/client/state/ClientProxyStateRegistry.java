@@ -35,6 +35,7 @@ import dev.flymetothemcoo.core.actuator.LandingGearAnimator;
 import dev.flymetothemcoo.core.actuator.LandingGearConfig;
 import dev.flymetothemcoo.core.actuator.LightsConfig;
 import dev.flymetothemcoo.core.ia.InterpolatedFloat;
+import dev.flymetothemcoo.core.ia.GroundEngineSoundState;
 import dev.flymetothemcoo.core.net.VehiclePoseBuffer;
 import dev.flymetothemcoo.core.render.PropellerBlurConfig;
 import dev.flymetothemcoo.core.render.RenderConfig;
@@ -792,6 +793,8 @@ public final class ClientProxyStateRegistry {
         public float engineSoundTimer;
         /** True after the startup cue fired; reset once the target drops back to idle. */
         public boolean wasEngineActive;
+        /** Latch that keeps a ground engine running between throttle taps (P6-4). */
+        public final GroundEngineSoundState groundEngineSound = new GroundEngineSoundState();
         public float targetPressingX;
         public float targetPressingY;
         public float targetPressingZ;

@@ -28,6 +28,17 @@ public final class ProxyTags {
         return tags.contains(PROXY);
     }
 
+    /**
+     * True when proxy damage must be ignored. Vanilla {@code VehicleEntity#hurtServer} lets a
+     * creative player's punch {@code discard()} a minecart and destroys it after 40 accumulated
+     * damage, and {@code Entity#isInvulnerableToBase} deliberately exempts creative players, so
+     * the proxy's invulnerable flag is not enough. Only the platform's own {@code discard()} /
+     * {@code /kill} path may remove a managed proxy; {@code generic_kill} is therefore exempt.
+     */
+    public static boolean shouldIgnoreDamage(Set<String> tags, boolean genericKill) {
+        return !genericKill && isProxy(tags);
+    }
+
     public static boolean isOwner(Set<String> tags, UUID player) {
         return tags.contains(ownerTag(player));
     }

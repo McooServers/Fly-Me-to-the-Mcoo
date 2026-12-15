@@ -390,6 +390,13 @@ def rotate_model_y180(model: dict[str, Any], tree: list[Any], warnings: list[str
             second = rotate_y180_point(element.get("to") or [0, 0, 0])
             element["from"] = [min(first[index], second[index]) for index in range(3)]
             element["to"] = [max(first[index], second[index]) for index in range(3)]
+            # A 180-degree yaw bake moves the -Z face to +Z and the +X face to -X: keep every
+            # texture attached to the geometric side it was authored for.
+            faces = element.get("faces")
+            if isinstance(faces, dict):
+                swap = {"north": "south", "south": "north", "east": "west", "west": "east"}
+                element["faces"] = {swap.get(str(key).lower(), key): value
+                                    for key, value in faces.items()}
         elif element.get("type") == "mesh":
             vertices = element.get("vertices") or {}
             if isinstance(vertices, dict):
@@ -599,6 +606,86 @@ def strip_shadow_faces(model: dict[str, Any], tree: list[Any], patterns: set[str
             "textures": sorted(removed_textures)}
 
 
+GLASS_GROUP_PATTERNS = ("glass", "windshield", "windscreen", "window")
+
+
+def hide_glass_panes(model: dict[str, Any], tree: list[Any],
+                     elements_by_uuid: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Removes zero-thickness glass fillers inside glass/windshield groups.
+
+    A first-person cockpit is unusable when an opaque pane sits between the eyes and the road,
+    and two coplanar glass/frame quads z-fight under Sodium/Iris. The frame, pillars, wipers and
+    any real trim stay; only a flat filler (all vertices share one plane, <= 2 faces, i.e. a
+    double-sided sheet) is hidden. This is geometry-driven, so it never names a vehicle id.
+    """
+    removed: list[str] = []
+    removed_elements: set[str] = set()
+    for node in walk_bones(tree):
+        token = normal_name(node.get("name", ""))
+        if not any(pattern in token for pattern in GLASS_GROUP_PATTERNS):
+            continue
+        for element in descendant_elements(node, elements_by_uuid):
+            faces = element.get("faces")
+            if not isinstance(faces, dict) or len(faces) > 2:
+                continue
+            points = element_vertices(element)
+            if len(points) < 3:
+                continue
+            if not is_flat_quad(points):
+                continue
+            removed_elements.add(str(element.get("uuid")))
+            removed.append(str(element.get("name", element.get("uuid"))))
+
+    if removed_elements:
+        def remove_nodes(nodes: Iterable[Any]) -> list[Any]:
+            kept: list[Any] = []
+            for node in nodes:
+                if isinstance(node, str):
+                    if node not in removed_elements:
+                        kept.append(node)
+                    continue
+                if isinstance(node, dict):
+                    node["children"] = remove_nodes(node.get("children", []))
+                kept.append(node)
+            return kept
+
+        tree[:] = remove_nodes(tree)
+        model["elements"] = [element for element in model.get("elements", [])
+                             if str(element.get("uuid")) not in removed_elements]
+    return {"elements": len(removed_elements), "names": sorted(removed)}
+
+
+def is_flat_quad(points: list[tuple[float, float, float]]) -> bool:
+    """True when every vertex of the element lies on one plane (a glass sheet)."""
+    if len(points) < 3:
+        return False
+    origin = points[0]
+    normal = None
+    for first in range(1, len(points)):
+        for second in range(first + 1, len(points)):
+            ax = points[first][0] - origin[0]
+            ay = points[first][1] - origin[1]
+            az = points[first][2] - origin[2]
+            bx = points[second][0] - origin[0]
+            by = points[second][1] - origin[1]
+            bz = points[second][2] - origin[2]
+            nx = ay * bz - az * by
+            ny = az * bx - ax * bz
+            nz = ax * by - ay * bx
+            length = math.sqrt(nx * nx + ny * ny + nz * nz)
+            if length > 1.0e-6:
+                normal = (nx / length, ny / length, nz / length)
+                break
+        if normal:
+            break
+    if normal is None:
+        return False
+    return all(abs((point[0] - origin[0]) * normal[0]
+                   + (point[1] - origin[1]) * normal[1]
+                   + (point[2] - origin[2]) * normal[2]) <= 1.0e-4
+               for point in points)
+
+
 # ---------------------------------------------------------------------------
 # Textures
 # ---------------------------------------------------------------------------
@@ -782,11 +869,8 @@ def descendant_elements(node: dict[str, Any],
     return result
 
 
-def pick_rotation_axis(node: dict[str, Any],
-                       elements_by_uuid: dict[str, dict[str, Any]]) -> str:
-    points: list[tuple[float, float, float]] = []
-    for element in descendant_elements(node, elements_by_uuid):
-        points.extend(element_vertices(element))
+def pick_rotation_axis_from_points(points: list[tuple[float, float, float]]) -> str:
+    """The axis with the smallest extent is the disc's normal (rotation axis)."""
     if not points:
         return "y"
     ranges = []
@@ -794,6 +878,110 @@ def pick_rotation_axis(node: dict[str, Any],
         values = [point[axis] for point in points]
         ranges.append(max(values) - min(values))
     return ("x", "y", "z")[ranges.index(min(ranges))]
+
+
+def inverse_rigid(matrix: list[list[float]]) -> list[list[float]]:
+    """Inverse of a rotation+translation matrix (these bones never carry scale)."""
+    inverse = mat_identity()
+    for row in range(3):
+        for column in range(3):
+            inverse[row][column] = matrix[column][row]
+        inverse[row][3] = -sum(inverse[row][k] * matrix[k][3] for k in range(3))
+    return inverse
+
+
+def bone_transform(tree: list[Any], bone_uuid: str) -> list[list[float]] | None:
+    """World matrix, including the bone's own origin and rotation, for one outliner bone."""
+    def walk(nodes: Iterable[Any], parent: list[list[float]]) -> list[list[float]] | None:
+        for node in nodes:
+            if not isinstance(node, dict):
+                continue
+            origin = [float(value) / 16.0 for value in (node.get("origin") or [0, 0, 0])[:3]]
+            local = mat_mul(parent, mat_mul(mat_translate(*origin),
+                                            mat_rotate_deg(node.get("rotation") or [0, 0, 0])))
+            if str(node.get("uuid")) == str(bone_uuid):
+                return local
+            found = walk(node.get("children", []),
+                         mat_mul(local, mat_translate(-origin[0], -origin[1], -origin[2])))
+            if found is not None:
+                return found
+        return None
+
+    return walk(tree, mat_identity())
+
+
+def bone_local_vertices(tree: list[Any], bone: dict[str, Any],
+                        elements_by_uuid: dict[str, dict[str, Any]]) -> list[tuple[float, float, float]]:
+    """Descendant vertices expressed in the bone's post-rotation local frame."""
+    transform = bone_transform(tree, str(bone.get("uuid")))
+    if transform is None:
+        return []
+    inverse = inverse_rigid(transform)
+    points: list[tuple[float, float, float]] = []
+    for element in descendant_elements(bone, elements_by_uuid):
+        for vertex in element_vertices(element):
+            points.append(transform_point(inverse, vertex))
+    return points
+
+
+def steering_sign(tree: list[Any], bone: dict[str, Any],
+                  points: list[tuple[float, float, float]], axis: str) -> float:
+    """+1 when a positive rotation moves the disc top toward platform +X (driver's left)."""
+    if not points:
+        return 1.0
+    transform = bone_transform(tree, str(bone.get("uuid")))
+    if transform is None:
+        return 1.0
+    forward = ("x", "y", "z").index(axis)
+    axis_vector = [0.0, 0.0, 0.0]
+    axis_vector[forward] = 1.0
+    # Model +Y expressed in the bone's local frame (R^T * Y = the rotation's second column).
+    up_local = [transform[row][1] for row in range(3)]
+    top = max(points, key=lambda point: sum(point[index] * up_local[index]
+                                            for index in range(3)))
+    tangent = [axis_vector[1] * top[2] - axis_vector[2] * top[1],
+               axis_vector[2] * top[0] - axis_vector[0] * top[2],
+               axis_vector[0] * top[1] - axis_vector[1] * top[0]]
+    world_x = sum(transform[0][column] * tangent[column] for column in range(3))
+    return 1.0 if world_x >= 0.0 else -1.0
+
+
+def steering_binding(tree: list[Any], group: dict[str, Any],
+                     elements_by_uuid: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Finds the bone that actually spins the steering disc and the geometric sign.
+
+    A community model may keep the disc on a tilted child bone (Jurassic Jeep: the group has a
+    -60 degree ``head``) or tilt the group itself (Mustang: ``wheel5`` is rotated 20 degrees).
+    Rotating a group whose local Y is not the disc normal tips the wheel sideways instead of
+    spinning it, so the deepest tilted bone with the most mesh vertices is used as the pivot.
+    The axis is that bone's smallest-extent local axis; the sign is derived from the direction
+    the disc top moves around that axis, never guessed per vehicle id.
+    """
+    candidates = [node for node in walk_bones(group.get("children", []))
+                  if isinstance(node, dict)]
+    candidates.append(group)
+    best = None
+    best_score = -1.0
+    for node in candidates:
+        points = bone_local_vertices(tree, node, elements_by_uuid)
+        if not points:
+            continue
+        rotation = node.get("rotation") or [0, 0, 0]
+        tilted = 1.0 if any(abs(float(value)) > 1.0e-6 for value in rotation[:3]) else 0.0
+        score = float(len(points)) + tilted * 10000.0
+        if score > best_score:
+            best_score = score
+            best = node
+    if best is None:
+        best = group
+    points = bone_local_vertices(tree, best, elements_by_uuid)
+    axis = pick_rotation_axis_from_points(points)
+    return {
+        "bone": best,
+        "axis": axis,
+        "sign": steering_sign(tree, best, points, axis),
+        "vertices": len(points),
+    }
 
 
 def rotation_profile(animations: list[dict[str, Any]], node: dict[str, Any]) -> tuple[str, float] | None:
@@ -927,11 +1115,17 @@ def bind_ground_vars(model: dict[str, Any], tree: list[Any]) -> dict[str, Any]:
 
     steering = find_steering_group(tree)
     if steering is not None:
+        binding = steering_binding(tree, steering, elements_by_uuid)
+        pivot = binding["bone"]
+        axis = binding["axis"]
+        angle = 180.0 * float(binding["sign"])
         report["steering_group"] = str(steering.get("name", ""))
-        axis = pick_rotation_axis(steering, elements_by_uuid)
-        animators[str(steering.get("uuid"))] = make_animator(
-            str(steering.get("name", "steering")), "rotation",
-            {axis: "variable.steering_wheel * 180"})
+        report["steering_bone"] = str(pivot.get("name", ""))
+        report["steering_axis"] = axis
+        report["steering_angle"] = angle
+        animators[str(pivot.get("uuid"))] = make_animator(
+            str(pivot.get("name", "steering")), "rotation",
+            {axis: f"variable.steering_wheel * {format_number(angle)}"})
 
     door_nodes: list[dict[str, Any]] = []
     for node in walk_bones(tree):
@@ -966,27 +1160,10 @@ def bind_ground_vars(model: dict[str, Any], tree: list[Any]) -> dict[str, Any]:
         elif "trunk" in token:
             bind_moving_part(node, "variable.trunk")
 
-    # Preserve the authored body idle/bounce: copy the body bone's existing animator.
-    body = None
-    for node in walk_bones(tree):
-        token = normal_name(node.get("name", ""))
-        if token in ("mustang", "mustang2", "jeepbody", "body") or token.endswith("body"):
-            body = node
-            break
-    if body is not None:
-        for animation in model.get("animations", []):
-            animator = (animation.get("animators") or {}).get(str(body.get("uuid")))
-            if animator is None:
-                continue
-            keyframes = animator.get("keyframes") or []
-            if keyframes:
-                animators[str(body.get("uuid"))] = {
-                    "name": str(body.get("name", "body")),
-                    "type": "bone",
-                    "keyframes": copy.deepcopy(keyframes),
-                }
-                report["body_idle"] = str(body.get("name", ""))
-                break
+    # Source "running"/"driving" body tracks are periodic bounce loops authored for a moving
+    # vehicle. Replaying them while parked or inside the GUI preview makes the whole body shake
+    # up and down every frame, so they are deliberately NOT copied into ground_drive. Stationary
+    # ground vehicles now render perfectly still; motion comes from wheels/steering/suspension.
 
     # Remove the old constant wheel-spin tracks from every authored animation.
     wheel_uuids = {str(node.get("uuid")) for node in walk_bones(tree)
@@ -1126,6 +1303,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="set minY=0 and horizontal centreX/centreZ=0")
     parser.add_argument("--bind-ground-vars", action="store_true",
                         help="wrap front wheels and generate the ground_drive variable animation")
+    parser.add_argument("--hide-glass-panes", action="store_true",
+                        help="remove flat double-sided fillers inside glass/windshield groups "
+                             "(keeps pillars, frames and wipers; clears the first-person view)")
     parser.add_argument("--output-name", default="",
                         help="override the output .bbmodel file name")
     args = parser.parse_args(argv)
@@ -1163,6 +1343,12 @@ def main(argv: list[str] | None = None) -> int:
     removed_elements += shadow_result["elements"]
     removed_textures.extend(shadow_result["textures"])
     removed_groups.extend(prune_empty_groups(tree, element_index(model.get("elements", []))))
+
+    glass_result: dict[str, Any] = {"elements": 0, "names": []}
+    if args.hide_glass_panes:
+        glass_result = hide_glass_panes(model, tree, element_index(model.get("elements", [])))
+        removed_elements += glass_result["elements"]
+        removed_groups.extend(prune_empty_groups(tree, element_index(model.get("elements", []))))
 
     if args.rotate_y_180:
         rotate_model_y180(model, tree, warnings)
@@ -1271,6 +1457,7 @@ def main(argv: list[str] | None = None) -> int:
         "recommended_yaw_offset": recommended_yaw_offset,
         "suggested": vehicle_fragment,
         "bind_ground_vars": bind_report,
+        "hidden_glass_panes": glass_result,
         "exported_textures": texture_result["files"],
         "warnings": warnings,
     }

@@ -7,6 +7,7 @@ import dev.flymetothemcoo.adapter262.client.audio.DynamicOggSoundInstance;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.core.ia.GroundEngineSoundState;
 import dev.flymetothemcoo.core.ia.LoopSoundProfile;
 import dev.flymetothemcoo.core.ia.RpmBand;
 import dev.flymetothemcoo.core.ia.RpmMixer;
@@ -16,8 +17,11 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
+import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -46,6 +50,8 @@ final class VehicleEngineSoundController {
     private static final int MAX_ACTIVE_LAYERS = 4;
     private static final Map<String, SoundEvent> EVENTS = new HashMap<>();
     private static final Map<Integer, LoopEngineSession> SESSIONS = new HashMap<>();
+    /** Smooth vanilla minecart-rolling loop used by GROUND packs without a loop profile. */
+    private static final Map<Integer, GroundRideSound> GROUND_RIDE = new HashMap<>();
 
     private VehicleEngineSoundController() {
     }
@@ -75,11 +81,11 @@ final class VehicleEngineSoundController {
                 tickLoopProfile(client, listener, state, config, profile, entity);
             } else {
                 stopSession(entry.getKey());
-                tickLegacy(client, listener, state, config);
+                tickLegacy(client, listener, state, config, entity);
             }
             consumeDoorSounds(client, state, config, entity);
         }
-        pruneMissingSessions(states);
+        pruneMissingSessions(client, states);
     }
 
     // ---- Pack loop profile ----------------------------------------------------------------
@@ -133,7 +139,7 @@ final class VehicleEngineSoundController {
                 id -> new LoopEngineSession());
         session.tick++;
         float power = Mth.clamp(state.enginePower, 0f, 1f);
-        float previous = session.initialized ? session.prevPower : power;
+        boolean ground = !config.airplane();
         boolean riding = listener.getVehicle() == entity;
         float listenerMix = riding ? profile.interiorMix() : profile.exteriorMix();
         double dx = state.posX - listener.getX();
@@ -142,24 +148,39 @@ final class VehicleEngineSoundController {
         double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
         double y = state.posY + config.hitboxHeight() * 0.5;
 
-        if (session.initialized) {
-            if (previous < ACTIVE_THRESHOLD && power >= ACTIVE_THRESHOLD
-                    && state.engineTarget > 0.01f) {
+        if (ground) {
+            // Same latch as the legacy ground path: one cold start, never a replay per throttle
+            // tap. The engine keeps running through the idle grace window after a stop.
+            boolean driverPresent = !entity.getPassengers().isEmpty()
+                    || listener.getVehicle() == entity;
+            boolean coldStart = state.groundEngineSound.tick(driverPresent, true,
+                    state.engineTarget > 0.01f, groundSpeedMps(state));
+            if (coldStart && !profile.startKey().isEmpty()) {
                 playOneShot(config, profile.startKey(), state.posX, y, state.posZ, 1f);
             }
-            if (state.engineTarget <= 0.01f && previous > ACTIVE_THRESHOLD
-                    && power <= ACTIVE_THRESHOLD) {
-                playOneShot(config, profile.stopKey(), state.posX, y, state.posZ, 0.9f);
+        } else {
+            float previous = session.initialized ? session.prevPower : power;
+            if (session.initialized) {
+                if (previous < ACTIVE_THRESHOLD && power >= ACTIVE_THRESHOLD
+                        && state.engineTarget > 0.01f) {
+                    playOneShot(config, profile.startKey(), state.posX, y, state.posZ, 1f);
+                }
+                if (state.engineTarget <= 0.01f && previous > ACTIVE_THRESHOLD
+                        && power <= ACTIVE_THRESHOLD) {
+                    playOneShot(config, profile.stopKey(), state.posX, y, state.posZ, 0.9f);
+                }
             }
+            session.prevPower = power;
+            session.initialized = true;
         }
-        session.prevPower = power;
-        session.initialized = true;
 
         // A four-band piston profile has a full-weight band centred at throttle zero. Without this
         // explicit gate an unmanned aircraft keeps its idle layer at maximum volume forever, which
         // is exactly the "engine still roaring after dismount" symptom. Stop layers as soon as the
         // authoritative engine power returns to idle; the one-shot stop cue above still fires.
-        if (power <= ACTIVE_THRESHOLD) {
+        // A ground engine inside its idle grace window stays audible at a very low idle level.
+        boolean idleGrace = ground && state.groundEngineSound.running();
+        if (power <= ACTIVE_THRESHOLD && !idleGrace) {
             stopLayers(session);
             return;
         }
@@ -170,9 +191,10 @@ final class VehicleEngineSoundController {
         }
 
         // Select up to MAX_ACTIVE_LAYERS weighted bands; identical keys merge by max weight.
+        float mixPower = ground ? Math.max(0.06f, power) : power;
         session.clearCandidates();
         for (RpmBand band : profile.bands()) {
-            float weight = RpmMixer.bandWeight(power, band);
+            float weight = RpmMixer.bandWeight(mixPower, band);
             if (weight <= 0.01f) {
                 continue;
             }
@@ -181,7 +203,7 @@ final class VehicleEngineSoundController {
                 continue;
             }
             session.addCandidate(key, weight, RpmMixer.volume(band, weight) * listenerMix,
-                    RpmMixer.pitch(band, power) * config.soundPitch());
+                    RpmMixer.pitch(band, mixPower) * config.soundPitch());
         }
 
         for (int i = 0; i < session.candidateCount; i++) {
@@ -276,13 +298,22 @@ final class VehicleEngineSoundController {
         }
     }
 
-    private static void pruneMissingSessions(Map<Integer, ClientProxyState> states) {
+    private static void pruneMissingSessions(Minecraft client,
+                                             Map<Integer, ClientProxyState> states) {
         Iterator<Map.Entry<Integer, LoopEngineSession>> iterator = SESSIONS.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<Integer, LoopEngineSession> entry = iterator.next();
             if (!states.containsKey(entry.getKey())) {
                 stopLayers(entry.getValue());
                 iterator.remove();
+            }
+        }
+        Iterator<Map.Entry<Integer, GroundRideSound>> rides = GROUND_RIDE.entrySet().iterator();
+        while (rides.hasNext()) {
+            Map.Entry<Integer, GroundRideSound> entry = rides.next();
+            if (!states.containsKey(entry.getKey())) {
+                client.getSoundManager().stop(entry.getValue());
+                rides.remove();
             }
         }
     }
@@ -348,7 +379,11 @@ final class VehicleEngineSoundController {
     // ---- Legacy IA pulse fallback ---------------------------------------------------------
 
     private static void tickLegacy(Minecraft client, Entity listener, ClientProxyState state,
-                                   ProxyConfigPayload config) {
+                                   ProxyConfigPayload config, Entity entity) {
+        if (!config.airplane()) {
+            tickGroundLegacy(client, listener, state, config, entity);
+            return;
+        }
         boolean audible = isAudible(state, listener);
         float halfHeight = config.hitboxHeight() * 0.5f;
 
@@ -406,6 +441,97 @@ final class VehicleEngineSoundController {
                 engineSound, SoundSource.NEUTRAL, volume, pitch, false);
     }
 
+    /**
+     * Ground fallback for packs without a loop profile. Instead of replaying the biplane's pistons
+     * every four ticks ("噗噗噗"), the vehicle rides on vanilla's minecart-rolling loop at a low,
+     * speed-scaled volume. The startup cue is latched by {@link GroundEngineSoundState}, so
+     * tapping W/S/Space while moving never replays it.
+     */
+    private static void tickGroundLegacy(Minecraft client, Entity listener, ClientProxyState state,
+                                         ProxyConfigPayload config, Entity entity) {
+        boolean audible = isAudible(state, listener);
+        boolean driverPresent = !entity.getPassengers().isEmpty()
+                || listener.getVehicle() == entity;
+        float speed = groundSpeedMps(state);
+        boolean throttleDemand = state.engineTarget > 0.01f;
+        boolean coldStart = state.groundEngineSound.tick(driverPresent, true, throttleDemand, speed);
+        if (coldStart && audible) {
+            SoundEvent startSound = event(config.engineStartSound());
+            if (startSound != null) {
+                client.level.playLocalSound(state.posX,
+                        state.posY + config.hitboxHeight() * 0.5, state.posZ,
+                        startSound, SoundSource.NEUTRAL,
+                        Math.min(0.85f, config.soundVolume() * 1.1f), config.soundPitch(), false);
+            }
+        }
+        boolean shouldLoop = audible && driverPresent
+                && (state.groundEngineSound.running()
+                || speed >= GroundEngineSoundState.MOVING_SPEED_MPS
+                || throttleDemand);
+        if (!shouldLoop) {
+            stopGroundRide(client, entity.getId());
+            return;
+        }
+        float load = Mth.clamp(speed / 18.0f, 0f, 1f);
+        float volume = (0.05f + 0.17f * load) * config.soundVolume();
+        float pitch = (0.75f + 0.35f * Mth.clamp(speed / 25.0f, 0f, 1f)) * config.soundPitch();
+        double y = state.posY + config.hitboxHeight() * 0.5;
+        GroundRideSound sound = GROUND_RIDE.get(entity.getId());
+        if (sound == null) {
+            sound = new GroundRideSound(state.posX, y, state.posZ, volume, pitch);
+            GROUND_RIDE.put(entity.getId(), sound);
+            client.getSoundManager().play(sound);
+        } else {
+            sound.update(state.posX, y, state.posZ, volume, pitch);
+        }
+    }
+
+    private static float groundSpeedMps(ClientProxyState state) {
+        if (state.hasGroundTelemetry && state.groundTelemetry.isInitialized()) {
+            return Math.abs(state.groundTelemetry.speedMps(0f));
+        }
+        return (float) (Math.sqrt(state.vx * state.vx + state.vz * state.vz) * 20.0);
+    }
+
+    private static void stopGroundRide(Minecraft client, int entityId) {
+        GroundRideSound sound = GROUND_RIDE.remove(entityId);
+        if (sound != null) {
+            client.getSoundManager().stop(sound);
+        }
+    }
+
+    /**
+     * A looping vanilla minecart-rolling cue. {@code AbstractTickableSoundInstance} lets the
+     * sound engine re-read {@code volume}/{@code pitch}/position every client tick, so speed
+     * changes glide instead of restarting the clip.
+     */
+    private static final class GroundRideSound extends AbstractTickableSoundInstance {
+        private GroundRideSound(double x, double y, double z, float volume, float pitch) {
+            super(SoundEvents.MINECART_RIDING, SoundSource.NEUTRAL,
+                    SoundInstance.createUnseededRandom());
+            this.looping = true;
+            this.attenuation = SoundInstance.Attenuation.LINEAR;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.volume = volume;
+            this.pitch = pitch;
+        }
+
+        private void update(double x, double y, double z, float volume, float pitch) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.volume = volume;
+            this.pitch = pitch;
+        }
+
+        @Override
+        public void tick() {
+            // Position and gain are refreshed by update() from the authoritative telemetry.
+        }
+    }
+
     private static boolean isAudible(ClientProxyState state, Entity listener) {
         double dx = state.posX - listener.getX();
         double dy = state.posY - listener.getY();
@@ -449,12 +575,20 @@ final class VehicleEngineSoundController {
             stopLayers(session);
         }
         SESSIONS.clear();
+        for (GroundRideSound sound : GROUND_RIDE.values()) {
+            client.getSoundManager().stop(sound);
+        }
+        GROUND_RIDE.clear();
         EVENTS.clear();
         DynamicOggSoundEngine.stopAll(client);
     }
 
     static void stopEntity(int entityId) {
         stopSession(entityId);
+        Minecraft client = Minecraft.getInstance();
+        if (client != null) {
+            stopGroundRide(client, entityId);
+        }
     }
 
     /** Test/diagnostic hook: number of live pack loop layers across all vehicles. */

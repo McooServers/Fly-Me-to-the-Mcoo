@@ -336,8 +336,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     }
 
     private void updateGroundContact(GroundTerrainSample sample) {
-        double supportY = sample.hasFourWheelHeights()
-                ? sanitizedAverageHeight(sample) : sample.flHeight();
+        double supportY = resolveSupportHeight(sample);
         if (!Double.isFinite(supportY)) {
             supportY = y;
         }
@@ -376,7 +375,12 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             if (Math.abs(delta) <= 1.0E-4) {
                 y = supportY;
             } else if (delta > 0.0) {
-                y = GroundStepResolver.smoothStepArc(y, supportY, config.climbSpeed());
+                // A verified step (rise within stepHeight + resolution margin) is authoritative in
+                // this same tick, exactly like vanilla Entity#move. Client Y interpolation keeps
+                // the visual hull smooth while the server body immediately leaves the side box.
+                y = delta <= config.stepHeight() + CLIMB_MARGIN
+                        ? supportY
+                        : GroundStepResolver.smoothStepArc(y, supportY, config.climbSpeed());
             } else {
                 double move = Math.max(-config.climbSpeed(), delta * 0.6);
                 y += move;
@@ -442,6 +446,38 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         return (heights[0] + heights[1] + heights[2] + heights[3]) * 0.25;
     }
 
+    /**
+     * Support surface used by the authoritative feet.
+     *
+     * <p>Averaging the four wheels can never lift the body onto a step: with only the front axle
+     * on the block the mean is a quarter of the step, so the body keeps intersecting the side of
+     * the block and the swept resolver reports {@code OVERLAPPING} instead of {@code BLOCKED} —
+     * the step resolver is then never reached and the vehicle grinds into the wall. The highest
+     * wheel is therefore authoritative whenever its rise stays inside the configured
+     * {@code stepHeight} (plus the resolution margin); otherwise the median of the four wheels is
+     * used, so a single wheel brushing a wall taller than the vehicle can climb is not mistaken
+     * for ground.</p>
+     */
+    private double resolveSupportHeight(GroundTerrainSample sample) {
+        if (!sample.hasFourWheelHeights()) {
+            return sample.flHeight();
+        }
+        double[] heights = sanitizeWheelHeights(sample);
+        double highest = heights[0];
+        for (int index = 1; index < heights.length; index++) {
+            highest = Math.max(highest, heights[index]);
+        }
+        double riseLimit = config.stepHeight() + CLIMB_MARGIN;
+        if (highest - y <= riseLimit) {
+            return highest;
+        }
+        System.arraycopy(heights, 0, wheelHeightsSorted, 0, heights.length);
+        Arrays.sort(wheelHeightsSorted);
+        // Lower middle value, not the mean of the two middles: an axle pair on the step must
+        // never raise the body by half a step while the other pair is still on the ground.
+        return wheelHeightsSorted[1];
+    }
+
     private double[] sanitizeWheelHeights(GroundTerrainSample sample) {
         wheelHeights[0] = sample.flHeight();
         wheelHeights[1] = sample.frHeight();
@@ -449,7 +485,12 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         wheelHeights[3] = sample.rrHeight();
         System.arraycopy(wheelHeights, 0, wheelHeightsSorted, 0, 4);
         Arrays.sort(wheelHeightsSorted);
-        double median = (wheelHeightsSorted[1] + wheelHeightsSorted[2]) * 0.5;
+        // Reference support is the upper middle wheel, not the mean of the two middles. With a
+        // wall column reporting NO_SUPPORT (-64) beside two flat wheels (0,0) the mean would be
+        // -32 and would then classify the real ground wheels as outliers too, pulling the whole
+        // vehicle underground. The upper middle stays on the ground majority in that case and
+        // still keeps a genuine axle pair on a climbable step.
+        double median = wheelHeightsSorted[2];
         double threshold = config.stepHeight() + 0.6;
         for (int index = 0; index < 4; index++) {
             if (Math.abs(wheelHeights[index] - median) > threshold) {
@@ -541,6 +582,23 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     public void beginStepClimb(double targetY) {
         if (Double.isFinite(targetY) && targetY > y) {
             stepClimbTargetY = targetY;
+        }
+    }
+
+    /**
+     * Snap the authoritative feet to a verified step top in the same tick the horizontal move is
+     * accepted. This mirrors vanilla {@code Entity#move} step-up: the server body must leave the
+     * obstacle's side collision box immediately, otherwise the next tick sees the (still low)
+     * body overlapping the block, the swept resolver reports {@code OVERLAPPING} and the vehicle
+     * is pushed back before it can finish a multi-tick climb. Client-side Y interpolation keeps
+     * the rendered hull smooth.
+     */
+    public void snapToStepTop(double targetY) {
+        if (Double.isFinite(targetY) && targetY > y) {
+            y = targetY;
+            velocityY = 0.0;
+            onGround = true;
+            stepClimbTargetY = Double.NaN;
         }
     }
 
