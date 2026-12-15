@@ -117,6 +117,7 @@ public final class VehicleRuntime {
     private boolean dirty;
     private final BlockPos.MutableBlockPos terrainScanPos = new BlockPos.MutableBlockPos();
     private final GroundScan.SurfaceProbe terrainProbe = this::probeTerrainSurface;
+    private final GroundScan.ColumnSurfaceProbe columnProbe = this::probeColumnTop;
     private final SweptBlockCollision.Result collisionResult = new SweptBlockCollision.Result();
     private final GroundStepResolver.Result stepResult = new GroundStepResolver.Result();
     private final GroundMoveResolver.Result groundMoveResult = new GroundMoveResolver.Result();
@@ -898,28 +899,24 @@ public final class VehicleRuntime {
         int maxBlockZ = SweptBlockCollision.blockMax(maxZ);
         int startY = (int) Math.floor(maxY);
         int endY = Math.max((int) Math.floor(minY), startY - 8);
-        double highest = Double.NEGATIVE_INFINITY;
-        for (int blockX = minBlockX; blockX <= maxBlockX; blockX++) {
-            for (int blockZ = minBlockZ; blockZ <= maxBlockZ; blockZ++) {
-                for (int blockY = startY; blockY >= endY; blockY--) {
-                    terrainScanPos.set(blockX, blockY, blockZ);
-                    BlockState state = collisionLevel.getBlockState(terrainScanPos);
-                    if (state.isAir()) {
-                        continue;
-                    }
-                    VoxelShape shape = state.getCollisionShape(collisionLevel, terrainScanPos);
-                    if (shape.isEmpty()) {
-                        continue;
-                    }
-                    double top = blockY + shape.max(Direction.Axis.Y);
-                    if (Double.isFinite(top) && top <= maxY && top >= minY) {
-                        highest = Math.max(highest, top);
-                        break;
-                    }
-                }
-            }
+        // P6-14: delegates to the pure-core exposed-surface scan. Each column stops at its first
+        // solid block, so a 2-block wall's buried lower top (1.0) can never be reported as a step,
+        // while a truly exposed 1.0 step (or a real 1.0 -> 2.0 ladder) still is.
+        return GroundScan.highestExposedSupportTop(minBlockX, maxBlockX, minBlockZ, maxBlockZ,
+                startY, endY, minY, maxY, columnProbe);
+    }
+
+    private double probeColumnTop(int blockX, int blockY, int blockZ) {
+        terrainScanPos.set(blockX, blockY, blockZ);
+        BlockState state = collisionLevel.getBlockState(terrainScanPos);
+        if (state.isAir()) {
+            return Double.NaN;
         }
-        return highest == Double.NEGATIVE_INFINITY ? Double.NaN : highest;
+        VoxelShape shape = state.getCollisionShape(collisionLevel, terrainScanPos);
+        if (shape.isEmpty()) {
+            return Double.NaN;
+        }
+        return blockY + shape.max(Direction.Axis.Y);
     }
 
     private static double square(double value) {

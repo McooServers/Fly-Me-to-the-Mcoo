@@ -18,6 +18,12 @@ import dev.flymetothemcoo.core.physics.GroundStateSnapshot;
 public final class GroundTelemetrySmoother {
     /** Scalar approach factor per 20 Hz client tick; two ticks cover roughly two thirds. */
     public static final float SCALAR_ALPHA = 0.45f;
+    /**
+     * P6-14: suspension travel is authored as a soft spring. It gets its own slower approach so
+     * the 10 Hz packet boundary can never turn a rebound into a visible step, while the speed /
+     * steering channels keep their existing responsiveness.
+     */
+    public static final float SUSPENSION_ALPHA = 0.26f;
     /** A wheel angle jump this large is a teleport/reset, not continuous rolling. */
     public static final float WHEEL_SPIN_RESET_DEG = 7200f;
 
@@ -154,13 +160,13 @@ public final class GroundTelemetrySmoother {
         prevBodyRollDyn = bodyRollDyn;
         bodyRollDyn = approach(bodyRollDyn, targetBodyRollDyn);
         prevSuspensionFl = suspensionFl;
-        suspensionFl = approach(suspensionFl, targetSuspensionFl);
+        suspensionFl = approach(suspensionFl, targetSuspensionFl, SUSPENSION_ALPHA);
         prevSuspensionFr = suspensionFr;
-        suspensionFr = approach(suspensionFr, targetSuspensionFr);
+        suspensionFr = approach(suspensionFr, targetSuspensionFr, SUSPENSION_ALPHA);
         prevSuspensionRl = suspensionRl;
-        suspensionRl = approach(suspensionRl, targetSuspensionRl);
+        suspensionRl = approach(suspensionRl, targetSuspensionRl, SUSPENSION_ALPHA);
         prevSuspensionRr = suspensionRr;
-        suspensionRr = approach(suspensionRr, targetSuspensionRr);
+        suspensionRr = approach(suspensionRr, targetSuspensionRr, SUSPENSION_ALPHA);
         prevLaunchCharge = launchCharge;
         launchCharge = approach(launchCharge, targetLaunchCharge);
         ticksSinceUpdate++;
@@ -256,11 +262,15 @@ public final class GroundTelemetrySmoother {
     }
 
     private static float approach(float current, float target) {
+        return approach(current, target, SCALAR_ALPHA);
+    }
+
+    private static float approach(float current, float target, float alpha) {
         float delta = target - current;
         if (!Float.isFinite(delta)) {
             return current;
         }
-        return current + delta * SCALAR_ALPHA;
+        return current + delta * alpha;
     }
 
     private static float finiteOrZero(float value) {

@@ -145,4 +145,23 @@ class GroundTelemetrySmootherTest {
         assertFalse(smoother.isInitialized());
         assertEquals(0f, smoother.wheelSpinDeg(1f), EPSILON);
     }
+
+    /** P6-14: spring travel must cross the 10 Hz packet boundary more softly than speed. */
+    @Test
+    void suspensionTravelApproachesMoreSlowlyThanTheScalarChannels() {
+        GroundTelemetrySmoother smoother = new GroundTelemetrySmoother();
+        smoother.accept(snapshot(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f));
+        smoother.accept(snapshot(0f, 0f, 0f, 10f, 10f, 0f, 0f, 0f, 1f, 1f, 1f, 1f));
+        smoother.tick();
+        assertEquals(GroundTelemetrySmoother.SUSPENSION_ALPHA, smoother.suspensionFl(1f), EPSILON);
+        assertTrue(smoother.suspensionFl(1f) < GroundTelemetrySmoother.SCALAR_ALPHA,
+                "suspension must be softer than the scalar channel");
+        assertEquals(GroundTelemetrySmoother.SCALAR_ALPHA * 10f,
+                smoother.forwardSpeedMps(1f), EPSILON);
+        for (int tick = 0; tick < 30; tick++) {
+            smoother.tick();
+        }
+        assertEquals(1f, smoother.suspensionFl(1f), EPSILON,
+                "a stationary spring target must settle without overshoot");
+    }
 }

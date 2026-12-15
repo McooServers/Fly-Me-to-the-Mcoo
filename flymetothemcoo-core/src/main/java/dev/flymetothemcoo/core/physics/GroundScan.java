@@ -20,6 +20,53 @@ public final class GroundScan {
         double solidTopAt(int blockY);
     }
 
+    /** Per-column collision-top lookup used by the server step-surface scan (P6-14). */
+    @FunctionalInterface
+    public interface ColumnSurfaceProbe {
+        double solidTopAt(int blockX, int blockY, int blockZ);
+    }
+
+    /**
+     * Highest <b>exposed</b> collision top over a block-column area (P6-14).
+     *
+     * <p>The server step resolver must never use a face that is buried inside a taller column:
+     * for a two-block wall ({@code y=0} and {@code y=1} full blocks) the lower top at 1.0 is
+     * covered by the block above, and accepting it as a 1.0 step let an OFFROAD car climb the
+     * whole wall as 0 → 1 → 2 in one tick. Each column is therefore probed from
+     * {@code startY} downward and stops at the first solid block: that block is the column's
+     * highest collision surface, so its top is either the exposed support (when inside the band)
+     * or the column has no usable support at all.</p>
+     *
+     * <p>Allocation-free; returns {@link Double#NaN} when no column has an exposed top inside
+     * {@code [minY, maxY]}.</p>
+     */
+    public static double highestExposedSupportTop(int minBlockX, int maxBlockX,
+                                                  int minBlockZ, int maxBlockZ,
+                                                  int startY, int endY,
+                                                  double minY, double maxY,
+                                                  ColumnSurfaceProbe probe) {
+        if (probe == null || !Double.isFinite(minY) || !Double.isFinite(maxY)
+                || maxBlockX < minBlockX || maxBlockZ < minBlockZ || startY < endY) {
+            return Double.NaN;
+        }
+        double highest = Double.NEGATIVE_INFINITY;
+        for (int blockX = minBlockX; blockX <= maxBlockX; blockX++) {
+            for (int blockZ = minBlockZ; blockZ <= maxBlockZ; blockZ++) {
+                for (int blockY = startY; blockY >= endY; blockY--) {
+                    double top = probe.solidTopAt(blockX, blockY, blockZ);
+                    if (!Double.isFinite(top)) {
+                        continue;
+                    }
+                    if (top <= maxY && top >= minY) {
+                        highest = Math.max(highest, top);
+                    }
+                    break;
+                }
+            }
+        }
+        return highest == Double.NEGATIVE_INFINITY ? Double.NaN : highest;
+    }
+
     private GroundScan() {
     }
 
@@ -60,9 +107,21 @@ public static double findSupportTop(double feetY, int minY, int columnTopY,
         int startY = (int) Math.floor(ceiling);
         for (int y = startY; y >= minY; y--) {
             double top = probe.solidTopAt(y);
-            if (Double.isFinite(top) && top <= ceiling) {
+            if (!Double.isFinite(top)) {
+                continue;
+            }
+            if (top <= ceiling) {
                 return top;
             }
+            // P6-14: this is the column's highest solid block, but its top is above the allowed
+            // rise. A block layer entirely above the ceiling (`y > ceiling`) is an overhead roof
+            // and the scan may continue below it. Otherwise the block spans the ceiling and its
+            // lower neighbours are buried inside the same column: returning a face below it is
+            // exactly how a two-block wall was mistaken for a one-block step.
+            if (y > ceiling) {
+                continue;
+            }
+            return minY;
         }
         return minY;
     }
@@ -91,9 +150,19 @@ public static double findSupportTop(double feetY, int minY, int columnTopY,
         int startY = Math.min((int) Math.floor(ceiling), topBlockY);
         for (int y = startY; y >= minY; y--) {
             double solidTop = probe.solidTopAt(y);
-            if (Double.isFinite(solidTop) && solidTop <= ceiling) {
+            if (!Double.isFinite(solidTop)) {
+                continue;
+            }
+            if (solidTop <= ceiling) {
                 return solidTop;
             }
+            // P6-14: never step over the first solid block of the column. When that block spans
+            // the ceiling its lower faces are buried (a 2-block wall / a slab that fills the
+            // allowed rise); only a block layer completely above the ceiling is a roof to skip.
+            if (y > ceiling) {
+                continue;
+            }
+            return minY;
         }
         return minY;
     }

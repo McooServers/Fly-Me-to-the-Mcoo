@@ -156,9 +156,16 @@ class GroundPhysicsSolverTest {
         float firstPitch = pitchSolver.pitch();
         assertTrue(firstPitch < -0.1f, "front-high slope must pitch the nose up: " + firstPitch);
         assertTrue(Math.abs(firstPitch) <= 7.01f, "terrain pitch step must stay <= 7 deg: " + firstPitch);
-        pitchSolver.step(input(0f, 0f, false, false, frontHigh));
-        pitchSolver.step(input(0f, 0f, false, false, frontHigh));
-        assertEquals(-10.88f, pitchSolver.pitch(), 0.6f);
+        float lastPitch = firstPitch;
+        for (int tick = 1; tick < 20; tick++) {
+            pitchSolver.step(input(0f, 0f, false, false, frontHigh));
+            float nextPitch = pitchSolver.pitch();
+            assertTrue(Math.abs(nextPitch - lastPitch) <= 7.01f,
+                    "the soft attitude spring must keep the 7 deg/tick hard cap, tick=" + tick);
+            lastPitch = nextPitch;
+        }
+        assertEquals(-10.88f, lastPitch, 1.0f,
+                "the spring must settle on the true front-axle slope, pitch=" + lastPitch);
 
         GroundPhysicsSolver rollSolver = solver(GroundPhysicsConfig.defaultsFor(GroundProfile.STREET), 0f);
         GroundTerrainSample rightHigh = GroundTerrainSample.fourWheel(0.6f,
@@ -167,9 +174,43 @@ class GroundPhysicsSolverTest {
         float firstRoll = rollSolver.roll();
         assertTrue(firstRoll > 0.1f, "right-high slope must roll right-positive: " + firstRoll);
         assertTrue(Math.abs(firstRoll) <= 7.01f, "terrain roll step must stay <= 7 deg: " + firstRoll);
-        rollSolver.step(input(0f, 0f, false, false, rightHigh));
-        rollSolver.step(input(0f, 0f, false, false, rightHigh));
-        assertEquals(18.43f, rollSolver.roll(), 0.8f);
+        for (int tick = 1; tick < 20; tick++) {
+            rollSolver.step(input(0f, 0f, false, false, rightHigh));
+        }
+        assertEquals(18.43f, rollSolver.roll(), 1.2f,
+                "the spring must settle on the true right-axle slope, roll=" + rollSolver.roll());
+    }
+
+    /**
+     * P6-14: the same terrain step must settle fastest on RACE, moderately on STREET and slowest
+     * on OFFROAD. This is the soft-suspension personality contract; none of it branches on a
+     * vehicle id, only on the configured spring parameters.
+     */
+    @Test
+    void terrainAttitudeTracksFastestOnRaceAndSoftestOnOffroad() {
+        GroundProfile[] profiles = {GroundProfile.RACE, GroundProfile.STREET,
+                GroundProfile.OFFROAD};
+        double[] sampleDelta = {0.02, 0.5, 0.5};
+        double[] settledRatio = new double[profiles.length];
+        for (int index = 0; index < profiles.length; index++) {
+            GroundPhysicsConfig config = GroundPhysicsConfig.defaultsFor(profiles[index]);
+            GroundPhysicsSolver solver = solver(config, 0f);
+            double delta = sampleDelta[index];
+            GroundTerrainSample slope = GroundTerrainSample.fourWheel(0.6f,
+                    (float) (GROUND_Y + delta), (float) (GROUND_Y + delta),
+                    (float) GROUND_Y, (float) GROUND_Y, false);
+            double target = Math.toDegrees(Math.atan2(delta, config.wheelbase()));
+            for (int tick = 0; tick < 4; tick++) {
+                solver.step(input(0f, 0f, false, false, slope));
+            }
+            settledRatio[index] = Math.abs(solver.pitch()) / target;
+        }
+        assertTrue(settledRatio[0] > settledRatio[1] + 0.02,
+                "RACE must track the terrain faster than STREET: race=" + settledRatio[0]
+                        + " street=" + settledRatio[1]);
+        assertTrue(settledRatio[1] > settledRatio[2] + 0.04,
+                "STREET must be stiffer than OFFROAD: street=" + settledRatio[1]
+                        + " offroad=" + settledRatio[2]);
     }
 
     @Test
@@ -461,7 +502,8 @@ class GroundPhysicsSolverTest {
                 d.maxReverseSpeed(), d.acceleration(), d.braking(), d.engineBraking(),
                 d.handbrakeDecel(), d.turnRateMax(), d.turnRateHighSpeedFactor(),
                 d.steeringSmoothing(), d.grip(), d.driftGrip(), d.driftYawGain(),
-                d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.bodyPitchFactor(),
+                d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.suspensionStiffness(),
+                d.suspensionDamping(), d.bodyPitchFactor(),
                 d.bodyRollFactor(), d.massKg(), d.rollingResistance(), d.dragCoefficient(),
                 d.steeringDeadzone(), d.climbSpeed(), d.wheelRadius(), d.wheelbase(),
                 d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions(),

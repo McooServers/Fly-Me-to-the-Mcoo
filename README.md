@@ -8,7 +8,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本 **26.48.98+26.2**
+当前版本 **26.48.99+26.2**
 
 ## Aerobatics 兼容
 
@@ -26,6 +26,9 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
   包内；投放后执行 `/flymetothemcoo reload` 即可热加载，单包损坏只隔离该包。
 - **SHA-256 差量同步**：客户端只下载缺失资产并按哈希校验缓存；服务器是唯一事实源。
 - **地面载具三剖面**：`STREET`/`RACE`/`OFFROAD` 分别提供街道抓地、赛道漂移与越野台阶能力；
+  `OFFROAD` 使用长行程弹簧-阻尼悬挂，跨台阶与连续起伏地形时先由悬挂吸收冲击再平顺回弹，
+  `RACE` 保持紧致硬朗、`STREET` 适中；跨 1 格台阶时车身与第一/第三人称相机一起柔和吸震，
+  越障严格受各剖面的 `step_height` 限制（越野车也只能跨越 1 格台阶，不会爬上一整堵 2 格墙）；
   W/Space 前进、S 刹停后倒车、A/D 转向并自动打对应侧转向灯、Shift 手刹漂移、L 车灯、G 喇叭；
   `W/Space + Shift` 原地拉转蓄力，松开 Shift 弹射起步；Space 或 W+Shift 长按可连续轰油门；
   耐久低于 20% 时自动开启双闪警示，无人停放状态也保持。地面载具**开进水中会立即进水损坏**：
@@ -70,7 +73,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 安装
 
-发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.48.98+26.2.jar`。请以 Releases 页面
+发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.48.99+26.2.jar`。请以 Releases 页面
 实际提供的文件名为准。
 
 ### 服务端

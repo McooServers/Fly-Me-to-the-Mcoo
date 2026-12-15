@@ -144,6 +144,8 @@
     "drift_yaw_gain": 1.25,
     "surface_friction_sensitivity": 0.85,
     "suspension_travel": 0.14,
+    "suspension_stiffness": 0.55,
+    "suspension_damping": 0.78,
     "body_pitch_factor": 0.45,
     "body_roll_factor": 0.55,
     "mass_kg": 1300.0,

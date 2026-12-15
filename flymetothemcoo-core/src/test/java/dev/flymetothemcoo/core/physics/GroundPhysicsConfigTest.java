@@ -27,6 +27,8 @@ class GroundPhysicsConfigTest {
         assertEquals(1.25f, street.driftYawGain(), 1.0e-6f);
         assertEquals(0.85f, street.surfaceFrictionSensitivity(), 1.0e-6f);
         assertEquals(0.14f, street.suspensionTravel(), 1.0e-6f);
+        assertEquals(0.55f, street.suspensionStiffness(), 1.0e-6f);
+        assertEquals(0.78f, street.suspensionDamping(), 1.0e-6f);
         assertEquals(0.45f, street.bodyPitchFactor(), 1.0e-6f);
         assertEquals(0.55f, street.bodyRollFactor(), 1.0e-6f);
         assertEquals(1300f, street.massKg(), 1.0e-6f);
@@ -49,6 +51,8 @@ class GroundPhysicsConfigTest {
         assertEquals(1.45f, race.driftYawGain(), 1.0e-6f);
         assertEquals(1.0f, race.surfaceFrictionSensitivity(), 1.0e-6f);
         assertEquals(0.08f, race.suspensionTravel(), 1.0e-6f);
+        assertEquals(0.85f, race.suspensionStiffness(), 1.0e-6f);
+        assertEquals(0.92f, race.suspensionDamping(), 1.0e-6f);
         assertEquals(0.35f, race.bodyPitchFactor(), 1.0e-6f);
         assertEquals(0.40f, race.bodyRollFactor(), 1.0e-6f);
         assertEquals(1150f, race.massKg(), 1.0e-6f);
@@ -70,9 +74,11 @@ class GroundPhysicsConfigTest {
         assertEquals(0.48f, offroad.driftGrip(), 1.0e-6f);
         assertEquals(1.18f, offroad.driftYawGain(), 1.0e-6f);
         assertEquals(0.45f, offroad.surfaceFrictionSensitivity(), 1.0e-6f);
-        assertEquals(0.24f, offroad.suspensionTravel(), 1.0e-6f);
-        assertEquals(0.65f, offroad.bodyPitchFactor(), 1.0e-6f);
-        assertEquals(0.75f, offroad.bodyRollFactor(), 1.0e-6f);
+        assertEquals(0.36f, offroad.suspensionTravel(), 1.0e-6f);
+        assertEquals(0.28f, offroad.suspensionStiffness(), 1.0e-6f);
+        assertEquals(0.66f, offroad.suspensionDamping(), 1.0e-6f);
+        assertEquals(0.36f, offroad.bodyPitchFactor(), 1.0e-6f);
+        assertEquals(0.42f, offroad.bodyRollFactor(), 1.0e-6f);
         assertEquals(1650f, offroad.massKg(), 1.0e-6f);
         assertEquals(0.025f, offroad.rollingResistance(), 1.0e-6f);
         assertEquals(0.55f, offroad.dragCoefficient(), 1.0e-6f);
@@ -105,7 +111,8 @@ class GroundPhysicsConfigTest {
         GroundPhysicsConfig base = GroundPhysicsConfig.defaultsFor(GroundProfile.STREET);
         GroundPhysicsConfig custom = new GroundPhysicsConfig(GroundProfile.OFFROAD, 0.7f, 30.0f,
                 6.0f, 8.0f, 15.0f, 2.0f, 9.0f, 80.0f, 0.5f, 0.3f, 0.8f, 0.4f, 1.3f, 0.6f,
-                0.2f, 0.5f, 0.6f, 1400f, 0.02f, 0.4f, 0.04f, 0.3f, 0.5f, 2.4f, 1.4f, 30f, 24f,
+                0.2f, 0.5f, 0.8f, 0.5f, 0.6f, 1400f, 0.02f, 0.4f, 0.04f, 0.3f, 0.5f, 2.4f, 1.4f, 30f,
+                24f,
                 List.of(new GroundPhysicsConfig.WheelPosition(-0.7f, 0f, 1.2f),
                         new GroundPhysicsConfig.WheelPosition(0.7f, 0f, 1.2f),
                         new GroundPhysicsConfig.WheelPosition(-0.7f, 0f, -1.2f),
@@ -116,6 +123,8 @@ class GroundPhysicsConfigTest {
         assertEquals(30.0f, custom.maxForwardSpeed(), 1.0e-6f);
         assertEquals(5.1f, custom.bodyLength(), 1.0e-6f);
         assertEquals(0.7f, custom.wheelPositions().get(1).x(), 1.0e-6f);
+        assertEquals(0.5f, custom.suspensionStiffness(), 1.0e-6f);
+        assertEquals(0.8f, custom.suspensionDamping(), 1.0e-6f);
         assertEquals(base.profile(), GroundProfile.STREET);
     }
 
@@ -152,7 +161,8 @@ class GroundPhysicsConfigTest {
                 d.maxReverseSpeed(), d.acceleration(), d.braking(), d.engineBraking(),
                 d.handbrakeDecel(), d.turnRateMax(), d.turnRateHighSpeedFactor(),
                 d.steeringSmoothing(), d.grip(), d.driftGrip(), d.driftYawGain(),
-                d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.bodyPitchFactor(),
+                d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.suspensionStiffness(),
+                d.suspensionDamping(), d.bodyPitchFactor(),
                 d.bodyRollFactor(), d.massKg(), d.rollingResistance(), d.dragCoefficient(),
                 d.steeringDeadzone(), d.climbSpeed(), d.wheelRadius(), d.wheelbase(),
                 d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), wheels, bodyLength,
@@ -167,7 +177,8 @@ class GroundPhysicsConfigTest {
                         d.maxReverseSpeed(), d.acceleration(), d.braking(), d.engineBraking(),
                         d.handbrakeDecel(), d.turnRateMax(), d.turnRateHighSpeedFactor(),
                         d.steeringSmoothing(), d.grip(), d.driftGrip(), d.driftYawGain(),
-                        d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.bodyPitchFactor(),
+                        d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.suspensionStiffness(),
+                d.suspensionDamping(), d.bodyPitchFactor(),
                         d.bodyRollFactor(), d.massKg(), d.rollingResistance(), d.dragCoefficient(),
                         d.steeringDeadzone(), d.climbSpeed(), d.wheelRadius(), d.wheelbase(),
                         d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions(), d.bodyLength(),
@@ -180,6 +191,7 @@ class GroundPhysicsConfigTest {
                         d.handbrakeDecel(), d.turnRateMax(), d.turnRateHighSpeedFactor(),
                         d.steeringSmoothing(), Float.POSITIVE_INFINITY, d.driftGrip(),
                         d.driftYawGain(), d.surfaceFrictionSensitivity(), d.suspensionTravel(),
+                        d.suspensionStiffness(), d.suspensionDamping(),
                         d.bodyPitchFactor(), d.bodyRollFactor(), d.massKg(),
                         d.rollingResistance(), d.dragCoefficient(), d.steeringDeadzone(),
                         d.climbSpeed(), d.wheelRadius(), d.wheelbase(), d.trackWidth(),
@@ -192,7 +204,8 @@ class GroundPhysicsConfigTest {
                         d.maxReverseSpeed(), d.acceleration(), d.braking(), d.engineBraking(),
                         d.handbrakeDecel(), d.turnRateMax(), d.turnRateHighSpeedFactor(),
                         d.steeringSmoothing(), d.grip(), d.driftGrip(), d.driftYawGain(),
-                        d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.bodyPitchFactor(),
+                        d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.suspensionStiffness(),
+                d.suspensionDamping(), d.bodyPitchFactor(),
                         d.bodyRollFactor(), d.massKg(), d.rollingResistance(), d.dragCoefficient(),
                         d.steeringDeadzone(), d.climbSpeed(), d.wheelRadius(), d.wheelbase(),
                         d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), List.of(), d.bodyLength(),
@@ -204,7 +217,8 @@ class GroundPhysicsConfigTest {
                         d.maxReverseSpeed(), d.acceleration(), d.braking(), d.engineBraking(),
                         d.handbrakeDecel(), d.turnRateMax(), d.turnRateHighSpeedFactor(),
                         d.steeringSmoothing(), d.grip(), d.driftGrip(), d.driftYawGain(),
-                        d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.bodyPitchFactor(),
+                        d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.suspensionStiffness(),
+                d.suspensionDamping(), d.bodyPitchFactor(),
                         d.bodyRollFactor(), d.massKg(), d.rollingResistance(), d.dragCoefficient(),
                         d.steeringDeadzone(), d.climbSpeed(), d.wheelRadius(), d.wheelbase(),
                         d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions(), d.bodyLength(),

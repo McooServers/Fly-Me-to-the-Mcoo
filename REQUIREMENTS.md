@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.50（2026-12-15）**。本文件是**唯一产品需求与决策（D1–D17）事实源**；变更历史见 `git log`。
+> 状态：**v0.51（2026-12-15）**。本文件是**唯一产品需求与决策（D1–D17）事实源**；变更历史见 `git log`。
 > 开发约束见 `AGENTS.md`；阶段进度见 `PLAN.md`；GUI 映射见 `GUI_DESIGN_MAPPING.md`；载具包/协议详规见 `VEHICLE_PACK_SPEC.md`；HiOre 3D 预览见 `HIORE_MODEL_PREVIEW.md`；Phase 0 调研见 `docs/archive/FEASIBILITY.md`。
 
 ---
@@ -13,7 +13,7 @@ Fly Me to the Mcoo 是 Minecraft **26.2**（Fabric）的**通用载具平台（�
 - **原版客户端兼容**：不注册同步 registry；以原版代理实体（映射载具包碰撞箱）呈现。
 - **纯客户端 HiOre GUI**：管理与交互在客户端界面完成，不打开原版容器。
 - **1 包 1 载具 `.zip` 与热加载**：仅服主手动投放；服务端唯一事实源，客户端按 SHA-256 差量缓存。
-- **明确不做**：玩家上传、主动销毁（D9）、武器、物品/合成、多人乘客、共享/转让、需同步 registry 的自定义粒子/音效、跨服携带（D12 作废）、多版本单包；`GROUND` 三剖面物理与完整驾驶操控已随 Phase 6 交付（STREET/RACE/OFFROAD）。
+- **明确不做**：玩家上传、主动销毁（D9）、武器、物品/合成、多人乘客、共享/转让、需同步 registry 的自定义粒子/音效、跨服携带（D12 作废）、多版本单包；`GROUND` 三剖面物理与完整驾驶操控已随 Phase 6 交付（STREET/RACE/OFFROAD）；越障严格按 `step_height` 裁决，`OFFROAD` 提供长行程弹簧-阻尼悬挂。
 
 ## 2. 部署形态与角色
 

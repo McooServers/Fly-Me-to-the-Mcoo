@@ -217,6 +217,10 @@ public abstract class CameraMixin implements CameraFovAccess {
 
     @Inject(method = "alignWithEntity", at = @At("TAIL"))
     private void flyme$alignWithProxy(float tickDelta, CallbackInfo ci) {
+        // P6-14 follow-up: keep the camera vertically in lockstep with the rendered heave of a
+        // ground proxy. This runs for both first and third person; AIR vehicles, walking players
+        // and unmanaged entities resolve to zero inside the state query.
+        flyme$applyGroundVisualHeave(tickDelta);
         if (entity == null || isDetached()) {
             return;
         }
@@ -229,6 +233,26 @@ public abstract class CameraMixin implements CameraFovAccess {
             }
         }
         flyme$syncVehicleAttitude(tickDelta);
+    }
+
+    /**
+     * Applies the same purely visual heave offset the ground model uses, so the view never jumps
+     * one block while the chassis is still absorbing the step. The offset comes from the synced
+     * ground profile and is exactly zero on flat ground, for AIR vehicles and for walking players.
+     */
+    @Unique
+    private void flyme$applyGroundVisualHeave(float partialTick) {
+        if (entity == null) {
+            return;
+        }
+        ClientProxyState state = ClientProxyStateRegistry.get(entity.getRootVehicle());
+        if (state == null) {
+            return;
+        }
+        float heave = state.visualSuspensionOffset(partialTick);
+        if (Math.abs(heave) > 1.0E-5f) {
+            position = position.add(0.0, heave, 0.0);
+        }
     }
 
     /**

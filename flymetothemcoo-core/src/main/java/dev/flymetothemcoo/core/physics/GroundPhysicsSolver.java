@@ -37,7 +37,6 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
      * can never "climb" a 0.5 curb through the contact path.
      */
     private static final float CLIMB_MARGIN = 0.03f;
-    private static final float MAX_TERRAIN_ATTITUDE_STEP_DEG = 7.0f;
     private static final float MAX_BODY_PITCH_DEG = 6.0f;
     private static final float MAX_BODY_ROLL_DEG = 8.0f;
     private static final float MAX_WHEEL_STEER_DEG = 28.0f;
@@ -62,6 +61,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
 
     private final GroundPhysicsConfig config;
     private final VehicleProperties properties;
+    private final GroundSuspensionDynamics suspension;
     private final float fuelCapacity;
     private final float fuelConsumptionPerSecond;
     private final boolean fuelEnabled;
@@ -138,6 +138,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         }
         this.config = config;
         this.properties = properties == null ? new VehicleProperties(null) : properties;
+        this.suspension = new GroundSuspensionDynamics(config);
         this.fuelCapacity = Math.max(1.0f, fuelCapacity);
         this.fuelConsumptionPerSecond = Math.max(0.0f, fuelConsumptionPerSecond);
         this.fuelEnabled = fuelEnabled;
@@ -342,7 +343,9 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         velocityX = (forwardX * forwardSpeed + rightX * lateralSpeed) / TICKS_PER_SECOND;
         velocityZ = (forwardZ * forwardSpeed + rightZ * lateralSpeed) / TICKS_PER_SECOND;
 
+        double previousContactY = y;
         updateGroundContact(sample);
+        suspension.applyVerticalImpulse(y - previousContactY);
         double previousX = x;
         double previousZ = z;
         x += velocityX;
@@ -424,8 +427,10 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 * config.bodyPitchFactor() * 0.45), -MAX_BODY_PITCH_DEG, MAX_BODY_PITCH_DEG);
         float bodyRollTarget = clamp((float) (lateralAcceleration
                 * config.bodyRollFactor() * 0.35), -MAX_BODY_ROLL_DEG, MAX_BODY_ROLL_DEG);
-        bodyPitchDynDeg += (bodyPitchTarget - bodyPitchDynDeg) * 0.25f;
-        bodyRollDynDeg += (bodyRollTarget - bodyRollDynDeg) * 0.25f;
+        // Softer profiles let the load transfer settle over more ticks; RACE stays tight.
+        float bodyAlpha = 0.12f + 0.18f * config.suspensionStiffness();
+        bodyPitchDynDeg += (bodyPitchTarget - bodyPitchDynDeg) * bodyAlpha;
+        bodyRollDynDeg += (bodyRollTarget - bodyRollDynDeg) * bodyAlpha;
     }
 
     private void updateGroundContact(GroundTerrainSample sample) {
@@ -501,10 +506,14 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             terrainRollTarget = (float) Math.toDegrees(
                     Math.atan2(right - left, config.trackWidth()));
         }
-        terrainPitchDeg = approachLimited(terrainPitchDeg, terrainPitchTarget,
-                MAX_TERRAIN_ATTITUDE_STEP_DEG);
-        terrainRollDeg = approachLimited(terrainRollDeg, terrainRollTarget,
-                MAX_TERRAIN_ATTITUDE_STEP_DEG);
+        // P6-14: a critically damped attitude spring replaces the old 7°/tick linear approach.
+        // OFFROAD follows the terrain over several ticks instead of snapping the chassis on every
+        // block edge; RACE is stiff enough to track almost immediately. The same 7°/tick hard cap
+        // remains inside the spring as a safety limit.
+        suspension.updateAttitude(terrainPitchTarget, terrainRollTarget,
+                config.maxPitchDeg(), config.maxRollDeg());
+        terrainPitchDeg = suspension.pitchDeg();
+        terrainRollDeg = suspension.rollDeg();
         pitch = clamp(terrainPitchDeg + bodyPitchDynDeg,
                 -config.maxPitchDeg(), config.maxPitchDeg());
         roll = clamp(terrainRollDeg + bodyRollDynDeg,
@@ -512,25 +521,20 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     }
 
     private void updateSuspension(GroundTerrainSample sample) {
-        if (!sample.hasFourWheelHeights()) {
-            suspensionFl = 0f;
-            suspensionFr = 0f;
-            suspensionRl = 0f;
-            suspensionRr = 0f;
-            return;
-        }
-        double[] heights = sanitizeWheelHeights(sample);
         List<GroundPhysicsConfig.WheelPosition> wheels = config.wheelPositions();
-        suspensionFl = suspensionFor(heights[0], wheels.get(0));
-        suspensionFr = suspensionFor(heights[1], wheels.get(1));
-        suspensionRl = suspensionFor(heights[2], wheels.get(2));
-        suspensionRr = suspensionFor(heights[3], wheels.get(3));
-    }
-
-    private float suspensionFor(double wheelHeight, GroundPhysicsConfig.WheelPosition wheel) {
-        float travel = config.suspensionTravel();
-        float value = (float) (wheelHeight - (y + wheel.y()));
-        return Math.max(-travel, Math.min(travel, value));
+        if (!sample.hasFourWheelHeights()) {
+            suspension.relaxWheels();
+        } else {
+            double[] heights = sanitizeWheelHeights(sample);
+            if (!suspension.isSeeded()) {
+                suspension.seed(heights, y, wheels);
+            }
+            suspension.updateWheels(heights, y, wheels);
+        }
+        suspensionFl = (float) suspension.offset(0);
+        suspensionFr = (float) suspension.offset(1);
+        suspensionRl = (float) suspension.offset(2);
+        suspensionRr = (float) suspension.offset(3);
     }
 
     private double sanitizedAverageHeight(GroundTerrainSample sample) {
@@ -641,6 +645,14 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         launchCharge = 0f;
         turnSignalTicks = 0;
         steeringClipped = false;
+        suspension.reset();
+        suspension.seedAttitude(pitch, roll);
+        suspensionFl = 0f;
+        suspensionFr = 0f;
+        suspensionRl = 0f;
+        suspensionRr = 0f;
+        terrainPitchDeg = pitch;
+        terrainRollDeg = roll;
     }
 
     @Override
@@ -685,6 +697,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 || !Double.isFinite(resolvedZ)) {
             return;
         }
+        double previousY = y;
         x = resolvedX;
         y = resolvedY;
         z = resolvedZ;
@@ -695,6 +708,9 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             velocityY = 0.0;
             onGround = true;
         }
+        // P6-14: a runtime step-up/snap is authoritative, but the visual suspension should absorb
+        // that vertical jump before the chassis rebounds. Purely visual, never moves the body.
+        suspension.applyVerticalImpulse(y - previousY);
     }
 
     /** Starts a cosine-eased climb toward the given support top. */
@@ -714,10 +730,12 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
      */
     public void snapToStepTop(double targetY) {
         if (Double.isFinite(targetY) && targetY > y) {
+            double rise = targetY - y;
             y = targetY;
             velocityY = 0.0;
             onGround = true;
             stepClimbTargetY = Double.NaN;
+            suspension.applyVerticalImpulse(rise);
         }
     }
 
@@ -916,14 +934,6 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             return Math.min(0.0, value + amount);
         }
         return 0.0;
-    }
-
-    private static float approachLimited(float current, float target, float maxStep) {
-        float delta = target - current;
-        if (Math.abs(delta) <= maxStep) {
-            return target;
-        }
-        return current + Math.signum(delta) * maxStep;
     }
 
     private static double clamp(double value, double min, double max) {

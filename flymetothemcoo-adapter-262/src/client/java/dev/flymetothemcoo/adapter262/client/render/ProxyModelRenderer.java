@@ -226,6 +226,14 @@ public final class ProxyModelRenderer<T extends Entity>
         DeferredRenderBuffer buffer = new DeferredRenderBuffer();
         matrixStack.pushPose();
         try {
+            // P6-14: purely visual heave in world Y, applied before the body rotation. The
+            // authoritative entity pose and collision box are never touched; flat ground yields
+            // exactly zero, so the tyres stay on the floor.
+            float visualHeave = state.proxyState == null ? 0f
+                    : state.proxyState.visualSuspensionOffset(state.partialTick);
+            if (visualHeave != 0f) {
+                matrixStack.translate(0.0, visualHeave, 0.0);
+            }
             matrixStack.mulPose(Axis.YP.rotationDegrees(-state.yaw));
             matrixStack.mulPose(Axis.XP.rotationDegrees(state.pitch));
             matrixStack.mulPose(Axis.ZP.rotationDegrees(state.roll));

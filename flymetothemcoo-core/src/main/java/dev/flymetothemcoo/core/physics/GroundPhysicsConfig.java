@@ -32,6 +32,8 @@ public record GroundPhysicsConfig(
         float driftYawGain,
         float surfaceFrictionSensitivity,
         float suspensionTravel,
+        float suspensionStiffness,
+        float suspensionDamping,
         float bodyPitchFactor,
         float bodyRollFactor,
         float massKg,
@@ -92,6 +94,8 @@ public record GroundPhysicsConfig(
         requireRange("driftYawGain", driftYawGain, 0.5f, 3f);
         requireRange("surfaceFrictionSensitivity", surfaceFrictionSensitivity, 0f, 1.5f);
         requireRange("suspensionTravel", suspensionTravel, 0f, 1f);
+        requireRange("suspensionStiffness", suspensionStiffness, 0.05f, 1f);
+        requireRange("suspensionDamping", suspensionDamping, 0.05f, 1f);
         requireRange("bodyPitchFactor", bodyPitchFactor, 0f, 2f);
         requireRange("bodyRollFactor", bodyRollFactor, 0f, 2f);
         requireRange("massKg", massKg, 100f, 10000f);
@@ -139,14 +143,14 @@ public record GroundPhysicsConfig(
         }
         return switch (profile) {
             case STREET -> create(profile, 0.5f, 28.0f, 8.0f, 7.5f, 14.0f, 1.6f, 11.0f,
-                    90.0f, 0.55f, 0.35f, 0.90f, 0.52f, 1.25f, 0.85f, 0.14f, 0.45f, 0.55f,
-                    1300f, 0.018f, 0.42f, STREET_LAUNCH_SPEED_RATIO);
+                    90.0f, 0.55f, 0.35f, 0.90f, 0.52f, 1.25f, 0.85f, 0.14f, 0.55f, 0.78f,
+                    0.45f, 0.55f, 1300f, 0.018f, 0.42f, STREET_LAUNCH_SPEED_RATIO);
             case RACE -> create(profile, 0.0f, 36.0f, 9.0f, 9.5f, 17.0f, 2.0f, 10.0f,
-                    105.0f, 0.60f, 0.42f, 0.88f, 0.34f, 1.45f, 1.0f, 0.08f, 0.35f, 0.40f,
-                    1150f, 0.015f, 0.35f, RACE_LAUNCH_SPEED_RATIO);
+                    105.0f, 0.60f, 0.42f, 0.88f, 0.34f, 1.45f, 1.0f, 0.08f, 0.85f, 0.92f,
+                    0.35f, 0.40f, 1150f, 0.015f, 0.35f, RACE_LAUNCH_SPEED_RATIO);
             case OFFROAD -> create(profile, 1.0f, 21.0f, 7.5f, 5.8f, 12.5f, 1.8f, 12.0f,
-                    78.0f, 0.48f, 0.28f, 0.82f, 0.48f, 1.18f, 0.45f, 0.24f, 0.65f, 0.75f,
-                    1650f, 0.025f, 0.55f, OFFROAD_LAUNCH_SPEED_RATIO);
+                    78.0f, 0.48f, 0.28f, 0.82f, 0.48f, 1.18f, 0.45f, 0.36f, 0.28f, 0.66f,
+                    0.36f, 0.42f, 1650f, 0.025f, 0.55f, OFFROAD_LAUNCH_SPEED_RATIO);
         };
     }
 
@@ -157,6 +161,7 @@ public record GroundPhysicsConfig(
                                               float turnRateHighSpeedFactor, float steeringSmoothing,
                                               float grip, float driftGrip, float driftYawGain,
                                               float surfaceFrictionSensitivity, float suspensionTravel,
+                                              float suspensionStiffness, float suspensionDamping,
                                               float bodyPitchFactor, float bodyRollFactor,
                                               float massKg, float rollingResistance,
                                               float dragCoefficient, float launchSpeedRatio) {
@@ -165,7 +170,8 @@ public record GroundPhysicsConfig(
         return new GroundPhysicsConfig(profile, stepHeight, maxForwardSpeed, maxReverseSpeed,
                 acceleration, braking, engineBraking, handbrakeDecel, turnRateMax,
                 turnRateHighSpeedFactor, steeringSmoothing, grip, driftGrip, driftYawGain,
-                surfaceFrictionSensitivity, suspensionTravel, bodyPitchFactor, bodyRollFactor,
+                surfaceFrictionSensitivity, suspensionTravel, suspensionStiffness,
+                suspensionDamping, bodyPitchFactor, bodyRollFactor,
                 massKg, rollingResistance, dragCoefficient, DEFAULT_STEERING_DEADZONE,
                 DEFAULT_CLIMB_SPEED, DEFAULT_WHEEL_RADIUS, DEFAULT_WHEELBASE, DEFAULT_TRACK_WIDTH,
                 DEFAULT_MAX_PITCH_DEG, DEFAULT_MAX_ROLL_DEG,

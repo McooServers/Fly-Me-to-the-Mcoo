@@ -2,6 +2,7 @@ package dev.flymetothemcoo.core.physics;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -65,5 +66,81 @@ class GroundScanTest {
         double top = GroundScan.findSupportTop(64.0, -64, 70,
                 y -> tops.getOrDefault(y, Double.NaN));
         assertEquals(64.0, top, 1.0E-9);
+    }
+
+    /**
+     * P6-14: the old scan walked down past the first (highest) solid block and accepted a face
+     * that is buried inside a taller stack. For a two-block wall (y=0 and y=1 full blocks) it
+     * therefore reported the lower block top 1.0 as a climbable step, and an OFFROAD
+     * {@code step_height=1.0} car climbed 0 → 1 → 2 in a single tick.
+     */
+    @Test
+    void buriedFaceInsideATwoBlockWallIsNeverASupportSurface() {
+        Map<Integer, Double> twoBlocks = Map.of(1, 2.0, 0, 1.0);
+        assertEquals(-64.0, GroundScan.findExactSupportTop(0.0, -64, 3,
+                        y -> twoBlocks.getOrDefault(y, Double.NaN), 1.05),
+                1.0E-9, "the 1.0 face under the y=1 block is buried, not a step");
+        assertEquals(-64.0, GroundScan.findSupportTop(0.0, -64, 3,
+                        y -> twoBlocks.getOrDefault(y, Double.NaN), 1.05),
+                1.0E-9, "the heuristic scan must agree with the exact scan");
+    }
+
+    @Test
+    void buriedFaceInsideAOneAndAHalfBlockWallIsNeverASupportSurface() {
+        Map<Integer, Double> wall = Map.of(0, 1.5);
+        assertEquals(-64.0, GroundScan.findExactSupportTop(0.0, -64, 2,
+                y -> wall.getOrDefault(y, Double.NaN), 1.05), 1.0E-9);
+    }
+
+    @Test
+    void exposedOneBlockStepAndTheUpperRungOfARealLadderStillWin() {
+        Map<Integer, Double> oneStep = Map.of(0, 1.0);
+        assertEquals(1.0, GroundScan.findExactSupportTop(0.0, -64, 1,
+                y -> oneStep.getOrDefault(y, Double.NaN), 1.05), 1.0E-9,
+                "a single exposed 1.0 step must stay climbable");
+
+        Map<Integer, Double> upperRung = Map.of(1, 2.0, 0, 2.0);
+        assertEquals(2.0, GroundScan.findExactSupportTop(1.0, -64, 3,
+                y -> upperRung.getOrDefault(y, Double.NaN), 1.05), 1.0E-9,
+                "standing on the 1.0 rung, the adjacent 2.0 ladder column is the next rung");
+        assertEquals(-64.0, GroundScan.findExactSupportTop(0.0, -64, 3,
+                y -> upperRung.getOrDefault(y, Double.NaN), 1.05), 1.0E-9,
+                "a 2.0 column is not a single 1.0 step from the ground");
+    }
+
+    /**
+     * P6-14: the exact helper the server step probe now calls. A stacked column must report no
+     * support while an adjacent exposed step (or the upper rung of a real ladder) still wins.
+     */
+    @Test
+    void highestExposedSupportTopRejectsBuriedFacesAndKeepsRealSteps() {
+        Map<Long, Double> wall = new HashMap<>();
+        wall.put(columnKey(0, 1, 0), 2.0);
+        wall.put(columnKey(0, 0, 0), 1.0);
+        assertEquals(Double.NaN, GroundScan.highestExposedSupportTop(0, 0, 0, 0, 1, -64,
+                -1.02, 1.02, (x, y, z) -> wall.getOrDefault(columnKey(x, y, z), Double.NaN)),
+                1.0E-9, "the 1.0 face under the y=1 block is buried");
+
+        wall.put(columnKey(1, 0, 0), 1.0);
+        assertEquals(1.0, GroundScan.highestExposedSupportTop(0, 1, 0, 0, 1, -64,
+                -1.02, 1.02, (x, y, z) -> wall.getOrDefault(columnKey(x, y, z), Double.NaN)),
+                1.0E-9, "an adjacent exposed 1.0 step is still a legal rung");
+
+        Map<Long, Double> ladder = new HashMap<>();
+        ladder.put(columnKey(0, 0, 0), 1.0);
+        ladder.put(columnKey(1, 1, 0), 2.0);
+        assertEquals(2.0, GroundScan.highestExposedSupportTop(0, 1, 0, 0, 2, -64,
+                0.95, 2.02, (x, y, z) -> ladder.getOrDefault(columnKey(x, y, z), Double.NaN)),
+                1.0E-9, "standing on the 1.0 rung, the real 2.0 ladder column must be climbable");
+
+        Map<Long, Double> fence = new HashMap<>();
+        fence.put(columnKey(0, 0, 0), 1.5);
+        assertEquals(Double.NaN, GroundScan.highestExposedSupportTop(0, 0, 0, 0, 1, -64,
+                -1.02, 1.02, (x, y, z) -> fence.getOrDefault(columnKey(x, y, z), Double.NaN)),
+                1.0E-9, "a 1.5 fence exceeds step_height=1.0");
+    }
+
+    private static long columnKey(int x, int y, int z) {
+        return ((long) x << 40) ^ ((long) (y + 1024) << 20) ^ (z + 1024);
     }
 }

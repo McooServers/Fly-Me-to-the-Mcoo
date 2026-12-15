@@ -775,6 +775,16 @@
           "minimum": 0,
           "maximum": 1
         },
+        "suspension_stiffness": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1
+        },
+        "suspension_damping": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1
+        },
         "body_pitch_factor": {
           "type": "number",
           "minimum": 0,

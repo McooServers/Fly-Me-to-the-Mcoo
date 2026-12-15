@@ -536,6 +536,81 @@ class GroundStepDriveSimulationTest {
         assertEquals(0.0, wall.maxY, 0.03, "OFFROAD must never climb the 2.0 wall");
     }
 
+    /**
+     * P6-14: the live 2-block wall bug reproduced at low, medium and full speed, head-on and at
+     * 30 degrees, for the exact OFFROAD profile ({@code step_height=1.0}). The buried lower face
+     * of a stacked column must never act as a 1.0 step, so the nose stays outside and the feet
+     * never rise above the 1.02 tolerance.
+     */
+    @Test
+    void offroadIsBlockedByOneAndAHalfAndTwoBlockWallsAtEverySpeedAndAngle() {
+        for (double wallTop : new double[] {1.5, 2.0}) {
+            for (double speed : new double[] {2.0, 10.0, 21.0}) {
+                for (float yaw : new float[] {0f, 30f}) {
+                    float throttle = speed <= 2.0 ? 0.10f : speed <= 10.0 ? 0.50f : 1.0f;
+                    int ticks = speed <= 2.0 ? 140 : speed <= 10.0 ? 45 : 25;
+                    LongOutcome outcome = driveLong(GroundProfile.OFFROAD, 4.55f, speed, yaw,
+                            new BandedWorld(4.0, 6.0, wallTop), ticks, 2.26f, 2.44f, throttle);
+                    assertTrue(outcome.blockedTicks > 0,
+                            "a " + wallTop + " wall must block OFFROAD at " + speed + " m/s, yaw "
+                                    + yaw);
+                    assertTrue(outcome.maxY <= 1.02,
+                            "OFFROAD must never climb a " + wallTop + " wall, maxY="
+                                    + outcome.maxY + " speed=" + speed + " yaw=" + yaw);
+                    assertTrue(outcome.maxNoseZ <= 6.0 + 0.10,
+                            "the nose must stay outside the " + wallTop + " wall, nose="
+                                    + outcome.maxNoseZ + " speed=" + speed + " yaw=" + yaw);
+                }
+            }
+        }
+    }
+
+    /**
+     * P6-14: a snow layer, carpet or half slab at the foot of a 2.0 wall is a legitimate small
+     * ledge, not a stair onto the wall. The body may stand on the ledge but must never top out.
+     */
+    @Test
+    void offroadIsBlockedByATwoBlockWallBehindSnowCarpetOrHalfSlab() {
+        for (double footTop : new double[] {0.0625, 0.125, 0.5}) {
+            for (double speed : new double[] {2.0, 10.0, 21.0}) {
+                float throttle = speed <= 2.0 ? 0.10f : speed <= 10.0 ? 0.50f : 1.0f;
+                int ticks = speed <= 2.0 ? 140 : speed <= 10.0 ? 45 : 25;
+                SnowWallWorld world = new SnowWallWorld(6.0, 6.4, footTop, 2.0);
+                LongOutcome outcome = driveLong(GroundProfile.OFFROAD, 4.55f, speed, 0f,
+                        world, ticks, 2.26f, 2.44f, throttle);
+                assertTrue(outcome.blockedTicks > 0,
+                        "the 2.0 wall must block OFFROAD behind a " + footTop + " ledge");
+                assertTrue(outcome.maxY <= 1.02,
+                        "the " + footTop + " ledge must never become a stair onto the 2.0 wall, "
+                                + "maxY=" + outcome.maxY + " speed=" + speed);
+                assertTrue(outcome.maxNoseZ <= world.wallStartZ + 0.10,
+                        "the nose must stay outside the wall, nose=" + outcome.maxNoseZ);
+            }
+        }
+    }
+
+    /** P6-14: the legal 1.0 step and the real 1.0 → 2.0 ladder stay fully climbable. */
+    @Test
+    void offroadStillClimbsAOneBlockStepAndARealOneToTwoLadderAtLowAndFullSpeed() {
+        for (double speed : new double[] {2.0, 21.0}) {
+            float throttle = speed <= 2.0 ? 0.10f : 1.0f;
+            int ticks = speed <= 2.0 ? 160 : 24;
+            LongOutcome step = driveLong(GroundProfile.OFFROAD, 4.55f, speed, 0f,
+                    new BandedWorld(2.0, 6.0, 1.0), ticks, 2.26f, 2.44f, throttle);
+            assertEquals(0, step.damageTicks,
+                    "a 1.0 step is a legal OFFROAD rung at " + speed + " m/s");
+            assertTrue(step.maxY >= 0.99, "OFFROAD must reach the 1.0 step top, maxY="
+                    + step.maxY);
+
+            LongOutcome ladder = driveLong(GroundProfile.OFFROAD, 4.55f, speed, 0f,
+                    new BandedWorld(4.0, 6.0, 1.0, 2.0), ticks, 2.26f, 2.44f, throttle);
+            assertEquals(0, ladder.damageTicks,
+                    "the real 1.0 -> 2.0 ladder is two legal rungs at " + speed + " m/s");
+            assertTrue(ladder.maxY >= 1.99, "OFFROAD must reach the 2.0 ladder top, maxY="
+                    + ladder.maxY);
+        }
+    }
+
     /** P6-11 batch 16: a long body slides tangentially along a 45-degree wall hit. */
     @Test
     void longBodySlidesAlongAOneBlockWallAtFortyFiveDegrees() {
@@ -724,6 +799,12 @@ class GroundStepDriveSimulationTest {
     private static LongOutcome driveLong(GroundProfile profile, float bodyLength, double speedMps,
                                          float yawDeg, BandedTestWorld world, int ticks,
                                          float width, float height) {
+        return driveLong(profile, bodyLength, speedMps, yawDeg, world, ticks, width, height, 1.0f);
+    }
+
+    private static LongOutcome driveLong(GroundProfile profile, float bodyLength, double speedMps,
+                                         float yawDeg, BandedTestWorld world, int ticks,
+                                         float width, float height, float throttle) {
         GroundPhysicsConfig config = withBodyLength(
                 GroundPhysicsConfig.defaultsFor(profile), bodyLength);
         GroundPhysicsSolver solver = new GroundPhysicsSolver(config, 0.0, 0.0, 0.0, yawDeg);
@@ -736,7 +817,7 @@ class GroundStepDriveSimulationTest {
                     yawDeg, 0f, 0f, 1f, 1f, 0f, 100f, 100f, 100f, 100f,
                     true, true, false, 0f, 1f, 0f));
         }
-        VehicleInput control = new VehicleInput(0, 1.0f, 0.0f, 0.0f, false);
+        VehicleInput control = new VehicleInput(0, throttle, 0.0f, 0.0f, false);
         GroundMoveResolver.Result move = new GroundMoveResolver.Result();
         double maxY = 0.0;
         double minForward = speedMps;
@@ -801,7 +882,8 @@ class GroundStepDriveSimulationTest {
                 d.maxReverseSpeed(), d.acceleration(), d.braking(), d.engineBraking(),
                 d.handbrakeDecel(), d.turnRateMax(), d.turnRateHighSpeedFactor(),
                 d.steeringSmoothing(), d.grip(), d.driftGrip(), d.driftYawGain(),
-                d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.bodyPitchFactor(),
+                d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.suspensionStiffness(),
+                d.suspensionDamping(), d.bodyPitchFactor(),
                 d.bodyRollFactor(), d.massKg(), d.rollingResistance(), d.dragCoefficient(),
                 d.steeringDeadzone(), d.climbSpeed(), d.wheelRadius(), d.wheelbase(),
                 d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions(),

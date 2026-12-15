@@ -28,7 +28,9 @@ import dev.flymetothemcoo.adapter262.proxy.EntityProxyAccess;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.ProxyModelRegistry;
 import dev.flymetothemcoo.core.net.GroundTelemetrySmoother;
+import dev.flymetothemcoo.core.physics.GroundProfile;
 import dev.flymetothemcoo.core.physics.GroundStateSnapshot;
+import dev.flymetothemcoo.core.physics.GroundVisualSuspension;
 import dev.flymetothemcoo.core.actuator.ActuatorConfig;
 import dev.flymetothemcoo.core.actuator.ActuatorFlags;
 import dev.flymetothemcoo.core.actuator.DoorAnimator;
@@ -680,6 +682,8 @@ public final class ClientProxyStateRegistry {
         ClientProxyState state = STATES.computeIfAbsent(payload.entityId(),
                 id -> new ClientProxyState());
         state.groundConfig = payload;
+        // A definition/config switch starts a new heave timeline instead of replaying the old one.
+        state.visualSuspension.reset();
     }
 
     private static void onModelRender(ProxyModelRenderPayload payload) {
@@ -714,6 +718,23 @@ public final class ClientProxyStateRegistry {
         state.prevYaw = buffer.prevYaw();
         state.prevPitch = buffer.prevPitch();
         state.prevRoll = buffer.prevRoll();
+    }
+
+    /**
+     * P6-14 follow-up: one client tick of the purely visual heave absorber. Only GROUND proxies
+     * with live ground telemetry and a seeded replay pose participate; AIR vehicles reset the
+     * absorber so a later ground definition can never inherit an old offset.
+     */
+    private static void updateGroundVisualSuspension(ClientProxyState state) {
+        if (state.config == null || state.config.airplane()) {
+            state.visualSuspension.reset();
+            return;
+        }
+        if (!state.posInitialized || !state.hasGroundTelemetry
+                || !state.groundTelemetry.isInitialized()) {
+            return;
+        }
+        state.visualSuspension.update(state.posY, state.groundVisualProfile());
     }
 
     private static void tickClient(Minecraft client) {
@@ -754,6 +775,7 @@ public final class ClientProxyStateRegistry {
                 // so partial-tick lerp stays correct across jittered packet arrivals.
                 state.poseBuffer.stepClientTick();
                 syncPose(state);
+                updateGroundVisualSuspension(state);
                 state.engineRotation.update((state.engineRotation.getValue() + state.enginePower) % 1000.0f);
                 state.pressingInterpolatedX.update(state.targetPressingX);
                 state.pressingInterpolatedY.update(state.targetPressingY);
@@ -1003,6 +1025,8 @@ public final class ClientProxyStateRegistry {
         public boolean groundHazard;
         /** Continuous 10 Hz ground channels with wheel-spin angular extrapolation. */
         public final GroundTelemetrySmoother groundTelemetry = new GroundTelemetrySmoother();
+        /** P6-14: purely visual heave absorber; never writes the authoritative entity pose. */
+        public final GroundVisualSuspension visualSuspension = new GroundVisualSuspension();
         /** Read-only flight parameters synchronized by {@code proxy_flight_params}. */
         public ProxyFlightParamsPayload flightParams;
         /** Read-only ground envelope synchronized by {@code proxy_ground_config} (GROUND only). */
@@ -1088,6 +1112,31 @@ public final class ClientProxyStateRegistry {
 
         public double posZ(float partialTicks) {
             return Mth.lerp(partialTicks, prevPosZ, posZ);
+        }
+
+        /**
+         * P6-14: rendered/camera heave offset. AIR vehicles, missing telemetry and the first
+         * ground frame return zero, so a flying model or a player standing near a proxy is never
+         * affected and flat ground renders exactly on the authoritative feet.
+         */
+        public float visualSuspensionOffset(float partialTick) {
+            if (config == null || config.airplane() || !hasGroundTelemetry
+                    || !groundTelemetry.isInitialized()) {
+                return 0f;
+            }
+            return visualSuspension.offset(partialTick);
+        }
+
+        /** Profile personality for the visual absorber; missing config uses the STREET fallback. */
+        private GroundProfile groundVisualProfile() {
+            if (groundConfig == null) {
+                return GroundProfile.STREET;
+            }
+            return switch (groundConfig.groundProfile()) {
+                case "OFFROAD" -> GroundProfile.OFFROAD;
+                case "RACE" -> GroundProfile.RACE;
+                default -> GroundProfile.STREET;
+            };
         }
     }
 }
