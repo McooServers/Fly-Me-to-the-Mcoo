@@ -96,6 +96,18 @@ PACKS = [
             {"item": "minecraft:charcoal", "count": 1, "fuel_value": 1.0},
             {"item": "minecraft:coal_block", "count": 1, "fuel_value": 9.0},
         ],
+        "attribution": {
+            "pack_display": "Ford Mustang '65 / 福特野马 65",
+            "model_title": "Ford Mustang '65 - '69",
+            "source_file": "ford-mustang-65-69.bbmodel",
+            "author": "@9greenworks",
+            "source_url": "https://blockbenchworkshop.com/model/9greenworks/ford-mustang-65-69",
+            "changes": (
+                "Removed baked driver NPC geometry, aligned +Z forward and y=0 wheel ground plane, "
+                "split two-level steering rig, bound Fly Me to the Mcoo ground animation variables, "
+                "and added bone-local vehicle lights and MIT Polaris-Vehicle engine audio."
+            ),
+        },
     },
     {
         "archive": "福特野马65赛道版.zip",
@@ -172,6 +184,19 @@ PACKS = [
             "en": "Ford Mustang '65 Track",
             "zh_description": "宽体套件、前铲与尾翼齐全的赛道版野马，极速 36 m/s，仅适合平地竞速。",
             "en_description": "Widebody track Mustang with splitter and wing, 36 m/s top speed, flat ground only.",
+        },
+        "attribution": {
+            "pack_display": "Ford Mustang '65 Track / 福特野马 65 赛道版",
+            "model_title": "Ford Mustang '65 - '69 (Modified)",
+            "source_file": "ford-mustang-65-69-modified.bbmodel",
+            "author": "@9greenworks",
+            "source_url": "https://blockbenchworkshop.com/model/9greenworks/ford-mustang-65-69-modified",
+            "changes": (
+                "Removed baked driver NPC geometry, aligned +Z forward and y=0 wheel ground plane, "
+                "raised front splitter for ground clearance, split two-level steering rig, bound "
+                "Fly Me to the Mcoo ground animation variables, and added bone-local vehicle lights "
+                "and MIT Polaris-Vehicle engine audio."
+            ),
         },
     },
     {
@@ -250,6 +275,19 @@ PACKS = [
             {"item": "minecraft:coal_block", "count": 1, "fuel_value": 9.0},
             {"item": "minecraft:blaze_rod", "count": 1, "fuel_value": 4.0},
         ],
+        "attribution": {
+            "pack_display": "Jurassic Park Jeep / 侏罗纪公园吉普",
+            "model_title": "Jurassic Park Jeep",
+            "source_file": "jurassic-park-jeep.bbmodel",
+            "author": "@9greenworks",
+            "source_url": "https://blockbenchworkshop.com/model/9greenworks/jurassic-park-jeep",
+            "changes": (
+                "Aligned +Z forward and y=0 wheel ground plane, made windshield glass panes "
+                "transparent for first-person driving visibility, split two-level PCA steering "
+                "rig, bound Fly Me to the Mcoo ground animation variables, and added bone-local "
+                "vehicle lights and MIT Polaris-Vehicle engine audio."
+            ),
+        },
     },
 ]
 
@@ -451,11 +489,23 @@ def lift_bone_elements(model: dict, bone_name: str, dy_blocks: float) -> None:
 
 
 def patch_credits(entries: dict[str, bytes], pack: dict) -> None:
-    """Adds the required MIT audio attribution without duplicating it on repeated builds."""
-    text = entries.get("CREDITS.txt", b"").decode("utf-8")
-    text = text.split(AUDIO_MARKER)[0].rstrip()
+    """Writes complete CC-BY-4.0 model attribution and MIT Polaris-Vehicle audio attribution."""
+    attr = pack["attribution"]
     source = pack["audio_source"]
-    audio = f"""{AUDIO_MARKER}
+    credits_text = f"""Fly Me to the Mcoo ground vehicle pack: {attr['pack_display']}
+
+Model & Textures (CC-BY-4.0):
+Title: {attr['model_title']}
+Author: {attr['author']} (Blockbench Workshop)
+Source: {attr['source_url']}
+Source file: {attr['source_file']}
+License: Creative Commons Attribution 4.0 International (CC-BY-4.0)
+License URL: https://creativecommons.org/licenses/by/4.0/
+Modifications: {attr['changes']}
+
+This vehicle pack is distributed independently as a ZIP under the server's
+config/flymetothemcoo/packs/ directory and is never bundled inside the Fly Me to the Mcoo jar.
+Model and texture copyrights remain with their original author ({attr['author']}).{AUDIO_MARKER}
 Source recordings: {source}_low.ogg / {source}_mid.ogg / {source}_high.ogg
 Polaris-Vehicle (https://github.com/Flechazo098/Polaris-Vehicle)
 Copyright (c) 2026 Flechazo
@@ -466,7 +516,7 @@ The MIT license below applies to this engine audio:
 
 {POLARIS_MIT}
 """
-    entries["CREDITS.txt"] = (text + chr(10) + audio).encode("utf-8")
+    entries["CREDITS.txt"] = credits_text.encode("utf-8")
 
 
 def read_zip(path: Path) -> dict[str, bytes]:
@@ -514,6 +564,9 @@ def patch_definition(definition: dict, pack: dict) -> None:
         display = definition.setdefault("display", {})
         display["name"] = f"{pack['thirds']['en']} / {pack['thirds']['zh']}"
         display["description"] = pack["thirds"]["zh_description"]
+    attr = pack["attribution"]
+    definition["author"] = f"{attr['author']} (adapted for Fly Me to the Mcoo)"
+    definition["license"] = "CC-BY-4.0"
 
 
 def patch_lang(entries: dict[str, bytes], pack: dict) -> None:
@@ -531,11 +584,16 @@ def patch_lang(entries: dict[str, bytes], pack: dict) -> None:
 
 def patch_manifest(entries: dict[str, bytes], pack: dict) -> None:
     manifest = json.loads(entries["manifest.json"].decode("utf-8"))
+    attr = pack["attribution"]
     if pack["thirds"]:
         manifest["name"] = f"{pack['thirds']['en']} / {pack['thirds']['zh']}"
         manifest["description"] = pack["thirds"]["zh_description"]
-        manifest["credits"] = (f"{pack['thirds']['en']} / {pack['thirds']['zh']} "
-                               "source model: ford-mustang-65-69-modified.bbmodel")
+    manifest["author"] = f"{attr['author']} (adapted for Fly Me to the Mcoo)"
+    manifest["license"] = "CC-BY-4.0"
+    manifest["credits"] = (
+        f"Model '{attr['model_title']}' by {attr['author']} ({attr['source_url']}, CC-BY-4.0); "
+        "Engine audio derived from Polaris-Vehicle by Flechazo (MIT)."
+    )
     entries["manifest.json"] = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
 
 

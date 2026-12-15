@@ -96,11 +96,12 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 载具包快速使用
 
-本版提供三个可直接使用的示例包。下载方式见发行说明。
+本版提供四个可直接使用的示例包（3 个飞行载具 + 1 个地面载具）。下载方式见发行说明。
 
-- `双翼机.zip` — 双翼机（AIR）
-- `竹跃机.zip` — 竹跃机（AIR）
-- `水滴.zip` — 水滴航天器（`aerobatics:droplet`），仅可在末地召唤
+- `双翼机.zip` — 双翼机（AIR，GPL-3.0-only）
+- `竹跃机.zip` — 竹跃机（AIR，GPL-3.0-only）
+- `水滴.zip` — 水滴航天器（`aerobatics:droplet`，GPL-3.0-only，仅可在末地召唤）
+- `福特野马65.zip` — 福特野马 65（GROUND / `STREET`，CC-BY-4.0 模型 by `@9greenworks` + MIT 音效 by Polaris-Vehicle）
 
 把 `.zip` **原样**放入 `config/flymetothemcoo/packs/`，执行 `/flymetothemcoo reload`。不要解压，
 也不要多套一层文件夹。完整的从零制作教程（目录结构、字段字典、Blockbench、物理调校与排错）

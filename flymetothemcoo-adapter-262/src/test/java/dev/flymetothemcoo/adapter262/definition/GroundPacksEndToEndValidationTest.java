@@ -101,7 +101,7 @@ class GroundPacksEndToEndValidationTest {
             assertEquals(expected.fuelCapacity(), definition.fuelCapacity(), 1.0e-6f);
             assertEquals(expected.blocksPerFuel(), definition.blocksPerFuel(), 1.0e-6f);
             assertEquals(4, definition.groundPhysics().wheelPositions().size());
-            assertTrue(definition.author().contains("CC-BY-4.0"), definition.author());
+            assertTrue(definition.author().contains("@9greenworks"), definition.author());
             assertEquals("CC-BY-4.0", definition.license());
             assertEquals(expected.seatY(), definition.seatCamera().seatY(), 1.0e-6f,
                     entry.getKey() + " seat height");
