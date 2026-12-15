@@ -119,7 +119,105 @@ class GroundMoveResolverTest {
                 "the escaped body must move backwards even while slightly overlapping");
     }
 
-    private static void resolveStraight(WallWorld world, double startZ, double targetZ,
+    /**
+     * P6-12: a snow layer at the foot of a 1-2 block wall used to let the low-step branch sweep
+     * the whole body through the wall. The branch now requires everything above the climbable
+     * band to be free.
+     */
+    @Test
+    void lowStepBranchNeverSweepsThroughARealWall() {
+        for (double wallTop : new double[] {1.0, 2.0}) {
+            LedgeWallWorld world = new LedgeWallWorld(3.0, 3.2, 0.125, wallTop);
+            GroundMoveResolver.Result out = new GroundMoveResolver.Result();
+            resolveStraight(world, 0.25, 1.65, 0.5f, out);
+
+            assertTrue(out.blocked, "the wall must report a hit, top=" + wallTop);
+            assertEquals(0.0, out.y, 1.0E-6,
+                    "a 0.125 snow layer is not a stair onto a wall, top=" + wallTop);
+            double noseZ = out.z + NOSE;
+            assertTrue(noseZ <= world.wallStartZ + ALLOWED_NOSE_OVERSHOOT,
+                    "nose must stay outside the wall, nose=" + noseZ + " top=" + wallTop);
+        }
+    }
+
+    /** P6-12: a half slab directly in front of a 1.0 wall is still a legal 0.5 -> 1.0 rung. */
+    @Test
+    void halfSlabLadderStillClimbsTheWallOneStepAbove() {
+        LedgeWallWorld world = new LedgeWallWorld(2.0, 3.0, 0.5, 1.0);
+        GroundMoveResolver.Result out = new GroundMoveResolver.Result();
+        resolveStraight(world, -0.70, 0.70, 0.5f, out);
+
+        assertTrue(out.stepped, "0.5 -> 1.0 must stay climbable for STREET");
+        assertFalse(out.blocked, "a legal ladder rung must not report a wall impact");
+        assertEquals(1.0, out.y, 1.0E-6, "feet must end on the 1.0 top");
+        assertEquals(0.70, out.z, 1.0E-6, "the full displacement must be accepted");
+    }
+
+    /**
+     * P6-12: a body left embedded by a fast hit (or a wall-hugging steering sweep) must be pushed
+     * to the nearest free position without damage, whatever the embedded depth.
+     */
+    @Test
+    void minimumPushOutFreesAnEmbeddedNoseAtEveryDepth() {
+        for (double embed : new double[] {0.08, 0.25, 0.50}) {
+            WallWorld wall = new WallWorld(10.0, 1.0);
+            GroundMoveResolver.Result out = new GroundMoveResolver.Result();
+            double startZ = wall.edgeZ - NOSE + embed;
+            resolveStraight(wall, startZ, startZ, 0.5f, out);
+
+            assertTrue(out.moved, "an embedded body must be pushed out, embed=" + embed);
+            assertFalse(out.blocked, "a push-out must never count as a collision, embed=" + embed);
+            assertEquals(0.0, out.blockedSpeedMps, 1.0E-9,
+                    "push-out must not feed crash damage, embed=" + embed);
+            assertTrue(out.z < startZ - embed + 0.1,
+                    "the nose must leave the wall, out.z=" + out.z);
+            assertTrue(GroundFootprint.allFree(wall, out.x, out.z, 0.0, MUSTANG_WIDTH,
+                            MUSTANG_LENGTH, SweptBlockCollision.BODY_LIFT,
+                            GroundFootprint.topOffset(MUSTANG_HEIGHT)),
+                    "the pushed body must be completely free, embed=" + embed);
+
+            // The next tick's own input must be resolved from the freed position.
+            GroundMoveResolver.Result reverse = new GroundMoveResolver.Result();
+            resolveStraight(wall, out.z, out.z - 0.4, 0.5f, reverse);
+            assertTrue(reverse.moved && !reverse.blocked,
+                    "the car must be able to reverse away after the push-out, embed=" + embed);
+        }
+    }
+
+    /** P6-12: tail and side embeddings must free themselves in either driving direction. */
+    @Test
+    void minimumPushOutFreesEmbeddedTailAndSide() {
+        BackWallWorld back = new BackWallWorld(10.0, 1.0);
+        GroundMoveResolver.Result tail = new GroundMoveResolver.Result();
+        double tailZ = back.edgeZ + NOSE - 0.25;
+        resolveStraight(back, tailZ, tailZ, 0.5f, tail);
+        assertTrue(tail.moved && !tail.blocked, "an embedded tail must be pushed clear");
+        assertTrue(tail.z > back.edgeZ + NOSE - 0.1, "the tail must leave the back wall");
+
+        GroundMoveResolver.Result forward = new GroundMoveResolver.Result();
+        resolveStraight(back, tail.z, tail.z + 0.4, 0.5f, forward);
+        assertTrue(forward.moved && !forward.blocked,
+                "a freed tail must let the car drive forward");
+
+        SideWallWorld side = new SideWallWorld(10.0, 1.0);
+        GroundMoveResolver.Result flank = new GroundMoveResolver.Result();
+        double sideX = side.edgeX - HALF + 0.25;
+        resolveYaw(side, sideX, 0.0, sideX, 0.0, 0.0f, 0.5f, flank);
+        assertTrue(flank.moved && !flank.blocked, "an embedded side must be pushed clear");
+        assertTrue(flank.x < sideX - 0.1, "the flank must leave the side wall");
+
+        GroundMoveResolver.Result slide = new GroundMoveResolver.Result();
+        resolveYaw(side, flank.x, 0.0, flank.x, 0.4, 0.0f, 0.5f, slide);
+        assertTrue(slide.moved && !slide.blocked,
+                "a freed flank must let the car slide forward along the wall");
+    }
+
+    /** Keeps the test helpers usable with every wall world below. */
+    private interface TestWorld extends SweptBlockCollision.SweepProbe,
+            SweptBlockCollision.BlockProbe, GroundStepResolver.SupportSurfaceProbe {
+    }
+
+    private static void resolveStraight(TestWorld world, double startZ, double targetZ,
                                         float stepHeight, GroundMoveResolver.Result out) {
         GroundMoveResolver.resolve(world, world, world,
                 0.0, 0.0, startZ, 0.0, 0.0, targetZ,
@@ -127,7 +225,7 @@ class GroundMoveResolverTest {
                 0.0, MUSTANG_LENGTH, true, true, out);
     }
 
-    private static void resolveYaw(WallWorld world, double startX, double startZ,
+    private static void resolveYaw(TestWorld world, double startX, double startZ,
                                    double targetX, double targetZ, float yaw, float stepHeight,
                                    GroundMoveResolver.Result out) {
         GroundMoveResolver.resolve(world, world, world,
@@ -140,8 +238,7 @@ class GroundMoveResolverTest {
      * Flat ground before {@code edgeZ}, then a solid wall band from {@code edgeZ} to the horizon
      * with the authored collision top. The wall spans all X.
      */
-    private static final class WallWorld implements SweptBlockCollision.SweepProbe,
-            SweptBlockCollision.BlockProbe, GroundStepResolver.SupportSurfaceProbe {
+    private static final class WallWorld implements TestWorld {
         private static final double HALF_X = 64.0;
         private static final double END_Z = 400.0;
         private final double edgeZ;
@@ -181,6 +278,165 @@ class GroundMoveResolverTest {
             boolean onWall = maxX > -HALF_X && minX < HALF_X
                     && maxZ > edgeZ && minZ < END_Z;
             if (onWall && top >= minY && top <= maxY) {
+                best = Math.max(best, top);
+            }
+            return best == Double.NEGATIVE_INFINITY ? Double.NaN : best;
+        }
+    }
+    /**
+     * Flat ground, a low band (snow layer or half slab) before {@code wallStartZ}, then a solid
+     * wall from {@code wallStartZ} to the horizon. This is the "slab/snow at the foot of a real
+     * wall" geometry that the old low-step branch swept straight through.
+     */
+    private static final class LedgeWallWorld implements TestWorld {
+        private static final double HALF_X = 64.0;
+        private static final double END_Z = 400.0;
+        private final double ledgeStartZ;
+        private final double wallStartZ;
+        private final double ledgeTop;
+        private final double wallTop;
+
+        private LedgeWallWorld(double ledgeStartZ, double wallStartZ, double ledgeTop,
+                               double wallTop) {
+            this.ledgeStartZ = ledgeStartZ;
+            this.wallStartZ = wallStartZ;
+            this.ledgeTop = ledgeTop;
+            this.wallTop = wallTop;
+        }
+
+        @Override
+        public boolean isSweptClear(double minX, double minY, double minZ,
+                                    double maxX, double maxY, double maxZ) {
+            return !intersects(minX, minY, minZ, maxX, maxY, maxZ);
+        }
+
+        private boolean intersects(double minX, double minY, double minZ,
+                                   double maxX, double maxY, double maxZ) {
+            if (maxX <= -HALF_X || minX >= HALF_X || maxY <= 0.0) {
+                return false;
+            }
+            if (maxZ > wallStartZ && minY < wallTop) {
+                return true;
+            }
+            return maxZ > ledgeStartZ && minZ < wallStartZ && minY < ledgeTop;
+        }
+
+        @Override
+        public boolean isFree(double minX, double minY, double minZ,
+                              double maxX, double maxY, double maxZ) {
+            return !intersects(minX, minY, minZ, maxX, maxY, maxZ);
+        }
+
+        @Override
+        public double highestSupportTop(double minX, double maxX, double minZ, double maxZ,
+                                        double minY, double maxY) {
+            if (maxX <= -HALF_X || minX >= HALF_X) {
+                return Double.NaN;
+            }
+            double best = Double.NEGATIVE_INFINITY;
+            if (minZ < ledgeStartZ && 0.0 >= minY && 0.0 <= maxY) {
+                best = 0.0;
+            }
+            if (maxZ > ledgeStartZ && minZ < wallStartZ
+                    && ledgeTop >= minY && ledgeTop <= maxY) {
+                best = Math.max(best, ledgeTop);
+            }
+            if (maxZ > wallStartZ && minZ < END_Z && wallTop >= minY && wallTop <= maxY) {
+                best = Math.max(best, wallTop);
+            }
+            return best == Double.NEGATIVE_INFINITY ? Double.NaN : best;
+        }
+    }
+
+    /** Solid wall behind {@code edgeZ}; the free side is {@code z >= edgeZ}. */
+    private static final class BackWallWorld implements TestWorld {
+        private static final double HALF_X = 64.0;
+        private static final double BACK_END_Z = -400.0;
+        private final double edgeZ;
+        private final double top;
+
+        private BackWallWorld(double edgeZ, double top) {
+            this.edgeZ = edgeZ;
+            this.top = top;
+        }
+
+        @Override
+        public boolean isSweptClear(double minX, double minY, double minZ,
+                                    double maxX, double maxY, double maxZ) {
+            return !intersects(minX, minY, minZ, maxX, maxY, maxZ);
+        }
+
+        private boolean intersects(double minX, double minY, double minZ,
+                                   double maxX, double maxY, double maxZ) {
+            return maxX > -HALF_X && minX < HALF_X
+                    && minZ < edgeZ && maxZ > BACK_END_Z
+                    && maxY > 0.0 && minY < top;
+        }
+
+        @Override
+        public boolean isFree(double minX, double minY, double minZ,
+                              double maxX, double maxY, double maxZ) {
+            return !intersects(minX, minY, minZ, maxX, maxY, maxZ);
+        }
+
+        @Override
+        public double highestSupportTop(double minX, double maxX, double minZ, double maxZ,
+                                        double minY, double maxY) {
+            if (maxX <= -HALF_X || minX >= HALF_X) {
+                return Double.NaN;
+            }
+            double best = Double.NEGATIVE_INFINITY;
+            if (maxZ > edgeZ && 0.0 >= minY && 0.0 <= maxY) {
+                best = 0.0;
+            }
+            if (minZ < edgeZ && maxZ > BACK_END_Z && top >= minY && top <= maxY) {
+                best = Math.max(best, top);
+            }
+            return best == Double.NEGATIVE_INFINITY ? Double.NaN : best;
+        }
+    }
+
+    /** Solid wall beyond {@code edgeX} along the whole Z axis. */
+    private static final class SideWallWorld implements TestWorld {
+        private static final double HALF_Z = 64.0;
+        private final double edgeX;
+        private final double top;
+
+        private SideWallWorld(double edgeX, double top) {
+            this.edgeX = edgeX;
+            this.top = top;
+        }
+
+        @Override
+        public boolean isSweptClear(double minX, double minY, double minZ,
+                                    double maxX, double maxY, double maxZ) {
+            return !intersects(minX, minY, minZ, maxX, maxY, maxZ);
+        }
+
+        private boolean intersects(double minX, double minY, double minZ,
+                                   double maxX, double maxY, double maxZ) {
+            return maxZ > -HALF_Z && minZ < HALF_Z
+                    && maxX > edgeX && minX < edgeX + 400.0
+                    && maxY > 0.0 && minY < top;
+        }
+
+        @Override
+        public boolean isFree(double minX, double minY, double minZ,
+                              double maxX, double maxY, double maxZ) {
+            return !intersects(minX, minY, minZ, maxX, maxY, maxZ);
+        }
+
+        @Override
+        public double highestSupportTop(double minX, double maxX, double minZ, double maxZ,
+                                        double minY, double maxY) {
+            if (maxZ <= -HALF_Z || minZ >= HALF_Z) {
+                return Double.NaN;
+            }
+            double best = Double.NEGATIVE_INFINITY;
+            if (minX < edgeX && maxX > edgeX - 400.0 && 0.0 >= minY && 0.0 <= maxY) {
+                best = 0.0;
+            }
+            if (maxX > edgeX && top >= minY && top <= maxY) {
                 best = Math.max(best, top);
             }
             return best == Double.NEGATIVE_INFINITY ? Double.NaN : best;

@@ -571,12 +571,105 @@ class GroundStepDriveSimulationTest {
     }
 
     /**
+     * P6-12 batch 17: a full-speed hit on a 1-2 block wall must park the whole body flush outside
+     * the block, and the very next ticks must reverse (also while steering) out of the wall.
+     */
+    @Test
+    void fullSpeedWallHitsStopFlushAndReverseAway() {
+        for (GroundProfile profile : new GroundProfile[] {GroundProfile.RACE,
+                GroundProfile.STREET}) {
+            double speed = profile == GroundProfile.RACE ? 36.0 : 28.0;
+            for (double wallTop : new double[] {1.0, 2.0}) {
+                for (float yaw : new float[] {0f, 30f}) {
+                    ReversalOutcome outcome = slamAndReverse(profile, 5.40f, speed, yaw,
+                            new BandedWorld(4.0, 6.0, wallTop), 20, 15, 2.53f, 1.86f);
+                    assertTrue(outcome.maxNoseZ <= 6.0 + 0.10,
+                            profile + " nose must stay outside the " + wallTop + " wall at yaw "
+                                    + yaw + ", nose=" + outcome.maxNoseZ);
+                    assertTrue(outcome.blockedZ > 2.0,
+                            profile + " must reach the wall, blockedZ=" + outcome.blockedZ);
+                    assertTrue(outcome.damageTicks > 0,
+                            profile + " must register the full-speed impact, top=" + wallTop);
+                    assertTrue(outcome.finalZ < outcome.blockedZ - 0.5,
+                            profile + " must reverse away at yaw " + yaw + ", blockedZ="
+                                    + outcome.blockedZ + " finalZ=" + outcome.finalZ);
+                }
+            }
+        }
+    }
+
+    /**
+     * P6-12 batch 17: a snow layer at the foot of a 1-2 block wall must never let the low-step
+     * branch carry the body inside the wall at full speed.
+     */
+    @Test
+    void streetFullSpeedNeverSweepsThroughAWallBehindASnowLayer() {
+        for (double wallTop : new double[] {1.0, 2.0}) {
+            SnowWallWorld world = new SnowWallWorld(6.0, 6.4, 0.125, wallTop);
+            HighSpeedOutcome outcome = driveHighSpeed(GroundProfile.STREET, 28.0, 0f, world, 14);
+            assertTrue(outcome.z <= world.wallStartZ - GroundFootprint.halfWidth(WIDTH) + 0.10,
+                    "the body must stay in front of the " + wallTop + " wall, z=" + outcome.z);
+            assertTrue(outcome.maxY <= 0.14,
+                    "a snow layer is not a stair onto a wall, maxY=" + outcome.maxY);
+            assertTrue(outcome.blockedTicks > 0,
+                    "the wall must block the body, top=" + wallTop);
+        }
+    }
+
+    /**
+     * P6-12 batch 17: full-speed impact, then 15 ticks of reverse with steering. Mirrors the
+     * {@code VehicleRuntime} write-back so a stuck body would show up as a finalZ that never
+     * leaves its blocked position.
+     */
+    private static ReversalOutcome slamAndReverse(GroundProfile profile, float bodyLength,
+                                                  double speedMps, float yawDeg,
+                                                  BandedTestWorld world, int forwardTicks,
+                                                  int reverseTicks, float width, float height) {
+        GroundPhysicsConfig config = withBodyLength(
+                GroundPhysicsConfig.defaultsFor(profile), bodyLength);
+        GroundPhysicsSolver solver = new GroundPhysicsSolver(config, 0.0, 0.0, 0.0, yawDeg);
+        double yawRadians = Math.toRadians(yawDeg);
+        double forwardVelocity = speedMps * SECONDS_PER_TICK;
+        solver.restore(new VehiclePhysicsState(0.0, 0.0, 0.0,
+                -Math.sin(yawRadians) * forwardVelocity, 0.0,
+                Math.cos(yawRadians) * forwardVelocity,
+                yawDeg, 0f, 0f, 1f, 1f, 0f, 100f, 100f, 100f, 100f,
+                true, true, false, 0f, 1f, 0f));
+        GroundMoveResolver.Result move = new GroundMoveResolver.Result();
+        double maxNoseZ = Double.NEGATIVE_INFINITY;
+        int damageTicks = 0;
+        VehicleInput forward = new VehicleInput(0, 1.0f, 0.0f, 0.0f, false);
+        for (int tick = 0; tick < forwardTicks; tick++) {
+            double impact = stepLong(solver, config, world, forward, width, height, move);
+            if (impact > 5.0) {
+                damageTicks++;
+            }
+            maxNoseZ = Math.max(maxNoseZ, noseZ(solver, bodyLength));
+        }
+        double blockedZ = solver.z();
+        VehicleInput reverse = new VehicleInput(0, -1.0f, 0.5f, 0.0f, false);
+        for (int tick = 0; tick < reverseTicks; tick++) {
+            stepLong(solver, config, world, reverse, width, height, move);
+            maxNoseZ = Math.max(maxNoseZ, noseZ(solver, bodyLength));
+        }
+        return new ReversalOutcome(blockedZ, solver.z(), solver.x(), maxNoseZ, damageTicks);
+    }
+
+    private static double noseZ(GroundPhysicsSolver solver, float bodyLength) {
+        return solver.z() + Math.cos(Math.toRadians(solver.yaw())) * bodyLength * 0.5;
+    }
+
+    private record ReversalOutcome(double blockedZ, double finalZ, double finalX,
+                                   double maxNoseZ, int damageTicks) {
+    }
+
+    /**
      * Runs the exact {@code VehicleRuntime} long-body ground path: solver step, multi-box
      * {@link GroundMoveResolver}, and the same write-back condition (including the batch-16 fix
      * that a first-sub-step block with {@code moved=false} is still written back).
      */
     private static LongOutcome driveLong(GroundProfile profile, float bodyLength, double speedMps,
-                                         float yawDeg, BandedWorld world, int ticks,
+                                         float yawDeg, BandedTestWorld world, int ticks,
                                          float width, float height) {
         GroundPhysicsConfig config = withBodyLength(
                 GroundPhysicsConfig.defaultsFor(profile), bodyLength);
@@ -619,7 +712,7 @@ class GroundStepDriveSimulationTest {
 
     /** One runtime-equivalent long-body tick; returns the collision impact speed in m/s. */
     private static double stepLong(GroundPhysicsSolver solver, GroundPhysicsConfig config,
-                                   BandedWorld world, VehicleInput control,
+                                   BandedTestWorld world, VehicleInput control,
                                    float width, float height, GroundMoveResolver.Result move) {
         GroundTerrainSample sample = world.sample(solver, config);
         VehiclePhysicsInput input = new VehiclePhysicsInput(control, true, false, false,
@@ -669,7 +762,7 @@ class GroundStepDriveSimulationTest {
 
     /** Runs the exact {@code VehicleRuntime} ground path at a preset full speed. */
     private static HighSpeedOutcome driveHighSpeed(GroundProfile profile, double speedMps,
-                                                    float yawDeg, BandedWorld world, int ticks) {
+                                                    float yawDeg, BandedTestWorld world, int ticks) {
         GroundPhysicsConfig config = GroundPhysicsConfig.defaultsFor(profile);
         GroundPhysicsSolver solver = new GroundPhysicsSolver(config, 0.0, 0.0, 0.0, yawDeg);
         double forwardVelocity = speedMps * SECONDS_PER_TICK;
@@ -701,7 +794,10 @@ class GroundStepDriveSimulationTest {
             GroundMoveResolver.resolve(world, world, world, previousX, previousY, previousZ,
                     solver.x(), solver.y(), solver.z(), WIDTH, HEIGHT, config.stepHeight(),
                     config.climbSpeed(), wasOnGround, solver.onGround(), move);
-            if (move.moved) {
+            boolean positionDiffers = Math.abs(move.x - solver.x()) > 1.0E-9
+                    || Math.abs(move.y - solver.y()) > 1.0E-9
+                    || Math.abs(move.z - solver.z()) > 1.0E-9;
+            if (move.moved || move.blocked || move.stepped || positionDiffers) {
                 solver.resolveCollision(move.x, move.y, move.z,
                         move.blockedX ? 0.0 : 1.0, 1.0, move.blockedZ ? 0.0 : 1.0,
                         move.grounded);
@@ -732,14 +828,19 @@ class GroundStepDriveSimulationTest {
                                     int damageTicks, int blockedTicks) {
     }
 
+    /** Banded terrain that can also produce a four-wheel terrain sample for the solver. */
+    private interface BandedTestWorld extends SweptBlockCollision.SweepProbe,
+            SweptBlockCollision.BlockProbe, GroundStepResolver.SupportSurfaceProbe {
+        GroundTerrainSample sample(GroundPhysicsSolver solver, GroundPhysicsConfig config);
+    }
+
     /**
      * Banded terrain for the full-speed tests: each z band of {@code bandWidth} blocks has the
      * authored collision top, and terrain beyond the last band returns to flat ground. Unlike
      * {@link LadderWorld} the last rung does not extend to the horizon, so a one-block-wide slab
      * is modelled literally.
      */
-    private static final class BandedWorld implements SweptBlockCollision.SweepProbe,
-            SweptBlockCollision.BlockProbe, GroundStepResolver.SupportSurfaceProbe {
+    private static final class BandedWorld implements BandedTestWorld {
         private static final double HALF_X = 32.0;
         private static final double END_Z = 240.0;
         private final double bandWidth;
@@ -829,7 +930,9 @@ class GroundStepDriveSimulationTest {
             return best == Double.NEGATIVE_INFINITY ? Double.NaN : best;
         }
 
-        private GroundTerrainSample sample(GroundPhysicsSolver solver, GroundPhysicsConfig config) {
+        @Override
+        public GroundTerrainSample sample(GroundPhysicsSolver solver,
+                                          GroundPhysicsConfig config) {
             double yaw = Math.toRadians(solver.yaw());
             double cos = Math.cos(yaw);
             double sin = Math.sin(yaw);
@@ -851,6 +954,102 @@ class GroundStepDriveSimulationTest {
                 return 0.0;
             }
             double top = heightAt(worldZ);
+            return top <= feetY + maxRise ? top : NO_SUPPORT_Y;
+        }
+    }
+
+    /**
+     * P6-12 batch 17: flat ground, a snow-layer band, then a solid wall. Models a snow layer or
+     * carpet at the foot of a 1-2 block wall, the exact geometry that let the old low-step branch
+     * sweep a full-speed body into the wall.
+     */
+    private static final class SnowWallWorld implements BandedTestWorld {
+        private static final double HALF_X = 32.0;
+        private final double snowStartZ;
+        private final double wallStartZ;
+        private final double snowTop;
+        private final double wallTop;
+
+        private SnowWallWorld(double snowStartZ, double wallStartZ, double snowTop,
+                              double wallTop) {
+            this.snowStartZ = snowStartZ;
+            this.wallStartZ = wallStartZ;
+            this.snowTop = snowTop;
+            this.wallTop = wallTop;
+        }
+
+        private boolean intersects(double minX, double minY, double minZ,
+                                   double maxX, double maxY, double maxZ) {
+            if (maxX <= -HALF_X || minX >= HALF_X || maxY <= 0.0) {
+                return false;
+            }
+            if (maxZ > wallStartZ && minY < wallTop) {
+                return true;
+            }
+            return maxZ > snowStartZ && minZ < wallStartZ && minY < snowTop;
+        }
+
+        @Override
+        public boolean isSweptClear(double minX, double minY, double minZ,
+                                    double maxX, double maxY, double maxZ) {
+            return !intersects(minX, minY, minZ, maxX, maxY, maxZ);
+        }
+
+        @Override
+        public boolean isFree(double minX, double minY, double minZ,
+                              double maxX, double maxY, double maxZ) {
+            return !intersects(minX, minY, minZ, maxX, maxY, maxZ);
+        }
+
+        @Override
+        public double highestSupportTop(double minX, double maxX, double minZ, double maxZ,
+                                        double minY, double maxY) {
+            if (maxX <= -HALF_X || minX >= HALF_X) {
+                return Double.NaN;
+            }
+            double best = Double.NEGATIVE_INFINITY;
+            if (minZ < snowStartZ && 0.0 >= minY && 0.0 <= maxY) {
+                best = 0.0;
+            }
+            if (maxZ > snowStartZ && minZ < wallStartZ
+                    && snowTop >= minY && snowTop <= maxY) {
+                best = Math.max(best, snowTop);
+            }
+            if (maxZ > wallStartZ && wallTop >= minY && wallTop <= maxY) {
+                best = Math.max(best, wallTop);
+            }
+            return best == Double.NEGATIVE_INFINITY ? Double.NaN : best;
+        }
+
+        @Override
+        public GroundTerrainSample sample(GroundPhysicsSolver solver,
+                                          GroundPhysicsConfig config) {
+            double yaw = Math.toRadians(solver.yaw());
+            double cos = Math.cos(yaw);
+            double sin = Math.sin(yaw);
+            List<GroundPhysicsConfig.WheelPosition> wheels = config.wheelPositions();
+            double maxRise = config.stepHeight() + 0.05;
+            float[] heights = new float[4];
+            for (int index = 0; index < 4; index++) {
+                GroundPhysicsConfig.WheelPosition wheel = wheels.get(index);
+                double worldX = solver.x() + wheel.x() * cos - wheel.z() * sin;
+                double worldZ = solver.z() + wheel.x() * sin + wheel.z() * cos;
+                heights[index] = (float) columnTop(worldX, worldZ, solver.y(), maxRise);
+            }
+            return GroundTerrainSample.fourWheel(GroundTerrainSample.DEFAULT_SURFACE_FRICTION,
+                    heights[0], heights[1], heights[2], heights[3], false);
+        }
+
+        private double columnTop(double worldX, double worldZ, double feetY, double maxRise) {
+            if (worldX < -HALF_X || worldX >= HALF_X) {
+                return 0.0;
+            }
+            double top = 0.0;
+            if (worldZ >= wallStartZ) {
+                top = wallTop;
+            } else if (worldZ >= snowStartZ) {
+                top = snowTop;
+            }
             return top <= feetY + maxRise ? top : NO_SUPPORT_Y;
         }
     }
