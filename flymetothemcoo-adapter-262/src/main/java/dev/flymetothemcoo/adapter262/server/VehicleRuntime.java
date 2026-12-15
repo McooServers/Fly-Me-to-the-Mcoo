@@ -33,6 +33,7 @@ import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundPhysicsSolver;
 import dev.flymetothemcoo.core.physics.GroundImpactRules;
+import dev.flymetothemcoo.core.physics.GroundMoveResolver;
 import dev.flymetothemcoo.core.physics.GroundScan;
 import dev.flymetothemcoo.core.physics.GroundStateSnapshot;
 import dev.flymetothemcoo.core.physics.GroundStepResolver;
@@ -111,6 +112,7 @@ public final class VehicleRuntime {
     private final GroundScan.SurfaceProbe terrainProbe = this::probeTerrainSurface;
     private final SweptBlockCollision.Result collisionResult = new SweptBlockCollision.Result();
     private final GroundStepResolver.Result stepResult = new GroundStepResolver.Result();
+    private final GroundMoveResolver.Result groundMoveResult = new GroundMoveResolver.Result();
     private final GroundStepResolver.SupportSurfaceProbe stepSurfaceProbe = this::probeStepSurface;
     private final LevelCollisionQuery collisionQuery = new LevelCollisionQuery();
     private final List<AABB> collisionBoxes = new ArrayList<>();
@@ -917,6 +919,11 @@ public final class VehicleRuntime {
         float width = Math.max(0.1f, hitbox.width());
         float height = Math.max(0.1f, hitbox.height());
         collisionLevel = level;
+        if (definition.isGround() && definition.groundPhysics() != null) {
+            resolveGroundMove(level, previousX, previousY, previousZ, previousVy, wasOnGround,
+                    fallHeight, nextX, nextY, nextZ, width, height);
+            return;
+        }
         long collisionStart = profiling ? System.nanoTime() : 0L;
         SweptBlockCollision.resolve(collisionQuery, collisionQuery,
                 previousX, previousY, previousZ, nextX, nextY, nextZ,
@@ -1009,6 +1016,52 @@ public final class VehicleRuntime {
                     collisionResult.blockedZ ? 0.0 : 1.0,
                     collisionResult.grounded);
         }
+        if (impactSpeedMps <= definition.collisionSafeSpeed()
+                || collisionDamageCooldownTicks > 0) {
+            return;
+        }
+        applyImpactDamage(level, impactSpeedMps, height);
+    }
+
+    /**
+     * Issue 2 (P6-6 batch 12): ground vehicles resolve their tick through
+     * {@link GroundMoveResolver} instead of one whole-tick swept box.
+     *
+     * <p>At 28 m/s a tick covers 1.4 blocks, so one-block half slabs and short ledges were
+     * skipped by the single sweep: the target landed behind the slab, the step probe saw flat
+     * ground, the vehicle was clamped back and the whole velocity was charged as a wall impact.
+     * Sub-stepping (<= 0.35 blocks per step) lets every climbable rung snap the feet onto its
+     * top while keeping the full horizontal velocity, and only a genuinely unclimbable wall
+     * reaches the impact rules.</p>
+     */
+    private void resolveGroundMove(ServerLevel level, double previousX, double previousY,
+                                   double previousZ, double previousVy, boolean wasOnGround,
+                                   double fallHeight, double nextX, double nextY, double nextZ,
+                                   float width, float height) {
+        GroundPhysicsConfig config = definition.groundPhysics();
+        GroundMoveResolver.resolve(collisionQuery, collisionQuery, stepSurfaceProbe,
+                previousX, previousY, previousZ, nextX, nextY, nextZ,
+                width, height, config.stepHeight(), config.climbSpeed(),
+                wasOnGround, solver.onGround(), groundMoveResult);
+        if (groundMoveResult.moved) {
+            solver.resolveCollision(groundMoveResult.x, groundMoveResult.y, groundMoveResult.z,
+                    groundMoveResult.blockedX ? 0.0 : 1.0, 1.0,
+                    groundMoveResult.blockedZ ? 0.0 : 1.0, groundMoveResult.grounded);
+        }
+        double verticalSlamMps = SweptBlockCollision.verticalSlamMps(
+                wasOnGround, solver.onGround() || groundMoveResult.grounded, previousVy);
+        verticalSlamMps = GroundImpactRules.verticalSlamForDamage(true, config.stepHeight(),
+                fallHeight, verticalSlamMps);
+        double impactSpeedMps = SweptBlockCollision.impactSpeedMps(
+                groundMoveResult.blocked, groundMoveResult.blockedSpeedMps, verticalSlamMps);
+        if (!groundMoveResult.blocked && impactSpeedMps <= definition.collisionSafeSpeed()) {
+            return;
+        }
+        applyImpactDamage(level, impactSpeedMps, height);
+    }
+
+    /** Applies health loss, cooldown and crash feedback for a validated impact speed. */
+    private void applyImpactDamage(ServerLevel level, double impactSpeedMps, float height) {
         if (impactSpeedMps <= definition.collisionSafeSpeed()
                 || collisionDamageCooldownTicks > 0) {
             return;

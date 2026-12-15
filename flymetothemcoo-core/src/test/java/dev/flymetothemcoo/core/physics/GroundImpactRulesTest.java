@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.flymetothemcoo.core.VehicleDefinition;
 import org.junit.jupiter.api.Test;
 
 /** Ground-only short-drop damage suppression (P6-5 batch 11, issue 5a). */
@@ -51,5 +52,31 @@ class GroundImpactRulesTest {
                 "a slow unknown-height landing stays safe");
         assertFalse(GroundImpactRules.isSafeGroundFall(0.5f, Double.NaN, 24.0),
                 "terminal velocity must still damage");
+    }
+
+    /**
+     * P6-6 batch 12 issue 2: the sub-stepped resolver only reports a blocked axis for a real
+     * wall. A successful full-speed step-up keeps the horizontal velocity, so the impact gate
+     * must stay at zero for the same 28 m/s that would otherwise damage a wall hit.
+     */
+    @Test
+    void climbableFullSpeedStepsDealZeroDamageWhileRealWallsStillDo() {
+        float safe = VehicleDefinition.DEFAULT_COLLISION_SAFE_SPEED;
+        assertEquals(0.0, SweptBlockCollision.impactSpeedMps(false, 0.0, 0.0), 1.0E-9,
+                "an accepted step-up reports no blocked axis");
+        assertTrue(VehicleDefinition.computeCollisionDamage(0.0, safe,
+                VehicleDefinition.DEFAULT_COLLISION_DAMAGE_SCALE) <= 0f,
+                "a clean step-up must never damage");
+
+        double wallImpact = SweptBlockCollision.impactSpeedMps(true, 28.0, 0.0);
+        assertTrue(wallImpact > safe, "a real 28 m/s wall hit exceeds the safe speed");
+        assertTrue(VehicleDefinition.computeCollisionDamage(wallImpact, safe,
+                VehicleDefinition.DEFAULT_COLLISION_DAMAGE_SCALE) > 0f,
+                "a real wall hit must still damage");
+
+        double offroadWall = SweptBlockCollision.impactSpeedMps(true, 21.0, 0.0);
+        assertTrue(VehicleDefinition.computeCollisionDamage(offroadWall, safe,
+                VehicleDefinition.DEFAULT_COLLISION_DAMAGE_SCALE) > 0f,
+                "a real 21 m/s OFFROAD wall hit must still damage");
     }
 }

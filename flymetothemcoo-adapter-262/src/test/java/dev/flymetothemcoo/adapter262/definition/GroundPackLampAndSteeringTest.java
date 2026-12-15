@@ -176,6 +176,13 @@ class GroundPackLampAndSteeringTest {
         }
     }
 
+    /**
+     * Lens centres measured by {@code tools/inspect_ground_lamps.py} (geometry plus authored
+     * texture pixels) from the prepared models. Batch 12 moved the Mustang tail/brake lamps from
+     * the old boot-latch blocks (+/-0.919, 0.672, -2.46) onto the real three-bar lens groups and
+     * the Jeep reverse lamp from the tailgate (-1.13) to the white lens directly under the brake
+     * lamp (y=0.570).
+     */
     private static List<float[]> expectedLamps(String archive, String variable, boolean front) {
         List<float[]> lamps = new ArrayList<>();
         if ("headlight".equals(variable) && front) {
@@ -191,22 +198,79 @@ class GroundPackLampAndSteeringTest {
             }
         } else if (archive.contains("吉普")) {
             if ("reverse_light".equals(variable)) {
-                lamps.add(new float[] {-0.20f, 0.531f, -1.13f});
-                lamps.add(new float[] {0.20f, 0.531f, -1.13f});
+                lamps.add(new float[] {-0.389f, 0.570f, -1.142f});
+                lamps.add(new float[] {0.389f, 0.570f, -1.142f});
             } else {
-                lamps.add(new float[] {-0.389f, 0.692f, -1.15f});
-                lamps.add(new float[] {0.389f, 0.692f, -1.15f});
+                lamps.add(new float[] {-0.389f, 0.692f, -1.142f});
+                lamps.add(new float[] {0.389f, 0.692f, -1.142f});
             }
         } else if (archive.contains("赛道")) {
-            float x = "reverse_light".equals(variable) ? 0.55f : 0.919f;
-            lamps.add(new float[] {-x, 0.609f, -2.48f});
-            lamps.add(new float[] {x, 0.609f, -2.48f});
+            if ("reverse_light".equals(variable)) {
+                lamps.add(new float[] {-0.50f, 0.812f, -2.396f});
+                lamps.add(new float[] {0.50f, 0.812f, -2.396f});
+            } else {
+                lamps.add(new float[] {-0.75f, 0.812f, -2.365f});
+                lamps.add(new float[] {0.75f, 0.812f, -2.365f});
+            }
         } else {
-            float x = "reverse_light".equals(variable) ? 0.55f : 0.919f;
-            lamps.add(new float[] {-x, 0.672f, -2.46f});
-            lamps.add(new float[] {x, 0.672f, -2.46f});
+            if ("reverse_light".equals(variable)) {
+                lamps.add(new float[] {-0.50f, 0.875f, -2.375f});
+                lamps.add(new float[] {0.50f, 0.875f, -2.375f});
+            } else {
+                lamps.add(new float[] {-0.75f, 0.875f, -2.344f});
+                lamps.add(new float[] {0.75f, 0.875f, -2.344f});
+            }
         }
         return lamps;
+    }
+
+    /**
+     * The Jeep reverse lamp must sit on the white lower lens, directly under the red brake lamp:
+     * same X/Z, |X| well away from the tailgate centre line, and 0.09-0.13 blocks lower.
+     */
+    @Test
+    void jeepReverseLampSitsDirectlyBelowTheBrakeLamp() {
+        LoadedPack pack = loadPacks().get("侏罗纪公园吉普.zip");
+        BBModel model = parseModel(pack);
+        LightDefinition.Result lights = LightDefinition.parse(new String(
+                asset(pack, PackAssetRef.KIND_LIGHTS), StandardCharsets.UTF_8));
+        List<Vector3f> brake = worldLampPositions(model, lights, "brake_light");
+        List<Vector3f> reverse = worldLampPositions(model, lights, "reverse_light");
+        assertEquals(2, brake.size());
+        assertEquals(2, reverse.size());
+        for (int index = 0; index < 2; index++) {
+            Vector3f red = brake.get(index);
+            Vector3f white = reverse.get(index);
+            assertEquals(Math.abs(red.x()), Math.abs(white.x()), 1.0E-3f,
+                    "reverse lamp must keep the brake lamp X");
+            assertEquals(red.z(), white.z(), 1.0E-3f,
+                    "reverse lamp must keep the brake lamp Z");
+            float drop = red.y() - white.y();
+            assertTrue(drop >= 0.09f && drop <= 0.13f,
+                    "reverse lamp must sit 0.09-0.13 below the brake lamp, drop=" + drop);
+            assertTrue(Math.abs(white.x()) > 0.30f,
+                    "reverse lamp must never sit on the tailgate centre line, x=" + white.x());
+        }
+    }
+
+    private static List<Vector3f> worldLampPositions(BBModel model, LightDefinition.Result lights,
+                                                      String variable) {
+        List<Vector3f> worlds = new ArrayList<>();
+        for (LightDefinition light : lights.lights()) {
+            String bound = light.brightnessAnimations().isEmpty()
+                    ? "" : light.brightnessAnimations().get(0).variable();
+            if (!variable.equals(bound)) {
+                continue;
+            }
+            Matrix4f bone = findBoneMatrix(model, light.objectName());
+            assertNotNull(bone, "light bone not found: " + light.objectName());
+            for (LightDefinition.BlendableComponent component : light.blendableComponents()) {
+                Vector3f world = new Vector3f(component.pos());
+                bone.transformPosition(world);
+                worlds.add(world);
+            }
+        }
+        return worlds;
     }
 
     private static Matrix4f findBoneMatrix(BBModel model, String name) {

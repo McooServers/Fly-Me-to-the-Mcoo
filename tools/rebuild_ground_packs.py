@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuilds the three Phase-6 ground packs for P6-5 batch 11.
+"""Rebuilds the three Phase-6 ground packs for P6-6 batch 12.
 
 The user-owned source packs live in ``载具包/`` (git-ignored). This tool reads the current
 archives, installs the freshly prepared models/textures, rewrites the exact lamp anchors (bone
@@ -53,17 +53,22 @@ PACKS = [
             "headlight": {"world": [(-0.844, 0.719, 2.46), (0.844, 0.719, 2.46)],
                           "axis": (0.0, -0.12, 1.0), "flare": 0.36, "beam": (3.2, 11.0),
                           "color": "FFF2D6"},
-            "tail": {"world": [(-0.919, 0.672, -2.46), (0.919, 0.672, -2.46)],
+            # Real three-bar Mustang tail lamps: the authored lens cubes sit at
+            # x=+/-0.625/0.750/0.875, y=0.875, cube z=-2.344. The lamp group centre is the
+            # middle bar, not the old boot-latch cubes at (+/-0.919, 0.672, -2.439).
+            "tail": {"world": [(-0.75, 0.875, -2.344), (0.75, 0.875, -2.344)],
                      "axis": (0.0, 0.0, -1.0), "flare": 0.28, "beam": (0.0, 0.0),
                      "color": "CC1818"},
-            "brake": {"world": [(-0.919, 0.672, -2.46), (0.919, 0.672, -2.46)],
+            "brake": {"world": [(-0.75, 0.875, -2.344), (0.75, 0.875, -2.344)],
                       "axis": (0.0, 0.0, -1.0), "flare": 0.36, "beam": (0.0, 0.0),
                       "color": "FF1A1A"},
-            "reverse": {"world": [(-0.55, 0.672, -2.46), (0.55, 0.672, -2.46)],
+            # Inner reverse lamp of the tail panel (authored inner bar at +/-0.500).
+            "reverse": {"world": [(-0.50, 0.875, -2.375), (0.50, 0.875, -2.375)],
                         "axis": (0.0, 0.0, -1.0), "flare": 0.18, "beam": (0.0, 0.0),
                         "color": "E8F6FF"},
         },
         "rev": True,
+        "audio_source": "rally_car",
         "thirds": None,
     },
     {
@@ -96,17 +101,24 @@ PACKS = [
             "headlight": {"world": [(-0.844, 0.656, 2.44), (0.844, 0.656, 2.44)],
                           "axis": (0.0, -0.12, 1.0), "flare": 0.36, "beam": (3.4, 13.0),
                           "color": "E8F4FF"},
-            "tail": {"world": [(-0.919, 0.609, -2.48), (0.919, 0.609, -2.48)],
+            # Track body: the tail panel sits 0.047 lower; the three-bar lamp groups are at
+            # x=+/-0.625/0.750/0.875, y=0.812, cube z=-2.365.
+            "tail": {"world": [(-0.75, 0.812, -2.365), (0.75, 0.812, -2.365)],
                      "axis": (0.0, 0.0, -1.0), "flare": 0.28, "beam": (0.0, 0.0),
                      "color": "CC1818"},
-            "brake": {"world": [(-0.919, 0.609, -2.48), (0.919, 0.609, -2.48)],
+            "brake": {"world": [(-0.75, 0.812, -2.365), (0.75, 0.812, -2.365)],
                       "axis": (0.0, 0.0, -1.0), "flare": 0.36, "beam": (0.0, 0.0),
                       "color": "FF1A1A"},
-            "reverse": {"world": [(-0.55, 0.609, -2.48), (0.55, 0.609, -2.48)],
+            "reverse": {"world": [(-0.50, 0.812, -2.396), (0.50, 0.812, -2.396)],
                         "axis": (0.0, 0.0, -1.0), "flare": 0.18, "beam": (0.0, 0.0),
                         "color": "E8F6FF"},
         },
         "rev": True,
+        "audio_source": "formula_car",
+        # The authored track splitter (front_fender) sits only 0.0159 blocks above the tyre
+        # contact plane; at scale 1.06 minus the -0.02 grip trim that is -0.003 (clipping the
+        # ground). Raise the bone's elements by 0.07 so the rendered splitter keeps > 0.05.
+        "splitter": {"bone": "front_fender", "lift": 0.07},
         "thirds": {
             "zh": "福特野马 65 赛道版",
             "en": "Ford Mustang '65 Track",
@@ -144,19 +156,23 @@ PACKS = [
             "headlight": {"world": [(-0.438, 0.347, 1.17), (0.438, 0.347, 1.17)],
                           "axis": (0.0, -0.18, 1.0), "flare": 0.36, "beam": (4.4, 12.0),
                           "color": "FFE9B8"},
+            # Wrangler YJ tail lamp stack: the red brake lens at y=0.692 and the white
+            # reverse lens directly below it at y=0.570 (same x/z, never on the tailgate).
             "tail": {"file_bone": "jeep-taillights",
-                     "world": [(-0.389, 0.692, -1.15), (0.389, 0.692, -1.15)],
+                     "world": [(-0.389, 0.692, -1.142), (0.389, 0.692, -1.142)],
                      "axis": (0.0, 0.0, -1.0), "flare": 0.28, "beam": (0.0, 0.0),
                      "color": "CC1818"},
             "brake": {"file_bone": "jeep-taillights",
-                      "world": [(-0.389, 0.692, -1.15), (0.389, 0.692, -1.15)],
+                      "world": [(-0.389, 0.692, -1.142), (0.389, 0.692, -1.142)],
                       "axis": (0.0, 0.0, -1.0), "flare": 0.36, "beam": (0.0, 0.0),
                       "color": "FF1A1A"},
-            "reverse": {"world": [(-0.20, 0.531, -1.13), (0.20, 0.531, -1.13)],
+            "reverse": {"file_bone": "jeep-taillights",
+                        "world": [(-0.389, 0.570, -1.142), (0.389, 0.570, -1.142)],
                         "axis": (0.0, 0.0, -1.0), "flare": 0.18, "beam": (0.0, 0.0),
                         "color": "E8F6FF"},
         },
         "rev": False,
+        "audio_source": "suv",
         "thirds": None,
     },
 ]
@@ -259,6 +275,112 @@ def build_lights(pack: dict, report: dict) -> list[dict]:
     return lights
 
 
+POLARIS_MIT = """MIT License
+
+Copyright (c) 2026 Flechazo
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE."""
+
+AUDIO_MARKER = chr(10) * 2 + "Engine audio (Polaris-Vehicle, MIT):"
+
+
+def iter_bone_element_ids(node: dict, groups: dict, out: list[str]) -> None:
+    """Collects the element UUIDs owned by one outliner node subtree."""
+    for child in node.get("children", []) or []:
+        if isinstance(child, str):
+            out.append(child)
+        elif isinstance(child, dict):
+            uuid = child.get("uuid")
+            group = groups.get(uuid)
+            name = group.get("name") if group else child.get("name")
+            if group is not None or child.get("name"):
+                out.append(child.get("uuid", ""))
+            iter_bone_element_ids(child, groups, out)
+
+
+def lift_bone_elements(model: dict, bone_name: str, dy_blocks: float) -> None:
+    """Raises every element of one bone so a low splitter keeps ground clearance.
+
+    Element origins are model-space pivots (Blockbench keeps ``from``/``to`` absolute and mesh
+    vertices relative to the element origin), so adding ``dy`` to the origin and to a cube's
+    ``from``/``to`` moves the whole mesh without touching its vertices.
+    """
+    groups = {g["uuid"]: g for g in model.get("groups", []) if isinstance(g, dict)}
+    elements = {e["uuid"]: e for e in model.get("elements", []) if isinstance(e, dict)}
+    target = None
+
+    def find(nodes: list) -> None:
+        nonlocal target
+        for node in nodes:
+            if not isinstance(node, dict):
+                continue
+            uuid = node.get("uuid")
+            group = groups.get(uuid)
+            if group is not None and group.get("name") == bone_name:
+                target = node
+                return
+            find(node.get("children", []) or [])
+
+    find(model.get("outliner", []) or [])
+    if target is None:
+        raise SystemExit(f"splitter bone not found: {bone_name}")
+    element_ids: list[str] = []
+    iter_bone_element_ids(target, groups, element_ids)
+    dy_px = dy_blocks * 16.0
+    moved = 0
+    for element_id in element_ids:
+        element = elements.get(element_id)
+        if element is None:
+            continue
+        origin = list(element.get("origin") or [0, 0, 0])
+        origin[1] = float(origin[1]) + dy_px
+        element["origin"] = origin
+        if element.get("type") == "cube" and element.get("from") and element.get("to"):
+            element["from"] = [float(element["from"][0]), float(element["from"][1]) + dy_px,
+                               float(element["from"][2])]
+            element["to"] = [float(element["to"][0]), float(element["to"][1]) + dy_px,
+                             float(element["to"][2])]
+        moved += 1
+    if moved == 0:
+        raise SystemExit(f"splitter bone has no elements: {bone_name}")
+    print(f"lifted {moved} splitter elements of {bone_name} by {dy_blocks:+.3f} blocks")
+
+
+def patch_credits(entries: dict[str, bytes], pack: dict) -> None:
+    """Adds the required MIT audio attribution without duplicating it on repeated builds."""
+    text = entries.get("CREDITS.txt", b"").decode("utf-8")
+    text = text.split(AUDIO_MARKER)[0].rstrip()
+    source = pack["audio_source"]
+    audio = f"""{AUDIO_MARKER}
+Source recordings: {source}_low.ogg / {source}_mid.ogg / {source}_high.ogg
+Polaris-Vehicle (https://github.com/Flechazo098/Polaris-Vehicle)
+Copyright (c) 2026 Flechazo
+
+The idle/low/mid/high loops, the start clip and (for Mustang packs) the rev clip are
+resampled, pitch-shifted and crossfaded derivatives of those real engine recordings.
+The MIT license below applies to this engine audio:
+
+{POLARIS_MIT}
+"""
+    entries["CREDITS.txt"] = (text + chr(10) + audio).encode("utf-8")
+
+
 def read_zip(path: Path) -> dict[str, bytes]:
     with zipfile.ZipFile(path) as archive:
         return {name: archive.read(name) for name in archive.namelist() if not name.endswith("/")}
@@ -342,7 +464,11 @@ def main(argv: list[str] | None = None) -> int:
         model_dir = args.work_dir / pack["model_dir"]
         report = json.loads((model_dir / "report.json").read_text(encoding="utf-8"))
         model_name = next(name for name in entries if name.startswith("models/"))
-        entries[model_name] = (model_dir / pack["model"]).read_bytes()
+        model = json.loads((model_dir / pack["model"]).read_text(encoding="utf-8"))
+        if pack.get("splitter"):
+            lift_bone_elements(model, pack["splitter"]["bone"], pack["splitter"]["lift"])
+        entries[model_name] = json.dumps(
+            model, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
         for name in list(entries):
             if name.startswith("textures/"):
@@ -369,6 +495,7 @@ def main(argv: list[str] | None = None) -> int:
                                                 indent=2).encode("utf-8")
         patch_lang(entries, pack)
         patch_manifest(entries, pack)
+        patch_credits(entries, pack)
 
         output = args.out_dir / pack["output"]
         write_zip(output, entries)

@@ -268,6 +268,19 @@ public final class ProxyModelRenderer<T extends Entity>
         }
     }
 
+    /**
+     * Rendered world-space bottom of any model point (P6-6 batch 12, issue 4).
+     *
+     * <p>{@link #submitProxyModel} applies the pack {@code origin_offset} before the model scale,
+     * so a point at model height {@code y} ends up at {@code originY + scale * y} relative to the
+     * authoritative entity Y. With the authored {@code originOffsets.y = -0.02} and the wheels
+     * prepared to model {@code minY = 0}, the tyres sit exactly 0.02 blocks into the ground (the
+     * intended grip trim); the track splitter must stay above +0.05.</p>
+     */
+    static float renderedModelBottomY(float modelMinY, float originY, float scale) {
+        return originY + scale * modelMinY;
+    }
+
     @SuppressWarnings({"rawtypes", "unchecked"})
     private void extractFallback(T entity, EntityRenderState state, float tickDelta) {
         ((EntityRenderer) fallback).extractRenderState(entity, state, tickDelta);

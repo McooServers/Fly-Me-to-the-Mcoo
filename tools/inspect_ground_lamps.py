@@ -74,10 +74,26 @@ def merge_node(node, groups):
 
 
 def face_colour(image, uvs):
-    if not isinstance(uvs, list) or len(uvs) < 4:
+    """Average opaque pixel colour of a face UV region.
+
+    Blockbench 4.x cube faces carry a flat ``[u1, v1, u2, v2]`` rectangle; Bedrock 5.0 mesh
+    faces carry one UV pair per vertex (``{vertexId: [u, v]}``). Both are reduced to the
+    bounding rectangle so the same texture-pixel scan applies to every packed model.
+    """
+    if isinstance(uvs, dict):
+        points = [pair for pair in uvs.values()
+                  if isinstance(pair, list) and len(pair) >= 2
+                  and pair[0] is not None and pair[1] is not None]
+        if len(points) < 3:
+            return None, 0
+        xs = [float(pair[0]) for pair in points]
+        ys = [float(pair[1]) for pair in points]
+        u1, u2, v1, v2 = min(xs), max(xs), min(ys), max(ys)
+    elif isinstance(uvs, list) and len(uvs) >= 4:
+        u1, v1, u2, v2 = (float(v) for v in uvs[:4])
+    else:
         return None, 0
     width, height = image.size
-    u1, v1, u2, v2 = (float(v) for v in uvs[:4])
     x0, x1 = sorted((int(round(u1)), int(round(u2))))
     y0, y1 = sorted((int(round(v1)), int(round(v2))))
     x0 = max(0, min(width - 1, x0))
@@ -112,12 +128,24 @@ def classify(rgb):
         return "red"
     if r > 175 and g > 175 and b > 175 and max(r, g, b) - min(r, g, b) < 40:
         return "white"
+    if g > 140 and g > r * 1.5 and g > b * 1.4:
+        return "green"
+    if r > 180 and g > 150 and b < 170 and r - b > 60:
+        return "yellow"
     return None
 
 
 def cube_vertices(element):
     origin = [float(v) / 16.0 for v in (element.get("origin") or [0, 0, 0])[:3]]
     local = mat_mul(mat_translate(*origin), mat_rotate(element.get("rotation") or [0, 0, 0]))
+    if element.get("vertices"):
+        # Bedrock 5.0 mesh: vertices are local to the element origin.
+        points = []
+        for raw in element["vertices"].values():
+            if isinstance(raw, list) and len(raw) >= 3:
+                points.append(transform(local, (float(raw[0]) / 16.0, float(raw[1]) / 16.0,
+                                                float(raw[2]) / 16.0)))
+        return points
     start = [float(v) / 16.0 for v in (element.get("from") or [0, 0, 0])[:3]]
     end = [float(v) / 16.0 for v in (element.get("to") or [0, 0, 0])[:3]]
     points = []
@@ -158,9 +186,14 @@ def main():
         for node in nodes:
             if isinstance(node, str):
                 element = elements.get(node)
-                if not element or element.get("type") != "cube":
+                if not element:
+                    continue
+                kind = element.get("type")
+                if kind not in ("cube", "mesh") and not element.get("vertices"):
                     continue
                 points = cube_vertices(element)
+                if not points:
+                    continue
                 world = [transform(parent, p) for p in points]
                 centre = [sum(p[i] for p in world) / len(world) for i in range(3)]
                 for face_name, face in (element.get("faces") or {}).items():
@@ -191,7 +224,7 @@ def main():
     # Lamp candidates: near the nose (+Z) or the tail (-Z) and facing outward.
     for hit in hits:
         z = hit["world_center"][2]
-        if z < 1.2 and z > -1.2:
+        if abs(z) < 1.0:
             continue
         print(f"{hit['kind']:5s} z={z:+.3f} y={hit['world_center'][1]:.3f} "
               f"x={hit['world_center'][0]:+.3f} size={hit['size']} "
