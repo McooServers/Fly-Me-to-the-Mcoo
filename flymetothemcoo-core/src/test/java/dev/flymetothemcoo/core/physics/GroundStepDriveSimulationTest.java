@@ -26,6 +26,14 @@ class GroundStepDriveSimulationTest {
     private static final int TICKS = 40;
     private static final float WIDTH = 1.8f;
     private static final float HEIGHT = 1.6f;
+    /** P6-13 corner scenario: a long STREET body reversing into a right-angle wall. */
+    private static final float CORNER_WIDTH = 2.53f;
+    private static final float CORNER_HEIGHT = 1.86f;
+    private static final float CORNER_LENGTH = 5.40f;
+    private static final double CORNER_WALL_TOP = 2.0;
+    private static final double CORNER_CAVE_FLOOR = -8.0;
+    private static final double CORNER_START_X = 1.6;
+    private static final double CORNER_START_Z = 7.0;
 
     @Test
     void raceProfileIsStoppedByAHalfBlockStep() {
@@ -617,6 +625,51 @@ class GroundStepDriveSimulationTest {
     }
 
     /**
+     * P6-13 batch 18: reversing a long body into a 90-degree corner while alternating A/D must
+     * never squeeze a sub-box through either wall. The test mirrors the runtime tick exactly
+     * (solver step, rotation guard context, yaw write-back, frozen write-back) for both the
+     * "hold reverse + wiggle the wheel" and the "no throttle, only wiggle the wheel" inputs.
+     */
+    @Test
+    void cornerReverseWithAlternatingSteeringNeverClipsIntoTheWalls() {
+        for (boolean reverse : new boolean[] {true, false}) {
+            CornerOutcome outcome = driveCorner(GroundProfile.STREET, reverse, false, 160);
+            assertTrue(outcome.maxEmbed <= 0.001,
+                    "reverse=" + reverse + " must never embed the body, maxEmbed="
+                            + outcome.maxEmbed);
+            assertTrue(outcome.minY >= -0.02,
+                    "reverse=" + reverse + " must never sink below the floor, minY="
+                            + outcome.minY);
+            assertTrue(outcome.minX > 0.0 && outcome.minZ > 0.0,
+                    "reverse=" + reverse + " must never cross into the corner walls, minX="
+                            + outcome.minX + " minZ=" + outcome.minZ);
+            assertTrue(outcome.minCornerDistance < 4.0,
+                    "reverse=" + reverse + " must actually reach the corner before wiggling, "
+                            + "minCornerDistance=" + outcome.minCornerDistance);
+        }
+    }
+
+    /**
+     * P6-13 batch 18: the same corner over a one-block floor shell with an air cave underneath.
+     * A wedged body that pierced the shell would fall into the cave; the assertions require the
+     * chassis to stay on top of the floor for the whole run.
+     */
+    @Test
+    void cornerWithAnUndergroundCaveNeverDropsTheBodyThroughTheFloor() {
+        for (boolean reverse : new boolean[] {true, false}) {
+            CornerOutcome outcome = driveCorner(GroundProfile.STREET, reverse, true, 160);
+            assertTrue(outcome.maxEmbed <= 0.001,
+                    "reverse=" + reverse + " must keep the body outside the walls, maxEmbed="
+                            + outcome.maxEmbed);
+            assertTrue(outcome.minY >= -0.02,
+                    "reverse=" + reverse + " must never fall into the cave, minY=" + outcome.minY);
+            assertTrue(outcome.minCornerDistance < 4.0,
+                    "reverse=" + reverse + " must actually reach the corner, minCornerDistance="
+                            + outcome.minCornerDistance);
+        }
+    }
+
+    /**
      * P6-12 batch 17: full-speed impact, then 15 ticks of reverse with steering. Mirrors the
      * {@code VehicleRuntime} write-back so a stuck body would show up as a finalZ that never
      * leaves its blocked position.
@@ -822,10 +875,89 @@ class GroundStepDriveSimulationTest {
                 damageTicks, blockedTicks);
     }
 
+    /**
+     * P6-13: exact runtime-equivalent ground tick against a right-angle corner. The rotation
+     * guard context, accepted-yaw write-back, safe-pose memory and frozen write-back all match
+     * {@code VehicleRuntime}.
+     */
+    private static CornerOutcome driveCorner(GroundProfile profile, boolean reverse, boolean cave,
+                                             int ticks) {
+        GroundPhysicsConfig config = withBodyLength(
+                GroundPhysicsConfig.defaultsFor(profile), CORNER_LENGTH);
+        GroundPhysicsSolver solver = new GroundPhysicsSolver(config, CORNER_START_X, 0.0,
+                CORNER_START_Z, 0.0f);
+        CornerWorld world = new CornerWorld(cave);
+        GroundMoveResolver.Result move = new GroundMoveResolver.Result();
+        GroundMoveResolver.Context context = new GroundMoveResolver.Context();
+        double safeX = solver.x();
+        double safeZ = solver.z();
+        float safeYaw = solver.yaw();
+        boolean hasSafePose = false;
+        double minY = Double.POSITIVE_INFINITY;
+        double minX = Double.POSITIVE_INFINITY;
+        double minZ = Double.POSITIVE_INFINITY;
+        double maxEmbed = 0.0;
+        double minCornerDistance = Double.POSITIVE_INFINITY;
+        int approachTicks = ticks / 2;
+        for (int tick = 0; tick < ticks; tick++) {
+            float lateral = ((tick / 7) % 2 == 0) ? 1.0f : -1.0f;
+            // Both modes first reverse into the corner; the second half either keeps reversing
+            // while alternating A/D or switches to pure wheel wiggling while parked against it.
+            boolean reversingNow = tick < approachTicks || reverse;
+            VehicleInput control = reversingNow
+                    ? new VehicleInput(0, -1.0f, lateral, 0.0f, false)
+                    : new VehicleInput(0, 0.0f, lateral, 0.0f, false);
+            GroundTerrainSample sample = world.sample(solver, config);
+            VehiclePhysicsInput input = new VehiclePhysicsInput(control, true, false, false,
+                    0.0, false, solver.yaw(), sample);
+            double previousX = solver.x();
+            double previousY = solver.y();
+            double previousZ = solver.z();
+            float previousYaw = solver.yaw();
+            boolean wasOnGround = solver.onGround();
+            solver.step(input);
+            context.set(previousYaw, safeX, safeZ, safeYaw, hasSafePose);
+            GroundMoveResolver.resolve(world, world, world,
+                    previousX, previousY, previousZ, solver.x(), solver.y(), solver.z(),
+                    CORNER_WIDTH, CORNER_HEIGHT, config.stepHeight(), config.climbSpeed(),
+                    solver.yaw(), config.bodyLength(), context,
+                    wasOnGround, solver.onGround(), move);
+            if (Math.abs(move.yaw - solver.yaw()) > 1.0E-4f) {
+                solver.setYaw(move.yaw);
+            }
+            if (move.safePose) {
+                safeX = move.x;
+                safeZ = move.z;
+                safeYaw = move.yaw;
+                hasSafePose = true;
+            }
+            boolean positionDiffers = Math.abs(move.x - solver.x()) > 1.0E-9
+                    || Math.abs(move.y - solver.y()) > 1.0E-9
+                    || Math.abs(move.z - solver.z()) > 1.0E-9;
+            if (move.moved || move.blocked || move.stepped || move.frozen || positionDiffers) {
+                solver.resolveCollision(move.x, move.y, move.z,
+                        move.blockedX ? 0.0 : 1.0, 1.0, move.blockedZ ? 0.0 : 1.0,
+                        move.grounded);
+            }
+            minY = Math.min(minY, solver.y());
+            minX = Math.min(minX, solver.x());
+            minZ = Math.min(minZ, solver.z());
+            minCornerDistance = Math.min(minCornerDistance,
+                    Math.hypot(solver.x(), solver.z()));
+            maxEmbed = Math.max(maxEmbed, world.maxEmbed(solver));
+        }
+        return new CornerOutcome(minY, minX, minZ, maxEmbed, minCornerDistance);
+    }
+
     private static final double SECONDS_PER_TICK = 0.05;
 
     private record HighSpeedOutcome(double z, double y, double maxY, double minForwardMps,
                                     int damageTicks, int blockedTicks) {
+    }
+
+    /** P6-13 corner run summary: lowest feet, closest corner approach and deepest embedding. */
+    private record CornerOutcome(double minY, double minX, double minZ, double maxEmbed,
+                                 double minCornerDistance) {
     }
 
     /** Banded terrain that can also produce a four-wheel terrain sample for the solver. */
@@ -1051,6 +1183,112 @@ class GroundStepDriveSimulationTest {
                 top = snowTop;
             }
             return top <= feetY + maxRise ? top : NO_SUPPORT_Y;
+        }
+    }
+
+    /**
+     * P6-13: a right-angle corner with solid walls in the {@code x < 0} and {@code z < 0}
+     * half-spaces (top {@link #CORNER_WALL_TOP}) and a flat floor at y=0 elsewhere. When
+     * {@code cave} is true, wheel columns that have entered the wall footprint report an air
+     * pocket far below the floor, so a body that pierces the corner falls into the cave and the
+     * regression test sees the descent.
+     */
+    private static final class CornerWorld implements BandedTestWorld {
+        private final boolean cave;
+
+        private CornerWorld(boolean cave) {
+            this.cave = cave;
+        }
+
+        private boolean intersects(double minX, double minY, double minZ,
+                                   double maxX, double maxY, double maxZ) {
+            if (maxY <= 0.0 || minY >= CORNER_WALL_TOP) {
+                return false;
+            }
+            return minX < 0.0 || minZ < 0.0;
+        }
+
+        @Override
+        public boolean isSweptClear(double minX, double minY, double minZ,
+                                    double maxX, double maxY, double maxZ) {
+            return !intersects(minX, minY, minZ, maxX, maxY, maxZ);
+        }
+
+        @Override
+        public boolean isFree(double minX, double minY, double minZ,
+                              double maxX, double maxY, double maxZ) {
+            return !intersects(minX, minY, minZ, maxX, maxY, maxZ);
+        }
+
+        @Override
+        public double highestSupportTop(double minX, double maxX, double minZ, double maxZ,
+                                        double minY, double maxY) {
+            double best = Double.NEGATIVE_INFINITY;
+            if (minX < 0.0 || minZ < 0.0) {
+                if (CORNER_WALL_TOP >= minY && CORNER_WALL_TOP <= maxY) {
+                    best = CORNER_WALL_TOP;
+                }
+            }
+            if (maxX > 0.0 && maxZ > 0.0 && 0.0 >= minY && 0.0 <= maxY) {
+                best = Math.max(best, 0.0);
+            }
+            return best == Double.NEGATIVE_INFINITY ? Double.NaN : best;
+        }
+
+        @Override
+        public GroundTerrainSample sample(GroundPhysicsSolver solver,
+                                          GroundPhysicsConfig config) {
+            double yaw = Math.toRadians(solver.yaw());
+            double cos = Math.cos(yaw);
+            double sin = Math.sin(yaw);
+            List<GroundPhysicsConfig.WheelPosition> wheels = config.wheelPositions();
+            double maxRise = config.stepHeight() + 0.05;
+            float[] heights = new float[4];
+            for (int index = 0; index < 4; index++) {
+                GroundPhysicsConfig.WheelPosition wheel = wheels.get(index);
+                double worldX = solver.x() + wheel.x() * cos - wheel.z() * sin;
+                double worldZ = solver.z() + wheel.x() * sin + wheel.z() * cos;
+                heights[index] = (float) columnTop(worldX, worldZ, solver.y(), maxRise);
+            }
+            return GroundTerrainSample.fourWheel(GroundTerrainSample.DEFAULT_SURFACE_FRICTION,
+                    heights[0], heights[1], heights[2], heights[3], false);
+        }
+
+        private double columnTop(double worldX, double worldZ, double feetY, double maxRise) {
+            if (worldX < 0.0 || worldZ < 0.0) {
+                if (cave) {
+                    return CORNER_CAVE_FLOOR;
+                }
+                return CORNER_WALL_TOP <= feetY + maxRise ? CORNER_WALL_TOP : NO_SUPPORT_Y;
+            }
+            return 0.0 <= feetY + maxRise ? 0.0 : NO_SUPPORT_Y;
+        }
+
+        /** Deepest deflated sub-box intrusion past either corner wall face. */
+        private double maxEmbed(GroundPhysicsSolver solver) {
+            double half = GroundFootprint.halfWidth(CORNER_WIDTH);
+            double boxMinY = solver.y() + SweptBlockCollision.BODY_LIFT;
+            double boxMaxY = solver.y() + GroundFootprint.topOffset(CORNER_HEIGHT);
+            if (boxMaxY <= 0.0 || boxMinY >= CORNER_WALL_TOP) {
+                return 0.0;
+            }
+            int count = GroundFootprint.boxCount(CORNER_WIDTH, CORNER_LENGTH);
+            double forwardX = GroundFootprint.forwardX(solver.yaw());
+            double forwardZ = GroundFootprint.forwardZ(solver.yaw());
+            double embed = 0.0;
+            for (int index = 0; index < count; index++) {
+                double offset = GroundFootprint.offset(index, count, CORNER_WIDTH,
+                        CORNER_LENGTH);
+                double boxX = solver.x() + forwardX * offset;
+                double boxZ = solver.z() + forwardZ * offset;
+                if (boxX - half < 0.0) {
+                    embed = Math.max(embed, half - boxX);
+                }
+                if (boxZ - half < 0.0) {
+                    embed = Math.max(embed, half - boxZ);
+                }
+            }
+            return embed;
         }
     }
 

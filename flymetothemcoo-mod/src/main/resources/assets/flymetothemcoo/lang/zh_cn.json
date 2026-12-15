@@ -57,6 +57,7 @@
   "flymetothemcoo.hint.dismount_ground": "按 [%s] 脱离载具",
   "flymetothemcoo.hint.dismount_onboard": "按 %s 脱离载具",
   "flymetothemcoo.hint.not_owner": "该载具属于其他玩家",
+  "flymetothemcoo.hint.water_damage": "载具进水损坏，已失去动力",
   "flymetothemcoo.mouse_flight.on": "鼠标控制：开启（按住 %s 自由视角）",
   "flymetothemcoo.mouse_flight.off": "鼠标控制：关闭",
   "vehicle.flymetothemcoo.bamboo_hopper": "竹制浮筒飞机",

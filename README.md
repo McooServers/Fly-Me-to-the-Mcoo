@@ -8,7 +8,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本 **26.48.97+26.2**
+当前版本 **26.48.98+26.2**
 
 ## Aerobatics 兼容
 
@@ -28,7 +28,8 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - **地面载具三剖面**：`STREET`/`RACE`/`OFFROAD` 分别提供街道抓地、赛道漂移与越野台阶能力；
   W/Space 前进、S 刹停后倒车、A/D 转向并自动打对应侧转向灯、Shift 手刹漂移、L 车灯、G 喇叭；
   `W/Space + Shift` 原地拉转蓄力，松开 Shift 弹射起步；Space 或 W+Shift 长按可连续轰油门；
-  耐久低于 20% 时自动开启双闪警示，无人停放状态也保持。
+  耐久低于 20% 时自动开启双闪警示，无人停放状态也保持。地面载具**开进水中会立即进水损坏**：
+  耐久归零、失去动力并进入待维修状态（不摧毁、不掉落），必须在陆地收纳后维修再使用。
 - **平滑载具列表**：机库「全部载具」与「收藏」列表支持鼠标滚轮连续平滑滚动和右侧滚动条拖拽，
   3D 预览随卡片布局同步裁剪，长列表浏览不再跳格。
 - **按距离耗油**：以 `blocks_per_fuel` 计算实际行驶/飞行距离消耗；每件燃料默认 +1 点，维护页
@@ -69,7 +70,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 安装
 
-发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.48.97+26.2.jar`。请以 Releases 页面
+发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.48.98+26.2.jar`。请以 Releases 页面
 实际提供的文件名为准。
 
 ### 服务端

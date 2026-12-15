@@ -23,6 +23,17 @@ final class GroundFootprint {
     /** Longest span that still counts as "the body is just the hitbox". */
     private static final double SINGLE_BOX_MARGIN = 0.05;
 
+    private static final double DIAGONAL = Math.sqrt(0.5);
+
+    /** Number of probe directions shared by the push-out and the penetration-depth estimate. */
+    static final int ESCAPE_DIRECTIONS = 12;
+
+    /**
+     * Penetration probe ladder, smallest first. It deliberately starts below the body deflate
+     * margin (0.05) so a five-centimetre ratchet is still visible as a strictly shallower move.
+     */
+    private static final double[] ESCAPE_RADII = {0.03, 0.06, 0.10, 0.16, 0.25, 0.40, 0.60, 0.85};
+
     private GroundFootprint() {
     }
 
@@ -130,5 +141,98 @@ final class GroundFootprint {
     /** Half extent of the whole rotated footprint along world Z. */
     static double extentZ(float width, float bodyLength, double yawDeg) {
         return halfWidth(width) + Math.abs(forwardZ(yawDeg)) * span(width, bodyLength) * 0.5;
+    }
+
+    /**
+     * X component of escape direction {@code index}: four world axes, four diagonals, then the
+     * body's own forward/back/right/left axes. Shared by the push-out search and the penetration
+     * estimate so both always reason about the same twelve ways out of a solid.
+     */
+    static double directionX(int index, double yawDeg) {
+        return switch (index) {
+            case 0 -> 1.0;
+            case 1 -> -1.0;
+            case 2, 3 -> 0.0;
+            case 4, 6 -> DIAGONAL;
+            case 5, 7 -> -DIAGONAL;
+            case 8 -> forwardX(yawDeg);
+            case 9 -> -forwardX(yawDeg);
+            case 10 -> Math.cos(Math.toRadians(yawDeg));
+            default -> -Math.cos(Math.toRadians(yawDeg));
+        };
+    }
+
+    /** Z component of escape direction {@code index}; see {@link #directionX}. */
+    static double directionZ(int index, double yawDeg) {
+        return switch (index) {
+            case 0, 1 -> 0.0;
+            case 2 -> 1.0;
+            case 3 -> -1.0;
+            case 4, 5 -> DIAGONAL;
+            case 6, 7 -> -DIAGONAL;
+            case 8 -> forwardZ(yawDeg);
+            case 9 -> -forwardZ(yawDeg);
+            case 10 -> Math.sin(Math.toRadians(yawDeg));
+            default -> -Math.sin(Math.toRadians(yawDeg));
+        };
+    }
+
+    /**
+     * Total remaining penetration of the blocked sub-boxes at a pose (P6-13 anti-ratchet metric).
+     *
+     * <p>For every blocked sub-box the smallest distance along the shared twelve escape directions
+     * that reaches free space is that box's penetration depth; the pose's depth is the sum over
+     * all blocked boxes. Zero means the whole footprint is free. Comparing two poses with a strict
+     * decrease is the anti-ratchet rule: a move that keeps the same number of blocked boxes but
+     * pushes them further into the solid always increases the metric and can never pass.</p>
+     *
+     * <p>The caller must have prepared the {@link SweptBlockCollision.BlockProbe} over the pose
+     * footprint expanded by {@code maxDistance}, otherwise cached collision boxes would silently
+     * clip the probe.</p>
+     */
+    static double escapeDepth(SweptBlockCollision.BlockProbe blockProbe,
+                              double centerX, double centerZ, double yawDeg,
+                              float width, float bodyLength,
+                              double boxMinY, double boxMaxY, double maxDistance) {
+        if (blockProbe == null || !(maxDistance > 0.0)) {
+            return 0.0;
+        }
+        int count = boxCount(width, bodyLength);
+        double half = halfWidth(width);
+        double forwardX = forwardX(yawDeg);
+        double forwardZ = forwardZ(yawDeg);
+        double total = 0.0;
+        for (int index = 0; index < count; index++) {
+            double offset = offset(index, count, width, bodyLength);
+            double boxX = centerX + forwardX * offset;
+            double boxZ = centerZ + forwardZ * offset;
+            if (blockProbe.isFree(boxX - half, boxMinY, boxZ - half,
+                    boxX + half, boxMaxY, boxZ + half)) {
+                continue;
+            }
+            total += boxEscapeDepth(blockProbe, boxX, boxZ, half, boxMinY, boxMaxY, yawDeg,
+                    maxDistance);
+        }
+        return total;
+    }
+
+    private static double boxEscapeDepth(SweptBlockCollision.BlockProbe blockProbe,
+                                         double boxX, double boxZ, double half,
+                                         double boxMinY, double boxMaxY, double yawDeg,
+                                         double maxDistance) {
+        for (double radius : ESCAPE_RADII) {
+            if (radius > maxDistance + 1.0E-9) {
+                break;
+            }
+            for (int direction = 0; direction < ESCAPE_DIRECTIONS; direction++) {
+                double candidateX = boxX + directionX(direction, yawDeg) * radius;
+                double candidateZ = boxZ + directionZ(direction, yawDeg) * radius;
+                if (blockProbe.isFree(candidateX - half, boxMinY, candidateZ - half,
+                        candidateX + half, boxMaxY, candidateZ + half)) {
+                    return radius;
+                }
+            }
+        }
+        return maxDistance;
     }
 }

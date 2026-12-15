@@ -103,8 +103,16 @@ public final class VehicleInstance {
         return health;
     }
 
+    /**
+     * Sets health and, for an {@code ACTIVE_DISABLED} instance, restores {@code ACTIVE} as soon as
+     * the value is positive again (P6-13 repair / {@code /fmtm restore} contract). {@code STORED}
+     * instances deliberately never auto-summon, and a zero-health write keeps the disabled state.
+     */
     public void setHealth(float health) {
         this.health = health;
+        if (state == InstanceState.ACTIVE_DISABLED && health > 0f) {
+            state = InstanceState.ACTIVE;
+        }
     }
 
     public float fuel() {

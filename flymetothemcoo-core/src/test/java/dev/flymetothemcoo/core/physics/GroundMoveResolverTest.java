@@ -212,6 +212,86 @@ class GroundMoveResolverTest {
                 "a freed flank must let the car slide forward along the wall");
     }
 
+    /**
+     * P6-13: parking a long body with its nose on a wall and holding the steering wheel used to
+     * sweep the nose through the wall one tick at a time. The rotation guard must clip every
+     * increment that would intersect the block, so the footprint stays free for the whole run.
+     */
+    @Test
+    void parkedLongBodyCannotRatchetItsNoseIntoAWallWithTheSteeringWheel() {
+        WallWorld wall = new WallWorld(0.0, 2.0);
+        GroundMoveResolver.Result out = new GroundMoveResolver.Result();
+        GroundMoveResolver.Context context = new GroundMoveResolver.Context();
+        // The body lies parallel to the wall, its flank exactly on the wall face: every steered
+        // degree now tries to sweep the nose/tail corners into the block.
+        float startYaw = 90f;
+        float yaw = startYaw;
+        double startZ = -HALF;
+        for (int tick = 0; tick < 120; tick++) {
+            float targetYaw = yaw - 1.5f;
+            context.set(yaw, 0.0, 0.0, 0.0f, false);
+            GroundMoveResolver.resolve(wall, wall, wall, 0.0, 0.0, startZ,
+                    0.0, 0.0, startZ, MUSTANG_WIDTH, MUSTANG_HEIGHT, 0.5f, 0.28f,
+                    targetYaw, MUSTANG_LENGTH, context, true, true, out);
+            yaw = out.yaw;
+            assertTrue(GroundFootprint.allFree(wall, out.x, out.z, out.yaw, MUSTANG_WIDTH,
+                    MUSTANG_LENGTH, SweptBlockCollision.BODY_LIFT,
+                    GroundFootprint.topOffset(MUSTANG_HEIGHT)),
+                    "tick " + tick + " must never sweep the body into the wall, yaw=" + yaw);
+            assertEquals(startZ, out.z, 1.0E-9,
+                    "a rotation-only tick must never translate the body");
+        }
+        assertTrue(Math.abs(yaw - startYaw) < 45f,
+                "a blocked rotation must be clipped, not accumulated: yaw=" + yaw);
+    }
+
+    /**
+     * P6-13: the anti-ratchet rule must reject a forward creep that keeps the same lone blocked
+     * sub-box but pushes it deeper. A reverse escape or a full push-out may move the body; a
+     * deeper embed may never pass.
+     */
+    @Test
+    void aWedgedBodyCanNeverRatchetDeeperWithTheSameBlockedBoxCount() {
+        WallWorld wall = new WallWorld(0.0, 2.0);
+        GroundMoveResolver.Result out = new GroundMoveResolver.Result();
+        double startZ = wall.edgeZ - NOSE + 0.06;
+        double z = startZ;
+        for (int tick = 0; tick < 20; tick++) {
+            resolveStraight(wall, z, z + 0.30, 0.5f, out);
+            if (out.moved) {
+                z = out.z;
+            }
+            double nose = z + 2.65;
+            assertTrue(nose <= wall.edgeZ + 1.0E-3,
+                    "tick " + tick + " pushed the same nose sub-box deeper, nose=" + nose);
+            assertTrue(GroundFootprint.allFree(wall, out.x, out.z, 0.0f, MUSTANG_WIDTH,
+                    MUSTANG_LENGTH, SweptBlockCollision.BODY_LIFT,
+                    GroundFootprint.topOffset(MUSTANG_HEIGHT)),
+                    "tick " + tick + " must end free or be pushed clear");
+        }
+    }
+
+    /**
+     * P6-13: a push-out must not free a body by dropping it into a cave. With no usable floor
+     * around the embedding, the resolver freezes instead of moving the vehicle.
+     */
+    @Test
+    void pushOutRefusesToDropTheBodyIntoACaveBelowTheFloor() {
+        WallWorld wall = new WallWorld(0.0, 2.0);
+        GroundStepResolver.SupportSurfaceProbe noFloor =
+                (minX, maxX, minZ, maxZ, minY, maxY) -> Double.NaN;
+        GroundMoveResolver.Result out = new GroundMoveResolver.Result();
+        double startZ = wall.edgeZ - NOSE + 0.10;
+        GroundMoveResolver.resolve(wall, wall, noFloor, 0.0, 0.0, startZ,
+                0.0, 0.0, startZ, MUSTANG_WIDTH, MUSTANG_HEIGHT, 0.5f, 0.28f,
+                0.0, MUSTANG_LENGTH, true, true, out);
+        assertTrue(out.frozen, "no supported free pose exists, so the tick must freeze");
+        assertFalse(out.moved);
+        assertTrue(out.blockedX && out.blockedZ,
+                "a frozen rotation-only tick must zero both horizontal axes like the moving path");
+        assertEquals(startZ, out.z, 1.0E-9);
+    }
+
     /** Keeps the test helpers usable with every wall world below. */
     private interface TestWorld extends SweptBlockCollision.SweepProbe,
             SweptBlockCollision.BlockProbe, GroundStepResolver.SupportSurfaceProbe {

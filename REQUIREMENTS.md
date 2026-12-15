@@ -70,7 +70,7 @@ AIR 代理为幼年 `minecraft:happy_ghast` + 红色发光；GROUND 为 `minecra
 
 ### FR-10 载具血量与伤害
 
-血量独立于无敌代理实体；服务端映射攻击、爆炸、碰撞、火焰、溺水、虚空等伤害；归零执行 D6（最低耐久 + 失去动力 + 滑行 + 必须维修），不摧毁、不掉落。
+血量独立于无敌代理实体；服务端映射攻击、爆炸、碰撞、火焰、溺水、虚空等伤害；归零执行 D6（最低耐久 + 失去动力 + 滑行 + 必须维修），不摧毁、不掉落。P6-13：GROUND 载具用真实水方块（`FluidTags.WATER`）与底盘浸水深度判定入水，一旦开进水格/落水/潜入水下立即把耐久归零、状态转为 `ACTIVE_DISABLED` 并切断动力与水平速度（仅触发一次本地化提示与原版水花/烟雾/熄火音效），雨天与干燥岸边不误判；AIR 载具的浮力与水面阻尼保持 IA 原样，不受该规则影响。
 
 ### FR-11 持久化与部署
 
@@ -86,7 +86,7 @@ AIR 代理为幼年 `minecraft:happy_ghast` + 红色发光；GROUND 为 `minecra
 
 ### FR-14 地面载具
 
-定义类型、代理实体（矿车 + 黄发光）、状态机与 GUI 过滤器支持 `GROUND`；P6-1 已实现三剖面地面物理、4 点地形/摩擦采样、台阶跨越与真实重力；P6-2 已打通地面驾驶闭环：W/Space 兼容油门、S 停稳自动倒车、Shift 手刹、G 地面喇叭、鼠标自由观察、`control_ground`/`horn`/`proxy_ground_telemetry` v4 通道、20 个地面动画变量、骨骼锚点大灯/刹车灯/倒车灯、原版轮胎烟/尘土与 m/s+km/h 地面 HUD。P6-3 已交付三款地面载具包（福特野马 65/福特野马 65 改装/侏罗纪公园吉普）与 `examples/vehicle.example.jsonc`/`schema/vehicle.schema.json`。P6-8 增加服务端权威自动转向灯（`A`/`D` 超 0.1 死区点亮对应侧，8 tick 灭灯保持，反向立即切换）与耐久严格 `<20%` 自动双闪（左右同相、大灯关闭与无人停放均保持、维修回血自动关闭）；状态经 `proxy_ground_telemetry` 的 `flags` bit 13..15 以 v4 零破坏方式同步，三包前后琥珀转向灯与吉普后杠外下角倒车灯按模型几何锚定。P6-10 交付 `flymetothemcoo-api` 1.3 地面客户端 API：可选 `v4/proxy_ground_config` S2C 包同步路面剖面/极速/台阶/轮径/轴距/轮距/碰撞安全速度/弹射起步/rev 支持；`FlyMeApi` 提供 `currentGroundStatus()`/`groundStatus(id)`、`currentGroundParams()`/`groundParams(id)` 与地面 Provider 注册；`GroundControlProvider` 仅提交归一化油门/转向/脚刹/手刹，支持 `triggerHorn()`、`setRevving()` 与 `requestCameraOverride(...)`；无 Provider 或全部拒绝时原生键盘行为保持不变。地面 HUD 角落数值与飞行 HUD 共用 `setVehicleHudPanelVisible(false)` 会话开关，顶部低油/低耐久告警保持显示。
+定义类型、代理实体（矿车 + 黄发光）、状态机与 GUI 过滤器支持 `GROUND`；P6-1 已实现三剖面地面物理、4 点地形/摩擦采样、台阶跨越与真实重力；P6-2 已打通地面驾驶闭环：W/Space 兼容油门、S 停稳自动倒车、Shift 手刹、G 地面喇叭、鼠标自由观察、`control_ground`/`horn`/`proxy_ground_telemetry` v4 通道、20 个地面动画变量、骨骼锚点大灯/刹车灯/倒车灯、原版轮胎烟/尘土与 m/s+km/h 地面 HUD。P6-3 已交付三款地面载具包（福特野马 65/福特野马 65 改装/侏罗纪公园吉普）与 `examples/vehicle.example.jsonc`/`schema/vehicle.schema.json`。P6-8 增加服务端权威自动转向灯（`A`/`D` 超 0.1 死区点亮对应侧，8 tick 灭灯保持，反向立即切换）与耐久严格 `<20%` 自动双闪（左右同相、大灯关闭与无人停放均保持、维修回血自动关闭）；状态经 `proxy_ground_telemetry` 的 `flags` bit 13..15 以 v4 零破坏方式同步，三包前后琥珀转向灯与吉普后杠外下角倒车灯按模型几何锚定。P6-10 交付 `flymetothemcoo-api` 1.3 地面客户端 API：可选 `v4/proxy_ground_config` S2C 包同步路面剖面/极速/台阶/轮径/轴距/轮距/碰撞安全速度/弹射起步/rev 支持；`FlyMeApi` 提供 `currentGroundStatus()`/`groundStatus(id)`、`currentGroundParams()`/`groundParams(id)` 与地面 Provider 注册；`GroundControlProvider` 仅提交归一化油门/转向/脚刹/手刹，支持 `triggerHorn()`、`setRevving()` 与 `requestCameraOverride(...)`；无 Provider 或全部拒绝时原生键盘行为保持不变。地面 HUD 角落数值与飞行 HUD 共用 `setVehicleHudPanelVisible(false)` 会话开关，顶部低油/低耐久告警保持显示。P6-13 关闭夹角倒车反复 A/D 挤入地下与入水继续驾驶：`GroundMoveResolver` 在平移前用多子盒足迹校验本 tick 旋转（自由起点二分裁剪到最大安全 `yaw`、已贴墙起点只接受严格更浅的逃逸，实际 `yaw` 写回 `GroundPhysicsSolver` 收敛转向）；已重叠起点只允许移动到完全自由或 `escapeDepth` 严格更小的位姿，彻底移除“重叠子盒数不变即可推进”的棘轮；最小平移推离优先 last-known-safe 方向并校验路径穿墙与脚下支撑，无合法自由位姿时冻结整 tick；GROUND 载具入水立即耐久归零、`ACTIVE_DISABLED`、切断动力与水平速度（D6，不删除实体、不掉落物品）。
 
 ---
 
@@ -138,7 +138,7 @@ AIR 代理为幼年 `minecraft:happy_ghast` + 红色发光；GROUND 为 `minecra
 | D3 | 代理实体与乘员 | **已确认** | 固定单驾驶员；AIR 用幼年快乐恶魂（红发光），GROUND 用矿车（黄发光） |
 | D4 | 燃料系统 | **已确认** | 保留；默认煤炭/木炭，1 个有效燃料物品 = +1 燃料（`fuel_value` 可覆盖），容量与 `blocks_per_fuel` 距离消耗由包配置，在维护弹窗加注 |
 | D5 | HiOre 3D 预览 | **已确认** | 扩展 HiOre 通用控件 `OreModelPreview`（LGPL），模型解析/PIP 留本项目（GPL）；见 `HIORE_MODEL_PREVIEW.md` |
-| D6 | 血量归零 | **已确认** | 不摧毁、不掉落；降到最低耐久并失去动力滑行，必须维修恢复 |
+| D6 | 血量归零 | **已确认** | 不摧毁、不掉落；降到最低耐久并失去动力滑行，必须维修恢复。GROUND 载具进入真实水方块即按本条归零并转 `ACTIVE_DISABLED`（切断动力/水平速度，一次性提示与反馈），AIR 浮力逻辑不受影响 |
 | D7 | 研发/制造/维护节奏 | **已修订** | **即时完成，无 CD / 队列 / 离线等待**；研发扣经验；制造与维护自动检测背包（缺料红字/齐备绿字），**全部材料充足才可一键全量扣除**；不可取消、不返还 |
 | D8 | 召唤限制 | **已确认** | 无召唤冷却；每玩家同时仅 1 个 ACTIVE，新召唤自动收纳旧载具；空中默认拒绝召唤 |
 | D9 | 归属与销毁 | **已修订** | owner-only，不可共享/乘坐/转让；**弃用主动销毁载具功能（取消 10s 倒计时与销毁 token）** |

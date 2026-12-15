@@ -391,6 +391,71 @@ class GroundPhysicsSolverTest {
         assertFalse(damaged.groundState().hazard(), "repairing above 20% must clear the hazard");
     }
 
+    /**
+     * P6-13: a zero-health ground vehicle is an {@code ACTIVE_DISABLED} wreck. It must never
+     * accelerate again from W/Space, no matter how long the throttle is held.
+     */
+    @Test
+    void zeroHealthGroundVehicleCannotAccelerateEvenWithFullThrottle() {
+        GroundPhysicsConfig config = GroundPhysicsConfig.defaultsFor(GroundProfile.STREET);
+        GroundPhysicsSolver wreck = new GroundPhysicsSolver(config, new VehicleProperties(null),
+                100f, 0f, false, 100f, 1f, 4096.0, 0.0, GROUND_Y, 0.0, 0f, 0f, 0f, 0f);
+        assertFalse(wreck.isPowered());
+        for (int tick = 0; tick < 120; tick++) {
+            wreck.step(input(1f, 0f, false, false));
+        }
+        assertEquals(0.0, wreck.speedBlocksPerTick(), 1.0E-9);
+        assertEquals(0f, wreck.engineTarget(), 1.0E-6f);
+    }
+
+    /**
+     * P6-13 contract boundary: the solver only applies water drag. Turning a waterlogged ground
+     * vehicle into a zero-health wreck is server-runtime policy ({@code GroundWaterProbe} +
+     * {@code VehicleRuntime}), so the solver must never lose health just from the water flag.
+     */
+    @Test
+    void theInWaterFlagOnlySlowsTheGroundVehicleAndNeverDamagesIt() {
+        GroundPhysicsConfig config = GroundPhysicsConfig.defaultsFor(GroundProfile.STREET);
+        GroundPhysicsSolver wet = solver(config, 0f);
+        GroundPhysicsSolver dry = solver(config, 0f);
+        GroundTerrainSample water = GroundTerrainSample.fourWheel(0.6f,
+                (float) GROUND_Y, (float) GROUND_Y, (float) GROUND_Y, (float) GROUND_Y, true);
+        for (int tick = 0; tick < 140; tick++) {
+            wet.step(input(1f, 0f, false, false, water));
+            dry.step(input(1f, 0f, false, false));
+        }
+        assertEquals(100f, wet.health(), 1.0E-4f, "the solver must never self-damage in water");
+        assertTrue(wet.groundState().forwardSpeedMps()
+                        < dry.groundState().forwardSpeedMps() - 5f,
+                "water must still cost speed: wet=" + wet.groundState().forwardSpeedMps()
+                        + " dry=" + dry.groundState().forwardSpeedMps());
+    }
+
+    /** P6-13: a yaw clipped by the collision guard must decay the held wheel angle next tick. */
+    @Test
+    void clippedYawConvergesTheSteeringInsteadOfRatcheting() {
+        GroundPhysicsConfig config = GroundPhysicsConfig.defaultsFor(GroundProfile.STREET);
+        GroundPhysicsSolver clipped = solver(config, 0f);
+        GroundPhysicsSolver free = solver(config, 0f);
+        for (int tick = 0; tick < 20; tick++) {
+            clipped.step(input(0f, 1f, false, false));
+            free.step(input(0f, 0f, false, false));
+        }
+        for (int tick = 0; tick < 20; tick++) {
+            free.step(input(0f, 1f, false, false));
+        }
+        float before = clipped.groundState().steeringWheelNorm();
+        clipped.setYaw(clipped.yaw() - 3f);
+        clipped.step(input(0f, 1f, false, false));
+        free.step(input(0f, 1f, false, false));
+        assertTrue(clipped.groundState().steeringWheelNorm() < before,
+                "clipped=" + clipped.groundState().steeringWheelNorm() + " before=" + before);
+        assertTrue(clipped.groundState().steeringWheelNorm()
+                        < free.groundState().steeringWheelNorm() - 0.2f,
+                "clipped=" + clipped.groundState().steeringWheelNorm()
+                        + " free=" + free.groundState().steeringWheelNorm());
+    }
+
     private static GroundPhysicsConfig withoutLaunch(GroundPhysicsConfig d) {
         return new GroundPhysicsConfig(d.profile(), d.stepHeight(), d.maxForwardSpeed(),
                 d.maxReverseSpeed(), d.acceleration(), d.braking(), d.engineBraking(),

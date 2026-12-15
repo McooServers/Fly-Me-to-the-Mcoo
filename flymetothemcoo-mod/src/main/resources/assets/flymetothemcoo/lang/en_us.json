@@ -57,6 +57,7 @@
   "flymetothemcoo.hint.dismount_ground": "Press [%s] to dismount",
   "flymetothemcoo.hint.dismount_onboard": "Press %s to dismount vehicle",
   "flymetothemcoo.hint.not_owner": "This vehicle belongs to another player.",
+  "flymetothemcoo.hint.water_damage": "Vehicle flooded: the engine has lost all power",
   "flymetothemcoo.mouse_flight.on": "Mouse Flight: ON (hold %s for Free Look)",
   "flymetothemcoo.mouse_flight.off": "Mouse Flight: OFF",
   "vehicle.flymetothemcoo.bamboo_hopper": "Bamboo Hopper",

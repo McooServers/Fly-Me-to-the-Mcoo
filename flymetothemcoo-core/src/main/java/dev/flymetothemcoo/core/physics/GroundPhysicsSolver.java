@@ -92,6 +92,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     private final InterpolatedFloat pressingZ = new InterpolatedFloat(10.0f);
 
     private float smoothedSteer;
+    /** Set when the runtime collision guard clipped this tick's rotation (P6-13). */
+    private boolean steeringClipped;
     private double lastForwardSpeedMps;
     private float wheelSpinDeg;
     private float wheelSteerDeg;
@@ -185,6 +187,13 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
 
         float steerInput = applyDeadzone(rawSteer, config.steeringDeadzone());
         smoothedSteer += (steerInput - smoothedSteer) * config.steeringSmoothing();
+        if (steeringClipped) {
+            // The collision guard rejected last tick's rotation (the body was up against a wall).
+            // Decay the accumulated wheel angle so holding A/D at a corner cannot build a larger
+            // turn that snaps loose the moment the body clears the obstacle.
+            smoothedSteer *= 0.5f;
+            steeringClipped = false;
+        }
         updateTurnSignal(hasControl, steerInput);
 
         double yawRadians = Math.toRadians(yaw);
@@ -631,6 +640,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         launching = false;
         launchCharge = 0f;
         turnSignalTicks = 0;
+        steeringClipped = false;
     }
 
     @Override
@@ -646,6 +656,19 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     @Override
     public void setHealth(float health) {
         this.health = clamp(health, 0f, maxHealth);
+    }
+
+    /**
+     * Writes back the yaw validated by the runtime collision guard (P6-13). A changed value means
+     * the requested rotation was clipped by a wall; the next tick's steering is converged so a
+     * held A/D at a corner cannot ratchet up a turn that snaps loose later.
+     */
+    public void setYaw(float yaw) {
+        float wrapped = wrapDegrees(yaw);
+        if (Math.abs(wrapped - this.yaw) > 1.0E-4f) {
+            this.yaw = wrapped;
+            steeringClipped = true;
+        }
     }
 
     @Override

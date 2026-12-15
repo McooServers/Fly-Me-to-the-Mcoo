@@ -16,6 +16,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.definition.LoadedPack.PackAssetData;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.core.InstanceState;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleInput;
 import dev.flymetothemcoo.core.VehicleInstance;
@@ -39,6 +40,7 @@ import dev.flymetothemcoo.core.physics.GroundScan;
 import dev.flymetothemcoo.core.physics.GroundStateSnapshot;
 import dev.flymetothemcoo.core.physics.GroundStepResolver;
 import dev.flymetothemcoo.core.physics.GroundTerrainSample;
+import dev.flymetothemcoo.core.physics.GroundWaterProbe;
 import dev.flymetothemcoo.core.physics.SweptBlockCollision;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolver;
@@ -52,19 +54,23 @@ import java.util.Map;
 import java.util.UUID;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.slf4j.Logger;
@@ -129,6 +135,17 @@ public final class VehicleRuntime {
     private ServerLevel collisionLevel;
     /** Y where the current airborne phase started; NaN while grounded or before the first tick. */
     private double groundFallStartY = Double.NaN;
+    /** P6-13: reusable rotation/safe-pose context; never allocated on the tick path. */
+    private final GroundMoveResolver.Context moveContext = new GroundMoveResolver.Context();
+    /** P6-13: last resolved pose that was proven completely free. */
+    private double lastSafeX;
+    private double lastSafeZ;
+    private float lastSafeYaw;
+    private boolean hasLastSafePose;
+    /** P6-13: reusable water-surface bridge for the ground water-damage probe. */
+    private final GroundWaterProbe.WaterSurfaceProbe waterSurfaceProbe = this::sampleWaterSurface;
+    private final BlockPos.MutableBlockPos waterSamplePos = new BlockPos.MutableBlockPos();
+    private ServerLevel waterSurfaceLevel;
 
     VehicleRuntime(Entity proxy, VehicleInstance instance, VehicleDefinition definition) {
         this.proxy = proxy;
@@ -636,6 +653,7 @@ public final class VehicleRuntime {
         double previousX = solver.x();
         double previousY = solver.y();
         double previousZ = solver.z();
+        float previousYaw = solver.yaw();
         double previousVy = solver.vy();
         boolean wasOnGround = solver.onGround();
         boolean engineWasOff = solver.enginePower() < 0.05f;
@@ -644,8 +662,15 @@ public final class VehicleRuntime {
             autoCloseDoorsOnEngineStart();
         }
         double fallHeight = updateGroundFallHeight(previousY, wasOnGround);
-        resolveBlockCollision(level, previousX, previousY, previousZ, previousVy, wasOnGround,
-                fallHeight);
+        resolveBlockCollision(level, previousX, previousY, previousZ, previousYaw, previousVy,
+                wasOnGround, fallHeight);
+        // P6-13: probe only after the collision clamp has produced the real authoritative pose.
+        // A high-speed hit against a bank/parapet can project the raw solver position into the
+        // water column behind the wall; testing before the clamp would flood a vehicle that never
+        // actually reached the water. Air vehicles keep their original buoyancy behaviour.
+        if (definition.isGround() && solver.health() > 0f && groundVehicleSubmerged(level)) {
+            applyWaterDamage(level, pilot);
+        }
         if (collisionDamageCooldownTicks > 0) {
             collisionDamageCooldownTicks--;
         }
@@ -953,8 +978,8 @@ public final class VehicleRuntime {
      * sweep still falls through to the {@code verticalSlamMps} damage path.</p>
      */
     private void resolveBlockCollision(ServerLevel level, double previousX, double previousY,
-                                       double previousZ, double previousVy, boolean wasOnGround,
-                                       double fallHeight) {
+                                       double previousZ, float previousYaw, double previousVy,
+                                       boolean wasOnGround, double fallHeight) {
         double nextX = solver.x();
         double nextY = solver.y();
         double nextZ = solver.z();
@@ -963,8 +988,8 @@ public final class VehicleRuntime {
         float height = Math.max(0.1f, hitbox.height());
         collisionLevel = level;
         if (definition.isGround() && definition.groundPhysics() != null) {
-            resolveGroundMove(level, previousX, previousY, previousZ, previousVy, wasOnGround,
-                    fallHeight, nextX, nextY, nextZ, width, height);
+            resolveGroundMove(level, previousX, previousY, previousZ, previousYaw, previousVy,
+                    wasOnGround, fallHeight, nextX, nextY, nextZ, width, height);
             return;
         }
         long collisionStart = profiling ? System.nanoTime() : 0L;
@@ -1078,15 +1103,29 @@ public final class VehicleRuntime {
      * reaches the impact rules.</p>
      */
     private void resolveGroundMove(ServerLevel level, double previousX, double previousY,
-                                   double previousZ, double previousVy, boolean wasOnGround,
-                                   double fallHeight, double nextX, double nextY, double nextZ,
-                                   float width, float height) {
+                                   double previousZ, float previousYaw, double previousVy,
+                                   boolean wasOnGround, double fallHeight, double nextX,
+                                   double nextY, double nextZ, float width, float height) {
         GroundPhysicsConfig config = definition.groundPhysics();
+        moveContext.set(previousYaw, lastSafeX, lastSafeZ, lastSafeYaw, hasLastSafePose);
         GroundMoveResolver.resolve(collisionQuery, collisionQuery, stepSurfaceProbe,
                 previousX, previousY, previousZ, nextX, nextY, nextZ,
                 width, height, config.stepHeight(), config.climbSpeed(),
-                solver.yaw(), config.bodyLength(),
+                solver.yaw(), config.bodyLength(), moveContext,
                 wasOnGround, solver.onGround(), groundMoveResult);
+        // P6-13: the resolver clips a rotation that would sweep the long body into a wall. Write
+        // the accepted yaw back so the solver's steering converges instead of ratcheting.
+        if (solver instanceof GroundPhysicsSolver groundSolver
+                && Float.isFinite(groundMoveResult.yaw)
+                && Math.abs(groundMoveResult.yaw - groundSolver.yaw()) > 1.0E-4f) {
+            groundSolver.setYaw(groundMoveResult.yaw);
+        }
+        if (groundMoveResult.safePose) {
+            lastSafeX = groundMoveResult.x;
+            lastSafeZ = groundMoveResult.z;
+            lastSafeYaw = groundMoveResult.yaw;
+            hasLastSafePose = true;
+        }
         // Critical (P6-11 batch 16): a first-sub-step wall hit leaves cursorX/cursorZ at the
         // previous position, so moved=false even though the solver had already advanced x/z into
         // the block and kept all velocity. Any blocked/stepped tick - and any position that
@@ -1096,7 +1135,7 @@ public final class VehicleRuntime {
                 || Math.abs(groundMoveResult.y - nextY) > 1.0E-9
                 || Math.abs(groundMoveResult.z - nextZ) > 1.0E-9;
         if (groundMoveResult.moved || groundMoveResult.blocked || groundMoveResult.stepped
-                || positionDiffers) {
+                || groundMoveResult.frozen || positionDiffers) {
             solver.resolveCollision(groundMoveResult.x, groundMoveResult.y, groundMoveResult.z,
                     groundMoveResult.blockedX ? 0.0 : 1.0, 1.0,
                     groundMoveResult.blockedZ ? 0.0 : 1.0, groundMoveResult.grounded);
@@ -1111,6 +1150,87 @@ public final class VehicleRuntime {
             return;
         }
         applyImpactDamage(level, impactSpeedMps, height);
+    }
+
+    /**
+     * P6-13: authoritative water-intrusion test for a {@code GROUND} vehicle.
+     *
+     * <p>Vanilla {@code Entity#isInWater()} is not sufficient on a {@code noPhysics} proxy (fluid
+     * updates can lag or be skipped for a gravity-less minecart), so the chassis is sampled
+     * directly against real {@code FluidTags.WATER} fluid blocks in the server level. Rain has no
+     * fluid block and can never trigger this path.</p>
+     */
+    private boolean groundVehicleSubmerged(ServerLevel level) {
+        GroundPhysicsConfig config = definition.groundPhysics();
+        if (config == null || !(config.bodyLength() > 0f)) {
+            return false;
+        }
+        waterSurfaceLevel = level;
+        try {
+            return GroundWaterProbe.isSubmerged(solver.x(), solver.y(), solver.z(),
+                    Math.max(0.1f, definition.hitbox().width()), config.bodyLength(), solver.yaw(),
+                    waterSurfaceProbe);
+        } finally {
+            waterSurfaceLevel = null;
+        }
+    }
+
+    /** Reusable water-surface bridge for {@link GroundWaterProbe}; never allocates a lambda. */
+    private double sampleWaterSurface(double x, double y, double z) {
+        ServerLevel level = waterSurfaceLevel;
+        if (level == null) {
+            return Double.NaN;
+        }
+        waterSamplePos.set(Mth.floor(x), Mth.floor(y), Mth.floor(z));
+        FluidState fluid = level.getFluidState(waterSamplePos);
+        if (!fluid.is(FluidTags.WATER)) {
+            return Double.NaN;
+        }
+        return waterSamplePos.getY() + fluid.getHeight(level, waterSamplePos);
+    }
+
+    /**
+     * The persisted state a water-damaged GROUND vehicle takes (P6-13). Kept as a rule so the
+     * damage path and the contract test can never drift apart.
+     */
+    static InstanceState waterDamageState() {
+        return InstanceState.ACTIVE_DISABLED;
+    }
+
+    /**
+     * P6-13: waterlogged GROUND vehicle destruction feedback (D6: never delete, never drop items).
+     *
+     * <p>The authoritative health is zeroed through the solver, the horizontal velocity is cut so
+     * the wreck cannot keep taxiing underwater, the instance is persisted as
+     * {@code ACTIVE_DISABLED}, and the seated owner gets one localised action-bar warning plus
+     * vanilla splash/smoke particles and an extinguish sound. The {@code health > 0} gate in the
+     * caller guarantees this only runs once per damage event.</p>
+     */
+    private void applyWaterDamage(ServerLevel level, ServerPlayer pilot) {
+        float before = solver.health();
+        if (!GroundWaterProbe.shouldDamage(true, before, true)) {
+            return;
+        }
+        solver.setHealth(0f);
+        solver.resolveCollision(solver.x(), solver.y(), solver.z(), 0.0, 1.0, 0.0,
+                solver.onGround());
+        instance.setHealth(0f);
+        instance.setState(waterDamageState());
+        dirty = true;
+        if (pilot != null) {
+            pilot.sendSystemMessage(Component.translatableWithFallback(
+                    "flymetothemcoo.hint.water_damage",
+                    "载具进水损坏，已失去动力").withStyle(ChatFormatting.RED), true);
+        }
+        double fx = solver.x();
+        double fy = solver.y() + 0.4;
+        double fz = solver.z();
+        level.sendParticles(ParticleTypes.SPLASH, fx, fy, fz, 18, 0.6, 0.25, 0.6, 0.05);
+        level.sendParticles(ParticleTypes.SMOKE, fx, fy + 0.3, fz, 10, 0.4, 0.25, 0.4, 0.02);
+        level.playSound(null, fx, fy, fz, SoundEvents.FIRE_EXTINGUISH, SoundSource.NEUTRAL,
+                1.0f, 0.7f);
+        LOGGER.info("event=physics.water_damage instance={} def={} pos={} {} {} healthBefore={}",
+                instance.instanceId(), definition.id(), fx, solver.y(), fz, before);
     }
 
     /** Applies health loss, cooldown and crash feedback for a validated impact speed. */
