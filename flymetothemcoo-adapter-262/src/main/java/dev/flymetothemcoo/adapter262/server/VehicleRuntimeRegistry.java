@@ -4,6 +4,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxySoundRevPayload;
@@ -158,6 +159,19 @@ public final class VehicleRuntimeRegistry {
                 throw error;
             } catch (Throwable failure) {
                 logTransportFailure(player, runtime, "flight_params", failure);
+            }
+        }
+        if (runtime.definition().isGround()
+                && ServerPlayNetworking.canSend(player, ProxyGroundConfigPayload.TYPE)) {
+            try {
+                ProxyGroundConfigPayload groundConfig = runtime.buildGroundConfigPayload();
+                if (groundConfig != null) {
+                    ServerPlayNetworking.send(player, groundConfig);
+                }
+            } catch (VirtualMachineError error) {
+                throw error;
+            } catch (Throwable failure) {
+                logTransportFailure(player, runtime, "ground_config", failure);
             }
         }
         if (ServerPlayNetworking.canSend(player, ProxyModelRenderPayload.TYPE)) {

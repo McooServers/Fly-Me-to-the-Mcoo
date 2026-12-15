@@ -26,6 +26,8 @@ import dev.flymetothemcoo.api.CameraFollowOptions;
 import dev.flymetothemcoo.api.CameraOverrideHandle;
 import dev.flymetothemcoo.api.FlightControlCapabilities;
 import dev.flymetothemcoo.api.FlyMeApi;
+import dev.flymetothemcoo.api.GroundVehicleParams;
+import dev.flymetothemcoo.api.GroundVehicleStatus;
 import dev.flymetothemcoo.api.VehicleAttitude;
 import dev.flymetothemcoo.api.VehicleFlightParams;
 import dev.flymetothemcoo.api.VehicleStatus;
@@ -204,7 +206,30 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
         @Override
         public Optional<CameraOverrideHandle> requestCameraOverride(
                 String ownerId, String instanceId, CameraFollowOptions options) {
-            return McooFlightSimCompat.requestCameraOverride(ownerId, instanceId, options);
+            Optional<CameraOverrideHandle> flight =
+                    McooFlightSimCompat.requestCameraOverride(ownerId, instanceId, options);
+            return flight.isPresent() ? flight
+                    : McooFlightSimCompat.requestGroundCameraOverride(ownerId, instanceId, options);
+        }
+
+        @Override
+        public Optional<GroundVehicleStatus> currentGroundStatus() {
+            return ClientProxyStateRegistry.currentGroundStatus();
+        }
+
+        @Override
+        public Optional<GroundVehicleStatus> groundStatus(String instanceId) {
+            return ClientProxyStateRegistry.groundStatus(instanceId);
+        }
+
+        @Override
+        public Optional<GroundVehicleParams> currentGroundParams() {
+            return ClientProxyStateRegistry.currentGroundParams();
+        }
+
+        @Override
+        public Optional<GroundVehicleParams> groundParams(String instanceId) {
+            return ClientProxyStateRegistry.groundParams(instanceId);
         }
 
         @Override

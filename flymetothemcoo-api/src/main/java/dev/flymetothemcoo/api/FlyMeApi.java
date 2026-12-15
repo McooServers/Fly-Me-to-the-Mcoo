@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.api;
 
 import dev.flymetothemcoo.api.internal.ClientQueryBackend;
+import dev.flymetothemcoo.api.internal.GroundProviderEntry;
 import dev.flymetothemcoo.api.internal.ProviderEntry;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,9 +23,16 @@ import java.util.Optional;
  * platform clamps them and the server remains authoritative. If no provider claims a tick, the
  * platform's native keyboard/MouseFlight input is used.</p>
  *
+ * <p>Ground vehicles use the parallel {@link GroundControlProvider} contract since API 1.3. It is
+ * sampled only while the local player drives a managed {@code GROUND} vehicle with fresh
+ * telemetry, writes through {@link GroundInputSink}, and falls back to the native ground key set
+ * when no provider claims the tick. Ground and flight provider lists are independent.</p>
+ *
  * <h2>Read-only queries</h2>
  * <p>{@link #currentVehicleAttitude()} and friends expose the client's interpolated attitude and
- * flight parameters. They return {@link Optional#empty()} when no managed vehicle is active, or
+ * flight parameters. Since API 1.3, {@link #currentGroundStatus()}, {@link #groundStatus(String)},
+ * {@link #currentGroundParams()} and {@link #groundParams(String)} expose the parallel ground
+ * telemetry and envelope. They return {@link Optional#empty()} when no managed vehicle is active, or
  * when the platform bridge is unavailable (dedicated server, not initialized, disconnected).</p>
  *
  * <h2>Threading and lifecycle</h2>
@@ -35,10 +43,11 @@ import java.util.Optional;
  */
 public final class FlyMeApi {
     /** Current API contract version. */
-    public static final String API_VERSION = "1.2";
+    public static final String API_VERSION = "1.3";
 
     // Publish one immutable snapshot per registration change, shared by all sampling ticks.
     private static volatile List<ProviderEntry> providers = List.of();
+    private static volatile List<GroundProviderEntry> groundProviders = List.of();
     private static volatile ClientQueryBackend clientQueryBackend;
 
     private FlyMeApi() {
@@ -148,6 +157,108 @@ public final class FlyMeApi {
      */
     public static synchronized void clearFlightSimProviders() {
         providers = List.of();
+    }
+
+    /**
+     * Registers a ground-control provider without diagnostics metadata.
+     *
+     * @param provider provider instance
+     * @return true when newly registered; false for {@code null} or a duplicate instance
+     * @since 1.3
+     */
+    public static boolean registerGroundControlProvider(GroundControlProvider provider) {
+        return registerGroundControlProvider(provider, ProviderMetadata.empty());
+    }
+
+    /**
+     * Registers a ground-control provider with optional diagnostics metadata.
+     *
+     * <p>Registration order is preserved and decides fallback order when several providers are
+     * active. Registering the same provider instance twice is a no-op.</p>
+     *
+     * @param provider provider instance
+     * @param metadata diagnostics metadata; {@code null} is normalized to
+     *                 {@link ProviderMetadata#empty()}
+     * @return true when newly registered; false for {@code null} or a duplicate instance
+     * @since 1.3
+     */
+    public static synchronized boolean registerGroundControlProvider(
+            GroundControlProvider provider, ProviderMetadata metadata) {
+        if (provider == null) {
+            return false;
+        }
+        for (GroundProviderEntry entry : groundProviders) {
+            if (entry.provider() == provider) {
+                return false;
+            }
+        }
+        List<GroundProviderEntry> updated = new ArrayList<>(groundProviders);
+        updated.add(new GroundProviderEntry(provider, metadata));
+        groundProviders = List.copyOf(updated);
+        return true;
+    }
+
+    /**
+     * Removes a previously registered ground-control provider instance.
+     *
+     * @param provider provider instance
+     * @return true when the instance was registered and has been removed
+     * @since 1.3
+     */
+    public static synchronized boolean unregisterGroundControlProvider(
+            GroundControlProvider provider) {
+        if (provider == null) {
+            return false;
+        }
+        for (GroundProviderEntry entry : groundProviders) {
+            if (entry.provider() == provider) {
+                List<GroundProviderEntry> updated = new ArrayList<>(groundProviders);
+                updated.remove(entry);
+                groundProviders = List.copyOf(updated);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * {@return true when at least one ground-control provider is registered}
+     * @since 1.3
+     */
+    public static boolean hasRegisteredGroundControlProvider() {
+        return !groundProviders.isEmpty();
+    }
+
+    /**
+     * {@return the number of registered ground-control providers}
+     * @since 1.3
+     */
+    public static int registeredGroundControlProviderCount() {
+        return groundProviders.size();
+    }
+
+    /**
+     * Returns a registration-order ground-provider snapshot for the platform bridge.
+     *
+     * <p><strong>Internal platform hook, not part of the public modder API.</strong></p>
+     *
+     * @return immutable snapshot in registration order
+     * @since 1.3
+     */
+    public static List<GroundProviderEntry> groundControlProviderSnapshot() {
+        return groundProviders;
+    }
+
+    /**
+     * Removes every ground-control provider.
+     *
+     * <p><strong>Internal platform hook, not part of the public modder API.</strong> Used by the
+     * compatibility bridge's test seam only; normal mods unregister their own instance.</p>
+     *
+     * @since 1.3
+     */
+    public static synchronized void clearGroundControlProviders() {
+        groundProviders = List.of();
     }
 
     /**
@@ -299,6 +410,88 @@ public final class FlyMeApi {
         }
         try {
             return nonNull(backend.vehicleFlightParams(instanceId));
+        } catch (RuntimeException exception) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Read on the client thread. Returns the local pilot's ground telemetry only while driving a
+     * managed {@code GROUND} vehicle with fresh telemetry. The snapshot follows the same replay
+     * clock as {@link #currentVehicleStatus()}.
+     *
+     * @return local ground telemetry, or empty before the first ground sample, on AIR vehicles,
+     *         old servers or off-vehicle
+     * @since 1.3
+     */
+    public static Optional<GroundVehicleStatus> currentGroundStatus() {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null) {
+            return Optional.empty();
+        }
+        try {
+            return nonNull(backend.currentGroundStatus());
+        } catch (RuntimeException exception) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Returns the tracked ground telemetry of any nearby tracked instance that received the
+     * optional ground telemetry channel. The query does not require the local player to be the
+     * pilot.
+     *
+     * @param instanceId server-issued vehicle instance UUID string
+     * @return the tracked ground snapshot, or empty for unknown, AIR, stale or untracked instances
+     * @since 1.3
+     */
+    public static Optional<GroundVehicleStatus> groundStatus(String instanceId) {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null || instanceId == null || instanceId.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            return nonNull(backend.groundStatus(instanceId));
+        } catch (RuntimeException exception) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Read on the client thread. Returns the ground envelope parameters synchronized by the
+     * optional {@code proxy_ground_config} channel for the local pilot's managed {@code GROUND}
+     * vehicle.
+     *
+     * @return local ground parameters, or empty on AIR vehicles, old servers or off-vehicle
+     * @since 1.3
+     */
+    public static Optional<GroundVehicleParams> currentGroundParams() {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null) {
+            return Optional.empty();
+        }
+        try {
+            return nonNull(backend.currentGroundParams());
+        } catch (RuntimeException exception) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Returns the tracked ground envelope parameters of any nearby tracked instance that received
+     * the optional {@code proxy_ground_config} channel.
+     *
+     * @param instanceId server-issued vehicle instance UUID string
+     * @return the tracked ground parameters, or empty for unknown, AIR or untracked instances
+     * @since 1.3
+     */
+    public static Optional<GroundVehicleParams> groundParams(String instanceId) {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null || instanceId == null || instanceId.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            return nonNull(backend.groundParams(instanceId));
         } catch (RuntimeException exception) {
             return Optional.empty();
         }

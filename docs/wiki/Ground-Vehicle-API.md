@@ -1,0 +1,190 @@
+# 地面载具附属开发指南 · API 1.3
+
+适用于 Fly Me to the Mcoo `26.48.95+26.2` 起的 Minecraft Java 26.2 客户端，使用 Java 25。
+
+**从 API 1.2 或更早版本迁移时**：已有的飞行附属接口、类型和方法签名保持源码与二进制兼容；`FlyMeApi.API_VERSION` 现为 `"1.3"`。地面 API 是新增的可选能力，驾驶 AIR 载具时不会触发任何地面 Provider 采样。只读地面查询在旧服、AIR 载具或未收到地面遥测时返回空，附属可继续使用原有飞行接口。
+
+只读仪表不必注册地面 Provider。需要读取驾驶员状态和地面包线时，请将服务端也更新到 `26.48.95+26.2` 或更高版本。
+
+## 接入
+
+把独立 API JAR 放进附属的 `libs/`，在附属的 Gradle 依赖中加入以下配置。
+
+```groovy
+dependencies {
+    compileOnly files('libs/flymetothemcoo-api-26.48.95+26.2.jar')
+}
+```
+
+主模组运行时已提供 API。不要把 API 再打进附属，无需引用 `adapter262` 或 `core`。源码和 Javadoc 构件分别带 `-sources` 和 `-javadoc` 后缀。许可为 GPL-3.0-only。
+
+必需依赖可在 `fabric.mod.json` 约束主模组版本。软依赖应先检查平台是否安装，再调用 `FlyMeApi.apiVersion()` 判断运行时版本，最后加载引用 1.3 类型的适配类。避免在通用入口的静态字段、父类或方法签名里直接引用可选类型。
+
+## 只读地面状态
+
+`FlyMeApi.currentGroundStatus()` 返回本机正在驾驶的受管地面载具状态；`FlyMeApi.groundStatus(instanceId)` 还可读取附近任何已追踪并收到 `proxy_ground_telemetry` 的地面实例。AIR、未知实例、旧服、断线或遥测过期时返回 `Optional.empty()`。
+
+状态与 `VehicleAttitude` 使用同一套客户端回放/插值时钟，`partialTick()` 是本次读取的渲染分数。未知或不适用数值为 `NaN`，使用前请检查 `Float.isFinite`。
+
+| 方法 | 读数 |
+| --- | --- |
+| `instanceId()`、`definitionId()` | 实例 UUID 字符串与载具包定义 ID |
+| `serverTick()`、`partialTick()` | 服务端样本时刻与客户端插值分数 |
+| `forwardSpeedMps()` | 有符号前进速度 m/s：前进为正、倒车为负 |
+| `speedKmh()` | `abs(forwardSpeedMps) * 3.6` 的便捷读数，未知为 `NaN` |
+| `wheelSpinDeg()`、`wheelSteerDeg()` | 累计车轮转角与前轮物理转角，单位度 |
+| `steeringWheelNorm()` | 方向盘位置 `[-1, 1]`：左为正、右为负 |
+| `driftAngleDeg()` | 车身滑移角，单位度 |
+| `bodyPitchDynDeg()`、`bodyRollDynDeg()` | 动态车身俯仰/横滚，单位度 |
+| `suspensionFl()`、`suspensionFr()`、`suspensionRl()`、`suspensionRr()` | 左前/右前/左后/右后悬挂行程，单位格 |
+| `braking()`、`reversing()`、`handbraking()`、`drifting()`、`onGround()` | 服务端权威驾驶状态位 |
+| `turnLeft()`、`turnRight()`、`hazard()` | 自动转向灯与低耐久双闪状态 |
+| `launchCharge()` | 弹射起步蓄力 `[0, 1]`，未知为 `NaN` |
+
+## 地面包线
+
+`FlyMeApi.currentGroundParams()` 读取本机驾驶的地面包线参数；`FlyMeApi.groundParams(instanceId)` 读取附近已追踪实例。参数通过独立的可选 `proxy_ground_config` 通道同步，AIR 载具与旧客户端不会收到。
+
+| 方法 | 单位和来源 |
+| --- | --- |
+| `groundProfile()` | `STREET` / `RACE` / `OFFROAD`，未知为 `""` |
+| `maxForwardSpeed()`、`maxReverseSpeed()` | 前进/倒车速度上限，单位 m/s |
+| `stepHeight()` | 最大可跨越台阶高度，单位格（可为 `0`） |
+| `wheelRadius()`、`wheelbase()`、`trackWidth()` | 轮径、轴距、左右轮距，单位格 |
+| `collisionSafeSpeed()` | 碰撞伤害阈值，单位 m/s |
+| `launchControlEnabled()`、`launchChargeSeconds()`、`launchSpeedRatio()` | 弹射起步开关、蓄力时长与释放速度比 |
+| `revSoundSupported()` | 该包是否配置了 `sound.loop_profile.rev` |
+
+姿态里的速度是格/tick。与上表比较前，把所需方向的速度换算为格/秒（正常服速乘 20）。
+
+## 赛车仪表盘与 HUD 隐藏
+
+内置地面 HUD 默认在角落显示 m/s、km/h、油量、耐久与状态标签。赛车仪表盘可以用
+`FlyMeApi.setVehicleHudPanelVisible(false)` 隐藏这些角落数值，同时保留顶部的低燃料/低耐久告警条。传入 `true` 恢复；换车、下机或断线会自动释放本次会话的隐藏状态，不写入玩家配置。
+
+```java
+import dev.flymetothemcoo.api.FlyMeApi;
+import dev.flymetothemcoo.api.GroundVehicleStatus;
+
+public final class GroundDashboard {
+    private GroundVehicleStatus status;
+
+    public void update() {
+        status = FlyMeApi.currentGroundStatus().orElse(null);
+        boolean drivingGround = status != null;
+        FlyMeApi.setVehicleHudPanelVisible(!drivingGround);
+    }
+
+    public float speedKmh() {
+        return status == null ? Float.NaN : status.speedKmh();
+    }
+
+    public float steeringWheel() {
+        return status == null ? Float.NaN : status.steeringWheelNorm();
+    }
+
+    public void disable() {
+        status = null;
+        FlyMeApi.setVehicleHudPanelVisible(true);
+    }
+}
+```
+
+同一会话多个附属调用时以最后一次为准。顶部告警横幅、告警音与原生驾驶键位不受影响。
+
+## 外设 / 辅助驾驶 GroundControlProvider
+
+实现 `GroundControlProvider` 并在客户端初始化时注册一次。平台只在握手通过、本地玩家驾驶受管 `GROUND` 载具且遥测新鲜时采样；`sample` 最多每客户端 tick 调用一次（约 20 Hz）。
+
+```java
+import dev.flymetothemcoo.api.*;
+
+public final class DemoGroundControls implements GroundControlProvider {
+    public boolean enabled;
+    public float throttle;
+    public float steer;
+    public boolean brake;
+    public boolean handbrake;
+    private CameraOverrideHandle camera;
+
+    @Override
+    public boolean isActive(GroundControlContext context) {
+        return enabled;
+    }
+
+    @Override
+    public boolean sample(GroundControlContext context, GroundInputSink out) {
+        if (!enabled) {
+            return false;
+        }
+        // 仅在采样回调内申请；同一实例与选项的重复申请返回原句柄。
+        camera = FlyMeApi.requestCameraOverride(
+                "demo-ground", context.instanceId(), CameraFollowOptions.FULL).orElse(null);
+        out.set(throttle, steer, brake, handbrake);
+        if (hornButtonPressed()) {
+            out.triggerHorn();
+        }
+        out.setRevving(revButtonHeld());
+        return true;
+    }
+
+    @Override
+    public void onControlLost() {
+        if (camera != null) {
+            camera.close();
+            camera = null;
+        }
+    }
+
+    @Override
+    public java.util.List<String> priorityKeyMappings() {
+        return java.util.List.of("key.flymetothemcoo.throttle_up",
+                "key.flymetothemcoo.throttle_down");
+    }
+
+    private boolean hornButtonPressed() {
+        return false; // 读取外设按钮的上升沿
+    }
+
+    private boolean revButtonHeld() {
+        return false; // 读取外设轰油门按钮
+    }
+}
+```
+
+注册：
+
+```java
+FlyMeApi.registerGroundControlProvider(new DemoGroundControls());
+```
+
+注销：
+
+```java
+FlyMeApi.unregisterGroundControlProvider(provider);
+```
+
+`registerGroundControlProvider(provider, ProviderMetadata.of("my_mod", "My Ground Controls", "1.0.0"))`
+可附带仅用于诊断的元数据。重复注册同一实例是幂等的。
+
+## 轴方向与回退规则
+
+`GroundInputSink.set(throttle, steer, brake, handbrake)` 的轴均为无量纲输入：
+
+| 参数 | 范围与方向 |
+| --- | --- |
+| `throttle` | `[-1, 1]`：正值为前进油门，负值为刹车/倒车；越界限幅，非有限归零 |
+| `steer` | `[-1, 1]`：正值为左转（`A`），负值为右转（`D`） |
+| `brake` | 脚刹踏板 |
+| `handbrake` | 手刹/漂移/原地弹射蓄力（`Left Shift`） |
+
+- 平台按注册顺序遍历 Provider，首个 `isActive` 返回 `true` 且 `sample` 返回 `true` 并至少调用一次 `set(...)` 的 Provider 赢得该 tick。
+- 返回 `false`、抛异常、未写入或写入后异常都会隔离并继续尝试下一个 Provider。
+- 所有 Provider 都未接管时，无缝回退原生键盘 `GroundControlMapper`：`W`/`Space` 前进、`S` 刹车/倒车、`A`/`D` 转向、`Left Shift` 手刹、`W+Shift` 弹射起步、`Space` 长按轰油门、`G` 喇叭、`L` 车灯、`R` 下车全部保持原样。
+- 上一 tick 赢家与本 tick 不同、换车、下机、断线、注销或本 tick 无赢家时，平台释放其相机租约并精确调用一次 `onControlLost()`。
+- `triggerHorn()` 仍受服务端 8 tick 冷却与驾驶员校验；`setRevving(true)` 仍要求包内配置 `sound.loop_profile.rev`，并经过 `GroundRevTrigger` 的点按/长按状态机。
+- `FlyMeApi.requestCameraOverride(...)` 只在 `sample` 内、且 `instanceId` 与当前上下文一致时有效；落选或失权自动释放，不需要在 `onControlLost()` 之外额外清理。
+
+## 线程与生命周期
+
+注册、注销可跨线程调用；查询、激活、采样、镜头申请与释放都在客户端主线程执行。不要在回调中阻塞、保存 Sink 或跨线程写入。离开驾驶位、换车、换维度或断线后平台清空当前地面 Provider 赢家并调用一次 `onControlLost()`；查询随之返回空。重新上车后按注册顺序重新开始采样。

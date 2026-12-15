@@ -21,12 +21,13 @@ class FlyMeApiTest {
     @AfterEach
     void resetFacade() {
         FlyMeApi.clearFlightSimProviders();
+        FlyMeApi.clearGroundControlProviders();
         FlyMeApi.bindClientQueryBackend(null);
     }
 
     @Test
     void versionIsStableAndFrozen() {
-        assertEquals("1.2", FlyMeApi.API_VERSION);
+        assertEquals("1.3", FlyMeApi.API_VERSION);
         assertEquals(FlyMeApi.API_VERSION, FlyMeApi.apiVersion());
     }
 

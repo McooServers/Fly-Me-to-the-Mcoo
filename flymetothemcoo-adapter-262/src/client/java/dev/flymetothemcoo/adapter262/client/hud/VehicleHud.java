@@ -71,11 +71,9 @@ public final class VehicleHud implements HudElement {
         Font font = minecraft.font;
         float pulse = pulseAlpha(System.currentTimeMillis());
         renderAlertBanners(extractor, font, payload, pulse);
-        if (!ClientSettings.get().hudEnabled() || !VehicleHudState.panelVisible()) {
-            return;
-        }
         VehicleHudState.Corner corner = VehicleHudState.corner();
-        if (corner == VehicleHudState.Corner.OFF) {
+        if (!showCornerPanel(ClientSettings.get().hudEnabled(), VehicleHudState.panelVisible(),
+                corner)) {
             return;
         }
 
@@ -131,6 +129,21 @@ public final class VehicleHud implements HudElement {
             extractor.text(font, row.value(), valueX, rowY, row.color());
             extractor.text(font, row.unit(), unitX, rowY, row.color());
         }
+    }
+
+    /**
+     * Shared panel gate for AIR and GROUND rows. The top-centre alert banners are rendered before
+     * this check, so an external dashboard can hide only the corner numbers while keeping the
+     * low-fuel and low-durability warnings visible.
+     *
+     * @param hudEnabled  player preference
+     * @param panelVisible per-session override from {@code setVehicleHudPanelVisible}
+     * @param corner      configured corner
+     * @return whether the five numeric rows may render
+     */
+    static boolean showCornerPanel(boolean hudEnabled, boolean panelVisible,
+                                   VehicleHudState.Corner corner) {
+        return hudEnabled && panelVisible && corner != VehicleHudState.Corner.OFF;
     }
 
     /** Aircraft rows: speed, fuel, durability, throttle and altitude. */

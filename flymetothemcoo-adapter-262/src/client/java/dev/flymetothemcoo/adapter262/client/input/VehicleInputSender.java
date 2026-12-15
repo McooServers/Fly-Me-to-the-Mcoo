@@ -5,6 +5,8 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.HudPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
+import dev.flymetothemcoo.adapter262.client.compat.GroundControlProviderBridge;
+import dev.flymetothemcoo.adapter262.client.compat.GroundControlProviderBridge.GroundControlSample;
 import dev.flymetothemcoo.adapter262.client.compat.McooFlightSimCompat;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
 import dev.flymetothemcoo.adapter262.client.net.ClientHandshake;
@@ -15,6 +17,7 @@ import dev.flymetothemcoo.api.AdvancedVehicleInputSink;
 import dev.flymetothemcoo.api.FlightControlCapabilities;
 import dev.flymetothemcoo.api.FlightSimContext;
 import dev.flymetothemcoo.api.FlyMeApi;
+import dev.flymetothemcoo.api.GroundControlContext;
 import dev.flymetothemcoo.api.VehicleInputSink;
 import dev.flymetothemcoo.core.ProxyTags;
 import dev.flymetothemcoo.core.VehicleDefinition;
@@ -44,12 +47,14 @@ public final class VehicleInputSender {
         Entity vehicle = pilotVehicle(minecraft);
         if (vehicle == null) {
             McooFlightSimCompat.reset();
+            GroundControlProviderBridge.reset();
             VehicleHudState.clear();
             MouseFlight.syncCameraOverride(minecraft);
             return;
         }
         if (lastProxyId != vehicle.getId()) {
             McooFlightSimCompat.reset();
+            GroundControlProviderBridge.reset();
             lastProxyId = vehicle.getId();
         }
         boolean autoDrive = DevHooks.flag("flymetothemcoo.autodrive");
@@ -59,7 +64,7 @@ public final class VehicleInputSender {
             // handbrake. MouseFlight never owns the mouse on a ground vehicle, so the player keeps
             // a free look camera while A/D steer.
             MouseFlight.syncCameraOverride(minecraft);
-            sampleGroundNative(state, autoDrive);
+            sampleGround(minecraft, vehicle, state, autoDrive);
             T5TrafficProbe.onInputSent();
             return;
         }
@@ -132,14 +137,68 @@ public final class VehicleInputSender {
                         VehicleKeyBindings.STEER_LEFT_KEY.isDown(),
                         VehicleKeyBindings.STEER_RIGHT_KEY.isDown(),
                         VehicleKeyBindings.THROTTLE_DOWN_KEY.isDown());
+        sendGroundControls(state, controls.throttle(), controls.steer(), controls.brake(),
+                controls.handbrake());
+    }
+
+    /**
+     * Ground-provider front end. A successfully committed provider sample replaces the keyboard
+     * axes for this tick; otherwise the original {@link GroundControlMapper} path runs unchanged.
+     */
+    private static void sampleGround(Minecraft minecraft, Entity vehicle, ClientProxyState state,
+                                     boolean autoDrive) {
+        GroundControlSample sample = GroundControlSample.none();
+        if (!autoDrive && state.hasLiveTelemetry() && FlyMeApi.hasRegisteredGroundControlProvider()) {
+            sample = GroundControlProviderBridge.sample(
+                    buildGroundContext(minecraft, vehicle, state));
+        } else {
+            GroundControlProviderBridge.reset();
+        }
+        if (!sample.claimed()) {
+            state.groundProviderRevving = false;
+            sampleGroundNative(state, autoDrive);
+            return;
+        }
+        state.groundProviderRevving = sample.revving();
+        if (sample.horn() && ClientPlayNetworking.canSend(VehicleNetworking.HornPayload.TYPE)) {
+            ClientPlayNetworking.send(new VehicleNetworking.HornPayload(sequence++));
+        }
+        sendGroundControls(state, sample.throttle(), sample.steer(), sample.brake(),
+                sample.handbrake());
+    }
+
+    private static void sendGroundControls(ClientProxyState state, float throttle, float steer,
+                                           boolean brake, boolean handbrake) {
         if (ClientPlayNetworking.canSend(VehicleNetworking.ControlGroundPayload.TYPE)) {
             ClientPlayNetworking.send(new VehicleNetworking.ControlGroundPayload(sequence++,
-                    state == null ? null : state.controlId, controls.throttle(),
-                    controls.steer(), controls.brake(), controls.handbrake()));
+                    state == null ? null : state.controlId, throttle, steer, brake, handbrake));
         } else {
             ClientPlayNetworking.send(new VehicleNetworking.ControlPayload(sequence++,
-                    controls.throttle(), controls.steer(), 0f, controls.brake()));
+                    throttle, steer, 0f, brake));
         }
+    }
+
+    /** Builds the read-only API context from the same smoothed fields the renderer uses. */
+    private static GroundControlContext buildGroundContext(Minecraft minecraft, Entity vehicle,
+                                                           ClientProxyState state) {
+        HudPayload hud = VehicleHudState.payload();
+        float fuel = hud == null ? 0f : hud.fuel();
+        float maxFuel = hud == null ? 0f : hud.maxFuel();
+        float health = hud == null ? 0f : hud.health();
+        float maxHealth = hud == null ? 0f : hud.maxHealth();
+        float partialTick = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+        var ground = state.groundTelemetry;
+        String profile = state.groundConfig == null ? "" : state.groundConfig.groundProfile();
+        return new GroundControlContext(
+                state.config.instanceId(), state.config.definitionId(), profile,
+                vehicle.getX(), vehicle.getY(), vehicle.getZ(), state.vx, state.vy, state.vz,
+                state.yaw(partialTick), state.pitch(partialTick), state.roll(partialTick),
+                ground.forwardSpeedMps(partialTick), ground.driftAngleDeg(partialTick),
+                ground.steeringWheelNorm(partialTick), state.groundOnGround, state.groundBraking,
+                state.groundReversing, state.groundHandbraking, state.groundDrifting,
+                state.groundTurnLeft, state.groundTurnRight, state.groundHazard,
+                ground.launchCharge(partialTick), fuel, maxFuel, health, maxHealth,
+                hud != null && hud.powered(), state.lightsOn());
     }
 
     private static boolean supportsProvider(ClientProxyState state) {

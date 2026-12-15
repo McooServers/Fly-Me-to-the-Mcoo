@@ -1224,6 +1224,7 @@ reload 请求
 | S2C | `v4/asset_data` | `AssetDataPayload` | 仅差量；每玩家 ≤ 2 资产/tick、≤ 256 KiB/tick；全服 ≤ 1 MiB/tick | `sha256`、`kind`、`fileName`、`data` | `registerLarge` 上限 8 MiB；无 `definitionId`（共享资产只传一次） |
 | C2S | `v4/sync_request` | `SyncRequestPayload` | 手动按钮，≤ 1 次/5 s | `requestId` | 触发 Manifest 重发与缺失资产重新排队 |
 | S2C | `v4/proxy_config` | `ProxyConfigPayload` | tracking 建立/重绑时一次 | `entityId`、`definitionId`、模型/碰撞箱/座位/相机、类型、toggles、`trails[]`（≤16）、`sound`（engine/engine_start/volume/pitch）、`actuators`（门/灯光/起落架）、`render`（半透明/模糊盘）、`loopProfile`、`soundAssetSha256` | 仅追踪者与 owner；`canSend`；执行器与渲染段按包配置裁剪，音效资产只传 key→SHA-256 |
+| S2C | `v4/proxy_ground_config` | `ProxyGroundConfigPayload` | tracking 建立/重绑时一次；仅 `VehicleType.GROUND` | `entityId`、`groundProfile`、`maxForwardSpeed`、`maxReverseSpeed`、`stepHeight`、`wheelRadius`、`wheelbase`、`trackWidth`、`collisionSafeSpeed`、`launchControlEnabled`、`launchChargeSeconds`、`launchSpeedRatio`、`revSoundSupported` | API 1.3 独立可选通道；仅 `definition.isGround()` 且 `canSend`；`proxy_config` 线格式不变，AIR/旧客户端零影响 |
 | S2C | `v4/proxy_remove` | `ProxyRemovePayload` | 移除/收纳/删除时 | `entityId`、`reason` | reason ∈ `STORE`/`D13`/`TRACKING`/`DESPAWN` |
 | S2C | `v4/proxy_telemetry` | `ProxyTelemetryPayload` | ≤ 10 Hz（每 tracking viewer） | `entityId`、`serverTick`、权威 `x/y/z`、yaw/pitch/roll、enginePower/engineTarget、pressingXYZ、velocityXYZ、onGround、flags、`actuatorFlags` | 在 112 B 预算内保持 10 Hz；`actuatorFlags` 为 VarInt，仅门/灯光/起落架状态 |
 | C2S | `v4/control` | `ControlPayload` | ≤ 20 Hz；服务端上限 25 包/s | `seq`、`throttle`、`steer`、`pitch`、`brake` | 轴值 ∈ `[-1,1]`；`seq` 单调；4 tick 无输入自动 idle |
@@ -1631,7 +1632,16 @@ public interface VehiclePhysicsSolverFactory {
 - **地面键位（P6-2）**：`W` 与 `Space` 任一或同时按下均为 `throttle=+1`（绝不叠加）；`S` 在未按前进时发送 `throttle=-1, brake=false`，由求解器先脚刹停稳再自动倒车；`W`+`S` 为 `throttle=0, brake=true` 双踩紧急制动；`A`/`D` 左/右转（左正）；`Left Shift` 为手刹/漂移；`W`/`Space` 与 `Shift` 同按时原地锁车蓄力（`launch_charge_seconds`），松开 `Shift` 且仍给油时按 `launch_speed_ratio` 弹射；Space 或 `W + Shift` 长按触发 pack 声明的地面 rev 循环（点按短轰、长按持续动态拉转）；`R` 下车；`G` 在地面载具上改为喇叭请求（不再触发起落架）；`L` 沿用灯光总开关；鼠标不接管地面转向/俯仰，保持自由观察。
 - **地面网络（P6-2）**：`v4/control_ground` 承载 `handbrake`，旧客户端继续发 `v4/control`（服务端默认 `handbrake=false`）；`v4/horn` 由服务端校验 owner/驾驶位并执行 8 tick 冷却；`v4/proxy_ground_telemetry` 仅对 GROUND 且 `canSend` 的客户端以 ≤10 Hz 发送，`launchCharge` 量化打包在既有 `flags` 高位（bit 5..12），帧仍是 11 float + varint，旧客户端可继续解码并忽略未知位；客户端插值后驱动动画/灯光/HUD/轮胎粒子。地面 rev 通过 `v4/proxy_sound_rev` 声明包内 key，OGG 本身走既有内容寻址音效资产，不新增任何 SoundEvent。
 - **地面动画/灯光（P6-2/P6-8）**：§4.3.2 的 20 个地面变量每帧写入；`LightEvaluator` 新增 `headlights`（不依赖 AGL）、`brake_lights`（脚刹或手刹）、`reverse_lights`（倒车）、`turn_left_light`/`turn_right_light`（自动转向，双闪覆盖）与 `hazard_light`（耐久 `<20%`）变量；`VehicleLightRenderer` 支持 `objectName` 命中骨骼组并从 `blendableComponents[].pos` 挂载左右双大灯/尾灯的 flare 与 beam。自动信号位打包在 `v4/proxy_ground_telemetry` 的 `flags` bit 13..15（`FLAG_TURN_LEFT`/`FLAG_TURN_RIGHT`/`FLAG_HAZARD`），帧布局仍是 11 float + varint，v4 旧客户端忽略未知高位；无人停放的受损载具由低频追踪遥测与初始同步持续广播双闪状态。
-- **地面 HUD（P6-2/P6-8）**：漂移、高速急刹或弹射蓄力（`launchCharge>0.15`）每 2 tick 在后轮生成原版 `CAMPFIRE_COSY_SMOKE`/`SMOKE`；车速 >5 m/s 时每 3 tick 生成原版 `BLOCK` 尘土（脚下空气跳过）；HUD 显示 m/s、km/h、油量、耐久、`REV`/`BRAKE`/`DRIFT`/`HANDBRAKE`/`HAZARD`/`◀`/`▶`/`LAUNCH n%`/`LAUNCH READY`/`LIGHTS` 状态标签，隐藏高度/油门等纯飞机项。
+- **地面 HUD（P6-2/P6-8）**：漂移、高速急刹或弹射蓄力（`launchCharge>0.15`）每 2 tick 在后轮生成原版 `CAMPFIRE_COSY_SMOKE`/`SMOKE`；车速 >5 m/s 时每 3 tick 生成原版 `BLOCK` 尘土（脚下空气跳过）；HUD 显示 m/s、km/h、油量、耐久、`REV`/`BRAKE`/`DRIFT`/`HANDBRAKE`/`HAZARD`/`◀`/`▶`/`LAUNCH n%`/`LAUNCH READY`/`LIGHTS` 状态标签，隐藏高度/油门等纯飞机项。`setVehicleHudPanelVisible(false)` 对地面角落数值同样生效，顶部低油/低耐久告警条仍独立显示。
+
+### 9.4 地面附属 API 1.3（P6-10）
+
+- `flymetothemcoo-api` 1.3 新增 `GroundVehicleStatus`、`GroundVehicleParams`、`GroundControlContext`、`GroundInputSink` 与 `GroundControlProvider`；仅使用 JDK 标准库，保持 API 1.0–1.2 源码与二进制兼容。
+- 只读查询：`FlyMeApi.currentGroundStatus()`/`groundStatus(instanceId)` 返回本机驾驶或附近已追踪 `GROUND` 实例的轮速、轮转角、方向盘、滑移角、动态俯仰/横滚、四轮悬挂、`launchCharge`、信号/制动状态与有符号前向速度；`currentGroundParams()`/`groundParams(instanceId)` 返回 `v4/proxy_ground_config` 同步的剖面与包线。AIR、未知实例、旧服与未收到地面遥测时返回 `Optional.empty()`。
+- 地面控制：`GroundControlProvider.sample(context, sink)` 仅通过 `GroundInputSink.set(throttle, steer, brake, handbrake)` 提交归一化轴（油门正前进/负刹车倒车，转向正左/负右，平台限幅 `[-1,1]`、非有限归零）；`triggerHorn()` 与 `setRevving(boolean)` 仍受服务端 8 tick 喇叭冷却、驾驶位校验与包内 `sound.loop_profile.rev` 约束。
+- 采样与回退：客户端每 tick 在握手通过、本地驾驶受管 `GROUND` 且遥测新鲜时按注册顺序尝试 `isActive` → `sample`；返回 true 且至少一次 `sink.set(...)` 才采纳，异常/未写入/落选继续下一个 provider；全部失败无缝回退原生 `GroundControlMapper`（W/Space、S、A/D、Shift、W+Shift 弹射、Space 长按 rev、G、L、R 行为不变）。
+- 控制权与镜头：赢家跨 tick 保持；换车、下机、断线、注销或本 tick 无赢家时对上一赢家精确调用一次 `onControlLost()`。`FlyMeApi.requestCameraOverride(...)` 可在 `sample` 期间申请临时 `CameraFollowOptions`，由 `McooFlightSimCompat` 的地面租约路径与飞行租约隔离管理，失权时先释放镜头再回调。
+- 兼容性：`ProxyGroundConfigPayload`/`ProxyGroundTelemetryPayload` 均为 `canSend` 门禁的可选通道，不改变既有 `proxy_config` 与 `proxy_telemetry` 线格式；无 Provider 注册时地面输入路径逐字节保持 P6-9 行为。
 
 ---
 
@@ -1641,7 +1651,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.22`（2026-12-15） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.23`（2026-12-15） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |

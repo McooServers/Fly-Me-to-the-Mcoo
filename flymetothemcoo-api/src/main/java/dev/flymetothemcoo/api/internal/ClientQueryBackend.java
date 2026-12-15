@@ -3,6 +3,8 @@ package dev.flymetothemcoo.api.internal;
 import dev.flymetothemcoo.api.CameraFollowOptions;
 import dev.flymetothemcoo.api.CameraOverrideHandle;
 import dev.flymetothemcoo.api.FlightControlCapabilities;
+import dev.flymetothemcoo.api.GroundVehicleParams;
+import dev.flymetothemcoo.api.GroundVehicleStatus;
 import dev.flymetothemcoo.api.VehicleAttitude;
 import dev.flymetothemcoo.api.VehicleFlightParams;
 import dev.flymetothemcoo.api.VehicleStatus;
@@ -59,6 +61,40 @@ public interface ClientQueryBackend {
      */
     default Optional<CameraOverrideHandle> requestCameraOverride(
             String ownerId, String instanceId, CameraFollowOptions options) {
+        return Optional.empty();
+    }
+
+    /**
+     * {@return the local pilot's ground telemetry, if available}
+     * @since 1.3
+     */
+    default Optional<GroundVehicleStatus> currentGroundStatus() {
+        return Optional.empty();
+    }
+
+    /**
+     * {@return the tracked ground telemetry, if available}
+     * @param instanceId server-issued UUID string
+     * @since 1.3
+     */
+    default Optional<GroundVehicleStatus> groundStatus(String instanceId) {
+        return Optional.empty();
+    }
+
+    /**
+     * {@return the local pilot's ground envelope parameters, if available}
+     * @since 1.3
+     */
+    default Optional<GroundVehicleParams> currentGroundParams() {
+        return Optional.empty();
+    }
+
+    /**
+     * {@return the tracked ground envelope parameters, if available}
+     * @param instanceId server-issued UUID string
+     * @since 1.3
+     */
+    default Optional<GroundVehicleParams> groundParams(String instanceId) {
         return Optional.empty();
     }
 }

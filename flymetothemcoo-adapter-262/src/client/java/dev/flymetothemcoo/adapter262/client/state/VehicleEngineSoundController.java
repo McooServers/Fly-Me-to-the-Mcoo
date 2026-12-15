@@ -578,7 +578,7 @@ final class VehicleEngineSoundController {
                                      int entityId, Entity drivenVehicle, boolean spaceDown,
                                      boolean launchHold) {
         boolean requested = drivenVehicle != null && drivenVehicle.getId() == entityId
-                && (spaceDown || launchHold);
+                && (spaceDown || launchHold || state.groundProviderRevving);
         boolean configured = !config.airplane() && state.revConfig.enabled()
                 && config.loopProfile() != null
                 && hashOf(config, state.revConfig.revKey()) != null;

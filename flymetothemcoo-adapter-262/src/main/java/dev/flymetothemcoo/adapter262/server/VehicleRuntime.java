@@ -8,6 +8,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTelemetryPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxySoundRevPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
@@ -223,9 +224,34 @@ public final class VehicleRuntime {
                 ? groundSolver.groundState() : null;
     }
 
+    /**
+     * Ground-only physics envelope for the public API 1.3 query bridge
+     * ({@link dev.flymetothemcoo.api.GroundVehicleParams}). Sent through its own optional payload
+     * so the legacy {@code proxy_config} frame stays byte-stable; {@code null} for AIR vehicles.
+     */
+    ProxyGroundConfigPayload buildGroundConfigPayload() {
+        if (!definition.isGround() || definition.groundPhysics() == null) {
+            return null;
+        }
+        GroundPhysicsConfig ground = definition.groundPhysics();
+        return new ProxyGroundConfigPayload(
+                proxy.getId(),
+                ground.profile().name(),
+                ground.maxForwardSpeed(),
+                ground.maxReverseSpeed(),
+                ground.stepHeight(),
+                ground.wheelRadius(),
+                ground.wheelbase(),
+                ground.trackWidth(),
+                definition.collisionSafeSpeed(),
+                ground.launchControlEnabled(),
+                ground.launchChargeSeconds(),
+                ground.launchSpeedRatio(),
+                !definition.sound().loopProfile().revKey().isEmpty());
+    }
+
     /** Ground-only 10 Hz telemetry; {@code null} for airborne vehicles. */
-    ProxyGroundTelemetryPayload buildGroundTelemetryPayload() {
-        GroundStateSnapshot state = groundState();
+    ProxyGroundTelemetryPayload buildGroundTelemetryPayload() {        GroundStateSnapshot state = groundState();
         if (state == null) {
             return null;
         }

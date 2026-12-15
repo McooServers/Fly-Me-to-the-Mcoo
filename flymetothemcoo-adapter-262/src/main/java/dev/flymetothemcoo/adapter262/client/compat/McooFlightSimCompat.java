@@ -44,6 +44,11 @@ public final class McooFlightSimCompat {
     private static CameraLease candidate;
     private static Thread samplingThread;
     private static boolean sampling;
+    // Ground-provider camera lease, isolated from the flight winner above.
+    private static CameraLease groundCamera;
+    private static CameraLease groundCandidate;
+    private static Thread groundSamplingThread;
+    private static String groundInstance;
     private static volatile long lastErrorNanos;
     private static int providerErrorLogs;
 
@@ -193,8 +198,69 @@ public final class McooFlightSimCompat {
         return Optional.of(candidate);
     }
 
+    /**
+     * Ground-provider counterpart of {@link #requestCameraOverride}; the two channels never sample
+     * in the same tick because a player drives exactly one vehicle.
+     */
+    public static Optional<CameraOverrideHandle> requestGroundCameraOverride(
+            String ownerId, String instanceId, CameraFollowOptions options) {
+        if (Thread.currentThread() != groundSamplingThread || groundInstance == null
+                || !groundInstance.equals(instanceId)) {
+            return Optional.empty();
+        }
+        if (groundCandidate == null) {
+            groundCandidate = new CameraLease(ownerId, options);
+        } else if (!groundCandidate.ownerId.equals(ownerId)
+                || !groundCandidate.options.equals(options)) {
+            return Optional.empty();
+        }
+        return Optional.of(groundCandidate);
+    }
+
+    /**
+     * Opens the camera staging window for one ground-provider sample. A continuing winner keeps
+     * its previous lease so a provider that does not rerequest every tick stays stable.
+     *
+     * @param instanceId current ground instance
+     * @param continuingWinner whether the provider being sampled won the previous tick
+     */
+    public static void beginGroundSample(String instanceId, boolean continuingWinner) {
+        groundInstance = instanceId;
+        groundSamplingThread = Thread.currentThread();
+        groundCandidate = continuingWinner ? groundCamera : null;
+    }
+
+    /**
+     * Closes the camera staging window. Commit keeps this sample's candidate for the winning
+     * provider; rejection releases it and any abandoned lease.
+     *
+     * @param commit whether this sample won the tick
+     */
+    public static void endGroundSample(boolean commit) {
+        if (commit) {
+            groundCamera = groundCandidate;
+        } else if (groundCandidate != null) {
+            groundCandidate.close();
+        }
+        groundCandidate = null;
+        groundSamplingThread = null;
+    }
+
+    /** Releases every ground-provider camera lease without touching flight sampling state. */
+    public static void resetGroundCamera() {
+        groundCandidate = null;
+        groundCamera = null;
+        groundInstance = null;
+        groundSamplingThread = null;
+    }
+
+    private static CameraLease activeCameraLease() {
+        return camera != null ? camera : groundCamera;
+    }
+
     public static CameraFollowOptions cameraOverride() {
-        return camera == null ? null : camera.options;
+        CameraLease lease = activeCameraLease();
+        return lease == null ? null : lease.options;
     }
 
     public record ThirdPersonOffset(float right, float up, float distance) {
@@ -206,15 +272,18 @@ public final class McooFlightSimCompat {
     }
 
     public static ThirdPersonOffset thirdPersonOffset() {
-        return camera == null ? ThirdPersonOffset.ZERO : camera.offset;
+        CameraLease lease = activeCameraLease();
+        return lease == null ? ThirdPersonOffset.ZERO : lease.offset;
     }
 
     public static float viewPitchOffset() {
-        return camera == null || viewPitchLocked() ? 0f : camera.viewPitch;
+        CameraLease lease = activeCameraLease();
+        return lease == null || viewPitchLocked() ? 0f : lease.viewPitch;
     }
 
     public static boolean viewPitchLocked() {
-        return camera != null && camera.options.followPitch() && camera.lockViewPitch;
+        CameraLease lease = activeCameraLease();
+        return lease != null && lease.options.followPitch() && lease.lockViewPitch;
     }
 
     public static void reset() {
@@ -284,6 +353,12 @@ public final class McooFlightSimCompat {
             }
             if (candidate == this) {
                 candidate = null;
+            }
+            if (groundCamera == this) {
+                groundCamera = null;
+            }
+            if (groundCandidate == this) {
+                groundCandidate = null;
             }
         }
     }

@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.client.hud;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
@@ -33,5 +34,17 @@ class VehicleHudGroundStatusTest {
     @Test
     void nullStateFallsBackToTheIdlePlaceholder() {
         assertEquals("—", VehicleHud.groundStatus(null));
+    }
+
+    @Test
+    void groundPanelSharesTheAirHideSwitchAndKeepsAlertsIndependent() {
+        assertTrue(VehicleHud.showCornerPanel(true, true,
+                VehicleHudState.Corner.BOTTOM_RIGHT));
+        assertFalse(VehicleHud.showCornerPanel(true, false,
+                VehicleHudState.Corner.BOTTOM_RIGHT),
+                "setVehicleHudPanelVisible(false) must hide the ground corner rows too");
+        assertFalse(VehicleHud.showCornerPanel(true, true, VehicleHudState.Corner.OFF));
+        assertFalse(VehicleHud.showCornerPanel(false, true,
+                VehicleHudState.Corner.BOTTOM_RIGHT));
     }
 }

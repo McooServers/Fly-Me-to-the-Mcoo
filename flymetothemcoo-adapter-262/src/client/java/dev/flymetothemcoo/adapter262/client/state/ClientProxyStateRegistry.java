@@ -9,6 +9,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.PropellerBlurSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
@@ -40,6 +41,8 @@ import dev.flymetothemcoo.core.ia.GroundEngineSoundState;
 import dev.flymetothemcoo.core.net.VehiclePoseBuffer;
 import dev.flymetothemcoo.core.render.PropellerBlurConfig;
 import dev.flymetothemcoo.core.render.RenderConfig;
+import dev.flymetothemcoo.api.GroundVehicleParams;
+import dev.flymetothemcoo.api.GroundVehicleStatus;
 import dev.flymetothemcoo.api.VehicleAttitude;
 import dev.flymetothemcoo.api.VehicleFlightParams;
 import java.util.ArrayList;
@@ -90,6 +93,8 @@ public final class ClientProxyStateRegistry {
                 (payload, context) -> context.client().execute(() -> onTelemetry(context.client(), payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyGroundTelemetryPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onGroundTelemetry(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(ProxyGroundConfigPayload.TYPE,
+                (payload, context) -> context.client().execute(() -> onGroundConfig(payload)));
         ClientPlayNetworking.registerGlobalReceiver(PilotTelemetryPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onPilotTelemetry(context.client(), payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyFlightLimitsPayload.TYPE,
@@ -126,6 +131,7 @@ public final class ClientProxyStateRegistry {
         MODEL_REGISTRY.clear();
         VehicleHudState.clear();
         McooFlightSimCompat.reset();
+        dev.flymetothemcoo.adapter262.client.compat.GroundControlProviderBridge.reset();
     }
 
     public static ClientProxyState get(Entity entity) {
@@ -283,6 +289,150 @@ public final class ClientProxyStateRegistry {
 
     private static float partialTick(Minecraft client) {
         return client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+    }
+
+    /**
+     * Read-only API bridge: ground telemetry of the vehicle currently ridden by the local player.
+     *
+     * @return ground snapshot, or empty for AIR vehicles or before the first ground sample
+     */
+    public static Optional<GroundVehicleStatus> currentGroundStatus() {
+        ClientProxyState state = currentPilot();
+        if (state == null || !state.hasLiveGroundTelemetry()) {
+            return Optional.empty();
+        }
+        return groundStatusOf(state, partialTick(Minecraft.getInstance()));
+    }
+
+    /**
+     * Read-only API bridge: ground telemetry of any tracked instance that received the optional
+     * ground telemetry channel. The local player does not have to be the pilot.
+     *
+     * @param instanceId server-issued instance UUID string
+     */
+    public static Optional<GroundVehicleStatus> groundStatus(String instanceId) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null || instanceId == null || instanceId.isBlank()) {
+            return Optional.empty();
+        }
+        float partialTick = partialTick(client);
+        for (Map.Entry<Integer, ClientProxyState> entry : STATES.entrySet()) {
+            ClientProxyState state = entry.getValue();
+            if (!state.hasTelemetry || state.config == null
+                    || !instanceId.equals(state.config.instanceId())
+                    || !state.hasLiveTelemetry() || !state.hasLiveGroundTelemetry()) {
+                continue;
+            }
+            Entity vehicle = client.level.getEntity(entry.getKey());
+            if (vehicle != null && !vehicle.isRemoved()) {
+                Optional<GroundVehicleStatus> status = groundStatusOf(state, partialTick);
+                if (status.isPresent()) {
+                    return status;
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Read-only API bridge: ground envelope parameters of the vehicle currently ridden by the local
+     * player.
+     *
+     * @return ground parameters, or empty for AIR vehicles or before the config arrives
+     */
+    public static Optional<GroundVehicleParams> currentGroundParams() {
+        return groundParamsOf(currentPilot());
+    }
+
+    /**
+     * Read-only API bridge: ground envelope parameters of any tracked GROUND instance that
+     * received the optional {@code proxy_ground_config} channel.
+     *
+     * @param instanceId server-issued instance UUID string
+     */
+    public static Optional<GroundVehicleParams> groundParams(String instanceId) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null || instanceId == null || instanceId.isBlank()) {
+            return Optional.empty();
+        }
+        for (Map.Entry<Integer, ClientProxyState> entry : STATES.entrySet()) {
+            ClientProxyState state = entry.getValue();
+            if (!state.hasTelemetry || state.config == null
+                    || !instanceId.equals(state.config.instanceId())) {
+                continue;
+            }
+            Entity vehicle = client.level.getEntity(entry.getKey());
+            if (vehicle != null && !vehicle.isRemoved()) {
+                Optional<GroundVehicleParams> params = groundParamsOf(state);
+                if (params.isPresent()) {
+                    return params;
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Pure construction seam for unit tests: builds the API snapshot from one tracked ground
+     * state. Never reads global client state beyond the supplied state.
+     */
+    static Optional<GroundVehicleStatus> groundStatusOf(ClientProxyState state, float partialTick) {
+        if (state == null || state.config == null || state.config.airplane()
+                || !state.hasGroundTelemetry) {
+            return Optional.empty();
+        }
+        int serverTick = state.poseBuffer.isInitialized()
+                ? state.poseBuffer.latestServerTick() : 0;
+        var ground = state.groundTelemetry;
+        return Optional.of(new GroundVehicleStatus(
+                state.config.instanceId(),
+                state.config.definitionId(),
+                serverTick,
+                partialTick,
+                ground.forwardSpeedMps(partialTick),
+                ground.wheelSpinDeg(partialTick),
+                ground.wheelSteerDeg(partialTick),
+                ground.steeringWheelNorm(partialTick),
+                ground.driftAngleDeg(partialTick),
+                ground.bodyPitchDynDeg(partialTick),
+                ground.bodyRollDynDeg(partialTick),
+                ground.suspensionFl(partialTick),
+                ground.suspensionFr(partialTick),
+                ground.suspensionRl(partialTick),
+                ground.suspensionRr(partialTick),
+                state.groundBraking,
+                state.groundReversing,
+                state.groundHandbraking,
+                state.groundDrifting,
+                state.groundOnGround,
+                state.groundTurnLeft,
+                state.groundTurnRight,
+                state.groundHazard,
+                ground.launchCharge(partialTick)));
+    }
+
+    /** Pure construction seam for unit tests: builds ground parameters or empty for AIR. */
+    static Optional<GroundVehicleParams> groundParamsOf(ClientProxyState state) {
+        if (state == null || state.config == null || state.config.airplane()
+                || state.groundConfig == null) {
+            return Optional.empty();
+        }
+        ProxyGroundConfigPayload params = state.groundConfig;
+        return Optional.of(new GroundVehicleParams(
+                state.config.instanceId(),
+                state.config.definitionId(),
+                params.groundProfile(),
+                params.maxForwardSpeed(),
+                params.maxReverseSpeed(),
+                params.stepHeight(),
+                params.wheelRadius(),
+                params.wheelbase(),
+                params.trackWidth(),
+                params.collisionSafeSpeed(),
+                params.launchControlEnabled(),
+                params.launchChargeSeconds(),
+                params.launchSpeedRatio(),
+                params.revSoundSupported()));
     }
 
     private static VehicleAttitude attitudeOf(Minecraft client, Entity vehicle,
@@ -497,8 +647,8 @@ public final class ClientProxyStateRegistry {
         ClientProxyState state = STATES.get(payload.entityId());
         if (state == null) {
             return;
-        }
-        state.hasGroundTelemetry = true;
+        }        state.hasGroundTelemetry = true;
+        state.groundTelemetryTick = clientTick;
         state.groundBraking = payload.braking();
         state.groundHandbraking = payload.handbraking();
         state.groundReversing = payload.reversing();
@@ -523,6 +673,13 @@ public final class ClientProxyStateRegistry {
         ClientProxyState state = STATES.computeIfAbsent(payload.entityId(),
                 id -> new ClientProxyState());
         state.flightParams = payload;
+    }
+
+    /** Optional GROUND-only envelope; AIR vehicles never receive this channel. */
+    private static void onGroundConfig(ProxyGroundConfigPayload payload) {
+        ClientProxyState state = STATES.computeIfAbsent(payload.entityId(),
+                id -> new ClientProxyState());
+        state.groundConfig = payload;
     }
 
     private static void onModelRender(ProxyModelRenderPayload payload) {
@@ -772,6 +929,11 @@ public final class ClientProxyStateRegistry {
             return controlId != null && hasTelemetry && clientTick - telemetryTick <= 10;
         }
 
+        /** Ground telemetry shares the same jitter window but has its own 10 Hz arrival counter. */
+        public boolean hasLiveGroundTelemetry() {
+            return hasGroundTelemetry && clientTick - groundTelemetryTick <= 10;
+        }
+
         public boolean hasLiveProfile() {
             return hasLiveTelemetry() && flightParams != null && !flightParams.flightProfile().isBlank();
         }
@@ -824,6 +986,8 @@ public final class ClientProxyStateRegistry {
         public int actuatorFlags;
         /** Latest ground state flags; false/true defaults match an unloaded ground vehicle. */
         public boolean hasGroundTelemetry;
+        /** Client tick of the latest ground telemetry frame, for the 10-tick freshness gate. */
+        public int groundTelemetryTick;
         public boolean groundBraking;
         public boolean groundHandbraking;
         public boolean groundReversing;
@@ -831,6 +995,8 @@ public final class ClientProxyStateRegistry {
         public boolean groundOnGround = true;
         /** Server-authoritative launch-control charge 0..1 (P6-7 batch 13). */
         public float groundLaunchCharge;
+        /** API 1.3 ground provider's rev request for the current client tick. */
+        public boolean groundProviderRevving;
         /** Automatic turn/hazard signal bits (P6-8 batch 14). */
         public boolean groundTurnLeft;
         public boolean groundTurnRight;
@@ -839,6 +1005,8 @@ public final class ClientProxyStateRegistry {
         public final GroundTelemetrySmoother groundTelemetry = new GroundTelemetrySmoother();
         /** Read-only flight parameters synchronized by {@code proxy_flight_params}. */
         public ProxyFlightParamsPayload flightParams;
+        /** Read-only ground envelope synchronized by {@code proxy_ground_config} (GROUND only). */
+        public ProxyGroundConfigPayload groundConfig;
         /** Orientation/animation overrides; defaults keep legacy packs untouched. */
         public ProxyModelRenderPayload modelRender = ProxyModelRenderPayload.DEFAULT;
         /** Optional Space throttle-blip (P6-5 batch 11); empty disables it per pack. */

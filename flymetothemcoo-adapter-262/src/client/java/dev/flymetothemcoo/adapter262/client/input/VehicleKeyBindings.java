@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.adapter262.client.input;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.flymetothemcoo.adapter262.client.compat.GroundControlProviderBridge;
 import dev.flymetothemcoo.adapter262.client.compat.McooFlightSimCompat;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import java.util.ArrayList;
@@ -80,6 +81,14 @@ public final class VehicleKeyBindings {
             KeyMapping mapping = KeyMapping.get(name);
             if (mapping != null && mapping.matches(key)) {
                 result.add(mapping);
+            }
+        }
+        if (result.isEmpty()) {
+            for (String name : GroundControlProviderBridge.priorityKeyMappings()) {
+                KeyMapping mapping = KeyMapping.get(name);
+                if (mapping != null && mapping.matches(key)) {
+                    result.add(mapping);
+                }
             }
         }
         if (result.isEmpty()) {

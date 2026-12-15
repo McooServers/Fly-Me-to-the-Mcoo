@@ -51,6 +51,8 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyGroundTelemetryPayload.TYPE,
                 ProxyGroundTelemetryPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ProxyGroundConfigPayload.TYPE,
+                ProxyGroundConfigPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(PilotTelemetryPayload.TYPE, PilotTelemetryPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyFlightLimitsPayload.TYPE, ProxyFlightLimitsPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyConfigPayload.TYPE, ProxyConfigPayload.CODEC);
@@ -947,6 +949,105 @@ public final class VehicleNetworking {
         public ProxyRemovePayload(int entityId) {
             this(entityId, REASON_DESPAWN);
         }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * Ground-only physics envelope and profile parameters, read by the public API 1.3 query bridge
+     * ({@link dev.flymetothemcoo.api.GroundVehicleParams}). Sent through its own optional channel so
+     * the strict {@code proxy_config} frame stays byte-identical for older v4 clients. Only vehicles
+     * whose {@code VehicleType} is {@code GROUND} ever build this payload, and every send is gated by
+     * {@code ServerPlayNetworking.canSend}.
+     *
+     * @param entityId            proxy entity id
+     * @param groundProfile       resolved profile ({@code STREET}, {@code RACE} or {@code OFFROAD})
+     * @param maxForwardSpeed     forward speed ceiling in m/s
+     * @param maxReverseSpeed     reverse speed ceiling in m/s
+     * @param stepHeight          maximum step height in blocks
+     * @param wheelRadius         wheel radius in blocks
+     * @param wheelbase           axle distance in blocks
+     * @param trackWidth          left/right track width in blocks
+     * @param collisionSafeSpeed  collision damage threshold in m/s
+     * @param launchControlEnabled whether launch control is available
+     * @param launchChargeSeconds full launch-charge duration in seconds
+     * @param launchSpeedRatio    launch-release speed ratio
+     * @param revSoundSupported   whether the pack declares a rev loop key
+     */
+    public record ProxyGroundConfigPayload(
+            int entityId,
+            String groundProfile,
+            float maxForwardSpeed,
+            float maxReverseSpeed,
+            float stepHeight,
+            float wheelRadius,
+            float wheelbase,
+            float trackWidth,
+            float collisionSafeSpeed,
+            boolean launchControlEnabled,
+            float launchChargeSeconds,
+            float launchSpeedRatio,
+            boolean revSoundSupported) implements CustomPacketPayload {
+        /** Longest accepted profile token ({@code OFFROAD}). */
+        public static final int MAX_PROFILE_CHARS = 16;
+
+        public ProxyGroundConfigPayload {
+            groundProfile = normalizeProfile(groundProfile);
+            maxForwardSpeed = finiteOrZero(maxForwardSpeed);
+            maxReverseSpeed = finiteOrZero(maxReverseSpeed);
+            stepHeight = finiteOrZero(stepHeight);
+            wheelRadius = finiteOrZero(wheelRadius);
+            wheelbase = finiteOrZero(wheelbase);
+            trackWidth = finiteOrZero(trackWidth);
+            collisionSafeSpeed = finiteOrZero(collisionSafeSpeed);
+            launchChargeSeconds = finiteOrZero(launchChargeSeconds);
+            launchSpeedRatio = finiteOrZero(launchSpeedRatio);
+        }
+
+        private static String normalizeProfile(String value) {
+            if (value == null) {
+                return "";
+            }
+            String normalized = value.trim().toUpperCase(java.util.Locale.ROOT);
+            return switch (normalized) {
+                case "STREET", "RACE", "OFFROAD" -> normalized;
+                default -> "";
+            };
+        }
+
+        private static float finiteOrZero(float value) {
+            return Float.isFinite(value) ? value : 0f;
+        }
+
+        public static final Type<ProxyGroundConfigPayload> TYPE = new Type<>(
+                VehicleProtocol.v4("proxy_ground_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ProxyGroundConfigPayload> CODEC =
+                StreamCodec.of(
+                        (buffer, payload) -> {
+                            buffer.writeVarInt(payload.entityId);
+                            buffer.writeUtf(payload.groundProfile, MAX_PROFILE_CHARS);
+                            buffer.writeFloat(payload.maxForwardSpeed);
+                            buffer.writeFloat(payload.maxReverseSpeed);
+                            buffer.writeFloat(payload.stepHeight);
+                            buffer.writeFloat(payload.wheelRadius);
+                            buffer.writeFloat(payload.wheelbase);
+                            buffer.writeFloat(payload.trackWidth);
+                            buffer.writeFloat(payload.collisionSafeSpeed);
+                            buffer.writeBoolean(payload.launchControlEnabled);
+                            buffer.writeFloat(payload.launchChargeSeconds);
+                            buffer.writeFloat(payload.launchSpeedRatio);
+                            buffer.writeBoolean(payload.revSoundSupported);
+                        },
+                        buffer -> new ProxyGroundConfigPayload(
+                                buffer.readVarInt(),
+                                buffer.readUtf(MAX_PROFILE_CHARS),
+                                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                                buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                                buffer.readFloat(), buffer.readBoolean(), buffer.readFloat(),
+                                buffer.readFloat(), buffer.readBoolean()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {
