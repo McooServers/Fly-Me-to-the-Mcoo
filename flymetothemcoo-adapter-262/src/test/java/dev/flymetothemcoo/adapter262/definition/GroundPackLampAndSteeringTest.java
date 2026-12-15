@@ -12,6 +12,8 @@ import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBAnimator;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBAnimation;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBAnimationVariables;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBBone;
+import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBFace;
+import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBFaceContainer;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModel;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBObject;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BbUtil;
@@ -96,11 +98,13 @@ class GroundPackLampAndSteeringTest {
     }
 
     @Test
-    void steeringWheelKeepsItsDiscNormalWhileItSpins() {
+    void steeringWheelSpinsInItsDiscPlaneAndFollowsTheLeftPositiveConvention() {
         Map<String, LoadedPack> packs = loadPacks();
         for (String archive : ARCHIVES.keySet()) {
             LoadedPack pack = packs.get(archive);
             BBModel model = parseModel(pack);
+            BBAnimation animation = model.findAnimation("ground_drive");
+            assertNotNull(animation);
             List<BBBone> columns = new ArrayList<>();
             for (BBObject object : model.objectsByName.values()) {
                 if (object instanceof BBBone bone && bone.name.endsWith("_column")) {
@@ -108,54 +112,210 @@ class GroundPackLampAndSteeringTest {
                 }
             }
             assertFalse(columns.isEmpty(), () -> archive + " has no steering column");
-            BBAnimation animation = model.findAnimation("ground_drive");
-            assertNotNull(animation);
             for (BBBone column : columns) {
                 BBBone pivot = column.children.stream()
                         .filter(BBBone.class::isInstance)
                         .map(BBBone.class::cast)
                         .findFirst().orElse(null);
                 assertNotNull(pivot, () -> archive + " column has no pivot child");
-                String columnName = column.name;
-                String pivotName = pivot.name;
-                assertTrue(pivot.rotation.lengthSquared() < 1.0E-8f,
-                        () -> archive + " " + pivotName + " must keep a zero static rotation");
                 assertTrue(column.rotation.lengthSquared() > 1.0E-6f,
-                        () -> archive + " " + columnName + " must keep the authored tilt");
+                        () -> archive + " " + column.name + " must keep the authored tilt");
+                // The pivot may keep a sub-2-degree inverse alignment, but the animated axis must
+                // still be the fitted disc normal (the rest pose is unchanged by the column).
+                assertTrue(pivot.rotation.lengthSquared() < 0.01f,
+                        () -> archive + " " + pivot.name + " static alignment is too large");
                 BBAnimator animator = animation.findAnimator(pivot.uuid, pivot.name, true);
                 assertNotNull(animator, () -> archive + " missing steering animator");
 
-                Vector3f reference = null;
-                Matrix4f halfLeft = null;
-                Matrix4f halfRight = null;
+                List<Vector3f> rest = collectSteeringVertices(model, pivot,
+                        animator, animation, 0f);
+                assertFalse(rest.isEmpty(), () -> archive + " steering wheel has no vertices");
+                Vector3f restNormal = planeNormal(rest);
+                int[] triangle = pickTriangle(rest);
+                Vector3f restTriangle = triangleNormal(rest, triangle);
+                if (restNormal.dot(restTriangle) < 0f) {
+                    restNormal.negate();
+                }
+                int topIndex = highestIndex(rest);
+
                 for (float steer : new float[] {-1f, -0.5f, 0f, 0.5f, 1f}) {
-                    BBAnimationVariables.set("steering_wheel", steer);
-                    Vector3f rotation = animator.sample(animation,
-                            BBAnimator.Channel.ROTATION, 0.0f);
-                    Matrix4f pose = new Matrix4f().rotate(BbUtil.fromXYZ(column.rotation))
-                            .rotate(BbUtil.fromXYZ(rotation));
-                    Vector3f normal = pose.transformPosition(new Vector3f(0f, 0f, 1f));
-                    if (reference == null) {
-                        reference = new Vector3f(normal);
-                    } else {
-                        assertTrue(normal.dot(reference) > 0.9999f,
-                                () -> archive + " disc normal flipped at steer=" + steer);
+                    List<Vector3f> vertices = collectSteeringVertices(model, pivot,
+                            animator, animation, steer);
+                    Vector3f normal = planeNormal(vertices);
+                    Vector3f triangleNormal = triangleNormal(vertices, triangle);
+                    if (normal.dot(triangleNormal) < 0f) {
+                        normal.negate();
                     }
-                    if (steer == -0.5f) {
-                        halfLeft = new Matrix4f(pose);
-                    } else if (steer == 0.5f) {
-                        halfRight = new Matrix4f(pose);
+                    final float angle = steer;
+                    assertTrue(normal.dot(restNormal) > 0.999f,
+                            () -> archive + " disc normal moved at steer=" + angle
+                                    + " dot=" + normal.dot(restNormal));
+                    assertTrue(Math.abs(normal.z()) > Math.abs(normal.x()) + 0.05f,
+                            () -> archive + " disc turned sideways at steer=" + angle
+                                    + " normal=" + normal);
+                    Vector3f center = centroid(vertices);
+                    Vector3f top = new Vector3f(vertices.get(topIndex)).sub(center);
+                    if (steer > 0.99f) {
+                        assertTrue(top.x() > 0.02f,
+                                () -> archive + " +1 must turn the top left (+X), top=" + top);
+                    }
+                    if (steer < -0.99f) {
+                        assertTrue(top.x() < -0.02f,
+                                () -> archive + " -1 must turn the top right (-X), top=" + top);
                     }
                 }
                 BBAnimationVariables.set("steering_wheel", 0f);
-                assertNotNull(halfLeft);
-                assertNotNull(halfRight);
-                Vector3f leftTop = halfLeft.transformPosition(new Vector3f(0f, 1f, 0f));
-                Vector3f rightTop = halfRight.transformPosition(new Vector3f(0f, 1f, 0f));
-                assertTrue(leftTop.x() * rightTop.x() < 0f,
-                        () -> archive + " A/D must turn the wheel top opposite ways");
             }
         }
+    }
+
+    private static List<Vector3f> collectSteeringVertices(BBModel model, BBBone pivot,
+                                                           BBAnimator animator,
+                                                           BBAnimation animation, float steer) {
+        List<Vector3f> vertices = new ArrayList<>();
+        BBAnimationVariables.set("steering_wheel", steer);
+        for (BBObject root : model.root) {
+            collectObject(root, new Matrix4f(), false, pivot, animator, animation, vertices);
+        }
+        return vertices;
+    }
+
+    private static void collectObject(BBObject object, Matrix4f parent, boolean inside,
+                                      BBBone pivot, BBAnimator animator, BBAnimation animation,
+                                      List<Vector3f> out) {
+        Matrix4f local = new Matrix4f(parent).translate(object.origin);
+        if (object == pivot && animator != null) {
+            Vector3f rotation = animator.sample(animation, BBAnimator.Channel.ROTATION, 0f);
+            rotation.mul((float) (Math.PI / 180.0));
+            local.rotate(BbUtil.fromXYZ(rotation));
+        }
+        local.rotate(BbUtil.fromXYZ(object.rotation));
+        boolean nowInside = inside || object == pivot;
+        if (object instanceof BBBone bone) {
+            Matrix4f childParent = new Matrix4f(local)
+                    .translate(-object.origin.x(), -object.origin.y(), -object.origin.z());
+            for (BBObject child : bone.children) {
+                collectObject(child, childParent, nowInside, pivot, animator, animation, out);
+            }
+        } else if (object instanceof BBFaceContainer container && nowInside) {
+            for (BBFace face : container.getFaces()) {
+                for (BBFace.BBVertex vertex : face.vertices) {
+                    out.add(local.transformPosition(new Vector3f(vertex.x, vertex.y, vertex.z)));
+                }
+            }
+        }
+    }
+
+    private static Vector3f centroid(List<Vector3f> points) {
+        Vector3f center = new Vector3f();
+        for (Vector3f point : points) {
+            center.add(point);
+        }
+        return center.mul(1f / Math.max(1, points.size()));
+    }
+
+    private static int highestIndex(List<Vector3f> points) {
+        int best = 0;
+        for (int index = 1; index < points.size(); index++) {
+            if (points.get(index).y() > points.get(best).y()) {
+                best = index;
+            }
+        }
+        return best;
+    }
+
+    private static int[] pickTriangle(List<Vector3f> points) {
+        for (int first = 0; first < points.size(); first++) {
+            for (int second = first + 1; second < points.size(); second++) {
+                for (int third = second + 1; third < points.size(); third++) {
+                    if (triangleNormal(points, new int[] {first, second, third})
+                            .lengthSquared() > 1.0E-8f) {
+                        return new int[] {first, second, third};
+                    }
+                }
+            }
+        }
+        throw new AssertionError("steering wheel has no non-degenerate triangle");
+    }
+
+    private static Vector3f triangleNormal(List<Vector3f> points, int[] triangle) {
+        Vector3f first = points.get(triangle[0]);
+        Vector3f second = points.get(triangle[1]);
+        Vector3f third = points.get(triangle[2]);
+        return new Vector3f(second).sub(first).cross(new Vector3f(third).sub(first)).normalize();
+    }
+
+    /**
+     * Smallest-eigenvalue covariance normal (PCA). AABB extents are not enough: the Mustang's
+     * ten 90-degree Y-rotated spokes and the Jeep's tilted tube both have an in-plane axis that
+     * is thinner than the true disc normal in an unrotated AABB.
+     */
+    private static Vector3f planeNormal(List<Vector3f> points) {
+        Vector3f mean = centroid(points);
+        double[][] matrix = new double[3][3];
+        for (Vector3f point : points) {
+            double x = point.x() - mean.x();
+            double y = point.y() - mean.y();
+            double z = point.z() - mean.z();
+            matrix[0][0] += x * x;
+            matrix[0][1] += x * y;
+            matrix[0][2] += x * z;
+            matrix[1][1] += y * y;
+            matrix[1][2] += y * z;
+            matrix[2][2] += z * z;
+        }
+        matrix[1][0] = matrix[0][1];
+        matrix[2][0] = matrix[0][2];
+        matrix[2][1] = matrix[1][2];
+        double[][] vectors = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+        for (int iteration = 0; iteration < 32; iteration++) {
+            int row = 0;
+            int column = 1;
+            double largest = Math.abs(matrix[0][1]);
+            if (Math.abs(matrix[0][2]) > largest) {
+                row = 0;
+                column = 2;
+                largest = Math.abs(matrix[0][2]);
+            }
+            if (Math.abs(matrix[1][2]) > largest) {
+                row = 1;
+                column = 2;
+                largest = Math.abs(matrix[1][2]);
+            }
+            if (largest < 1.0E-12) {
+                break;
+            }
+            double angle = 0.5 * Math.atan2(2.0 * matrix[row][column],
+                    matrix[column][column] - matrix[row][row]);
+            double cosine = Math.cos(angle);
+            double sine = Math.sin(angle);
+            for (int index = 0; index < 3; index++) {
+                double left = matrix[index][row];
+                double right = matrix[index][column];
+                matrix[index][row] = cosine * left - sine * right;
+                matrix[index][column] = sine * left + cosine * right;
+            }
+            for (int index = 0; index < 3; index++) {
+                double left = matrix[row][index];
+                double right = matrix[column][index];
+                matrix[row][index] = cosine * left - sine * right;
+                matrix[column][index] = sine * left + cosine * right;
+            }
+            for (int index = 0; index < 3; index++) {
+                double left = vectors[index][row];
+                double right = vectors[index][column];
+                vectors[index][row] = cosine * left - sine * right;
+                vectors[index][column] = sine * left + cosine * right;
+            }
+        }
+        int smallest = 0;
+        for (int index = 1; index < 3; index++) {
+            if (matrix[index][index] < matrix[smallest][smallest]) {
+                smallest = index;
+            }
+        }
+        return new Vector3f((float) vectors[0][smallest], (float) vectors[1][smallest],
+                (float) vectors[2][smallest]).normalize();
     }
 
     @Test
@@ -198,11 +358,11 @@ class GroundPackLampAndSteeringTest {
             }
         } else if (archive.contains("吉普")) {
             if ("reverse_light".equals(variable)) {
-                lamps.add(new float[] {-0.389f, 0.570f, -1.142f});
-                lamps.add(new float[] {0.389f, 0.570f, -1.142f});
-            } else {
                 lamps.add(new float[] {-0.389f, 0.692f, -1.142f});
                 lamps.add(new float[] {0.389f, 0.692f, -1.142f});
+            } else {
+                lamps.add(new float[] {-0.389f, 0.570f, -1.142f});
+                lamps.add(new float[] {0.389f, 0.570f, -1.142f});
             }
         } else if (archive.contains("赛道")) {
             if ("reverse_light".equals(variable)) {
@@ -225,11 +385,12 @@ class GroundPackLampAndSteeringTest {
     }
 
     /**
-     * The Jeep reverse lamp must sit on the white lower lens, directly under the red brake lamp:
-     * same X/Z, |X| well away from the tailgate centre line, and 0.09-0.13 blocks lower.
+     * Batch 13 swapped the Jeep lamps: the red brake/tail lens is the lower lamp (y=0.570) and
+     * the white reverse lens is the upper lamp (y=0.692). They must share X/Z, stay away from the
+     * tailgate centre line and remain 0.09-0.13 blocks apart.
      */
     @Test
-    void jeepReverseLampSitsDirectlyBelowTheBrakeLamp() {
+    void jeepReverseLampSitsDirectlyAboveTheBrakeLamp() {
         LoadedPack pack = loadPacks().get("侏罗纪公园吉普.zip");
         BBModel model = parseModel(pack);
         LightDefinition.Result lights = LightDefinition.parse(new String(
@@ -245,9 +406,9 @@ class GroundPackLampAndSteeringTest {
                     "reverse lamp must keep the brake lamp X");
             assertEquals(red.z(), white.z(), 1.0E-3f,
                     "reverse lamp must keep the brake lamp Z");
-            float drop = red.y() - white.y();
-            assertTrue(drop >= 0.09f && drop <= 0.13f,
-                    "reverse lamp must sit 0.09-0.13 below the brake lamp, drop=" + drop);
+            float rise = white.y() - red.y();
+            assertTrue(rise >= 0.09f && rise <= 0.13f,
+                    "reverse lamp must sit 0.09-0.13 above the brake lamp, rise=" + rise);
             assertTrue(Math.abs(white.x()) > 0.30f,
                     "reverse lamp must never sit on the tailgate centre line, x=" + white.x());
         }

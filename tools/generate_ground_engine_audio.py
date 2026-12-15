@@ -6,8 +6,9 @@ added noise bursts that sounded like a struggling engine. This generator is samp
 
 * idle/low/mid/high loops are the real 4.8 s RPM-band recordings resampled to 22050 Hz;
 * ``start`` is a smooth low-RPM spool-up (rate 0.72 -> 1.0, 0.75 s) with a cosine envelope;
-* ``rev`` is a 1.05 s low -> mid -> high -> mid pull with a continuous rising pitch and equal
-  power crossfades - no crackle, no noise bursts, no clipping.
+* ``rev`` is a seamless loop made from the real high-RPM recording (8 ms equal-power crossfade
+  and an exact zero seam). The client's GroundRevTrigger supplies the rising pitch and the
+  release fade, so one looping asset supports both a short tap and a three-second hold.
 
 Samples are fetched by ``tools/fetch_polaris_audio.py`` into a git-ignored cache. See
 ``CREDITS.txt`` in each pack for the MIT attribution.
@@ -81,7 +82,7 @@ def resample_loop(signal: np.ndarray, in_rate: int, rate: float) -> np.ndarray:
     return np.interp(positions, np.arange(len(source)), source)
 
 
-def crossfade_loop(signal: np.ndarray, fade_seconds: float = 0.010) -> np.ndarray:
+def crossfade_loop(signal: np.ndarray, fade_seconds: float = 0.008) -> np.ndarray:
     """Overlaps the tail into the head so the playback wrap is sample-continuous."""
     fade = max(8, min(int(fade_seconds * SAMPLE_RATE), signal.size // 4))
     ramp = 0.5 - 0.5 * np.cos(np.linspace(0.0, math.pi, fade))
@@ -133,33 +134,9 @@ def start_clip(low: np.ndarray, in_rate: int) -> np.ndarray:
     return normalise(engine * attack * release, 0.86)
 
 
-def rev_clip(low: np.ndarray, mid: np.ndarray, high: np.ndarray,
-             in_rate: int) -> np.ndarray:
-    """1.05 s throttle pull: low -> mid -> high -> mid with a smooth pitch arc."""
-    duration = 1.05
-    samples = int(duration * SAMPLE_RATE)
-    time = np.arange(samples, dtype=np.float64) / SAMPLE_RATE
-
-    pull = smoothstep(time / 0.72)
-    fall = smoothstep((time - 0.72) / 0.33)
-    rate = 1.0 + 0.55 * pull - 0.35 * fall
-
-    rise = smoothstep((time - 0.04) / 0.36)
-    settle = smoothstep((time - 0.86) / 0.19)
-    w_low = np.clip(1.0 - rise, 0.0, 1.0)
-    w_high = np.clip(rise - settle, 0.0, 1.0)
-    w_mid = np.clip(1.0 - w_low - w_high, 0.0, 1.0)
-    # Equal-power law keeps the crossfade loudness flat.
-    w_low = np.sqrt(w_low)
-    w_mid = np.sqrt(w_mid)
-    w_high = np.sqrt(w_high)
-
-    layers = (w_low * variable_rate(low, in_rate, rate * 0.94)
-              + w_mid * variable_rate(mid, in_rate, rate)
-              + w_high * variable_rate(high, in_rate, rate * 1.06))
-    attack = smoothstep(time / 0.015)
-    release = smoothstep((duration - time) / 0.08)
-    return normalise(layers * attack * release, 0.86)
+def rev_loop(high: np.ndarray, in_rate: int) -> np.ndarray:
+    """Seamless high-RPM loop; the client state machine owns attack/pitch/release."""
+    return crossfade_loop(level_loop(resample_loop(high, in_rate, 1.0)))
 
 
 def write_ogg(path: Path, signal: np.ndarray) -> None:
@@ -242,10 +219,12 @@ def main(argv: list[str] | None = None) -> int:
 
         if profile["rev"]:
             path = out / f"{prefix}_rev.ogg"
-            signal = rev_clip(low, mid, high, in_rate)
+            signal = rev_loop(high, in_rate)
             write_ogg(path, signal)
-            values = validate(path, signal, loop=False)
-            print(f"{path.name}: peak={values['peak']:.3f} rms={values['rms']:.3f}")
+            values = validate(path, signal, loop=True)
+            print(f"{path.name}: loop {len(signal) / SAMPLE_RATE:4.2f}s "
+                  f"peak={values['peak']:.3f} rms={values['rms']:.3f} "
+                  f"seam={values['seam']:.6f}")
     return 0
 
 

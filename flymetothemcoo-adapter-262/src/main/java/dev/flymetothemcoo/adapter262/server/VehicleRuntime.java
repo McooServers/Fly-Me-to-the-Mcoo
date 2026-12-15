@@ -245,6 +245,7 @@ public final class VehicleRuntime {
         if (state.onGround()) {
             flags |= ProxyGroundTelemetryPayload.FLAG_ON_GROUND;
         }
+        flags |= ProxyGroundTelemetryPayload.encodeLaunchCharge(state.launchCharge());
         return new ProxyGroundTelemetryPayload(proxy.getId(), state.wheelSpinDeg(),
                 state.wheelSteerDeg(), state.steeringWheelNorm(), state.forwardSpeedMps(),
                 state.driftAngleDeg(), state.bodyPitchDynDeg(), state.bodyRollDynDeg(),

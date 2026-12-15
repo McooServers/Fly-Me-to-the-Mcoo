@@ -54,9 +54,8 @@ final class VehicleEngineSoundController {
     private static final Map<Integer, LoopEngineSession> SESSIONS = new HashMap<>();
     /** Smooth vanilla minecart-rolling loop used by GROUND packs without a loop profile. */
     private static final Map<Integer, GroundRideSound> GROUND_RIDE = new HashMap<>();
-    /** Edge/cooldown gate for the optional Space rev blip (issue 6). */
-    private static boolean revKeyWasDown;
-    private static int revCooldownTicks;
+    /** Live looping rev voices keyed by vehicle entity id (batch 13 hold-to-rev). */
+    private static final Map<Integer, DynamicOggSoundInstance> REV_VOICES = new HashMap<>();
 
     private VehicleEngineSoundController() {
     }
@@ -68,16 +67,12 @@ final class VehicleEngineSoundController {
         }
         Entity listener = client.player != null ? client.player : client.getCameraEntity();
         if (listener == null) {
-            revKeyWasDown = false;
             return;
-        }
-        if (revCooldownTicks > 0) {
-            revCooldownTicks--;
         }
         Entity drivenVehicle = listener.getVehicle();
         boolean revDown = VehicleKeyBindings.THROTTLE_UP_KEY.isDown();
-        boolean revWasDown = revKeyWasDown;
-        revKeyWasDown = revDown;
+        boolean forwardDown = VehicleKeyBindings.PITCH_DOWN_KEY.isDown();
+        boolean handbrakeDown = VehicleKeyBindings.THROTTLE_DOWN_KEY.isDown();
         for (Map.Entry<Integer, ClientProxyState> entry : states.entrySet()) {
             ClientProxyState state = entry.getValue();
             if (!state.hasTelemetry || state.config == null) {
@@ -96,19 +91,9 @@ final class VehicleEngineSoundController {
                 stopSession(entry.getKey());
                 tickLegacy(client, listener, state, config, entity);
             }
-            if (entity == drivenVehicle
-                    && GroundRevTrigger.shouldFire(!config.airplane(), true,
-                    state.revConfig.enabled(),
-                    state.revConfig.enabled() && hashOf(config, state.revConfig.revKey()) != null,
-                    revDown, revWasDown, revCooldownTicks)) {
-                // W and Space share the exact same physical throttle. Space additionally fires the
-                // pack-authored one-shot rev OGG on its rising edge; packs without a rev key stay
-                // silent. A handbrake + Space therefore revs in place without extra thrust.
-                playOneShot(config, state.revConfig.revKey(), state.posX,
-                        state.posY + config.hitboxHeight() * 0.5, state.posZ,
-                        state.revConfig.revVolume());
-                revCooldownTicks = state.revConfig.revCooldownTicks();
-            }
+            boolean launchHold = forwardDown && handbrakeDown
+                    && Math.abs(state.groundTelemetry.forwardSpeedMps(1f)) < 1.5f;
+            tickRevVoice(state, config, entity.getId(), drivenVehicle, revDown, launchHold);
             consumeDoorSounds(client, state, config, entity);
         }
         pruneMissingSessions(client, states);
@@ -340,6 +325,14 @@ final class VehicleEngineSoundController {
             if (!states.containsKey(entry.getKey())) {
                 client.getSoundManager().stop(entry.getValue());
                 rides.remove();
+            }
+        }
+        Iterator<Map.Entry<Integer, DynamicOggSoundInstance>> voices = REV_VOICES.entrySet().iterator();
+        while (voices.hasNext()) {
+            Map.Entry<Integer, DynamicOggSoundInstance> entry = voices.next();
+            if (!states.containsKey(entry.getKey())) {
+                DynamicOggSoundEngine.stop(entry.getValue());
+                voices.remove();
             }
         }
     }
@@ -574,6 +567,47 @@ final class VehicleEngineSoundController {
                 Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, key)));
     }
 
+    // ---- Ground rev voice ------------------------------------------------------------------
+
+    /**
+     * Space (or the W + Shift launch charge) drives a looping pack OGG through the pure
+     * {@link GroundRevTrigger} state machine. A tap completes one pull and fades; a hold raises
+     * pitch to the 3.5 s limiter and then breathes. The empty Jeep rev key never starts a voice.
+     */
+    private static void tickRevVoice(ClientProxyState state, ProxyConfigPayload config,
+                                     int entityId, Entity drivenVehicle, boolean spaceDown,
+                                     boolean launchHold) {
+        boolean requested = drivenVehicle != null && drivenVehicle.getId() == entityId
+                && (spaceDown || launchHold);
+        boolean configured = !config.airplane() && state.revConfig.enabled()
+                && config.loopProfile() != null
+                && hashOf(config, state.revConfig.revKey()) != null;
+        state.revTrigger.setCooldownTicks(state.revConfig.revCooldownTicks());
+        state.revTrigger.tick(requested, configured, 0.05f);
+        DynamicOggSoundInstance voice = REV_VOICES.get(entityId);
+        if (!state.revTrigger.active() || !configured) {
+            if (voice != null) {
+                DynamicOggSoundEngine.stop(voice);
+                REV_VOICES.remove(entityId);
+            }
+            return;
+        }
+        String hash = hashOf(config, state.revConfig.revKey());
+        double y = state.posY + config.hitboxHeight() * 0.5;
+        float volume = config.soundVolume() * state.revConfig.revVolume()
+                * state.revTrigger.targetVolume();
+        float pitch = config.soundPitch() * state.revTrigger.targetPitch();
+        if (voice == null) {
+            voice = DynamicOggSoundEngine.playLoop(hash, state.posX, y, state.posZ, volume, pitch,
+                    Math.round(config.loopProfile().maxDistance()));
+            if (voice != null) {
+                REV_VOICES.put(entityId, voice);
+            }
+        } else {
+            voice.updatePosition(state.posX, y, state.posZ, volume, pitch);
+        }
+    }
+
     // ---- Door audio -----------------------------------------------------------------------
 
     private static void consumeDoorSounds(Minecraft client, ClientProxyState state,
@@ -605,9 +639,11 @@ final class VehicleEngineSoundController {
             client.getSoundManager().stop(sound);
         }
         GROUND_RIDE.clear();
+        for (DynamicOggSoundInstance voice : REV_VOICES.values()) {
+            DynamicOggSoundEngine.stop(voice);
+        }
+        REV_VOICES.clear();
         EVENTS.clear();
-        revKeyWasDown = false;
-        revCooldownTicks = 0;
         DynamicOggSoundEngine.stopAll(client);
     }
 
@@ -616,6 +652,10 @@ final class VehicleEngineSoundController {
         Minecraft client = Minecraft.getInstance();
         if (client != null) {
             stopGroundRide(client, entityId);
+        }
+        DynamicOggSoundInstance voice = REV_VOICES.remove(entityId);
+        if (voice != null) {
+            DynamicOggSoundEngine.stop(voice);
         }
     }
 

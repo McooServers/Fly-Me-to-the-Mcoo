@@ -16,7 +16,12 @@ class GroundTelemetrySmootherTest {
                                                 float pitch, float roll, float fl, float fr,
                                                 float rl, float rr) {
         return new GroundStateSnapshot(wheelSpin, wheelSteer, steering, forwardSpeed, speed, drift,
-                pitch, roll, fl, fr, rl, rr, false, false, false, false, true);
+                pitch, roll, fl, fr, rl, rr, false, false, false, false, true, 0f);
+    }
+
+    private static GroundStateSnapshot snapshotWithLaunch(float launch) {
+        return new GroundStateSnapshot(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f,
+                false, false, false, false, true, launch);
     }
 
     @Test
@@ -105,6 +110,30 @@ class GroundTelemetrySmootherTest {
         smoother.tick();
         assertEquals(19.53f, smoother.wheelSteerDeg(1f), EPSILON);
         assertTrue(smoother.wheelSteerDeg(1f) <= 28f, "no overshoot");
+    }
+
+    @Test
+    void launchChargeIsSmoothlyApproachedAndClamped() {
+        GroundTelemetrySmoother smoother = new GroundTelemetrySmoother();
+        smoother.accept(snapshotWithLaunch(0.8f));
+        assertEquals(0.8f, smoother.launchCharge(1f), EPSILON);
+        smoother.accept(snapshotWithLaunch(0.2f));
+        smoother.tick();
+        float approaching = smoother.launchCharge(1f);
+        assertTrue(approaching > 0.2f && approaching < 0.8f,
+                "launch charge must interpolate, got " + approaching);
+        smoother.accept(snapshotWithLaunch(5f));
+        for (int tick = 0; tick < 20; tick++) {
+            smoother.tick();
+        }
+        assertEquals(1f, smoother.launchCharge(1f), EPSILON);
+        smoother.accept(snapshotWithLaunch(-5f));
+        for (int tick = 0; tick < 20; tick++) {
+            smoother.tick();
+        }
+        assertEquals(0f, smoother.launchCharge(1f), EPSILON);
+        smoother.clear();
+        assertEquals(0f, smoother.launchCharge(1f), EPSILON);
     }
 
     @Test

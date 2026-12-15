@@ -49,6 +49,8 @@ public final class GroundTelemetrySmoother {
     private float prevSuspensionRl;
     private float suspensionRr;
     private float prevSuspensionRr;
+    private float launchCharge;
+    private float prevLaunchCharge;
 
     private float targetWheelSteer;
     private float targetSteeringWheel;
@@ -61,6 +63,7 @@ public final class GroundTelemetrySmoother {
     private float targetSuspensionFr;
     private float targetSuspensionRl;
     private float targetSuspensionRr;
+    private float targetLaunchCharge;
 
     /** Feeds one authoritative snapshot. Non-finite channels are ignored (kept at zero). */
     public void accept(GroundStateSnapshot snapshot) {
@@ -79,6 +82,7 @@ public final class GroundTelemetrySmoother {
         targetSuspensionFr = finiteOrZero(snapshot.suspensionFr());
         targetSuspensionRl = finiteOrZero(snapshot.suspensionRl());
         targetSuspensionRr = finiteOrZero(snapshot.suspensionRr());
+        targetLaunchCharge = clampUnit(snapshot.launchCharge());
 
         if (!initialized) {
             initialized = true;
@@ -106,6 +110,8 @@ public final class GroundTelemetrySmoother {
             prevSuspensionRl = targetSuspensionRl;
             suspensionRr = targetSuspensionRr;
             prevSuspensionRr = targetSuspensionRr;
+            launchCharge = targetLaunchCharge;
+            prevLaunchCharge = targetLaunchCharge;
             wheelSpinVelocityPerTick = 0f;
             ticksSinceUpdate = 0;
             return;
@@ -155,6 +161,8 @@ public final class GroundTelemetrySmoother {
         suspensionRl = approach(suspensionRl, targetSuspensionRl);
         prevSuspensionRr = suspensionRr;
         suspensionRr = approach(suspensionRr, targetSuspensionRr);
+        prevLaunchCharge = launchCharge;
+        launchCharge = approach(launchCharge, targetLaunchCharge);
         ticksSinceUpdate++;
     }
 
@@ -186,6 +194,9 @@ public final class GroundTelemetrySmoother {
         prevSuspensionRl = 0f;
         suspensionRr = 0f;
         prevSuspensionRr = 0f;
+        launchCharge = 0f;
+        prevLaunchCharge = 0f;
+        targetLaunchCharge = 0f;
     }
 
     public boolean isInitialized() {
@@ -240,6 +251,10 @@ public final class GroundTelemetrySmoother {
         return lerp(prevSuspensionRr, suspensionRr, partialTick);
     }
 
+    public float launchCharge(float partialTick) {
+        return lerp(prevLaunchCharge, launchCharge, partialTick);
+    }
+
     private static float approach(float current, float target) {
         float delta = target - current;
         if (!Float.isFinite(delta)) {
@@ -250,6 +265,10 @@ public final class GroundTelemetrySmoother {
 
     private static float finiteOrZero(float value) {
         return Float.isFinite(value) ? value : 0f;
+    }
+
+    private static float clampUnit(float value) {
+        return Float.isFinite(value) ? Math.max(0f, Math.min(1f, value)) : 0f;
     }
 
     private static float lerp(float from, float to, float partialTick) {

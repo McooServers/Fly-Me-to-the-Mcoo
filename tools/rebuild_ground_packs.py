@@ -40,6 +40,9 @@ PACKS = [
             "wheel_radius": 0.4803,
             "wheelbase": 3.0475,
             "track_width": 1.6099,
+            "launch_control_enabled": True,
+            "launch_charge_seconds": 1.5,
+            "launch_speed_ratio": 0.38,
             "wheel_positions": [
                 [-0.8050, 0.4803, 1.6891],
                 [0.8050, 0.4803, 1.6891],
@@ -88,6 +91,9 @@ PACKS = [
             "wheel_radius": 0.4803,
             "wheelbase": 3.0475,
             "track_width": 1.5970,
+            "launch_control_enabled": True,
+            "launch_charge_seconds": 1.5,
+            "launch_speed_ratio": 0.48,
             "wheel_positions": [
                 [-0.7985, 0.4803, 1.6667],
                 [0.7985, 0.4803, 1.6667],
@@ -143,6 +149,9 @@ PACKS = [
             "wheel_radius": 0.4875,
             "wheelbase": 3.0472,
             "track_width": 1.0359,
+            "launch_control_enabled": True,
+            "launch_charge_seconds": 1.5,
+            "launch_speed_ratio": 0.30,
             "wheel_positions": [
                 [-0.5174, 0.4875, 1.5236],
                 [0.5174, 0.4875, 1.5236],
@@ -156,18 +165,19 @@ PACKS = [
             "headlight": {"world": [(-0.438, 0.347, 1.17), (0.438, 0.347, 1.17)],
                           "axis": (0.0, -0.18, 1.0), "flare": 0.36, "beam": (4.4, 12.0),
                           "color": "FFE9B8"},
-            # Wrangler YJ tail lamp stack: the red brake lens at y=0.692 and the white
-            # reverse lens directly below it at y=0.570 (same x/z, never on the tailgate).
+            # Wrangler YJ tail lamp stack: the real red brake/tail lens is the lower lamp at
+            # y=0.570, while the white reverse lens is the upper lamp at y=0.692. The previous
+            # build had these two positions swapped on the live vehicle (batch 13 issue 3).
             "tail": {"file_bone": "jeep-taillights",
-                     "world": [(-0.389, 0.692, -1.142), (0.389, 0.692, -1.142)],
+                     "world": [(-0.389, 0.570, -1.142), (0.389, 0.570, -1.142)],
                      "axis": (0.0, 0.0, -1.0), "flare": 0.28, "beam": (0.0, 0.0),
                      "color": "CC1818"},
             "brake": {"file_bone": "jeep-taillights",
-                      "world": [(-0.389, 0.692, -1.142), (0.389, 0.692, -1.142)],
+                      "world": [(-0.389, 0.570, -1.142), (0.389, 0.570, -1.142)],
                       "axis": (0.0, 0.0, -1.0), "flare": 0.36, "beam": (0.0, 0.0),
                       "color": "FF1A1A"},
             "reverse": {"file_bone": "jeep-taillights",
-                        "world": [(-0.389, 0.570, -1.142), (0.389, 0.570, -1.142)],
+                        "world": [(-0.389, 0.692, -1.142), (0.389, 0.692, -1.142)],
                         "axis": (0.0, 0.0, -1.0), "flare": 0.18, "beam": (0.0, 0.0),
                         "color": "E8F6FF"},
         },

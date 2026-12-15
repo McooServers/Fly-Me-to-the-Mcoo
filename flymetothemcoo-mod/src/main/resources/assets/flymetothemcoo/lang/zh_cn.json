@@ -179,5 +179,7 @@
   "flymetothemcoo.gui.tab.about": "关于",
   "flymetothemcoo.gui.search_placeholder": "搜索载具...",
   "flymetothemcoo.gui.stats.points": "点",
-  "flymetothemcoo.gui.settings.lod_rate": "LOD 距离倍率"
+  "flymetothemcoo.gui.settings.lod_rate": "LOD 距离倍率",
+  "hud.flymetothemcoo.status.launch": "蓄力起步 %s%%",
+  "hud.flymetothemcoo.status.launch_ready": "弹射就绪"
 }

@@ -40,6 +40,13 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     private static final float HANDBRAKE_STOP_EPSILON_MPS = 0.8f;
     private static final float DRIFT_MIN_SPEED_MPS = 3.0f;
     private static final float WATER_SPEED_SCALE = 0.55f;
+    private static final float LAUNCH_MAX_ENTRY_SPEED_MPS = 1.2f;
+    private static final float LAUNCH_MIN_RELEASE_CHARGE = 0.20f;
+    private static final float LAUNCH_CANCEL_SECONDS = 0.15f;
+    private static final float LAUNCH_ENGINE_MIN = 0.55f;
+    private static final float LAUNCH_ENGINE_BASE = 0.45f;
+    private static final float LAUNCH_ENGINE_GAIN = 0.55f;
+    private static final float LAUNCH_WHEEL_SPIN_DEG_PER_SECOND = 90.0f;
 
     private final GroundPhysicsConfig config;
     private final VehicleProperties properties;
@@ -89,6 +96,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     private boolean handbraking;
     private boolean drifting;
     private boolean onGround = true;
+    private boolean launching;
+    private float launchCharge;
     private double stepClimbTargetY = Double.NaN;
     private final double[] wheelHeights = new double[4];
     private final double[] wheelHeightsSorted = new double[4];
@@ -177,6 +186,48 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         braking = false;
         reversing = false;
         handbraking = handbrakePedal;
+
+        // W/Space + Shift launch control: hold the brake at a standstill, build charge and spin
+        // the rear wheels, then release Shift while still on the throttle to launch. Every value
+        // comes from the pack config; nothing branches on a vehicle id.
+        boolean launchRequest = config.launchControlEnabled() && onGround && hasControl && powered
+                && handbrakePedal && throttle > 0.5f
+                && Math.abs(forwardSpeed) < LAUNCH_MAX_ENTRY_SPEED_MPS;
+        boolean launchRelease = launching && onGround && hasControl && powered
+                && !handbrakePedal && throttle > 0.1f
+                && launchCharge >= LAUNCH_MIN_RELEASE_CHARGE;
+        if (launchRelease) {
+            double launchSpeed = config.maxForwardSpeed() * config.launchSpeedRatio()
+                    * launchCharge;
+            forwardSpeed = Math.min(config.maxForwardSpeed(),
+                    Math.max(forwardSpeed, launchSpeed));
+            bodyPitchDynDeg = clamp(bodyPitchDynDeg - 2.0f * launchCharge,
+                    -MAX_BODY_PITCH_DEG, MAX_BODY_PITCH_DEG);
+            launchCharge = 0f;
+            launching = false;
+        } else if (launchRequest) {
+            launching = true;
+            forwardSpeed = 0.0;
+            launchCharge = Math.min(1f,
+                    launchCharge + SECONDS_PER_TICK / config.launchChargeSeconds());
+            engineTarget = Math.max(LAUNCH_ENGINE_MIN,
+                    LAUNCH_ENGINE_BASE + LAUNCH_ENGINE_GAIN * launchCharge);
+            enginePower.update(engineTarget);
+            engineRotation = (engineRotation + enginePower.getSmooth() * 10f) % 1000f;
+            wheelSpinDeg += LAUNCH_WHEEL_SPIN_DEG_PER_SECOND * SECONDS_PER_TICK
+                    * (0.25f + 0.75f * launchCharge);
+            braking = true;
+            lastForwardSpeedMps = 0.0;
+        } else if (launching) {
+            // Releasing the throttle/brake, leaving the ground, cutting fuel or dismounting cancels
+            // the charge quickly instead of firing a stale launch on the next shift release.
+            launchCharge = Math.max(0f,
+                    launchCharge - SECONDS_PER_TICK / LAUNCH_CANCEL_SECONDS);
+            if (launchCharge <= 0f) {
+                launchCharge = 0f;
+                launching = false;
+            }
+        }
 
         if (handbrakePedal) {
             forwardSpeed = moveTowardZero(forwardSpeed, config.handbrakeDecel() * SECONDS_PER_TICK);
@@ -535,6 +586,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         lastForwardSpeedMps = (velocityX * -Math.sin(yawRadians)
                 + velocityZ * Math.cos(yawRadians)) * TICKS_PER_SECOND;
         stepClimbTargetY = Double.NaN;
+        launching = false;
+        launchCharge = 0f;
     }
 
     @Override
@@ -766,12 +819,17 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         return new GroundStateSnapshot(wheelSpinDeg, wheelSteerDeg, smoothedSteer,
                 (float) forwardSpeed, (float) speedMetersPerSecond(), driftAngle, bodyPitchDynDeg,
                 bodyRollDynDeg, suspensionFl, suspensionFr, suspensionRl, suspensionRr, braking,
-                reversing, handbraking, drifting, onGround);
+                reversing, handbraking, drifting, onGround, launchCharge);
     }
 
     /** Resolved configuration (never null). */
     public GroundPhysicsConfig config() {
         return config;
+    }
+
+    /** Current launch-control charge in {@code [0, 1]}; zero when no charge is active. */
+    public float launchCharge() {
+        return launchCharge;
     }
 
     private static float applyDeadzone(float steer, float deadzone) {

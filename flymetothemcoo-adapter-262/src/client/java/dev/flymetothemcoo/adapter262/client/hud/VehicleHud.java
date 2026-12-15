@@ -193,6 +193,15 @@ public final class VehicleHud implements HudElement {
                 tr("hud.flymetothemcoo.status.drift", "DRIFT"));
         appendStatus(status, state.groundHandbraking,
                 tr("hud.flymetothemcoo.status.handbrake", "HANDBRAKE"));
+        float launchCharge = state.groundTelemetry.launchCharge(1f);
+        if (launchCharge > 0.05f) {
+            String label = launchCharge >= 0.95f
+                    ? tr("hud.flymetothemcoo.status.launch_ready", "LAUNCH READY")
+                    : formatAlertText(
+                            tr("hud.flymetothemcoo.status.launch", "LAUNCH %s%%"),
+                            Math.round(launchCharge * 100f));
+            appendStatus(status, true, label);
+        }
         appendStatus(status, state.lightsOn(),
                 tr("hud.flymetothemcoo.status.lights", "LIGHTS"));
         return status.length() == 0 ? tr("hud.flymetothemcoo.status.idle", "—") : status.toString();

@@ -504,13 +504,15 @@ public final class ClientProxyStateRegistry {
         state.groundReversing = payload.reversing();
         state.groundDrifting = payload.drifting();
         state.groundOnGround = payload.onGround();
+        state.groundLaunchCharge = payload.launchCharge();
         state.groundTelemetry.accept(new GroundStateSnapshot(
                 payload.wheelSpinDeg(), payload.wheelSteerDeg(), payload.steeringWheelNorm(),
                 payload.forwardSpeedMps(), payload.speedMps(), payload.driftAngleDeg(),
                 payload.bodyPitchDynDeg(), payload.bodyRollDynDeg(),
                 payload.suspensionFl(), payload.suspensionFr(), payload.suspensionRl(),
                 payload.suspensionRr(), payload.braking(), payload.reversing(),
-                payload.handbraking(), payload.drifting(), payload.onGround()));
+                payload.handbraking(), payload.drifting(), payload.onGround(),
+                payload.launchCharge()));
     }
 
     private static void onFlightParams(ProxyFlightParamsPayload payload) {
@@ -823,6 +825,8 @@ public final class ClientProxyStateRegistry {
         public boolean groundReversing;
         public boolean groundDrifting;
         public boolean groundOnGround = true;
+        /** Server-authoritative launch-control charge 0..1 (P6-7 batch 13). */
+        public float groundLaunchCharge;
         /** Continuous 10 Hz ground channels with wheel-spin angular extrapolation. */
         public final GroundTelemetrySmoother groundTelemetry = new GroundTelemetrySmoother();
         /** Read-only flight parameters synchronized by {@code proxy_flight_params}. */
@@ -831,6 +835,9 @@ public final class ClientProxyStateRegistry {
         public ProxyModelRenderPayload modelRender = ProxyModelRenderPayload.DEFAULT;
         /** Optional Space throttle-blip (P6-5 batch 11); empty disables it per pack. */
         public ProxySoundRevPayload revConfig = ProxySoundRevPayload.NONE;
+        /** Tap/hold rev state machine (P6-7 batch 13); one per tracked vehicle. */
+        public final dev.flymetothemcoo.core.ia.GroundRevTrigger revTrigger =
+                new dev.flymetothemcoo.core.ia.GroundRevTrigger();
         private ProxyFlightLimitsPayload flightLimits;
         /** Parsed actuator/render declarations; rebuilt only when a new config payload arrives. */
         public ActuatorConfig actuatorConfig = ActuatorConfig.NONE;

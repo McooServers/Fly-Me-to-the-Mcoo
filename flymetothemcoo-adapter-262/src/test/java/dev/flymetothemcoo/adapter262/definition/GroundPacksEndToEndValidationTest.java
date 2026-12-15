@@ -171,9 +171,14 @@ class GroundPacksEndToEndValidationTest {
                             }
                             String expression = point.get(axis).getAsString();
                             if (expression.contains("variable.steering_wheel")) {
-                                assertEquals("variable.steering_wheel * -180", expression,
+                                String expectedAxis = archive.contains("吉普") ? "y" : "z";
+                                String expectedExpression = archive.contains("吉普")
+                                        ? "variable.steering_wheel * 90"
+                                        : "variable.steering_wheel * -90";
+                                assertEquals(expectedExpression, expression,
                                         () -> archive + " steering wheel sign/axis");
-                                assertEquals("z", axis, () -> archive + " steering axis");
+                                assertEquals(expectedAxis, axis,
+                                        () -> archive + " steering axis");
                                 steeringFound = true;
                             } else if (expression.contains("variable.wheel_steer")) {
                                 assertEquals("variable.wheel_steer * 28", expression,

@@ -76,7 +76,8 @@ class GroundPayloadTest {
                 720.5f, 14f, 0.5f, -12.5f, 4.25f, 1.5f, -2.5f,
                 0.1f, -0.2f, 0.3f, -0.4f,
                 ProxyGroundTelemetryPayload.FLAG_BRAKING
-                        | ProxyGroundTelemetryPayload.FLAG_ON_GROUND);
+                        | ProxyGroundTelemetryPayload.FLAG_ON_GROUND
+                        | ProxyGroundTelemetryPayload.encodeLaunchCharge(0.65f));
         ProxyGroundTelemetryPayload decoded = roundTrip(
                 ProxyGroundTelemetryPayload.CODEC, payload);
         assertEquals(payload, decoded);
@@ -85,6 +86,7 @@ class GroundPayloadTest {
         assertEquals(0.5f, decoded.steeringWheelNorm(), EPSILON);
         assertEquals(-12.5f, decoded.forwardSpeedMps(), EPSILON);
         assertEquals(4.25f, decoded.driftAngleDeg(), EPSILON);
+        assertEquals(0.65f, decoded.launchCharge(), 0.01f);
         assertTrue(decoded.braking());
         assertFalse(decoded.handbraking());
         assertTrue(decoded.onGround());
@@ -100,7 +102,11 @@ class GroundPayloadTest {
         assertEquals(1f, payload.steeringWheelNorm(), EPSILON);
         assertEquals(0f, payload.forwardSpeedMps(), EPSILON);
         assertEquals(0f, payload.driftAngleDeg(), EPSILON);
-        assertEquals(ProxyGroundTelemetryPayload.FLAG_MASK, payload.flags());
+        assertEquals(1f, payload.launchCharge(), EPSILON);
+        assertEquals(ProxyGroundTelemetryPayload.FLAG_MASK,
+                payload.flags() & ProxyGroundTelemetryPayload.FLAG_MASK);
+        assertEquals(ProxyGroundTelemetryPayload.FLAG_LAUNCH_MASK,
+                payload.flags() & ProxyGroundTelemetryPayload.FLAG_LAUNCH_MASK);
         assertTrue(payload.braking());
         assertTrue(payload.reversing());
         assertTrue(payload.handbraking());

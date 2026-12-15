@@ -12,6 +12,7 @@ import java.util.Set;
 
 import static dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.finiteFloat;
 import static dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.number;
+import static dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.optBool;
 import static dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.optString;
 import static dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.requireArray;
 
@@ -32,7 +33,8 @@ final class GroundSectionReader {
             "drift_yaw_gain", "surface_friction_sensitivity", "suspension_travel",
             "body_pitch_factor", "body_roll_factor", "mass_kg", "rolling_resistance",
             "drag_coefficient", "steering_deadzone", "climb_speed", "wheel_radius", "wheelbase",
-            "track_width", "max_pitch_deg", "max_roll_deg", "wheel_positions");
+            "track_width", "max_pitch_deg", "max_roll_deg", "wheel_positions",
+            "launch_control_enabled", "launch_charge_seconds", "launch_speed_ratio");
 
     private GroundSectionReader() {
     }
@@ -105,7 +107,12 @@ final class GroundSectionReader {
                             "GROUND_INVALID"),
                     finiteFloat(ground, "max_roll_deg", defaults.maxRollDeg(), true,
                             "GROUND_INVALID"),
-                    wheels);
+                    wheels,
+                    optBool(ground, "launch_control_enabled", defaults.launchControlEnabled()),
+                    finiteFloat(ground, "launch_charge_seconds", defaults.launchChargeSeconds(),
+                            true, "GROUND_INVALID"),
+                    finiteFloat(ground, "launch_speed_ratio", defaults.launchSpeedRatio(), true,
+                            "GROUND_INVALID"));
         } catch (IllegalArgumentException exception) {
             String message = exception.getMessage();
             if (message != null && message.startsWith("GROUND_INVALID:")) {

@@ -76,6 +76,12 @@ class GroundPhysicsConfigTest {
         assertEquals(1650f, offroad.massKg(), 1.0e-6f);
         assertEquals(0.025f, offroad.rollingResistance(), 1.0e-6f);
         assertEquals(0.55f, offroad.dragCoefficient(), 1.0e-6f);
+
+        assertTrue(street.launchControlEnabled());
+        assertEquals(1.5f, street.launchChargeSeconds(), 1.0e-6f);
+        assertEquals(0.38f, street.launchSpeedRatio(), 1.0e-6f);
+        assertEquals(0.48f, race.launchSpeedRatio(), 1.0e-6f);
+        assertEquals(0.30f, offroad.launchSpeedRatio(), 1.0e-6f);
     }
 
     @Test
@@ -103,7 +109,8 @@ class GroundPhysicsConfigTest {
                 List.of(new GroundPhysicsConfig.WheelPosition(-0.7f, 0f, 1.2f),
                         new GroundPhysicsConfig.WheelPosition(0.7f, 0f, 1.2f),
                         new GroundPhysicsConfig.WheelPosition(-0.7f, 0f, -1.2f),
-                        new GroundPhysicsConfig.WheelPosition(0.7f, 0f, -1.2f)));
+                        new GroundPhysicsConfig.WheelPosition(0.7f, 0f, -1.2f)),
+                true, 1.5f, 0.38f);
         assertEquals(GroundProfile.OFFROAD, custom.profile());
         assertEquals(0.7f, custom.stepHeight(), 1.0e-6f);
         assertEquals(30.0f, custom.maxForwardSpeed(), 1.0e-6f);
@@ -122,7 +129,8 @@ class GroundPhysicsConfigTest {
                         d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.bodyPitchFactor(),
                         d.bodyRollFactor(), d.massKg(), d.rollingResistance(), d.dragCoefficient(),
                         d.steeringDeadzone(), d.climbSpeed(), d.wheelRadius(), d.wheelbase(),
-                        d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions()));
+                        d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions(),
+                        d.launchControlEnabled(), d.launchChargeSeconds(), d.launchSpeedRatio()));
         assertTrue(nanStep.getMessage().contains("stepHeight"), nanStep.getMessage());
 
         IllegalArgumentException infiniteGrip = assertThrows(IllegalArgumentException.class,
@@ -134,7 +142,8 @@ class GroundPhysicsConfigTest {
                         d.bodyPitchFactor(), d.bodyRollFactor(), d.massKg(),
                         d.rollingResistance(), d.dragCoefficient(), d.steeringDeadzone(),
                         d.climbSpeed(), d.wheelRadius(), d.wheelbase(), d.trackWidth(),
-                        d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions()));
+                        d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions(),
+                        d.launchControlEnabled(), d.launchChargeSeconds(), d.launchSpeedRatio()));
         assertTrue(infiniteGrip.getMessage().contains("grip"), infiniteGrip.getMessage());
 
         IllegalArgumentException badWheels = assertThrows(IllegalArgumentException.class,
@@ -145,8 +154,21 @@ class GroundPhysicsConfigTest {
                         d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.bodyPitchFactor(),
                         d.bodyRollFactor(), d.massKg(), d.rollingResistance(), d.dragCoefficient(),
                         d.steeringDeadzone(), d.climbSpeed(), d.wheelRadius(), d.wheelbase(),
-                        d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), List.of()));
+                        d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), List.of(),
+                        d.launchControlEnabled(), d.launchChargeSeconds(), d.launchSpeedRatio()));
         assertTrue(badWheels.getMessage().contains("wheelPositions"), badWheels.getMessage());
+
+        IllegalArgumentException badLaunch = assertThrows(IllegalArgumentException.class,
+                () -> new GroundPhysicsConfig(d.profile(), d.stepHeight(), d.maxForwardSpeed(),
+                        d.maxReverseSpeed(), d.acceleration(), d.braking(), d.engineBraking(),
+                        d.handbrakeDecel(), d.turnRateMax(), d.turnRateHighSpeedFactor(),
+                        d.steeringSmoothing(), d.grip(), d.driftGrip(), d.driftYawGain(),
+                        d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.bodyPitchFactor(),
+                        d.bodyRollFactor(), d.massKg(), d.rollingResistance(), d.dragCoefficient(),
+                        d.steeringDeadzone(), d.climbSpeed(), d.wheelRadius(), d.wheelbase(),
+                        d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions(),
+                        true, 1.5f, 0.9f));
+        assertTrue(badLaunch.getMessage().contains("launchSpeedRatio"), badLaunch.getMessage());
 
         assertThrows(IllegalArgumentException.class,
                 () -> GroundPhysicsConfig.defaultsFor(null));

@@ -959,8 +959,10 @@ public final class VehicleNetworking {
      * ground effects. Sent exclusively to modded clients that can decode the payload and only for
      * {@code VehicleType.GROUND}; the airborne {@link ProxyTelemetryPayload} frame stays untouched.
      *
-     * <p>{@code flags} is a bit mask: {@link #FLAG_BRAKING}, {@link #FLAG_REVERSING},
-     * {@link #FLAG_HANDBRAKING}, {@link #FLAG_DRIFTING}, {@link #FLAG_ON_GROUND}.</p>
+     * <p>{@code flags} carries the five legacy bits ({@link #FLAG_BRAKING}, {@link #FLAG_REVERSING},
+     * {@link #FLAG_HANDBRAKING}, {@link #FLAG_DRIFTING}, {@link #FLAG_ON_GROUND}) plus the 8-bit
+     * {@code launchCharge} in bits 5..12. The wire layout is unchanged so older clients still
+     * decode the frame and simply ignore the new high bits.</p>
      */
     public record ProxyGroundTelemetryPayload(
             int entityId,
@@ -983,6 +985,11 @@ public final class VehicleNetworking {
         public static final int FLAG_ON_GROUND = 16;
         public static final int FLAG_MASK = FLAG_BRAKING | FLAG_REVERSING | FLAG_HANDBRAKING
                 | FLAG_DRIFTING | FLAG_ON_GROUND;
+        /** Launch charge quantised into 8 bits above the legacy flag mask (old clients ignore). */
+        public static final int LAUNCH_SHIFT = 5;
+        public static final int LAUNCH_MAX = 0xFF;
+        public static final int FLAG_LAUNCH_MASK = LAUNCH_MAX << LAUNCH_SHIFT;
+        public static final int FLAG_ALL_MASK = FLAG_MASK | FLAG_LAUNCH_MASK;
 
         public ProxyGroundTelemetryPayload {
             // Wheel angle is monotonic and may exceed one revolution, so it is only made finite.
@@ -997,7 +1004,7 @@ public final class VehicleNetworking {
             suspensionFr = finiteOrZero(suspensionFr);
             suspensionRl = finiteOrZero(suspensionRl);
             suspensionRr = finiteOrZero(suspensionRr);
-            flags &= FLAG_MASK;
+            flags &= FLAG_ALL_MASK;
         }
 
         public boolean braking() {
@@ -1018,6 +1025,22 @@ public final class VehicleNetworking {
 
         public boolean onGround() {
             return (flags & FLAG_ON_GROUND) != 0;
+        }
+
+        /**
+         * Launch-control charge decoded from the upper flag bits. Packing it into the existing
+         * {@code flags} int keeps the legacy {@code proxy_ground_telemetry} wire layout byte-for-byte
+         * compatible: older modded clients still read 11 floats plus one varint and ignore the
+         * unknown high bits.
+         */
+        public float launchCharge() {
+            return ((flags >>> LAUNCH_SHIFT) & LAUNCH_MAX) / (float) LAUNCH_MAX;
+        }
+
+        /** Encodes a 0..1 charge into the flag word for the existing telemetry frame. */
+        public static int encodeLaunchCharge(float charge) {
+            float clamped = Float.isFinite(charge) ? Math.max(0f, Math.min(1f, charge)) : 0f;
+            return Math.round(clamped * LAUNCH_MAX) << LAUNCH_SHIFT;
         }
 
         /** Reconstructs the scalar total speed from the signed forward speed and slip angle. */
@@ -1056,6 +1079,7 @@ public final class VehicleNetworking {
         private static float clampUnit(float value) {
             return Float.isFinite(value) ? Math.max(-1f, Math.min(1f, value)) : 0f;
         }
+
 
         private static float finiteOrZero(float value) {
             return Float.isFinite(value) ? value : 0f;

@@ -830,6 +830,19 @@
           "minimum": 1,
           "maximum": 89
         },
+        "launch_control_enabled": {
+          "type": "boolean"
+        },
+        "launch_charge_seconds": {
+          "type": "number",
+          "minimum": 0.3,
+          "maximum": 5
+        },
+        "launch_speed_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.7
+        },
         "wheel_positions": {
           "type": "array",
           "minItems": 4,

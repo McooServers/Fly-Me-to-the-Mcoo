@@ -55,7 +55,9 @@ final class VehicleGroundEffectsController {
             }
             float speed = state.groundTelemetry.speedMps(1f);
             boolean brakeSmoke = state.groundBraking && speed > BRAKE_SMOKE_SPEED_MPS;
-            if ((state.groundDrifting || brakeSmoke) && entity.tickCount % TIRE_SMOKE_INTERVAL == 0) {
+            boolean launchSmoke = state.groundTelemetry.launchCharge(1f) > 0.15f;
+            if ((launchSmoke || state.groundDrifting || brakeSmoke)
+                    && entity.tickCount % TIRE_SMOKE_INTERVAL == 0) {
                 emitTireSmoke(level, state);
             }
             if (speed > DUST_SPEED_MPS && entity.tickCount % DUST_INTERVAL == 0) {

@@ -44,7 +44,10 @@ public record GroundPhysicsConfig(
         float trackWidth,
         float maxPitchDeg,
         float maxRollDeg,
-        List<WheelPosition> wheelPositions) {
+        List<WheelPosition> wheelPositions,
+        boolean launchControlEnabled,
+        float launchChargeSeconds,
+        float launchSpeedRatio) {
 
     public static final float DEFAULT_STEERING_DEADZONE = 0.03f;
     public static final float DEFAULT_CLIMB_SPEED = 0.28f;
@@ -53,6 +56,10 @@ public record GroundPhysicsConfig(
     public static final float DEFAULT_TRACK_WIDTH = 1.5f;
     public static final float DEFAULT_MAX_PITCH_DEG = 32.0f;
     public static final float DEFAULT_MAX_ROLL_DEG = 26.0f;
+    public static final float DEFAULT_LAUNCH_CHARGE_SECONDS = 1.5f;
+    public static final float STREET_LAUNCH_SPEED_RATIO = 0.38f;
+    public static final float RACE_LAUNCH_SPEED_RATIO = 0.48f;
+    public static final float OFFROAD_LAUNCH_SPEED_RATIO = 0.30f;
 
     /** One wheel position in vehicle-local space (blocks). */
     public record WheelPosition(float x, float y, float z) {
@@ -94,6 +101,8 @@ public record GroundPhysicsConfig(
         requireRange("trackWidth", trackWidth, 0.5f, 10f);
         requireRange("maxPitchDeg", maxPitchDeg, 1f, 89f);
         requireRange("maxRollDeg", maxRollDeg, 1f, 89f);
+        requireRange("launchChargeSeconds", launchChargeSeconds, 0.3f, 5.0f);
+        requireRange("launchSpeedRatio", launchSpeedRatio, 0.0f, 0.7f);
         if (wheelPositions == null || wheelPositions.size() != 4) {
             throw new IllegalArgumentException(
                     "GROUND_INVALID: wheelPositions must contain exactly 4 [x,y,z] arrays");
@@ -116,13 +125,13 @@ public record GroundPhysicsConfig(
         return switch (profile) {
             case STREET -> create(profile, 0.5f, 28.0f, 8.0f, 7.5f, 14.0f, 1.6f, 11.0f,
                     90.0f, 0.55f, 0.35f, 0.90f, 0.52f, 1.25f, 0.85f, 0.14f, 0.45f, 0.55f,
-                    1300f, 0.018f, 0.42f);
+                    1300f, 0.018f, 0.42f, STREET_LAUNCH_SPEED_RATIO);
             case RACE -> create(profile, 0.0f, 36.0f, 9.0f, 9.5f, 17.0f, 2.0f, 10.0f,
                     105.0f, 0.60f, 0.42f, 0.88f, 0.34f, 1.45f, 1.0f, 0.08f, 0.35f, 0.40f,
-                    1150f, 0.015f, 0.35f);
+                    1150f, 0.015f, 0.35f, RACE_LAUNCH_SPEED_RATIO);
             case OFFROAD -> create(profile, 1.0f, 21.0f, 7.5f, 5.8f, 12.5f, 1.8f, 12.0f,
                     78.0f, 0.48f, 0.28f, 0.82f, 0.48f, 1.18f, 0.45f, 0.24f, 0.65f, 0.75f,
-                    1650f, 0.025f, 0.55f);
+                    1650f, 0.025f, 0.55f, OFFROAD_LAUNCH_SPEED_RATIO);
         };
     }
 
@@ -135,7 +144,7 @@ public record GroundPhysicsConfig(
                                               float surfaceFrictionSensitivity, float suspensionTravel,
                                               float bodyPitchFactor, float bodyRollFactor,
                                               float massKg, float rollingResistance,
-                                              float dragCoefficient) {
+                                              float dragCoefficient, float launchSpeedRatio) {
         float halfTrack = DEFAULT_TRACK_WIDTH * 0.5f;
         float halfWheelbase = DEFAULT_WHEELBASE * 0.5f;
         return new GroundPhysicsConfig(profile, stepHeight, maxForwardSpeed, maxReverseSpeed,
@@ -148,7 +157,8 @@ public record GroundPhysicsConfig(
                 List.of(new WheelPosition(-halfTrack, 0f, halfWheelbase),
                         new WheelPosition(halfTrack, 0f, halfWheelbase),
                         new WheelPosition(-halfTrack, 0f, -halfWheelbase),
-                        new WheelPosition(halfTrack, 0f, -halfWheelbase)));
+                        new WheelPosition(halfTrack, 0f, -halfWheelbase)),
+                true, DEFAULT_LAUNCH_CHARGE_SECONDS, launchSpeedRatio);
     }
 
     private static void requireRange(String name, float value, float min, float max) {

@@ -865,17 +865,20 @@ def replace_child_node(nodes: list[Any], target_uuid: str,
     return False
 
 
-def wrap_steering_pivot(tree: list[Any], pivot: dict[str, Any]) -> dict[str, Any]:
+def wrap_steering_pivot(tree: list[Any], pivot: dict[str, Any],
+                        column_rotation: Iterable[float] | None = None,
+                        pivot_rotation: Iterable[float] | None = None) -> dict[str, Any]:
     """Splits a tilted steering pivot into a static column and a local-spin child.
 
     A steering wheel authored with a static tilt (Mustang ``wheel5``/``wheel9`` +20 deg X,
-    Jeep ``jeep-steering-wheel-head`` -60 deg X) cannot receive ``rotation.z`` directly: the
-    renderer composes ``Rz * Ry * Rx``, so spinning the tilted bone rotates its local Z in
-    world space, tipping the disc forward/back instead of spinning it in its own plane.
+    Jeep ``jeep-steering-wheel-head`` -60 deg X) cannot receive a disc-plane spin directly: the
+    renderer composes ``Rz * Ry * Rx`` in the parent frame, so animating a tilted bone tips the
+    disc forward/back instead of spinning it in its own plane.
 
-    Wrapping the pivot in a parent that keeps the authored origin and tilt, then zeroing the
-    pivot's own static rotation and animating only its local Z, gives exactly
-    ``Rstatic * Rspin``: the disc normal stays fixed for every -180..+180 steering value.
+    The column carries the authored pose and the alignment rotation that maps the fitted disc
+    normal onto a coordinate axis. The original pivot keeps the inverse alignment as its static
+    rotation and receives only the local axis spin, giving exactly
+    ``Rcolumn * Rspin * Rstatic`` with a fixed world disc normal for every steering value.
     """
     pivot_uuid = str(pivot.get("uuid", pivot.get("name", "")))
     column_name = f"{pivot.get('name', 'steering')}_column"
@@ -883,13 +886,13 @@ def wrap_steering_pivot(tree: list[Any], pivot: dict[str, Any]) -> dict[str, Any
         "name": column_name,
         "uuid": str(uuid.uuid5(uuid.NAMESPACE_URL, f"p6-ground-steer-column:{pivot_uuid}")),
         "origin": list(pivot.get("origin") or [0, 0, 0]),
-        "rotation": list(pivot.get("rotation") or [0, 0, 0]),
+        "rotation": list(column_rotation or pivot.get("rotation") or [0, 0, 0]),
         "visibility": bool(pivot.get("visibility", True)),
         "export": True,
         "color": 0,
         "children": [pivot],
     }
-    pivot["rotation"] = [0.0, 0.0, 0.0]
+    pivot["rotation"] = list(pivot_rotation or [0.0, 0.0, 0.0])
     if not replace_child_node(tree, pivot_uuid, column):
         # Defensive fallback: a pivot that is itself a root node.
         for index, node in enumerate(tree):
@@ -917,7 +920,7 @@ def descendant_elements(node: dict[str, Any],
 
 
 def pick_rotation_axis_from_points(points: list[tuple[float, float, float]]) -> str:
-    """The axis with the smallest extent is the disc's normal (rotation axis)."""
+    """Fallback axis: the smallest AABB extent, used only when the vertices are degenerate."""
     if not points:
         return "y"
     ranges = []
@@ -925,6 +928,138 @@ def pick_rotation_axis_from_points(points: list[tuple[float, float, float]]) -> 
         values = [point[axis] for point in points]
         ranges.append(max(values) - min(values))
     return ("x", "y", "z")[ranges.index(min(ranges))]
+
+
+def _jacobi_eigenvectors(covariance: list[list[float]]) -> tuple[list[float], list[list[float]]]:
+    """Eigenvalues/eigenvectors of a symmetric 3x3 matrix (standard-library Jacobi sweep)."""
+    matrix = [list(row) for row in covariance]
+    vectors = mat_identity()[:3]
+    for _ in range(32):
+        pair = (0, 1)
+        largest = abs(matrix[0][1])
+        for row, column in ((0, 2), (1, 2)):
+            if abs(matrix[row][column]) > largest:
+                largest = abs(matrix[row][column])
+                pair = (row, column)
+        if largest < 1.0e-12:
+            break
+        row, column = pair
+        angle = 0.5 * math.atan2(2.0 * matrix[row][column],
+                                 matrix[column][column] - matrix[row][row])
+        cosine, sine = math.cos(angle), math.sin(angle)
+        for index in range(3):
+            left = matrix[index][row]
+            right = matrix[index][column]
+            matrix[index][row] = cosine * left - sine * right
+            matrix[index][column] = sine * left + cosine * right
+        for index in range(3):
+            left = matrix[row][index]
+            right = matrix[column][index]
+            matrix[row][index] = cosine * left - sine * right
+            matrix[column][index] = sine * left + cosine * right
+        for index in range(3):
+            left = vectors[index][row]
+            right = vectors[index][column]
+            vectors[index][row] = cosine * left - sine * right
+            vectors[index][column] = sine * left + cosine * right
+    return ([matrix[0][0], matrix[1][1], matrix[2][2]],
+            [[vectors[0][0], vectors[1][0], vectors[2][0]],
+             [vectors[0][1], vectors[1][1], vectors[2][1]],
+             [vectors[0][2], vectors[1][2], vectors[2][2]]])
+
+
+def disc_normal(points: list[tuple[float, float, float]]) -> tuple[list[float], str] | None:
+    """Fits the steering disc plane and returns its normal plus the closest positive axis.
+
+    The smallest AABB extent is not the disc normal when a bone is tilted or when the authored
+    cubes carry their own rotation (the Mustang's 10 Y-90-degree spokes). PCA of the real vertex
+    cloud finds the thin axis regardless of those authored rotations, so the local spin axis
+    always matches the geometric disc normal. The normal is sign-normalised toward its dominant
+    positive coordinate axis, keeping the alignment rotation small and the animation sign stable.
+    """
+    if len(points) < 6:
+        return None
+    mean = [sum(point[axis] for point in points) / len(points) for axis in range(3)]
+    covariance = [[0.0] * 3 for _ in range(3)]
+    for point in points:
+        delta = [point[axis] - mean[axis] for axis in range(3)]
+        for row in range(3):
+            for column in range(3):
+                covariance[row][column] += delta[row] * delta[column]
+    for row in range(3):
+        for column in range(3):
+            covariance[row][column] /= len(points)
+    eigenvalues, eigenvectors = _jacobi_eigenvectors(covariance)
+    # A genuine disc is thin in one direction and wide in the other two. A near-isotropic
+    # cloud (sphere/line) has no meaningful plane, so the caller falls back to the old heuristic.
+    smallest = min(range(3), key=lambda index: eigenvalues[index])
+    others = sorted(eigenvalues[index] for index in range(3) if index != smallest)
+    if eigenvalues[smallest] > others[0] * 0.35 or others[0] <= 1.0e-10:
+        return None
+    normal = eigenvectors[smallest]
+    length = math.sqrt(sum(value * value for value in normal))
+    if length <= 1.0e-9:
+        return None
+    normal = [value / length for value in normal]
+    axis = max(range(3), key=lambda index: abs(normal[index]))
+    if normal[axis] < 0.0:
+        normal = [-value for value in normal]
+    return normal, ("x", "y", "z")[axis]
+
+
+def rotation_between(source: Iterable[float], target: Iterable[float]) -> list[list[float]]:
+    """Minimal rotation matrix that maps unit vector ``source`` onto unit vector ``target``."""
+    a = list(source) + [0.0, 0.0, 0.0]
+    b = list(target) + [0.0, 0.0, 0.0]
+    a = [float(value) for value in a[:3]]
+    b = [float(value) for value in b[:3]]
+    cross = [a[1] * b[2] - a[2] * b[1],
+             a[2] * b[0] - a[0] * b[2],
+             a[0] * b[1] - a[1] * b[0]]
+    dot = sum(a[index] * b[index] for index in range(3))
+    sine = math.sqrt(sum(value * value for value in cross))
+    if sine < 1.0e-9:
+        if dot >= 0.0:
+            return mat_identity()
+        # Opposite vectors: rotate 180 degrees around any axis perpendicular to ``a``.
+        helper = [1.0, 0.0, 0.0] if abs(a[0]) < 0.9 else [0.0, 1.0, 0.0]
+        axis = [a[1] * helper[2] - a[2] * helper[1],
+                a[2] * helper[0] - a[0] * helper[2],
+                a[0] * helper[1] - a[1] * helper[0]]
+        length = math.sqrt(sum(value * value for value in axis))
+        axis = [value / length for value in axis]
+        return [[2.0 * axis[0] * axis[0] - 1.0, 2.0 * axis[0] * axis[1],
+                 2.0 * axis[0] * axis[2], 0.0],
+                [2.0 * axis[1] * axis[0], 2.0 * axis[1] * axis[1] - 1.0,
+                 2.0 * axis[1] * axis[2], 0.0],
+                [2.0 * axis[2] * axis[0], 2.0 * axis[2] * axis[1],
+                 2.0 * axis[2] * axis[2] - 1.0, 0.0],
+                [0.0, 0.0, 0.0, 1.0]]
+    axis = [value / sine for value in cross]
+    angle = math.atan2(sine, dot)
+    cosine, sine_angle = math.cos(angle), math.sin(angle)
+    one_minus = 1.0 - cosine
+    x, y, z = axis
+    return [[cosine + x * x * one_minus, x * y * one_minus - z * sine_angle,
+             x * z * one_minus + y * sine_angle, 0.0],
+            [y * x * one_minus + z * sine_angle, cosine + y * y * one_minus,
+             y * z * one_minus - x * sine_angle, 0.0],
+            [z * x * one_minus - y * sine_angle, z * y * one_minus + x * sine_angle,
+             cosine + z * z * one_minus, 0.0],
+            [0.0, 0.0, 0.0, 1.0]]
+
+
+def mat_to_euler(matrix: list[list[float]]) -> list[float]:
+    """Inverse of :func:`mat_rotate_deg` (R = Rz * Ry * Rx) in degrees."""
+    sy = max(-1.0, min(1.0, -matrix[2][0]))
+    ry = math.asin(sy)
+    if abs(math.cos(ry)) > 1.0e-6:
+        rx = math.atan2(matrix[2][1], matrix[2][2])
+        rz = math.atan2(matrix[1][0], matrix[0][0])
+    else:
+        rx = math.atan2(-matrix[1][2], matrix[1][1])
+        rz = 0.0
+    return [round(math.degrees(value), 6) for value in (rx, ry, rz)]
 
 
 def inverse_rigid(matrix: list[list[float]]) -> list[list[float]]:
@@ -959,38 +1094,53 @@ def bone_transform(tree: list[Any], bone_uuid: str) -> list[list[float]] | None:
 
 def bone_local_vertices(tree: list[Any], bone: dict[str, Any],
                         elements_by_uuid: dict[str, dict[str, Any]]) -> list[tuple[float, float, float]]:
-    """Descendant vertices expressed in the bone's post-rotation local frame."""
-    transform = bone_transform(tree, str(bone.get("uuid")))
-    if transform is None:
-        return []
-    inverse = inverse_rigid(transform)
+    """Descendant vertices expressed in the bone's children (post-pivot) local frame.
+
+    ``element_vertices`` already contains each element's own ``origin`` and ``rotation``, exactly
+    like the runtime ``BBObject`` transform. Only the intermediate bones between the pivot and the
+    element still need their ``T(origin) R T(-origin)`` chains. The old implementation inverted the
+    pivot's world matrix but fed it element vertices without the parent chain, rotating the point
+    cloud a second time and producing a fake disc normal (the root cause of the 90-degree flip).
+    """
     points: list[tuple[float, float, float]] = []
-    for element in descendant_elements(bone, elements_by_uuid):
-        for vertex in element_vertices(element):
-            points.append(transform_point(inverse, vertex))
+
+    def walk(children: Iterable[Any], parent: list[list[float]]) -> None:
+        for child in children:
+            if isinstance(child, str):
+                element = elements_by_uuid.get(child)
+                if element is None:
+                    continue
+                for vertex in element_vertices(element):
+                    points.append(transform_point(parent, vertex))
+            elif isinstance(child, dict):
+                origin = [float(value) / 16.0
+                          for value in (child.get("origin") or [0, 0, 0])[:3]]
+                local = mat_mul(mat_mul(mat_translate(*origin),
+                                        mat_rotate_deg(child.get("rotation") or [0, 0, 0])),
+                                mat_translate(-origin[0], -origin[1], -origin[2]))
+                walk(child.get("children", []), mat_mul(parent, local))
+
+    origin = [float(value) / 16.0 for value in (bone.get("origin") or [0, 0, 0])[:3]]
+    walk(bone.get("children", []), mat_translate(-origin[0], -origin[1], -origin[2]))
     return points
 
 
 def steering_sign(tree: list[Any], bone: dict[str, Any],
-                  points: list[tuple[float, float, float]], axis: str) -> float:
-    """+1 when a positive rotation moves the disc top toward platform +X (driver's left)."""
-    if not points:
-        return 1.0
+                  normal: list[float]) -> float:
+    """+1 when a positive rotation moves the disc top toward platform +X (driver's left).
+
+    A right-handed positive spin about the world disc normal moves the top toward +X when the
+    normal points away from the driver (negative world Z, the Jeep's tilted disc). When the disc
+    faces +Z (the Mustang's near-vertical wheel), the same positive spin moves the top toward -X,
+    so the animator angle must be negated. This is derived from the actual world normal, never
+    guessed per vehicle id.
+    """
     transform = bone_transform(tree, str(bone.get("uuid")))
     if transform is None:
         return 1.0
-    forward = ("x", "y", "z").index(axis)
-    axis_vector = [0.0, 0.0, 0.0]
-    axis_vector[forward] = 1.0
-    # Model +Y expressed in the bone's local frame (R^T * Y = the rotation's second column).
-    up_local = [transform[row][1] for row in range(3)]
-    top = max(points, key=lambda point: sum(point[index] * up_local[index]
-                                            for index in range(3)))
-    tangent = [axis_vector[1] * top[2] - axis_vector[2] * top[1],
-               axis_vector[2] * top[0] - axis_vector[0] * top[2],
-               axis_vector[0] * top[1] - axis_vector[1] * top[0]]
-    world_x = sum(transform[0][column] * tangent[column] for column in range(3))
-    return 1.0 if world_x >= 0.0 else -1.0
+    world_z = (transform[2][0] * normal[0] + transform[2][1] * normal[1]
+               + transform[2][2] * normal[2])
+    return 1.0 if world_z < 0.0 else -1.0
 
 
 def steering_binding(tree: list[Any], group: dict[str, Any],
@@ -1000,9 +1150,15 @@ def steering_binding(tree: list[Any], group: dict[str, Any],
     A community model may keep the disc on a tilted child bone (Jurassic Jeep: the group has a
     -60 degree ``head``) or tilt the group itself (Mustang: ``wheel5`` is rotated 20 degrees).
     Rotating a group whose local Y is not the disc normal tips the wheel sideways instead of
-    spinning it, so the deepest tilted bone with the most mesh vertices is used as the pivot.
-    The axis is that bone's smallest-extent local axis; the sign is derived from the direction
-    the disc top moves around that axis, never guessed per vehicle id.
+    spinning it, so the deepest tilted bone with the most vertices is used as the pivot.
+
+    The spin axis is the **fitted disc normal**, not an AABB extent: the Mustang's ten 90-degree
+    Y-rotated cubes and the Jeep's tilted tube both defeat the old smallest-span heuristic and
+    made it pick an in-plane axis (the visible 90-degree side-flip). The fitted normal is aligned
+    onto its nearest positive coordinate axis; the inverse alignment rotation goes to the outer
+    column and the alignment becomes the pivot's static rotation, so
+    ``Rcolumn * Rspin * Rstatic`` keeps the world disc normal fixed for every steering value while
+    the rest pose is unchanged.
     """
     candidates = [node for node in walk_bones(group.get("children", []))
                   if isinstance(node, dict)]
@@ -1022,11 +1178,27 @@ def steering_binding(tree: list[Any], group: dict[str, Any],
     if best is None:
         best = group
     points = bone_local_vertices(tree, best, elements_by_uuid)
-    axis = pick_rotation_axis_from_points(points)
+    fitted = disc_normal(points)
+    if fitted is None:
+        axis = pick_rotation_axis_from_points(points)
+        normal = [0.0, 0.0, 0.0]
+        normal[("x", "y", "z").index(axis)] = 1.0
+        alignment = mat_identity()
+    else:
+        normal, axis = fitted
+        target = [0.0, 0.0, 0.0]
+        target[("x", "y", "z").index(axis)] = 1.0
+        alignment = rotation_between(normal, target)
+    static = mat_rotate_deg(best.get("rotation") or [0, 0, 0])
+    column_rotation = mat_to_euler(mat_mul(static, inverse_rigid(alignment)))
+    pivot_rotation = mat_to_euler(alignment)
     return {
         "bone": best,
         "axis": axis,
-        "sign": steering_sign(tree, best, points, axis),
+        "sign": steering_sign(tree, best, normal),
+        "normal": [round(value, 6) for value in normal],
+        "column_rotation": column_rotation,
+        "pivot_rotation": pivot_rotation,
         "vertices": len(points),
     }
 
@@ -1165,15 +1337,20 @@ def bind_ground_vars(model: dict[str, Any], tree: list[Any]) -> dict[str, Any]:
         binding = steering_binding(tree, steering, elements_by_uuid)
         pivot = binding["bone"]
         axis = binding["axis"]
-        angle = 180.0 * float(binding["sign"])
-        # Two-layer rig: the column keeps the authored origin/tilt, the original pivot becomes a
-        # rotation-free child that only receives the local disc-normal spin. A single tilted bone
-        # would apply Rz * Rx and flip the wheel into the dashboard at +/-180 degrees.
-        column = wrap_steering_pivot(tree, pivot)
+        angle = 90.0 * float(binding["sign"])
+        # Two-layer rig: the column keeps the authored pose plus the inverse alignment rotation,
+        # while the original pivot keeps the alignment as a static rotation and only receives the
+        # local axis spin. A single tilted bone would compose Rz * Rx in the parent frame and tip
+        # the disc sideways at steering input instead of spinning it in its own plane.
+        column = wrap_steering_pivot(tree, pivot, binding["column_rotation"],
+                                     binding["pivot_rotation"])
         report["steering_group"] = str(steering.get("name", ""))
         report["steering_column"] = str(column.get("name", ""))
         report["steering_bone"] = str(pivot.get("name", ""))
         report["steering_axis"] = axis
+        report["steering_normal"] = binding["normal"]
+        report["steering_column_rotation"] = binding["column_rotation"]
+        report["steering_pivot_rotation"] = binding["pivot_rotation"]
         report["steering_angle"] = angle
         animators[str(pivot.get("uuid"))] = make_animator(
             str(pivot.get("name", "steering")), "rotation",

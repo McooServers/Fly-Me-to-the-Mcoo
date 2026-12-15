@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.20（2026-12-15，P6-3 地面载具包与 schema 示例）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.21（2026-12-15，P6-7 地面弹射起步与长按轰鸣）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -1068,7 +1068,7 @@ Fly 客户端在驾驶位且游戏接受飞行输入时优先分发载具按键�
 
 ### 4.10 GROUND 地面物理（`ground`）
 
-`type=GROUND` 的 `vehicle.jsonc` 可声明可选根键 `ground`（对象）。未声明时使用 `STREET` 模板以保证旧包 100% 向后兼容；`AIR` 不消费本节。`profile` 仅选择默认模板，任意字段可在同一节内覆盖。非法枚举名、`NaN`/`Infinity`、越界值或非 4×3 的 `wheel_positions` 以 `GROUND_INVALID` 结构化错误拒绝，单包隔离不崩溃。
+`type=GROUND` 的 `vehicle.jsonc` 可声明可选根键 `ground`（对象）。未声明时使用 `STREET` 模板以保证旧包 100% 向后兼容；`AIR` 不消费本节。`profile` 仅选择默认模板，任意字段可在同一节内覆盖。`launch_*` 控制 `W/Space + Shift` 原地拉转：蓄力期间手刹锁车、转速与后轮空转抬升，松开 `Shift` 且仍给正油门时按 `launch_speed_ratio × max_forward_speed × charge` 给出弹射初速；提前松油门/离地/断油/下车会快速取消，绝不误冲。非法枚举名、`NaN`/`Infinity`、越界值或非 4×3 的 `wheel_positions` 以 `GROUND_INVALID` 结构化错误拒绝，单包隔离不崩溃。
 
 | 字段 | 含义 | STREET / RACE / OFFROAD 默认 | 合法范围 |
 | :--- | :--- | :--- | :--- |
@@ -1100,6 +1100,9 @@ Fly 客户端在驾驶位且游戏接受飞行输入时优先分发载具按键�
 | `track_width` | 轮距（格） | 1.5 | `[0.5, 10]` |
 | `max_pitch_deg` | 最终俯仰限幅（°） | 32 | `[1, 89]` |
 | `max_roll_deg` | 最终横滚限幅（°） | 26 | `[1, 89]` |
+| `launch_control_enabled` | 启用原地拉转弹射起步 | `true` | 布尔 |
+| `launch_charge_seconds` | `W/Space + Shift` 满蓄力所需秒数 | 1.5 | `[0.3, 5.0]` |
+| `launch_speed_ratio` | 满蓄力释放时获得的极速比例 | 0.38 / 0.48 / 0.30 | `[0.0, 0.7]` |
 | `wheel_positions` | 4 个 `[x,y,z]`，顺序 FL/FR/RL/RR，车头 `+Z` | 前轮 `z=+wheelbase/2`、后轮 `-wheelbase/2`；左 `x=-trackWidth/2`、右 `+trackWidth/2` | 恰 4 个三元组，坐标 `[-32, 32]` |
 
 ```json
@@ -1222,7 +1225,7 @@ reload 请求
 | C2S | `v4/control` | `ControlPayload` | ≤ 20 Hz；服务端上限 25 包/s | `seq`、`throttle`、`steer`、`pitch`、`brake` | 轴值 ∈ `[-1,1]`；`seq` 单调；4 tick 无输入自动 idle |
 | C2S | `v4/control_ground` | `ControlGroundPayload` | 与地面输入共享 20 Hz；服务端上限 25 包/s | `seq`、`instanceId`、`throttle`、`steer`、`brake`、`handbrake` | 仅 GROUND 客户端使用；轴值 clamp 到 `[-1,1]`；旧服务端回退到 `v4/control`（无手刹位） |
 | C2S | `v4/horn` | `HornPayload` | 事件驱动；服务端 8 tick（400 ms）冷却 | `seq` | 服务端校验 owner/驾驶位后播放原版山羊号角，附近未装客户端也可听见 |
-| S2C | `v4/proxy_ground_telemetry` | `ProxyGroundTelemetryPayload` | ≤ 10 Hz；仅 `VehicleType.GROUND` | `entityId`、wheelSpin/Steer、steeringWheel、forwardSpeed、driftAngle、bodyPitch/Roll、4 × suspension、`flags`（braking/reversing/handbraking/drifting/onGround） | 每次发送前 `canSend`；只发已安装客户端的 tracking viewer 与 pilot；连续量由客户端平滑，`wheelSpin` 按角速度外推 |
+| S2C | `v4/proxy_ground_telemetry` | `ProxyGroundTelemetryPayload` | ≤ 10 Hz；仅 `VehicleType.GROUND` | `entityId`、wheelSpin/Steer、steeringWheel、forwardSpeed、driftAngle、bodyPitch/Roll、4 × suspension、`flags`（低 5 位 braking/reversing/handbraking/drifting/onGround；bit 5..12 为量化 `launchCharge`） | 每次发送前 `canSend`；只发已安装客户端的 tracking viewer 与 pilot；连续量由客户端平滑，`wheelSpin` 按角速度外推 |
 | C2S | `v4/control_axes` | `ControlAxesPayload` | 与其他输入帧共享频率和序号，每 tick 至多一帧 | seq (VarInt)、instanceId (UUID)、throttle/yaw/pitch/roll (4 × float)、brake (boolean) | §9.2；双端协商，服务端校验有限值、范围、实例、驾驶权和剖面 |
 | C2S | `v4/control_rotor_axes` | `ControlRotorAxesPayload` | 三种输入帧共享频率与序号，每 tick 至多一帧 | `ControlAxesPayload` 原布局后接 lateral (float) | §9.2；仅协商后用于 `HELICOPTER`，横移输入须有限且在 [-1,1] |
 | C2S | `v4/actuator_action` | `ActuatorActionPayload` | 事件驱动；每玩家 ≤ 4 次/s | `entityId`、`action`、`targetIndex`、`requestId` | action ∈ 开门/全关/灯光/起落架；服务端校验归属、射线距离、requestId 去重 |
@@ -1621,10 +1624,10 @@ public interface VehiclePhysicsSolverFactory {
 - `GroundStepResolver` 仅在 `blockedX||blockedZ`、`stepHeight>0` 且接近地面时尝试跨越：目标包络最高支撑面必须落在 `(0, stepHeight+0.02]`，并验证抬升后车体净空；垂直目标以 `climbSpeed` 限幅的余弦弧抬升。
 - `VehicleRuntime` 对 `GROUND` 按 `wheelPositions` 做 4 点高度采样与脚下方块摩擦/涉水采样；无人静止休眠时复用上次采样（每 20 tick 复检），距最近玩家 >96 格回落单点采样。
 - GUI 不显示模拟飞行开关；`afterburner` 对地面求解器不生效。
-- **地面键位（P6-2）**：`W` 与 `Space` 任一或同时按下均为 `throttle=+1`（绝不叠加）；`S` 在未按前进时发送 `throttle=-1, brake=false`，由求解器先脚刹停稳再自动倒车；`W`+`S` 为 `throttle=0, brake=true` 双踩紧急制动；`A`/`D` 左/右转（左正）；`Left Shift` 为手刹/漂移；`R` 下车；`G` 在地面载具上改为喇叭请求（不再触发起落架）；`L` 沿用灯光总开关；鼠标不接管地面转向/俯仰，保持自由观察。
-- **地面网络（P6-2）**：`v4/control_ground` 承载 `handbrake`，旧客户端继续发 `v4/control`（服务端默认 `handbrake=false`）；`v4/horn` 由服务端校验 owner/驾驶位并执行 8 tick 冷却；`v4/proxy_ground_telemetry` 仅对 GROUND 且 `canSend` 的客户端以 ≤10 Hz 发送，客户端插值后驱动动画/灯光/HUD/轮胎粒子。
+- **地面键位（P6-2）**：`W` 与 `Space` 任一或同时按下均为 `throttle=+1`（绝不叠加）；`S` 在未按前进时发送 `throttle=-1, brake=false`，由求解器先脚刹停稳再自动倒车；`W`+`S` 为 `throttle=0, brake=true` 双踩紧急制动；`A`/`D` 左/右转（左正）；`Left Shift` 为手刹/漂移；`W`/`Space` 与 `Shift` 同按时原地锁车蓄力（`launch_charge_seconds`），松开 `Shift` 且仍给油时按 `launch_speed_ratio` 弹射；Space 或 `W + Shift` 长按触发 pack 声明的地面 rev 循环（点按短轰、长按持续动态拉转）；`R` 下车；`G` 在地面载具上改为喇叭请求（不再触发起落架）；`L` 沿用灯光总开关；鼠标不接管地面转向/俯仰，保持自由观察。
+- **地面网络（P6-2）**：`v4/control_ground` 承载 `handbrake`，旧客户端继续发 `v4/control`（服务端默认 `handbrake=false`）；`v4/horn` 由服务端校验 owner/驾驶位并执行 8 tick 冷却；`v4/proxy_ground_telemetry` 仅对 GROUND 且 `canSend` 的客户端以 ≤10 Hz 发送，`launchCharge` 量化打包在既有 `flags` 高位（bit 5..12），帧仍是 11 float + varint，旧客户端可继续解码并忽略未知位；客户端插值后驱动动画/灯光/HUD/轮胎粒子。地面 rev 通过 `v4/proxy_sound_rev` 声明包内 key，OGG 本身走既有内容寻址音效资产，不新增任何 SoundEvent。
 - **地面动画/灯光（P6-2）**：§4.3.2 的 20 个地面变量每帧写入；`LightEvaluator` 新增 `headlights`（不依赖 AGL）、`brake_lights`（脚刹或手刹）、`reverse_lights`（倒车）变量；`VehicleLightRenderer` 支持 `objectName` 命中骨骼组并从 `blendableComponents[].pos` 挂载左右双大灯/尾灯的 flare 与 beam。
-- **地面粒子/HUD（P6-2）**：漂移或高速急刹每 2 tick 在后轮生成原版 `CAMPFIRE_COSY_SMOKE`/`SMOKE`；车速 >5 m/s 时每 3 tick 生成原版 `BLOCK` 尘土（脚下空气跳过）；HUD 显示 m/s、km/h、油量、耐久与 `REV`/`BRAKE`/`DRIFT`/`HANDBRAKE`/`LIGHTS` 状态标签，隐藏高度/油门等纯飞机项。
+- **地面粒子/HUD（P6-2/P6-7）**：漂移、高速急刹或弹射蓄力（`launchCharge>0.15`）每 2 tick 在后轮生成原版 `CAMPFIRE_COSY_SMOKE`/`SMOKE`；车速 >5 m/s 时每 3 tick 生成原版 `BLOCK` 尘土（脚下空气跳过）；HUD 显示 m/s、km/h、油量、耐久、`REV`/`BRAKE`/`DRIFT`/`HANDBRAKE`/`LAUNCH n%`/`LAUNCH READY`/`LIGHTS` 状态标签，隐藏高度/油门等纯飞机项。
 
 ---
 
@@ -1634,7 +1637,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.20`（2026-12-15） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.21`（2026-12-15） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |

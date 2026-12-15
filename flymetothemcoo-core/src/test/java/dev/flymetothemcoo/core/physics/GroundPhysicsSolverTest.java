@@ -266,6 +266,79 @@ class GroundPhysicsSolverTest {
         assertTrue(solver.groundState().handbraking());
     }
 
+    @Test
+    void launchControlHoldsThenReleasesFasterThanANormalStart() {
+        GroundPhysicsSolver launch = solver(
+                GroundPhysicsConfig.defaultsFor(GroundProfile.STREET), 0f);
+        for (int tick = 0; tick < 30; tick++) {
+            launch.step(input(1f, 0f, false, true));
+            assertEquals(0f, launch.groundState().forwardSpeedMps(), 1.0E-4f,
+                    "handbrake launch charge must hold the car still");
+        }
+        assertEquals(1.0f, launch.groundState().launchCharge(), 0.01f);
+        float chargedPitch = launch.groundState().bodyPitchDynDeg();
+
+        GroundPhysicsSolver normal = solver(
+                GroundPhysicsConfig.defaultsFor(GroundProfile.STREET), 0f);
+        normal.step(input(1f, 0f, false, false));
+        float normalFirstTick = normal.groundState().forwardSpeedMps();
+
+        launch.step(input(1f, 0f, false, false));
+        float launched = launch.groundState().forwardSpeedMps();
+        assertTrue(launched > normalFirstTick + 5f,
+                "launch=" + launched + " normal=" + normalFirstTick);
+        assertTrue(launched <= launch.config().maxForwardSpeed() + 1.0E-4f);
+        assertEquals(0f, launch.groundState().launchCharge(), 1.0E-4f);
+        assertTrue(launch.groundState().bodyPitchDynDeg() < -0.5f
+                        || launch.pitch() < chargedPitch,
+                "launch must add a short nose-up attitude");
+    }
+
+    @Test
+    void releasingThrottleBeforeShiftCancelsTheLaunch() {
+        GroundPhysicsSolver solver = solver(
+                GroundPhysicsConfig.defaultsFor(GroundProfile.STREET), 0f);
+        for (int tick = 0; tick < 30; tick++) {
+            solver.step(input(1f, 0f, false, true));
+        }
+        assertEquals(1.0f, solver.groundState().launchCharge(), 0.01f);
+        for (int tick = 0; tick < 10; tick++) {
+            solver.step(input(0f, 0f, false, true));
+        }
+        assertEquals(0f, solver.groundState().launchCharge(), 1.0E-4f);
+        float speedBefore = solver.groundState().forwardSpeedMps();
+        solver.step(input(0f, 0f, false, false));
+        assertEquals(speedBefore, solver.groundState().forwardSpeedMps(), 0.1f,
+                "a cancelled charge must never fire a surprise launch");
+        assertTrue(Math.abs(solver.groundState().forwardSpeedMps()) < 0.1f);
+    }
+
+    @Test
+    void launchControlCanBeDisabledByConfiguration() {
+        GroundPhysicsConfig disabled = withoutLaunch(
+                GroundPhysicsConfig.defaultsFor(GroundProfile.STREET));
+        GroundPhysicsSolver solver = solver(disabled, 0f);
+        for (int tick = 0; tick < 30; tick++) {
+            solver.step(input(1f, 0f, false, true));
+            assertEquals(0f, solver.groundState().launchCharge(), 1.0E-4f);
+        }
+        solver.step(input(1f, 0f, false, false));
+        assertTrue(solver.groundState().forwardSpeedMps() < 2f,
+                "disabled launch must only use the normal first-tick drive");
+    }
+
+    private static GroundPhysicsConfig withoutLaunch(GroundPhysicsConfig d) {
+        return new GroundPhysicsConfig(d.profile(), d.stepHeight(), d.maxForwardSpeed(),
+                d.maxReverseSpeed(), d.acceleration(), d.braking(), d.engineBraking(),
+                d.handbrakeDecel(), d.turnRateMax(), d.turnRateHighSpeedFactor(),
+                d.steeringSmoothing(), d.grip(), d.driftGrip(), d.driftYawGain(),
+                d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.bodyPitchFactor(),
+                d.bodyRollFactor(), d.massKg(), d.rollingResistance(), d.dragCoefficient(),
+                d.steeringDeadzone(), d.climbSpeed(), d.wheelRadius(), d.wheelbase(),
+                d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions(),
+                false, d.launchChargeSeconds(), d.launchSpeedRatio());
+    }
+
     private static float speedAfterThrottle(GroundProfile profile, int ticks) {
         GroundPhysicsSolver solver = solver(GroundPhysicsConfig.defaultsFor(profile), 0f);
         for (int tick = 0; tick < ticks; tick++) {
