@@ -11,7 +11,7 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-15
-- **当前版本**：`26.45.91+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **当前版本**：`26.45.92+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
 - **当前阶段**：**Phase 6 — 地面载具（已完成）**；P6-0 平台模型/动画底座、P6-1 三剖面地面物理与台阶/地形贴合、P6-2 地面驾驶反馈闭环、P6-3 三款地面载具包/schema/示例与版本收口、P6-4 实机 10 项问题修复、P6-5 实机 6 项问题修复、P6-6 实机 4 项问题修复全部完成。
 - **现状摘要**：
   - Stage 0、Phase 1–5 已通过单测与实机验收：平台 jar 零内置第三方模型、仅加载 `packs/*.zip`；100 实例压测、四端发布矩阵与 GPL/LGPL 合规审计完成；证据见 [Phase5 发布验证](docs/evidence/Phase5-release-verification.md)。
@@ -46,6 +46,7 @@
 
 | 日期 | 里程碑 |
 | :--- | :--- |
+| 2026-12-15 | **26.45.92+26.2 / 热修**：修复 `VehicleRuntime` 直接调用 `LevelChunk.getHeight` 漏 `+1`（`Level.getHeight = chunk.getHeight + 1`）导致 `GroundScan.findExactSupportTop` 多减 1 格、车辆半身陷地 1 格的恶性缺陷。 |
 | 2026-12-15 | **26.45.91+26.2 / P6-6**：三车实机复测 4 项问题闭环（真实 Polaris-Vehicle MIT 引擎音频/高速子步进越障/野马尾灯与吉普倒车灯/赛道前铲净空）；全量单测与 `docsCheck` 通过，见 [P6-6 地面实机修复](docs/evidence/P6-6-ground-bugfix-batch12.md)。 |
 | 2026-12-15 | **26.45.90+26.2 / P6-5**：三车实机 6 项问题闭环（矿车渲染偏移/灯罩几何/双层方向盘/放大与座位/小落差与半砖阶梯/引擎声浪 + Space rev）；全量单测与 `docsCheck` 通过，见 [P6-5 地面实机修复](docs/evidence/P6-5-ground-bugfix-batch11.md)。 |
 | 2026-12-15 | **26.45.89+26.2 / P6-4**：三车实机 10 项问题闭环（破面/方向盘/音效/伤害/座位/挡风玻璃/台阶），BBMesh 环绕排序、无缝 OGG loop_profile 与 40 tick 台阶仿真；全量单测与 `docsCheck` 通过，见 [P6-4 地面实机修复](docs/evidence/P6-4-ground-bugfix-batch10.md)。 |

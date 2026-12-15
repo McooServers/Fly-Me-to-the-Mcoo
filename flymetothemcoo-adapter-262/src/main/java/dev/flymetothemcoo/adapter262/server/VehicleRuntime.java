@@ -720,8 +720,10 @@ public final class VehicleRuntime {
         if (chunk == null) {
             return level.getMinY();
         }
+        // Level#getHeight adds +1 to LevelChunk#getHeight (first air Y above the highest blocking
+        // block). GroundScan expects the Level#getHeight convention, so restore +1 here.
         int columnTop = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                blockX & 15, blockZ & 15);
+                blockX & 15, blockZ & 15) + 1;
         // Roofs, bridges and cave ceilings above the vehicle must never be treated as ground.
         // The heightmap fast path keeps the common open-sky case O(1); only a column with
         // overhead blocks pays for the exact downward scan.
@@ -800,8 +802,9 @@ public final class VehicleRuntime {
         if (chunk == null) {
             return (float) level.getMinY();
         }
+        // Level#getHeight = LevelChunk#getHeight + 1 (first air Y); GroundScan expects that unit.
         int columnTop = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                blockX & 15, blockZ & 15);
+                blockX & 15, blockZ & 15) + 1;
         terrainScanX = blockX;
         terrainScanZ = blockZ;
         terrainScanLevel = level;
