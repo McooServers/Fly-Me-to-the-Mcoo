@@ -952,6 +952,28 @@
               }
             }
           }
+        },
+        "loop_profile": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Optional multi-layer OGG loop + Space rev blip (see VEHICLE_PACK_SPEC.md §4.5.8).",
+          "properties": {
+            "rev": {
+              "type": "string",
+              "pattern": "^[a-z0-9_.-]+$",
+              "description": "Optional Space-key throttle-blip asset key (GROUND only)."
+            },
+            "rev_volume": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "rev_cooldown_ticks": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
         }
       }
     },

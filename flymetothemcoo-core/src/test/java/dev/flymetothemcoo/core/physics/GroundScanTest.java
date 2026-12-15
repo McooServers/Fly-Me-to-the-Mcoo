@@ -17,6 +17,25 @@ class GroundScanTest {
     }
 
     @Test
+    void exactScanProbesSlabTopInsteadOfTheRawIntegerHeightmap() {
+        // A half slab in block y=63 has its collision top at 63.5 while the heightmap reports 64.
+        double top = GroundScan.findExactSupportTop(63.0, -64, 64,
+                y -> y == 63 ? 63.5 : Double.NaN, 1.1);
+        assertEquals(63.5, top, 1.0E-9,
+                "a 0.5 step must stay a 0.5 step and never become a full block");
+    }
+
+    @Test
+    void exactScanKeepsFullBlocksAndRoofSafety() {
+        assertEquals(64.0, GroundScan.findExactSupportTop(128.0, -64, 64,
+                y -> y == 63 ? 64.0 : Double.NaN, 1.1), 1.0E-9);
+        Map<Integer, Double> tops = Map.of(63, 64.0, 84, 85.0, 85, 86.0);
+        assertEquals(64.0, GroundScan.findExactSupportTop(70.0, -64, 88,
+                y -> tops.getOrDefault(y, Double.NaN), 1.1), 1.0E-9,
+                "a roof above the ceiling must never become the wheel support");
+    }
+
+    @Test
     void overheadRoofIsNeverSelectedAsGround() {
         // Feet at 70, a roof at 85..86 overhead, real floor top at 64.
         Map<Integer, Double> tops = Map.of(63, 64.0, 84, 85.0, 85, 86.0);

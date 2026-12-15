@@ -852,6 +852,53 @@ def find_steering_group(tree: list[Any]) -> dict[str, Any] | None:
     return None
 
 
+def replace_child_node(nodes: list[Any], target_uuid: str,
+                       replacement: dict[str, Any]) -> bool:
+    """Replaces one direct child dict by UUID and reports whether it was found."""
+    for index, child in enumerate(nodes):
+        if isinstance(child, dict):
+            if str(child.get("uuid")) == target_uuid:
+                nodes[index] = replacement
+                return True
+            if replace_child_node(child.get("children", []), target_uuid, replacement):
+                return True
+    return False
+
+
+def wrap_steering_pivot(tree: list[Any], pivot: dict[str, Any]) -> dict[str, Any]:
+    """Splits a tilted steering pivot into a static column and a local-spin child.
+
+    A steering wheel authored with a static tilt (Mustang ``wheel5``/``wheel9`` +20 deg X,
+    Jeep ``jeep-steering-wheel-head`` -60 deg X) cannot receive ``rotation.z`` directly: the
+    renderer composes ``Rz * Ry * Rx``, so spinning the tilted bone rotates its local Z in
+    world space, tipping the disc forward/back instead of spinning it in its own plane.
+
+    Wrapping the pivot in a parent that keeps the authored origin and tilt, then zeroing the
+    pivot's own static rotation and animating only its local Z, gives exactly
+    ``Rstatic * Rspin``: the disc normal stays fixed for every -180..+180 steering value.
+    """
+    pivot_uuid = str(pivot.get("uuid", pivot.get("name", "")))
+    column_name = f"{pivot.get('name', 'steering')}_column"
+    column = {
+        "name": column_name,
+        "uuid": str(uuid.uuid5(uuid.NAMESPACE_URL, f"p6-ground-steer-column:{pivot_uuid}")),
+        "origin": list(pivot.get("origin") or [0, 0, 0]),
+        "rotation": list(pivot.get("rotation") or [0, 0, 0]),
+        "visibility": bool(pivot.get("visibility", True)),
+        "export": True,
+        "color": 0,
+        "children": [pivot],
+    }
+    pivot["rotation"] = [0.0, 0.0, 0.0]
+    if not replace_child_node(tree, pivot_uuid, column):
+        # Defensive fallback: a pivot that is itself a root node.
+        for index, node in enumerate(tree):
+            if isinstance(node, dict) and str(node.get("uuid")) == pivot_uuid:
+                tree[index] = column
+                break
+    return column
+
+
 def descendant_elements(node: dict[str, Any],
                         elements_by_uuid: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
@@ -1119,7 +1166,12 @@ def bind_ground_vars(model: dict[str, Any], tree: list[Any]) -> dict[str, Any]:
         pivot = binding["bone"]
         axis = binding["axis"]
         angle = 180.0 * float(binding["sign"])
+        # Two-layer rig: the column keeps the authored origin/tilt, the original pivot becomes a
+        # rotation-free child that only receives the local disc-normal spin. A single tilted bone
+        # would apply Rz * Rx and flip the wheel into the dashboard at +/-180 degrees.
+        column = wrap_steering_pivot(tree, pivot)
         report["steering_group"] = str(steering.get("name", ""))
+        report["steering_column"] = str(column.get("name", ""))
         report["steering_bone"] = str(pivot.get("name", ""))
         report["steering_axis"] = axis
         report["steering_angle"] = angle

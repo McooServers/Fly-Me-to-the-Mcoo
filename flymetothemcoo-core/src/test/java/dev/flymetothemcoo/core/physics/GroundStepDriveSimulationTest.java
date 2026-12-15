@@ -69,7 +69,167 @@ class GroundStepDriveSimulationTest {
         assertEquals(0.0, outcome.y, 0.08, "OFFROAD must stay on the ground, y=" + outcome.y);
     }
 
+    @Test
+    void streetClimbsAContinuousHalfBlockLadderAtEveryBandWidth() {
+        for (double bandWidth : new double[] {1.0, 2.0, 4.0}) {
+            LadderOutcome outcome = driveLadder(GroundProfile.STREET, bandWidth, 140,
+                    0.5, 1.0, 1.5, 2.0);
+            assertTrue(outcome.z > PLATFORM_EDGE_Z + bandWidth * 4.0 - 0.5,
+                    "STREET must cross the complete half-step ladder (band=" + bandWidth
+                            + "), z=" + outcome.z);
+            assertEquals(2.0, outcome.y, 0.08,
+                    "STREET must finish on the 2.0 top (band=" + bandWidth + ")");
+        }
+    }
+
+    @Test
+    void streetIsStoppedByADirectFullBlockAtTheLadderStart() {
+        LadderOutcome outcome = driveLadder(GroundProfile.STREET, 2.0, 60, 1.0);
+        assertTrue(outcome.z < PLATFORM_EDGE_Z - 0.3,
+                "a direct 0.0→1.0 rise exceeds STREET step_height=0.5, z=" + outcome.z);
+        assertEquals(0.0, outcome.y, 0.08);
+    }
+
+    @Test
+    void offroadClimbsAContinuousFullBlockLadder() {
+        LadderOutcome outcome = driveLadder(GroundProfile.OFFROAD, 2.0, 140, 1.0, 2.0);
+        assertTrue(outcome.z > PLATFORM_EDGE_Z + 3.0, "OFFROAD must cross both full steps, z="
+                + outcome.z);
+        assertEquals(2.0, outcome.y, 0.08);
+    }
+
+    @Test
+    void shortDropsDealNoFallDamage() {
+        LadderOutcome half = driveLadder(GroundProfile.STREET, 4.0, 100, 0.5, 0.0);
+        assertTrue(half.maxFallHeight <= 0.51,
+                "a 0.5 curb must leave at most a 0.5 fall, got " + half.maxFallHeight);
+        assertEquals(0.0, GroundImpactRules.verticalSlamForDamage(true, 0.5f,
+                half.maxFallHeight, half.maxSlamMps), 1.0E-9);
+
+        LadderOutcome full = driveLadder(GroundProfile.OFFROAD, 4.0, 100, 1.0, 0.0);
+        assertTrue(full.maxFallHeight <= 1.01, "a 1.0 drop stays a short fall");
+        assertEquals(0.0, GroundImpactRules.verticalSlamForDamage(true, 1.0f,
+                full.maxFallHeight, full.maxSlamMps), 1.0E-9);
+
+        LadderOutcome two = driveLadder(GroundProfile.OFFROAD, 4.0, 100, 2.0, 0.0);
+        assertTrue(two.maxFallHeight <= 2.01, "a 2.0 drop stays a short fall");
+        assertEquals(0.0, GroundImpactRules.verticalSlamForDamage(true, 1.0f,
+                two.maxFallHeight, two.maxSlamMps), 1.0E-9);
+    }
+
+    @Test
+    void tenBlockCliffStillDamages() {
+        DropOutcome drop = dropFrom(10.0);
+        assertEquals(10.0, drop.fallHeight, 0.3, "the full cliff height must be measured");
+        assertEquals(24.0, drop.slamMps, 1.0, "terminal fall speed is 1.2 blocks/tick");
+        assertEquals(24.0, GroundImpactRules.verticalSlamForDamage(true, 1.0f,
+                drop.fallHeight, drop.slamMps), 1.0E-3,
+                "a real cliff must keep its damage");
+    }
+
+    /**
+     * Drives the real solver over a banded ladder: each z band is a solid column from y=0 to its
+     * authored top. Tracks the largest measured fall and the landing speed for issue 5a.
+     */
+    private static LadderOutcome driveLadder(GroundProfile profile, double bandWidth, int ticks,
+                                             double... tops) {
+        GroundPhysicsConfig config = GroundPhysicsConfig.defaultsFor(profile);
+        GroundPhysicsSolver solver = new GroundPhysicsSolver(config, 0.0, 0.0, 0.0, 0.0f);
+        LadderWorld world = new LadderWorld(bandWidth, tops);
+        VehicleInput control = new VehicleInput(0, 1.0f, 0.0f, 0.0f, false);
+        SweptBlockCollision.Result collision = new SweptBlockCollision.Result();
+        GroundStepResolver.Result step = new GroundStepResolver.Result();
+        double maxSlam = 0.0;
+        double maxFall = 0.0;
+        double fallStart = 0.0;
+
+        for (int tick = 0; tick < ticks; tick++) {
+            GroundTerrainSample sample = world.sample(solver, config);
+            VehiclePhysicsInput input = new VehiclePhysicsInput(control, true, false, false,
+                    0.0, false, 0.0f, sample);
+            double previousX = solver.x();
+            double previousY = solver.y();
+            double previousZ = solver.z();
+            double previousVy = solver.vy();
+            boolean wasOnGround = solver.onGround();
+            if (wasOnGround) {
+                fallStart = previousY;
+            }
+
+            solver.step(input);
+
+            if (!wasOnGround && solver.onGround()) {
+                maxFall = Math.max(maxFall, Math.max(0.0, fallStart - solver.y()));
+                maxSlam = Math.max(maxSlam, Math.abs(Math.min(0.0, previousVy)) * 20.0);
+            }
+
+            SweptBlockCollision.resolve(world, world, previousX, previousY, previousZ,
+                    solver.x(), solver.y(), solver.z(), WIDTH, HEIGHT, solver.onGround(),
+                    collision);
+
+            boolean horizontalMove = Math.abs(solver.x() - previousX)
+                    + Math.abs(solver.z() - previousZ) > 1.0E-7;
+            boolean stepped = collision.outcome == SweptBlockCollision.OUTCOME_BLOCKED
+                    && (collision.blockedX || collision.blockedZ);
+            boolean overlapStep = collision.outcome == SweptBlockCollision.OUTCOME_OVERLAPPING
+                    && horizontalMove;
+            if ((stepped || overlapStep)
+                    && config.stepHeight() > 0f
+                    && (solver.onGround() || wasOnGround)) {
+                GroundStepResolver.resolve(world, world, previousX, solver.y(), previousZ,
+                        solver.x(), solver.z(), WIDTH, HEIGHT, config.stepHeight(),
+                        config.climbSpeed(), step);
+                if (step.allowed) {
+                    solver.snapToStepTop(step.stepTopY);
+                    solver.resolveCollision(step.nextX, step.stepTopY, step.nextZ,
+                            1.0, 1.0, 1.0, true);
+                    continue;
+                }
+            }
+            if (collision.outcome == SweptBlockCollision.OUTCOME_BLOCKED) {
+                solver.resolveCollision(collision.resolvedX, collision.resolvedY,
+                        collision.resolvedZ,
+                        collision.blockedX ? 0.0 : 1.0,
+                        collision.blockedY ? 0.0 : 1.0,
+                        collision.blockedZ ? 0.0 : 1.0,
+                        collision.grounded);
+            }
+        }
+        return new LadderOutcome(solver.z(), solver.y(), maxSlam, maxFall);
+    }
+
+    /** Free-falls from {@code startY} onto flat ground and reports the landing impulse. */
+    private static DropOutcome dropFrom(double startY) {
+        GroundPhysicsConfig config = GroundPhysicsConfig.defaultsFor(GroundProfile.OFFROAD);
+        GroundPhysicsSolver solver = new GroundPhysicsSolver(config, 0.0, startY, 0.0, 0.0f);
+        LadderWorld world = new LadderWorld(4.0);
+        VehicleInput control = new VehicleInput(0, 0.0f, 0.0f, 0.0f, false);
+        double fallStart = startY;
+        double slam = 0.0;
+        double fallHeight = 0.0;
+        for (int tick = 0; tick < 260; tick++) {
+            GroundTerrainSample sample = world.sample(solver, config);
+            VehiclePhysicsInput input = new VehiclePhysicsInput(control, false, false, false,
+                    0.0, false, 0.0f, sample);
+            double previousVy = solver.vy();
+            boolean wasOnGround = solver.onGround();
+            solver.step(input);
+            if (!wasOnGround && solver.onGround()) {
+                fallHeight = Math.max(0.0, fallStart - solver.y());
+                slam = Math.abs(Math.min(0.0, previousVy)) * 20.0;
+                break;
+            }
+        }
+        return new DropOutcome(slam, fallHeight);
+    }
+
     private record Outcome(double z, double y) {
+    }
+
+    private record LadderOutcome(double z, double y, double maxSlamMps, double maxFallHeight) {
+    }
+
+    private record DropOutcome(double slamMps, double fallHeight) {
     }
 
     private static Outcome drive(GroundProfile profile, double stepHeight) {
@@ -95,8 +255,13 @@ class GroundStepDriveSimulationTest {
                     solver.x(), solver.y(), solver.z(), WIDTH, HEIGHT, solver.onGround(),
                     collision);
 
-            if (collision.outcome == SweptBlockCollision.OUTCOME_BLOCKED
-                    && (collision.blockedX || collision.blockedZ)
+            boolean horizontalMove = Math.abs(solver.x() - previousX)
+                    + Math.abs(solver.z() - previousZ) > 1.0E-7;
+            boolean stepped = collision.outcome == SweptBlockCollision.OUTCOME_BLOCKED
+                    && (collision.blockedX || collision.blockedZ);
+            boolean overlapStep = collision.outcome == SweptBlockCollision.OUTCOME_OVERLAPPING
+                    && horizontalMove;
+            if ((stepped || overlapStep)
                     && config.stepHeight() > 0f
                     && (solver.onGround() || wasOnGround)) {
                 GroundStepResolver.resolve(world, world, previousX, solver.y(), previousZ,
@@ -186,6 +351,121 @@ class GroundStepDriveSimulationTest {
             // and an all-too-high column reports the level minimum so the solver's median filter
             // rejects it instead of treating the wall as ground.
             return height <= feetY + maxRise ? height : NO_SUPPORT_Y;
+        }
+    }
+
+    /**
+     * Banded solid terrain used by the continuous-ladder and drop tests. Every z band is a full
+     * column from y=0 to its authored top; the last band extends to the platform end, which lets
+     * the vehicle come to rest on the final rung. This models the live geometry (slab or full
+     * block) by its actual collision top, never by the integer heightmap value.
+     */
+    private static final class LadderWorld implements SweptBlockCollision.SweepProbe,
+            SweptBlockCollision.BlockProbe, GroundStepResolver.SupportSurfaceProbe {
+        private final double bandWidth;
+        private final double[] tops;
+
+        private LadderWorld(double bandWidth, double... tops) {
+            this.bandWidth = Math.max(0.25, bandWidth);
+            this.tops = tops == null ? new double[0] : tops.clone();
+        }
+
+        private int bandIndex(double z) {
+            if (z < PLATFORM_EDGE_Z || tops.length == 0) {
+                return -1;
+            }
+            int index = (int) Math.floor((z - PLATFORM_EDGE_Z) / bandWidth);
+            return Math.min(index, tops.length - 1);
+        }
+
+        private double heightAt(double z) {
+            int index = bandIndex(z);
+            return index < 0 ? 0.0 : tops[index];
+        }
+
+        private double maxTopIn(double minZ, double maxZ) {
+            double best = 0.0;
+            int first = bandIndex(minZ);
+            int last = bandIndex(maxZ - 1.0E-7);
+            if (first < 0) {
+                first = 0;
+            }
+            if (tops.length > 0) {
+                for (int index = Math.max(0, first);
+                     index <= Math.min(Math.max(first, last), tops.length - 1); index++) {
+                    best = Math.max(best, tops[index]);
+                }
+            }
+            return best;
+        }
+
+        private boolean intersects(double minX, double minY, double minZ,
+                                   double maxX, double maxY, double maxZ) {
+            if (maxX <= -HALF_X || minX >= HALF_X || maxZ <= PLATFORM_EDGE_Z) {
+                return false;
+            }
+            return maxY > 0.0 && minY < maxTopIn(minZ, maxZ);
+        }
+
+        @Override
+        public boolean isSweptClear(double minX, double minY, double minZ,
+                                    double maxX, double maxY, double maxZ) {
+            return !intersects(minX, minY, minZ, maxX, maxY, maxZ);
+        }
+
+        @Override
+        public boolean isFree(double minX, double minY, double minZ,
+                              double maxX, double maxY, double maxZ) {
+            return !intersects(minX, minY, minZ, maxX, maxY, maxZ);
+        }
+
+        @Override
+        public double highestSupportTop(double minX, double maxX, double minZ, double maxZ,
+                                        double minY, double maxY) {
+            if (maxX <= -HALF_X || minX >= HALF_X) {
+                return Double.NaN;
+            }
+            double best = Double.NaN;
+            if (minZ < PLATFORM_EDGE_Z && 0.0 >= minY && 0.0 <= maxY) {
+                best = 0.0;
+            }
+            int first = bandIndex(Math.max(minZ, PLATFORM_EDGE_Z));
+            int last = bandIndex(maxZ - 1.0E-7);
+            if (tops.length > 0) {
+                for (int index = Math.max(0, first);
+                     index <= Math.min(Math.max(first, last), tops.length - 1); index++) {
+                    double top = tops[index];
+                    if (top >= minY && top <= maxY) {
+                        best = Math.max(best, top);
+                    }
+                }
+            }
+            return best;
+        }
+
+        private GroundTerrainSample sample(GroundPhysicsSolver solver, GroundPhysicsConfig config) {
+            double yaw = Math.toRadians(solver.yaw());
+            double cos = Math.cos(yaw);
+            double sin = Math.sin(yaw);
+            List<GroundPhysicsConfig.WheelPosition> wheels = config.wheelPositions();
+            double maxRise = config.stepHeight() + 0.6;
+            float[] heights = new float[4];
+            for (int index = 0; index < 4; index++) {
+                GroundPhysicsConfig.WheelPosition wheel = wheels.get(index);
+                double worldX = solver.x() + wheel.x() * cos - wheel.z() * sin;
+                double worldZ = solver.z() + wheel.x() * sin + wheel.z() * cos;
+                heights[index] = (float) columnTop(worldX, worldZ, solver.y(), maxRise);
+            }
+            return GroundTerrainSample.fourWheel(GroundTerrainSample.DEFAULT_SURFACE_FRICTION,
+                    heights[0], heights[1], heights[2], heights[3], false);
+        }
+
+        private double columnTop(double worldX, double worldZ, double feetY, double maxRise) {
+            if (worldX < -HALF_X || worldX >= HALF_X) {
+                return 0.0;
+            }
+            double top = heightAt(worldZ);
+            return top <= feetY + maxRise ? top : NO_SUPPORT_Y;
         }
     }
 }

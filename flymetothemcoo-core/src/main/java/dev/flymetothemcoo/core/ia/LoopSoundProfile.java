@@ -22,16 +22,23 @@ public record LoopSoundProfile(
         float farDistantStart,
         float maxDistance,
         float interiorMix,
-        float exteriorMix) {
+        float exteriorMix,
+        String revKey,
+        float revVolume,
+        int revCooldownTicks) {
 
     public static final int MAX_BANDS = 16;
     public static final float DEFAULT_DISTANT_START = 24.0f;
     public static final float DEFAULT_FAR_DISTANT_START = 64.0f;
     public static final float DEFAULT_MAX_DISTANCE = 140.0f;
     public static final float MAX_DISTANCE_LIMIT = 512.0f;
+    public static final float DEFAULT_REV_VOLUME = 1.0f;
+    public static final int DEFAULT_REV_COOLDOWN_TICKS = 24;
+    public static final int MAX_REV_COOLDOWN_TICKS = 200;
     public static final LoopSoundProfile NONE = new LoopSoundProfile(
             "", "", "", "", "", List.of(), DEFAULT_DISTANT_START,
-            DEFAULT_FAR_DISTANT_START, DEFAULT_MAX_DISTANCE, 1f, 1f);
+            DEFAULT_FAR_DISTANT_START, DEFAULT_MAX_DISTANCE, 1f, 1f, "", DEFAULT_REV_VOLUME,
+            DEFAULT_REV_COOLDOWN_TICKS);
 
     private static final Pattern KEY_PATTERN = Pattern.compile("^[a-z0-9_.-]+$");
 
@@ -64,6 +71,25 @@ public record LoopSoundProfile(
         }
         interiorMix = normalizeMix(interiorMix, "interior_mix");
         exteriorMix = normalizeMix(exteriorMix, "exterior_mix");
+        revKey = normalizeKey(revKey);
+        revVolume = normalizeMix(revVolume, "rev_volume");
+        if (!Float.isFinite(revVolume)) {
+            revVolume = DEFAULT_REV_VOLUME;
+        }
+        revCooldownTicks = revCooldownTicks <= 0
+                ? DEFAULT_REV_COOLDOWN_TICKS : Math.min(revCooldownTicks, MAX_REV_COOLDOWN_TICKS);
+    }
+
+    /**
+     * Source-compatible constructor for packs/protocol tests that predate the rev one-shot.
+     */
+    public LoopSoundProfile(String startKey, String stopKey, String sputterKey, String crankKey,
+                            String crankInsideKey, List<RpmBand> bands, float distantStart,
+                            float farDistantStart, float maxDistance, float interiorMix,
+                            float exteriorMix) {
+        this(startKey, stopKey, sputterKey, crankKey, crankInsideKey, bands, distantStart,
+                farDistantStart, maxDistance, interiorMix, exteriorMix, "",
+                DEFAULT_REV_VOLUME, DEFAULT_REV_COOLDOWN_TICKS);
     }
 
     /**
@@ -91,7 +117,13 @@ public record LoopSoundProfile(
 
     public boolean silent() {
         return bands.isEmpty() && startKey.isEmpty() && stopKey.isEmpty()
-                && sputterKey.isEmpty() && crankKey.isEmpty() && crankInsideKey.isEmpty();
+                && sputterKey.isEmpty() && crankKey.isEmpty() && crankInsideKey.isEmpty()
+                && revKey.isEmpty();
+    }
+
+    /** True when the pack opted into a Space-key throttle blip. */
+    public boolean hasRev() {
+        return !revKey.isEmpty();
     }
 
     private static String normalizeKey(String raw) {

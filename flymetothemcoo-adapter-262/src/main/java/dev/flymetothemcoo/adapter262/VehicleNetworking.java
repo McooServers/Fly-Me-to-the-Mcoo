@@ -56,6 +56,8 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.clientboundPlay().register(ProxyConfigPayload.TYPE, ProxyConfigPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyModelRenderPayload.TYPE,
                 ProxyModelRenderPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ProxySoundRevPayload.TYPE,
+                ProxySoundRevPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyTelemetryPayload.TYPE, ProxyTelemetryPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyRemovePayload.TYPE, ProxyRemovePayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyFlightParamsPayload.TYPE,
@@ -794,6 +796,62 @@ public final class VehicleNetworking {
                                 buffer.readFloat(), buffer.readFloat(),
                                 ProtocolStrings.readBounded(buffer, MAX_ANIMATION_NAME_CHARS),
                                 buffer.readFloat()));
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * Ground-only throttle-blip configuration (P6-5 batch 11, issue 6).
+     *
+     * <p>Kept out of {@code ProxyConfigPayload} exactly like the model-render overlay: older v4
+     * clients decode that frame strictly, so a trailing rev key would disconnect them. The asset
+     * itself rides the existing content-addressed {@code sound.assets} map; this payload only
+     * names the key plus the optional volume/cooldown. An empty key means "Space is a normal,
+     * silent throttle" (the Jurassic Jeep contract).</p>
+     */
+    public record ProxySoundRevPayload(
+            int entityId,
+            String revKey,
+            float revVolume,
+            int revCooldownTicks) implements CustomPacketPayload {
+        public static final int MAX_REV_KEY_CHARS = 64;
+        public static final ProxySoundRevPayload NONE =
+                new ProxySoundRevPayload(0, "", 1f, LoopSoundProfile.DEFAULT_REV_COOLDOWN_TICKS);
+
+        public ProxySoundRevPayload {
+            revKey = revKey == null ? "" : revKey.trim().toLowerCase(java.util.Locale.ROOT);
+            if (revKey.length() > MAX_REV_KEY_CHARS) {
+                revKey = revKey.substring(0, MAX_REV_KEY_CHARS);
+            }
+            if (!revKey.isEmpty() && !revKey.matches("^[a-z0-9_.-]+$")) {
+                revKey = "";
+            }
+            revVolume = Float.isFinite(revVolume) ? Math.max(0f, Math.min(2f, revVolume)) : 1f;
+            revCooldownTicks = revCooldownTicks <= 0
+                    ? LoopSoundProfile.DEFAULT_REV_COOLDOWN_TICKS
+                    : Math.min(revCooldownTicks, LoopSoundProfile.MAX_REV_COOLDOWN_TICKS);
+        }
+
+        public boolean enabled() {
+            return !revKey.isEmpty();
+        }
+
+        public static final Type<ProxySoundRevPayload> TYPE = new Type<>(
+                VehicleProtocol.v4("proxy_sound_rev"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ProxySoundRevPayload> CODEC =
+                StreamCodec.of(
+                        (buffer, payload) -> {
+                            buffer.writeVarInt(payload.entityId);
+                            buffer.writeUtf(payload.revKey, MAX_REV_KEY_CHARS);
+                            buffer.writeFloat(payload.revVolume);
+                            buffer.writeVarInt(payload.revCooldownTicks);
+                        },
+                        buffer -> new ProxySoundRevPayload(
+                                buffer.readVarInt(), buffer.readUtf(MAX_REV_KEY_CHARS),
+                                buffer.readFloat(), buffer.readVarInt()));
 
         @Override
         public Type<? extends CustomPacketPayload> type() {

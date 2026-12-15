@@ -58,18 +58,19 @@ class GroundPacksEndToEndValidationTest {
     static {
         EXPECTED.put("福特野马65.zip", new ExpectedPack(
                 "ford_mustang_65:mustang_65", GroundProfile.STREET, 0.5f, 500.0f, 70.0f,
-                0.25f, 1.58f));
+                0.30f, 1.86f, 1.06f, 2.53f, 1.86f, true, 6));
         EXPECTED.put("福特野马65赛道版.zip", new ExpectedPack(
                 "ford_mustang_65_race:mustang_65_race", GroundProfile.RACE, 0.0f, 260.0f, 45.0f,
-                0.19f, 1.52f));
+                0.23f, 1.79f, 1.06f, 2.53f, 1.79f, true, 6));
         EXPECTED.put("侏罗纪公园吉普.zip", new ExpectedPack(
                 "jurassic_park_jeep:jurassic_park_jeep", GroundProfile.OFFROAD, 1.0f, 900.0f,
-                80.0f, 0.72f, 1.88f));
+                80.0f, 0.94f, 2.44f, 1.95f, 2.26f, 2.44f, false, 5));
     }
 
     private record ExpectedPack(String definitionId, GroundProfile profile, float stepHeight,
                                 float fuelCapacity, float blocksPerFuel, float seatY,
-                                float eyeHeight) {
+                                float eyeHeight, float scale, float hitboxWidth,
+                                float hitboxHeight, boolean rev, int soundAssets) {
     }
 
     @Test
@@ -94,6 +95,16 @@ class GroundPacksEndToEndValidationTest {
                     entry.getKey() + " seat height");
             assertEquals(expected.eyeHeight(), definition.seatCamera().eyeHeight(), 1.0e-6f,
                     entry.getKey() + " eye height");
+            assertEquals(expected.scale(), definition.model().scale(), 1.0e-6f,
+                    entry.getKey() + " model scale");
+            assertEquals(expected.hitboxWidth(), definition.hitbox().width(), 1.0e-6f,
+                    entry.getKey() + " hitbox width");
+            assertEquals(expected.hitboxHeight(), definition.hitbox().height(), 1.0e-6f,
+                    entry.getKey() + " hitbox height");
+            assertEquals(-0.02f, definition.model().originOffset().y(), 1.0e-6f,
+                    entry.getKey() + " ground contact trim");
+            assertEquals(expected.rev(), definition.sound().loopProfile().hasRev(),
+                    entry.getKey() + " rev declaration");
         }
         float race = packs.get("福特野马65赛道版.zip").definition().fuelCapacity();
         float street = packs.get("福特野马65.zip").definition().fuelCapacity();
@@ -201,6 +212,7 @@ class GroundPacksEndToEndValidationTest {
     void groundPacksShipLoopProfileAssetsWithOggHeaders() {
         Map<String, LoadedPack> packs = loadRealPacks();
         for (String archive : EXPECTED.keySet()) {
+            ExpectedPack expected = EXPECTED.get(archive);
             LoadedPack pack = packs.get(archive);
             assertFalse(pack.definition().sound().loopProfile().silent(),
                     () -> archive + " must declare a loop_profile");
@@ -208,13 +220,27 @@ class GroundPacksEndToEndValidationTest {
                     () -> archive + " needs four RPM bands");
             assertFalse(pack.definition().sound().loopProfile().startKey().isEmpty(),
                     () -> archive + " needs a start cue");
-            assertEquals(5, pack.definition().sound().assets().size(),
-                    () -> archive + " must bind five OGG assets");
+            assertEquals(expected.soundAssets(), pack.definition().sound().assets().size(),
+                    () -> archive + " must bind the declared OGG assets");
             long soundAssets = pack.assets().stream()
                     .filter(asset -> PackAssetRef.KIND_SOUND.equals(asset.ref().kind()))
                     .peek(asset -> PackSecurity.validateOggHeader(asset.bytes()))
                     .count();
-            assertEquals(5, soundAssets, () -> archive + " OGG asset count");
+            assertEquals(expected.soundAssets(), soundAssets, () -> archive + " OGG asset count");
+            if (expected.rev()) {
+                String revKey = pack.definition().sound().loopProfile().revKey();
+                assertFalse(revKey.isEmpty(), () -> archive + " needs a rev key");
+                assertEquals(0.95f, pack.definition().sound().loopProfile().revVolume(),
+                        1.0e-6f, () -> archive + " rev volume");
+                assertEquals(24, pack.definition().sound().loopProfile().revCooldownTicks(),
+                        () -> archive + " rev cooldown");
+                assertTrue(pack.definition().sound().assets().stream()
+                                .anyMatch(asset -> asset.key().equals(revKey)),
+                        () -> archive + " rev key must be backed by an OGG asset");
+            } else {
+                assertEquals("", pack.definition().sound().loopProfile().revKey(),
+                        () -> archive + " must not declare rev");
+            }
         }
     }
 

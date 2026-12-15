@@ -47,7 +47,7 @@ public final class GroundScan {
      *
      * @param maxRise maximum support height above {@code feetY}, in blocks
      */
-    public static double findSupportTop(double feetY, int minY, int columnTopY,
+public static double findSupportTop(double feetY, int minY, int columnTopY,
                                         SurfaceProbe probe, double maxRise) {
         if (!Double.isFinite(feetY) || !Double.isFinite(maxRise)) {
             return minY;
@@ -62,6 +62,37 @@ public final class GroundScan {
             double top = probe.solidTopAt(y);
             if (Double.isFinite(top) && top <= ceiling) {
                 return top;
+            }
+        }
+        return minY;
+    }
+
+    /**
+     * Exact variant used by the ground four-wheel sampler.
+     *
+     * <p>{@code MOTION_BLOCKING_NO_LEAVES} returns an integer column top: a half slab in block
+     * {@code y} still reports {@code y+1}. The wheel sampler needs the real collision top (0.5),
+     * otherwise a 0.5 step looks like a full block and the 0.5→1.0 ladder is misclassified. The
+     * heightmap's top block is probed once; only a taller obstacle falls back to the bounded
+     * downward scan. Full-cube columns behave exactly like {@link #findSupportTop}: one probe,
+     * then the O(1) heightmap answer.</p>
+     */
+    public static double findExactSupportTop(double feetY, int minY, int columnTopY,
+                                              SurfaceProbe probe, double maxRise) {
+        if (!Double.isFinite(feetY) || !Double.isFinite(maxRise)) {
+            return minY;
+        }
+        double ceiling = feetY + Math.max(0.0, maxRise);
+        int topBlockY = Math.max(minY, columnTopY - 1);
+        double top = probe.solidTopAt(topBlockY);
+        if (Double.isFinite(top) && top <= ceiling) {
+            return top;
+        }
+        int startY = Math.min((int) Math.floor(ceiling), topBlockY);
+        for (int y = startY; y >= minY; y--) {
+            double solidTop = probe.solidTopAt(y);
+            if (Double.isFinite(solidTop) && solidTop <= ceiling) {
+                return solidTop;
             }
         }
         return minY;

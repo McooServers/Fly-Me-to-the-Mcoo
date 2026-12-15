@@ -11,8 +11,8 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-15
-- **当前版本**：`26.45.89+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
-- **当前阶段**：**Phase 6 — 地面载具（已完成）**；P6-0 平台模型/动画底座、P6-1 三剖面地面物理与台阶/地形贴合、P6-2 地面驾驶反馈闭环、P6-3 三款地面载具包/schema/示例与版本收口、P6-4 实机 10 项问题修复全部完成。
+- **当前版本**：`26.45.90+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **当前阶段**：**Phase 6 — 地面载具（已完成）**；P6-0 平台模型/动画底座、P6-1 三剖面地面物理与台阶/地形贴合、P6-2 地面驾驶反馈闭环、P6-3 三款地面载具包/schema/示例与版本收口、P6-4 实机 10 项问题修复、P6-5 实机 6 项问题修复全部完成。
 - **现状摘要**：
   - Stage 0、Phase 1–5 已通过单测与实机验收：平台 jar 零内置第三方模型、仅加载 `packs/*.zip`；100 实例压测、四端发布矩阵与 GPL/LGPL 合规审计完成；证据见 [Phase5 发布验证](docs/evidence/Phase5-release-verification.md)。
   - 平台当前支持 `AIRPLANE`/`AIRSHIP`/`ROTORCRAFT`/`QUADCOPTER`/`HELICOPTER`/`SPACESHIP` 飞行剖面与 `GROUND` 三剖面地面物理；载具包驱动模型、动画、物理、相机、碰撞箱、灯光、舱门、起落架与 OGG 循环音效。
@@ -21,10 +21,11 @@
   - P6-2 已打通地面驾驶闭环：W/Space 兼容油门、S 停稳自动倒车、Shift 手刹、G 地面喇叭（原版山羊号角 + 8 tick 冷却）、鼠标自由观察；新增 `control_ground`/`horn`/`proxy_ground_telemetry` 三个 v4 通道（全部 `canSend` 门禁，旧客户端零影响）；20 个地面动画变量与 `LightEvaluator`/`VehicleLightRenderer` 骨骼灯锚点；原版轮胎烟/尘土与 m/s+km/h 地面 HUD。证据见 [P6-2 地面反馈验证](docs/evidence/P6-2-ground-feedback.md)。
   - P6-3 已交付 `福特野马65`（STREET）、`福特野马65赛道版`（RACE）、`侏罗纪公园吉普`（OFFROAD）三个真实地面载具包，以及 `examples/vehicle.example.jsonc` 与 `schema/vehicle.schema.json`；端到端真实包加载、BBModel 解析、骨骼灯光锚点、PNG 纹理校验全部通过，见 [P6-3 地面载具包验证](docs/evidence/P6-3-ground-packs-verification.md)。
   - P6-4 已闭环 26.45.88 三车实机试驾 10 项问题：BBMesh 循环顶点排序与逐面外向法线（吉普破面）、方向盘几何轴/符号自动推导、车身怠速弹跳移除、地面引擎点火锁存与矿车滚动兜底音效、三包四档无缝 OGG `loop_profile`、托管代理玩家/创造/爆炸伤害拦截、座位 +0.35/+0.35/+0.75 与吉普挡风玻璃透明化、0.5/1.0 格台阶权威 step-up 与 40 tick 仿真，见 [P6-4 地面实机修复](docs/evidence/P6-4-ground-bugfix-batch10.md)。
+  - P6-5 已闭环 26.45.89 三车实机试驾 6 项问题：清除 26.2 矿车 `passengerOffset` 双重插值（轮胎统一下陷 0.10–0.18 格）、按真实灯罩几何重写三包大灯/尾灯锚点（mustang2/mustang 骨骼局部坐标）、方向盘双层骨骼平转（倾角父骨 + 局部盘面法线子骨）、三车放大到 1.06/1.95 并重算座位/碰撞箱/轮组/相机、地面小落差 0 伤害与半砖连续阶梯精确支撑/OVERLAPPING step-up、重写 V8/赛道/直六引擎声浪并新增包配置 `Space` 轰油门 OGG，见 [P6-5 地面实机修复](docs/evidence/P6-5-ground-bugfix-batch11.md)。
   - API 1.0–1.2 已发布（`flymetothemcoo-api`，协议 v4 兼容）；附属接入见 [Flight Control API](docs/wiki/Flight-Control-API.md)。
   - 11 个本地载具包（8 架飞行器：天鹰、弗尔甘、日蚀、科曼奇、游侠、水滴、双翼机、竹跃机；3 辆地面车：福特野马 65、福特野马 65 赛道版、侏罗纪公园吉普）与 `载具包/` 本地副本保持可用；中文 ZIP 文件名已支持。
 - **性能**：R-03 修复后 50/50 两轮 Avg **0.890 / 0.679**、100 全 AIR 两轮 **0.966 / 0.602 ms/tick**，满足 <1.0 ms/tick；证据见 [R03 性能修复](docs/evidence/R03-perf-fix-26.44.86.md)，修复前基线见 [R03 性能复测](docs/evidence/R03-perf-recheck-26.44.85.md)。
-- **下一阶段**：P6-4 修复包重新实机试驾验收与公开发布前的模型署名补全（`CREDITS.txt` 已占位）；随后按发布流程收口 `26.45.89+26.2`。
+- **下一阶段**：P6-5 修复包重新实机试驾验收（方向盘/大灯/轮胎接地/穿模/越障/声浪）与公开发布前的模型署名补全（`CREDITS.txt` 已占位）；随后按发布流程收口 `26.45.90+26.2`。
 
 ---
 
@@ -44,6 +45,7 @@
 
 | 日期 | 里程碑 |
 | :--- | :--- |
+| 2026-12-15 | **26.45.90+26.2 / P6-5**：三车实机 6 项问题闭环（矿车渲染偏移/灯罩几何/双层方向盘/放大与座位/小落差与半砖阶梯/引擎声浪 + Space rev）；全量单测与 `docsCheck` 通过，见 [P6-5 地面实机修复](docs/evidence/P6-5-ground-bugfix-batch11.md)。 |
 | 2026-12-15 | **26.45.89+26.2 / P6-4**：三车实机 10 项问题闭环（破面/方向盘/音效/伤害/座位/挡风玻璃/台阶），BBMesh 环绕排序、无缝 OGG loop_profile 与 40 tick 台阶仿真；全量单测与 `docsCheck` 通过，见 [P6-4 地面实机修复](docs/evidence/P6-4-ground-bugfix-batch10.md)。 |
 | 2026-12-15 | **26.45.88+26.2 / P6-3**：三款地面载具包（STREET/RACE/OFFROAD）、`vehicle.example.jsonc`、`schema/vehicle.schema.json`、真实包端到端测试与 BBModel 缺失 UV 容错；全量单测与 `docsCheck` 通过，见 [P6-3 地面载具包验证](docs/evidence/P6-3-ground-packs-verification.md)。 |
 | 2026-12-15 | **P6-2**：地面键位重解释、`control_ground`/`horn`/`proxy_ground_telemetry` 协议、20 个地面动画变量、骨骼锚点车灯、原版轮胎粒子与 m/s+km/h 地面 HUD；全量单测与 `docsCheck` 通过，见 [P6-2 地面反馈验证](docs/evidence/P6-2-ground-feedback.md)。 |

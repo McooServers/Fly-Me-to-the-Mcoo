@@ -4,10 +4,12 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.DoorSync;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.client.audio.DynamicOggSoundEngine;
 import dev.flymetothemcoo.adapter262.client.audio.DynamicOggSoundInstance;
+import dev.flymetothemcoo.adapter262.client.input.VehicleKeyBindings;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.ia.GroundEngineSoundState;
+import dev.flymetothemcoo.core.ia.GroundRevTrigger;
 import dev.flymetothemcoo.core.ia.LoopSoundProfile;
 import dev.flymetothemcoo.core.ia.RpmBand;
 import dev.flymetothemcoo.core.ia.RpmMixer;
@@ -52,6 +54,9 @@ final class VehicleEngineSoundController {
     private static final Map<Integer, LoopEngineSession> SESSIONS = new HashMap<>();
     /** Smooth vanilla minecart-rolling loop used by GROUND packs without a loop profile. */
     private static final Map<Integer, GroundRideSound> GROUND_RIDE = new HashMap<>();
+    /** Edge/cooldown gate for the optional Space rev blip (issue 6). */
+    private static boolean revKeyWasDown;
+    private static int revCooldownTicks;
 
     private VehicleEngineSoundController() {
     }
@@ -63,8 +68,16 @@ final class VehicleEngineSoundController {
         }
         Entity listener = client.player != null ? client.player : client.getCameraEntity();
         if (listener == null) {
+            revKeyWasDown = false;
             return;
         }
+        if (revCooldownTicks > 0) {
+            revCooldownTicks--;
+        }
+        Entity drivenVehicle = listener.getVehicle();
+        boolean revDown = VehicleKeyBindings.THROTTLE_UP_KEY.isDown();
+        boolean revWasDown = revKeyWasDown;
+        revKeyWasDown = revDown;
         for (Map.Entry<Integer, ClientProxyState> entry : states.entrySet()) {
             ClientProxyState state = entry.getValue();
             if (!state.hasTelemetry || state.config == null) {
@@ -82,6 +95,19 @@ final class VehicleEngineSoundController {
             } else {
                 stopSession(entry.getKey());
                 tickLegacy(client, listener, state, config, entity);
+            }
+            if (entity == drivenVehicle
+                    && GroundRevTrigger.shouldFire(!config.airplane(), true,
+                    state.revConfig.enabled(),
+                    state.revConfig.enabled() && hashOf(config, state.revConfig.revKey()) != null,
+                    revDown, revWasDown, revCooldownTicks)) {
+                // W and Space share the exact same physical throttle. Space additionally fires the
+                // pack-authored one-shot rev OGG on its rising edge; packs without a rev key stay
+                // silent. A handbrake + Space therefore revs in place without extra thrust.
+                playOneShot(config, state.revConfig.revKey(), state.posX,
+                        state.posY + config.hitboxHeight() * 0.5, state.posZ,
+                        state.revConfig.revVolume());
+                revCooldownTicks = state.revConfig.revCooldownTicks();
             }
             consumeDoorSounds(client, state, config, entity);
         }
@@ -580,6 +606,8 @@ final class VehicleEngineSoundController {
         }
         GROUND_RIDE.clear();
         EVENTS.clear();
+        revKeyWasDown = false;
+        revCooldownTicks = 0;
         DynamicOggSoundEngine.stopAll(client);
     }
 

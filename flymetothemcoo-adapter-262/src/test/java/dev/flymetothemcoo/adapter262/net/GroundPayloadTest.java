@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ControlGroundPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.HornPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTelemetryPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxySoundRevPayload;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import java.util.UUID;
@@ -105,6 +106,33 @@ class GroundPayloadTest {
         assertTrue(payload.handbraking());
         assertTrue(payload.drifting());
         assertTrue(payload.onGround());
+    }
+
+    @Test
+    void revPayloadRoundTripsAndStaysPerPackConfigurable() {
+        ProxySoundRevPayload payload = new ProxySoundRevPayload(42, "Mustang_Rev", 0.95f, 24);
+        ProxySoundRevPayload decoded = roundTrip(ProxySoundRevPayload.CODEC, payload);
+        assertEquals(payload, decoded);
+        assertEquals("mustang_rev", decoded.revKey());
+        assertEquals(0.95f, decoded.revVolume(), EPSILON);
+        assertEquals(24, decoded.revCooldownTicks());
+        assertTrue(decoded.enabled());
+
+        ProxySoundRevPayload jeep = new ProxySoundRevPayload(7, "", 1f, 0);
+        assertFalse(jeep.enabled(), "an empty rev key is the silent Jeep contract");
+        assertEquals(24, jeep.revCooldownTicks(), "a missing cooldown falls back to 24 ticks");
+        assertEquals(0, ProxySoundRevPayload.NONE.entityId());
+    }
+
+    @Test
+    void revPayloadRejectsUnsafeKeysAndClampsVolume() {
+        ProxySoundRevPayload invalid = new ProxySoundRevPayload(1, "../bad key", 9f, 999);
+        assertEquals("", invalid.revKey());
+        assertEquals(2f, invalid.revVolume(), EPSILON);
+        assertEquals(200, invalid.revCooldownTicks());
+        ProxySoundRevPayload nan = new ProxySoundRevPayload(2, "ok", Float.NaN, 0);
+        assertEquals(1f, nan.revVolume(), EPSILON);
+        assertEquals(24, nan.revCooldownTicks());
     }
 
     @Test

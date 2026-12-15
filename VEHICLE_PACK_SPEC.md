@@ -559,6 +559,9 @@ unifiedH   = top - bottom
     "max_distance": 140.0,
     "interior_mix": 1.0,
     "exterior_mix": 1.0,
+    "rev": "pw610f_rev",
+    "rev_volume": 0.95,
+    "rev_cooldown_ticks": 24,
     "bands": [
       { "center": 0.2, "width": 0.3, "pitch_min": 0.9, "pitch_max": 1.2, "volume": 0.8,
         "exterior": "pw610f_2000_out", "interior": "pw610f_2000_in",
@@ -581,11 +584,15 @@ unifiedH   = top - bottom
 | `bands[].volume` | float / `1.0` | `[0,4]` | 层音量 |
 | `loop_profile.distant_start` / `far_distant_start` / `max_distance` | float / `24`、`64`、`140` | `[0,512]` | 距离层切换与最大可听距离 |
 | `loop_profile.interior_mix` / `exterior_mix` | float / `1.0`、`1.0` | `[0,2]` | 座舱内/外部监听音量乘数（CA 活塞机内舱约 0.2×） |
+| `loop_profile.rev` | string / 空 | 必须存在于 `sound.assets`；仅 `GROUND` 生效 | `Space` 前进键**上升沿**触发一次的轰油门 one-shot OGG；空表示该车型不轰油门（如越野吉普） |
+| `loop_profile.rev_volume` | float / `1.0` | `[0,2]` | 轰油门音量乘数（与车型 OGG 峰值共同决定响度） |
+| `loop_profile.rev_cooldown_ticks` | integer / `24` | `[1,200]` | 两次轰油门最小间隔；默认 24 tick ≈ 1.2 s |
 | `sound.assets[]` | array / 空 | ≤ **64** 项；`key` 匹配 `^[a-z0-9_.-]+$`（≤64）；`file` 位于 `sounds/**/*.ogg` | 客户端动态流式加载的 OGG 资产 |
 
 - OGG 必须为合法 Ogg Vorbis（魔数 `OggS`），**单文件 ≤ 1 MiB、单包合计 ≤ 8 MiB**；超限以 `SOUND_INVALID` 隔离。
 - 客户端按 `AssetIndexEntry.kind=sound` + SHA-256 从服务端差量拉取并写入缓存，播放时流式解码；**零 `SoundEvent` 注册**，未装客户端不接收该 payload。
 - `sound.assets` 的 key 与 `loop_profile` 引用必须闭合；缺失引用回退为空/预设音，不使渲染或物理失败。
+- **`Space` 轰油门语义（P6-5）**：`W` 与 `Space` 是同一个前进油门，物理推进力完全相同；只有配置了 `loop_profile.rev` 的车型才在驾驶员座位的 `Space` 上升沿播放一次 `rev` OGG（按 `rev_cooldown_ticks` 限流，资产按 SHA-256 就绪后才播放）。未配置 `rev` 的车型按 `Space` 安静正常加速；按住 `Shift` 手刹 + `Space` 可原地轰油门。轰油门只走包内内容寻址 OGG，零 `SoundEvent` 注册。
 
 #### 4.5.9 引擎响应速度（`physics.engine_reaction_speed`）
 

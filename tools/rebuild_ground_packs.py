@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Rebuilds the three Phase-6 ground packs with the P6-4 fixes.
+"""Rebuilds the three Phase-6 ground packs for P6-5 batch 11.
 
-The user-owned source packs live in ``载具包/`` (git-ignored). This tool reads them, replaces the
-model/texture payload with the freshly prepared files, patches the seat/camera/sound fields and
-writes the new archives to an output directory (optionally installing them).
+The user-owned source packs live in ``载具包/`` (git-ignored). This tool reads the current
+archives, installs the freshly prepared models/textures, rewrites the exact lamp anchors (bone
+local = world lamp - bone origin), scales/hitbox/seat/camera/ground numbers, installs the new
+content-addressed engine OGGs (including optional ``rev``), and writes the archives to an output
+directory (optionally installing them).
 
 Usage:
     python tools/rebuild_ground_packs.py --source-dir 载具包 \
-        --work-dir build/ground-pack-work --audio-dir build/ground-pack-work/audio \
+        --work-dir .arts/ground-pack-work-b11 --audio-dir .arts/ground-pack-work-b11/audio \
         --out-dir build/ground-pack-out [--install-dir 载具包] [--run-packs-dir <dir>]
 """
 
@@ -15,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import shutil
 import zipfile
 from pathlib import Path
@@ -26,18 +29,84 @@ PACKS = [
         "model_dir": "mustang",
         "model": "mustang_65.bbmodel",
         "prefix": "mustang",
-        "seat_y": 0.25,
-        "eye_height": 1.58,
+        "scale": 1.06,
+        "origin_offset": [0.0, -0.02, 0.0],
+        "seat": {"x": 0.32, "y": 0.30, "z": -0.13},
+        "eye_height": 1.86,
+        "hitbox": {"width": 2.53, "height": 1.86},
+        "third_person_distance": 6.4,
+        "third_person_y_offset": 1.0,
+        "ground": {
+            "wheel_radius": 0.4803,
+            "wheelbase": 3.0475,
+            "track_width": 1.6099,
+            "wheel_positions": [
+                [-0.8050, 0.4803, 1.6891],
+                [0.8050, 0.4803, 1.6891],
+                [-0.8050, 0.4803, -1.3581],
+                [0.8050, 0.4803, -1.3581],
+            ],
+        },
+        "lights": {
+            "file": "lights/mustang_65.json",
+            "bone": "mustang2",
+            "headlight": {"world": [(-0.844, 0.719, 2.46), (0.844, 0.719, 2.46)],
+                          "axis": (0.0, -0.12, 1.0), "flare": 0.36, "beam": (3.2, 11.0),
+                          "color": "FFF2D6"},
+            "tail": {"world": [(-0.919, 0.672, -2.46), (0.919, 0.672, -2.46)],
+                     "axis": (0.0, 0.0, -1.0), "flare": 0.28, "beam": (0.0, 0.0),
+                     "color": "CC1818"},
+            "brake": {"world": [(-0.919, 0.672, -2.46), (0.919, 0.672, -2.46)],
+                      "axis": (0.0, 0.0, -1.0), "flare": 0.36, "beam": (0.0, 0.0),
+                      "color": "FF1A1A"},
+            "reverse": {"world": [(-0.55, 0.672, -2.46), (0.55, 0.672, -2.46)],
+                        "axis": (0.0, 0.0, -1.0), "flare": 0.18, "beam": (0.0, 0.0),
+                        "color": "E8F6FF"},
+        },
+        "rev": True,
         "thirds": None,
     },
     {
-        "archive": "福特野马65改装.zip",
+        "archive": "福特野马65赛道版.zip",
         "output": "福特野马65赛道版.zip",
         "model_dir": "mustang_race",
         "model": "mustang_65_race.bbmodel",
         "prefix": "mustang_race",
-        "seat_y": 0.19,
-        "eye_height": 1.52,
+        "scale": 1.06,
+        "origin_offset": [0.0, -0.02, 0.0],
+        "seat": {"x": 0.32, "y": 0.23, "z": -0.15},
+        "eye_height": 1.79,
+        "hitbox": {"width": 2.53, "height": 1.79},
+        "third_person_distance": 6.4,
+        "third_person_y_offset": 0.9,
+        "ground": {
+            "wheel_radius": 0.4803,
+            "wheelbase": 3.0475,
+            "track_width": 1.5970,
+            "wheel_positions": [
+                [-0.7985, 0.4803, 1.6667],
+                [0.7985, 0.4803, 1.6667],
+                [-0.7985, 0.4803, -1.3803],
+                [0.7985, 0.4803, -1.3803],
+            ],
+        },
+        "lights": {
+            "file": "lights/mustang_65_race.json",
+            "bone": "mustang",
+            "headlight": {"world": [(-0.844, 0.656, 2.44), (0.844, 0.656, 2.44)],
+                          "axis": (0.0, -0.12, 1.0), "flare": 0.36, "beam": (3.4, 13.0),
+                          "color": "E8F4FF"},
+            "tail": {"world": [(-0.919, 0.609, -2.48), (0.919, 0.609, -2.48)],
+                     "axis": (0.0, 0.0, -1.0), "flare": 0.28, "beam": (0.0, 0.0),
+                     "color": "CC1818"},
+            "brake": {"world": [(-0.919, 0.609, -2.48), (0.919, 0.609, -2.48)],
+                      "axis": (0.0, 0.0, -1.0), "flare": 0.36, "beam": (0.0, 0.0),
+                      "color": "FF1A1A"},
+            "reverse": {"world": [(-0.55, 0.609, -2.48), (0.55, 0.609, -2.48)],
+                        "axis": (0.0, 0.0, -1.0), "flare": 0.18, "beam": (0.0, 0.0),
+                        "color": "E8F6FF"},
+        },
+        "rev": True,
         "thirds": {
             "zh": "福特野马 65 赛道版",
             "en": "Ford Mustang '65 Track",
@@ -51,20 +120,55 @@ PACKS = [
         "model_dir": "jeep",
         "model": "jurassic_park_jeep.bbmodel",
         "prefix": "jeep",
-        "seat_y": 0.72,
-        "eye_height": 1.88,
+        "scale": 1.95,
+        "origin_offset": [0.0, -0.02, 0.0],
+        "seat": {"x": 0.25, "y": 0.94, "z": -0.49},
+        "eye_height": 2.44,
+        "hitbox": {"width": 2.26, "height": 2.44},
+        "third_person_distance": 7.2,
+        "third_person_y_offset": 1.2,
+        "ground": {
+            "wheel_radius": 0.4875,
+            "wheelbase": 3.0472,
+            "track_width": 1.0359,
+            "wheel_positions": [
+                [-0.5174, 0.4875, 1.5236],
+                [0.5174, 0.4875, 1.5236],
+                [-0.5174, 0.4875, -1.5236],
+                [0.5174, 0.4875, -1.5236],
+            ],
+        },
+        "lights": {
+            "file": "lights/jp_jeep.json",
+            "bone": "jeep-body",
+            "headlight": {"world": [(-0.438, 0.347, 1.17), (0.438, 0.347, 1.17)],
+                          "axis": (0.0, -0.18, 1.0), "flare": 0.36, "beam": (4.4, 12.0),
+                          "color": "FFE9B8"},
+            "tail": {"file_bone": "jeep-taillights",
+                     "world": [(-0.389, 0.692, -1.15), (0.389, 0.692, -1.15)],
+                     "axis": (0.0, 0.0, -1.0), "flare": 0.28, "beam": (0.0, 0.0),
+                     "color": "CC1818"},
+            "brake": {"file_bone": "jeep-taillights",
+                      "world": [(-0.389, 0.692, -1.15), (0.389, 0.692, -1.15)],
+                      "axis": (0.0, 0.0, -1.0), "flare": 0.36, "beam": (0.0, 0.0),
+                      "color": "FF1A1A"},
+            "reverse": {"world": [(-0.20, 0.531, -1.13), (0.20, 0.531, -1.13)],
+                        "axis": (0.0, 0.0, -1.0), "flare": 0.18, "beam": (0.0, 0.0),
+                        "color": "E8F6FF"},
+        },
+        "rev": False,
         "thirds": None,
     },
 ]
 
 
-def sound_section(prefix: str) -> dict:
+def sound_section(prefix: str, rev: bool) -> dict:
     bands = []
     for name, centre, width, pitch_min, pitch_max, volume in (
-            ("idle", 0.18, 0.30, 0.92, 1.02, 0.42),
-            ("low", 0.45, 0.30, 0.98, 1.08, 0.46),
-            ("mid", 0.70, 0.28, 1.02, 1.14, 0.50),
-            ("high", 0.92, 0.24, 1.06, 1.18, 0.52)):
+            ("idle", 0.16, 0.30, 0.94, 1.02, 0.50),
+            ("low", 0.42, 0.30, 0.98, 1.06, 0.54),
+            ("mid", 0.70, 0.28, 1.02, 1.12, 0.58),
+            ("high", 0.92, 0.24, 1.06, 1.16, 0.62)):
         bands.append({
             "center": centre,
             "width": width,
@@ -73,21 +177,86 @@ def sound_section(prefix: str) -> dict:
             "pitch_max": pitch_max,
             "volume": volume,
         })
-    return {
-        "volume": 0.55,
-        "pitch": 1.0,
-        "loop_profile": {
-            "start_key": f"{prefix}_start",
-            "bands": bands,
-            "max_distance": 96.0,
-            "interior_mix": 0.75,
-            "exterior_mix": 1.0,
-        },
-        "assets": [
-            {"key": f"{prefix}_{name}", "file": f"sounds/{prefix}_{name}.ogg"}
-            for name in ("start", "idle", "low", "mid", "high")
-        ],
+    profile = {
+        "start_key": f"{prefix}_start",
+        "bands": bands,
+        "max_distance": 96.0,
+        "interior_mix": 0.85,
+        "exterior_mix": 1.0,
     }
+    assets = [{"key": f"{prefix}_{name}", "file": f"sounds/{prefix}_{name}.ogg"}
+              for name in ("start", "idle", "low", "mid", "high")]
+    if rev:
+        profile["rev"] = f"{prefix}_rev"
+        profile["rev_volume"] = 0.95
+        profile["rev_cooldown_ticks"] = 24
+        assets.append({"key": f"{prefix}_rev", "file": f"sounds/{prefix}_rev.ogg"})
+    return {
+        "volume": 0.62,
+        "pitch": 1.0,
+        "loop_profile": profile,
+        "assets": assets,
+    }
+
+
+def rotation_matrix(rotation):
+    rx, ry, rz = (math.radians(float(v)) for v in (list(rotation) + [0, 0, 0])[:3])
+    cx, sx = math.cos(rx), math.sin(rx)
+    cy, sy = math.cos(ry), math.sin(ry)
+    cz, sz = math.cos(rz), math.sin(rz)
+    mx = [[1, 0, 0], [0, cx, -sx], [0, sx, cx]]
+    my = [[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]
+    mz = [[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]
+    return [[sum(mz[r][k] * sum(my[k][j] * mx[j][c] for j in range(3)) for k in range(3))
+             for c in range(3)] for r in range(3)]
+
+
+def bone_local(world, bone):
+    """Converts a model-space lamp centre into the bone-local frame used by onBone."""
+    origin = bone["world"]
+    rotation = bone.get("rotation") or [0, 0, 0]
+    matrix = rotation_matrix(rotation)
+    dx = [world[i] - origin[i] for i in range(3)]
+    # local = R^T * (world - origin)
+    return [sum(matrix[r][c] * dx[r] for r in range(3)) for c in range(3)]
+
+
+def lamp_entry(bone_name, lamp, variable, independent=False):
+    components = []
+    for world in lamp["world"]:
+        local = bone_local(world, lamp["_bone"])
+        components.append({
+            "pos": [round(local[0], 4), round(local[1], 4), round(local[2], 4)],
+            "axis": list(lamp["axis"]),
+            "flareWidth": lamp["flare"],
+            "flareHeight": lamp["flare"],
+            "beamDiameter": lamp["beam"][0],
+            "beamLength": lamp["beam"][1],
+        })
+    return {
+        "objectName": bone_name,
+        "color": lamp["color"],
+        "emissive": False,
+        "independent": independent,
+        "brightnessAnimations": [{"variable": variable, "animationType": "visibility"}],
+        "blendableComponents": components,
+    }
+
+
+def build_lights(pack: dict, report: dict) -> list[dict]:
+    bones = {str(row["name"]): row for row in report["bone_origins"]}
+    spec = pack["lights"]
+    default_bone = bones[spec["bone"]]
+    lights = []
+    for key, variable, independent in (("headlight", "headlight", False),
+                                       ("tail", "headlight", False),
+                                       ("brake", "brake_light", True),
+                                       ("reverse", "reverse_light", True)):
+        lamp = dict(spec[key])
+        bone_name = lamp.pop("file_bone", spec["bone"])
+        lamp["_bone"] = bones[bone_name] if bone_name != spec["bone"] else default_bone
+        lights.append(lamp_entry(bone_name, lamp, variable, independent))
+    return lights
 
 
 def read_zip(path: Path) -> dict[str, bytes]:
@@ -103,14 +272,29 @@ def write_zip(path: Path, entries: dict[str, bytes]) -> None:
 
 
 def patch_definition(definition: dict, pack: dict) -> None:
-    definition["passengerPositions"][0][0]["y"] = pack["seat_y"]
-    camera = definition.setdefault("camera", {}).setdefault("first_person", {})
-    # seat_y already lifts the rider (and therefore the camera) by the requested amount. Adding
-    # the same delta a second time here would put the eyes above the roof, so the extra offset
-    # stays zero and eye_height is raised to the hitbox ceiling instead.
-    camera["y"] = 0.0
-    camera["eye_height"] = pack["eye_height"]
-    definition["sound"] = sound_section(pack["prefix"])
+    model = definition.setdefault("model", {})
+    model["scale"] = pack["scale"]
+    model["origin_offset"] = pack["origin_offset"]
+    definition["hitbox"] = dict(pack["hitbox"])
+
+    seat = definition["passengerPositions"][0][0]
+    seat["x"] = pack["seat"]["x"]
+    seat["y"] = pack["seat"]["y"]
+    seat["z"] = pack["seat"]["z"]
+
+    camera = definition.setdefault("camera", {})
+    first_person = camera.setdefault("first_person", {})
+    # seat_y already lifts the rider (and the first-person eye anchor) by the requested amount.
+    first_person["y"] = 0.0
+    first_person["eye_height"] = pack["eye_height"]
+    third_person = camera.setdefault("third_person", {})
+    third_person["distance"] = pack["third_person_distance"]
+    third_person["y_offset"] = pack["third_person_y_offset"]
+
+    ground = definition.setdefault("ground", {})
+    ground.update(pack["ground"])
+
+    definition["sound"] = sound_section(pack["prefix"], pack["rev"])
     if pack["thirds"]:
         display = definition.setdefault("display", {})
         display["name"] = f"{pack['thirds']['en']} / {pack['thirds']['zh']}"
@@ -156,12 +340,28 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit(f"missing source pack: {source}")
         entries = read_zip(source)
         model_dir = args.work_dir / pack["model_dir"]
+        report = json.loads((model_dir / "report.json").read_text(encoding="utf-8"))
         model_name = next(name for name in entries if name.startswith("models/"))
         entries[model_name] = (model_dir / pack["model"]).read_bytes()
+
+        for name in list(entries):
+            if name.startswith("textures/"):
+                del entries[name]
         for texture in (model_dir / "textures").glob("*.png"):
             entries[f"textures/{texture.name}"] = texture.read_bytes()
-        for ogg in (args.audio_dir / "sounds").glob(f"{pack['prefix']}_*.ogg"):
+
+        for name in list(entries):
+            if name.startswith("sounds/") or name.startswith("lights/"):
+                del entries[name]
+        required = ("start", "idle", "low", "mid", "high") + (("rev",) if pack["rev"] else ())
+        for sound in required:
+            ogg = args.audio_dir / "sounds" / f"{pack['prefix']}_{sound}.ogg"
+            if not ogg.is_file():
+                raise SystemExit(f"missing audio: {ogg}")
             entries[f"sounds/{ogg.name}"] = ogg.read_bytes()
+        lights = build_lights(pack, report)
+        entries[pack["lights"]["file"]] = json.dumps(lights, ensure_ascii=False,
+                                                      indent=2).encode("utf-8")
 
         definition = json.loads(entries["vehicle.jsonc"].decode("utf-8"))
         patch_definition(definition, pack)

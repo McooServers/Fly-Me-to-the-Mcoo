@@ -110,6 +110,14 @@ public final class ProxyModelRenderer<T extends Entity>
         extractFallback(entity, state.fallbackState, tickDelta);
 
         if (state.proxy) {
+            // MC 26.2's EntityRenderer.extractRenderState computes a minecart-only
+            // `passengerOffset` from NewMinecartBehavior's cart lerp position vs the entity pose,
+            // and EntityRenderDispatcher adds it on top of state.y. Our proxy overrides state.y
+            // with the authoritative 10 Hz replay timeline, so keeping the vanilla offset shifts
+            // the whole model down by the cart lerp delta (~0.10-0.18 blocks): every tire sank
+            // into flat ground while the splitter clipped it. The proxy owns its full pose, so
+            // clear the vanilla-only compensation instead of double-applying two interpolators.
+            clearPassengerRenderOffset(state);
             state.entity = entity;
             state.light = getPackedLightCoords(entity, tickDelta);
             state.time = (entity.level().getGameTime() % 24000 + tickDelta) / 20.0f;
@@ -240,6 +248,24 @@ public final class ProxyModelRenderer<T extends Entity>
             matrixStack.popPose();
         }
         buffer.submit(collector);
+    }
+
+    /**
+     * Drops vanilla's minecart-only {@code passengerOffset} for a managed proxy.
+     *
+     * <p>MC 26.2's base {@code EntityRenderer#extractRenderState} fills
+     * {@code EntityRenderState.passengerOffset} for {@code AbstractMinecart} from
+     * {@code NewMinecartBehavior#getCartLerpPosition} minus the ordinary entity pose, and
+     * {@code EntityRenderDispatcher#submit} adds that vector to {@code state.x/y/z}. The proxy
+     * renderer already writes the authoritative replay position into {@code state.y}, so leaving
+     * the vanilla offset in place applies two independent interpolators and sinks every model by
+     * roughly 0.10-0.18 blocks. Package-level {@code model.origin_offset} remains the only
+     * intentional vertical trim. Package-private for the regression test.</p>
+     */
+    static void clearPassengerRenderOffset(EntityRenderState state) {
+        if (state != null) {
+            state.passengerOffset = null;
+        }
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})

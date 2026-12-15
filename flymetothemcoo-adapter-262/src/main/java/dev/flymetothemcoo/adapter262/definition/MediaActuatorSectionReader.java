@@ -170,7 +170,11 @@ final class MediaActuatorSectionReader {
                             LoopSoundProfile.DEFAULT_FAR_DISTANT_START),
                     optFloat(object, "max_distance", LoopSoundProfile.DEFAULT_MAX_DISTANCE),
                     optFloat(object, "interior_mix", 1f),
-                    optFloat(object, "exterior_mix", 1f));
+                    optFloat(object, "exterior_mix", 1f),
+                    optString(object, "rev", ""),
+                    optFloat(object, "rev_volume", LoopSoundProfile.DEFAULT_REV_VOLUME),
+                    optInt(object, "rev_cooldown_ticks",
+                            LoopSoundProfile.DEFAULT_REV_COOLDOWN_TICKS));
         } catch (IllegalArgumentException exception) {
             throw soundInvalid(exception);
         }

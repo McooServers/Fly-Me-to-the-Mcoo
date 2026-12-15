@@ -9,6 +9,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxySoundRevPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
@@ -31,6 +32,7 @@ import dev.flymetothemcoo.core.pack.PackSecurity;
 import dev.flymetothemcoo.core.physics.AirPhysicsSolver;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundPhysicsSolver;
+import dev.flymetothemcoo.core.physics.GroundImpactRules;
 import dev.flymetothemcoo.core.physics.GroundScan;
 import dev.flymetothemcoo.core.physics.GroundStateSnapshot;
 import dev.flymetothemcoo.core.physics.GroundStepResolver;
@@ -122,6 +124,8 @@ public final class VehicleRuntime {
     private int terrainScanZ;
     private ServerLevel terrainScanLevel;
     private ServerLevel collisionLevel;
+    /** Y where the current airborne phase started; NaN while grounded or before the first tick. */
+    private double groundFallStartY = Double.NaN;
 
     VehicleRuntime(Entity proxy, VehicleInstance instance, VehicleDefinition definition) {
         this.proxy = proxy;
@@ -321,6 +325,17 @@ public final class VehicleRuntime {
                 definition.model().originOffset().z(),
                 definition.model().animationName(),
                 definition.model().animationSpeed());
+    }
+
+    /**
+     * Ground rev-throttle declaration. Sent through its own payload so the strict
+     * {@code proxy_config} frame stays byte-identical for older clients; an empty key tells the
+     * client that Space is a normal, silent throttle.
+     */
+    ProxySoundRevPayload buildSoundRevPayload() {
+        var profile = definition.sound().loopProfile();
+        return new ProxySoundRevPayload(proxy.getId(), profile.revKey(), profile.revVolume(),
+                profile.revCooldownTicks());
     }
 
     /**
@@ -590,7 +605,9 @@ public final class VehicleRuntime {
         if (engineWasOff && solver.enginePower() >= 0.05f) {
             autoCloseDoorsOnEngineStart();
         }
-        resolveBlockCollision(level, previousX, previousY, previousZ, previousVy, wasOnGround);
+        double fallHeight = updateGroundFallHeight(previousY, wasOnGround);
+        resolveBlockCollision(level, previousX, previousY, previousZ, previousVy, wasOnGround,
+                fallHeight);
         if (collisionDamageCooldownTicks > 0) {
             collisionDamageCooldownTicks--;
         }
@@ -709,7 +726,8 @@ public final class VehicleRuntime {
         terrainScanX = blockX;
         terrainScanZ = blockZ;
         terrainScanLevel = level;
-        return GroundScan.findSupportTop(solver.y(), level.getMinY(), columnTop, terrainProbe);
+        return GroundScan.findExactSupportTop(solver.y(), level.getMinY(), columnTop, terrainProbe,
+                GroundScan.OVERHEAD_MARGIN);
     }
 
     /**
@@ -785,7 +803,7 @@ public final class VehicleRuntime {
         terrainScanX = blockX;
         terrainScanZ = blockZ;
         terrainScanLevel = level;
-        return (float) GroundScan.findSupportTop(solver.y(), level.getMinY(), columnTop,
+        return (float) GroundScan.findExactSupportTop(solver.y(), level.getMinY(), columnTop,
                 terrainProbe, maxRise);
     }
 
@@ -838,6 +856,29 @@ public final class VehicleRuntime {
         return value * value;
     }
 
+    /**
+     * Tracks the true height of the current ground fall (issue 5a). The solver's per-tick
+     * displacement is only the last 1.2 blocks of a long fall, so the landing rule needs the
+     * height at which the support surface was left. Grounded ticks continuously re-anchor it; an
+     * airborne vehicle keeps the anchor until the next support contact.
+     */
+    private double updateGroundFallHeight(double previousY, boolean wasOnGround) {
+        if (!definition.isGround()) {
+            groundFallStartY = Double.NaN;
+            return Double.NaN;
+        }
+        if (solver.onGround()) {
+            double fallHeight = !wasOnGround && Double.isFinite(groundFallStartY)
+                    ? Math.max(0.0, groundFallStartY - solver.y()) : 0.0;
+            groundFallStartY = solver.y();
+            return fallHeight;
+        }
+        if (wasOnGround || !Double.isFinite(groundFallStartY)) {
+            groundFallStartY = previousY;
+        }
+        return Double.NaN;
+    }
+
     /** Reusable probe: no per-tick lambda allocation for the overhead-block scan. */
     private double probeTerrainSurface(int blockY) {
         terrainScanPos.set(terrainScanX, blockY, terrainScanZ);
@@ -867,7 +908,8 @@ public final class VehicleRuntime {
      * sweep still falls through to the {@code verticalSlamMps} damage path.</p>
      */
     private void resolveBlockCollision(ServerLevel level, double previousX, double previousY,
-                                       double previousZ, double previousVy, boolean wasOnGround) {
+                                       double previousZ, double previousVy, boolean wasOnGround,
+                                       double fallHeight) {
         double nextX = solver.x();
         double nextY = solver.y();
         double nextZ = solver.z();
@@ -909,10 +951,19 @@ public final class VehicleRuntime {
                 }
             }
         }
-        if (collisionResult.outcome == SweptBlockCollision.OUTCOME_BLOCKED
+        boolean horizontalMove = Math.abs(nextX - previousX) + Math.abs(nextZ - previousZ) > 1.0E-7;
+        boolean steppedObstacle = collisionResult.outcome == SweptBlockCollision.OUTCOME_BLOCKED
+                && (collisionResult.blockedX || collisionResult.blockedZ);
+        // Issue 5b: a vehicle standing on a 0.5 step starts the tick already overlapping the
+        // adjacent full block's side (body bottom = 0.65 < block top 1.0). The swept resolver
+        // correctly reports OVERLAPPING and never reaches the step resolver, so the 0.5→1.0 rung
+        // was impossible. Vanilla Entity#move offers the step-up on the same collision; do the
+        // same here. A too-tall wall still fails GroundStepResolver's raised clearance check.
+        boolean overlapStep = collisionResult.outcome == SweptBlockCollision.OUTCOME_OVERLAPPING
+                && horizontalMove;
+        if ((steppedObstacle || overlapStep)
                 && definition.isGround()
                 && definition.groundPhysics() != null
-                && (collisionResult.blockedX || collisionResult.blockedZ)
                 && definition.groundPhysics().stepHeight() > 0f
                 && (solver.onGround() || wasOnGround)) {
             GroundStepResolver.resolve(collisionQuery, stepSurfaceProbe,
@@ -938,6 +989,13 @@ public final class VehicleRuntime {
         boolean blocked = collisionResult.outcome == SweptBlockCollision.OUTCOME_BLOCKED;
         double verticalSlamMps = SweptBlockCollision.verticalSlamMps(
                 wasOnGround, solver.onGround(), previousVy);
+        if (definition.isGround() && definition.groundPhysics() != null) {
+            // A curb, half slab or short ledge landing must never hurt (issue 5a). Real cliffs
+            // keep their terminal slam, and horizontal wall impacts still use the pack's
+            // collision_safe_speed.
+            verticalSlamMps = GroundImpactRules.verticalSlamForDamage(true,
+                    definition.groundPhysics().stepHeight(), fallHeight, verticalSlamMps);
+        }
         double impactSpeedMps = SweptBlockCollision.impactSpeedMps(
                 blocked, collisionResult.blockedSpeedMps, verticalSlamMps);
         if (!blocked && impactSpeedMps <= definition.collisionSafeSpeed()) {

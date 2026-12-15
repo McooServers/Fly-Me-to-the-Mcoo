@@ -12,6 +12,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxySoundRevPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
 import dev.flymetothemcoo.adapter262.client.audio.DynamicOggSoundEngine;
@@ -102,6 +103,8 @@ public final class ClientProxyStateRegistry {
                 (payload, context) -> context.client().execute(() -> onFlightParams(payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyModelRenderPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onModelRender(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(ProxySoundRevPayload.TYPE,
+                (payload, context) -> context.client().execute(() -> onSoundRev(payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyRemovePayload.TYPE,
                 (payload, context) -> context.client().execute(() -> remove(payload.entityId())));
         ClientTickEvents.START_CLIENT_TICK.register(ClientProxyStateRegistry::tickClient);
@@ -522,6 +525,12 @@ public final class ClientProxyStateRegistry {
         state.modelRender = payload;
     }
 
+    private static void onSoundRev(ProxySoundRevPayload payload) {
+        ClientProxyState state = STATES.computeIfAbsent(payload.entityId(),
+                id -> new ClientProxyState());
+        state.revConfig = payload;
+    }
+
     /**
      * Mirrors the replay buffer's current/previous sample into the flat fields consumed by the
      * renderer, camera transform, trail, audio and input controllers. Runs once per client tick
@@ -820,6 +829,8 @@ public final class ClientProxyStateRegistry {
         public ProxyFlightParamsPayload flightParams;
         /** Orientation/animation overrides; defaults keep legacy packs untouched. */
         public ProxyModelRenderPayload modelRender = ProxyModelRenderPayload.DEFAULT;
+        /** Optional Space throttle-blip (P6-5 batch 11); empty disables it per pack. */
+        public ProxySoundRevPayload revConfig = ProxySoundRevPayload.NONE;
         private ProxyFlightLimitsPayload flightLimits;
         /** Parsed actuator/render declarations; rebuilt only when a new config payload arrives. */
         public ActuatorConfig actuatorConfig = ActuatorConfig.NONE;
