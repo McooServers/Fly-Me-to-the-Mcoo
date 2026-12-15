@@ -473,6 +473,10 @@ def main(argv: list[str] | None = None) -> int:
         entries = read_zip(source)
         model_dir = args.work_dir / pack["model_dir"]
         report = json.loads((model_dir / "report.json").read_text(encoding="utf-8"))
+        front_wheel = report.get("wheels", {}).get("front_center") or [0.0, 0.0, 0.0]
+        rear_wheel = report.get("wheels", {}).get("rear_center") or [0.0, 0.0, 0.0]
+        if float(front_wheel[2]) <= float(rear_wheel[2]):
+            raise SystemExit(f"model {pack['model']} faces -Z (front z={front_wheel[2]} <= rear z={rear_wheel[2]}); re-run prepare_ground_bbmodel.py with --rotate-y-180")
         model_name = next(name for name in entries if name.startswith("models/"))
         model = json.loads((model_dir / pack["model"]).read_text(encoding="utf-8"))
         if pack.get("splitter"):
