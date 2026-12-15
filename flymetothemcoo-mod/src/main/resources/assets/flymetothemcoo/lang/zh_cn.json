@@ -162,6 +162,7 @@
   "flymetothemcoo.gui.maintenance.required_materials": "所需材料：",
   "flymetothemcoo.gui.maintenance.remaining_fuel": "剩余燃料：",
   "flymetothemcoo.gui.maintenance.required_fuel": "所需燃料：",
+  "flymetothemcoo.gui.fuel.any_furnace_fuel": "任意熔炉燃料",
   "flymetothemcoo.gui.stats.title": "载具统计",
   "flymetothemcoo.gui.stats.no_vehicle": "暂无载具",
   "flymetothemcoo.gui.stats.distance": "累计行驶里程",

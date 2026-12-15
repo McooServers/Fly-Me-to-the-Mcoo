@@ -162,6 +162,7 @@
   "flymetothemcoo.gui.maintenance.required_materials": "Required materials:",
   "flymetothemcoo.gui.maintenance.remaining_fuel": "Remaining fuel:",
   "flymetothemcoo.gui.maintenance.required_fuel": "Required fuel:",
+  "flymetothemcoo.gui.fuel.any_furnace_fuel": "Any Furnace Fuel",
   "flymetothemcoo.gui.stats.title": "Vehicle Statistics",
   "flymetothemcoo.gui.stats.no_vehicle": "No vehicle",
   "flymetothemcoo.gui.stats.distance": "Distance travelled",

@@ -4,6 +4,7 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.FuelView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.MatView;
+import dev.flymetothemcoo.core.ia.FuelEntry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -22,6 +23,10 @@ public final class GarageViewLogic {
     public static final int FILTER_GROUND = 2;
     public static final int COUNT_OK_ARGB = 0xFF55FF55;
     public static final int COUNT_MISSING_ARGB = 0xFFFF2929;
+    /** Representative vanilla icon for the {@code vanilla_furnace_fuel} preset. */
+    public static final String VANILLA_FUEL_ICON_ID = "minecraft:coal";
+    /** Translation key for the readable name of the {@code vanilla_furnace_fuel} preset. */
+    public static final String VANILLA_FUEL_NAME_KEY = "flymetothemcoo.gui.fuel.any_furnace_fuel";
 
     /** One resolved garage selection; empty strings mean "show the first available entry". */
     public record Selection(String defId, String instanceId) {
@@ -188,6 +193,25 @@ public final class GarageViewLogic {
 
     public static int slotCountColor(FuelView fuel) {
         return fuel != null && fuel.satisfied() ? COUNT_OK_ARGB : COUNT_MISSING_ARGB;
+    }
+
+    /**
+     * True for the {@code vanilla_furnace_fuel} preset that the server expands to the whole
+     * vanilla furnace fuel table. Third-party packs may still use it, so the client must not treat
+     * it as a registry item id.
+     */
+    public static boolean isVanillaFurnaceFuel(String itemOrTag) {
+        return itemOrTag != null
+                && FuelEntry.VANILLA_FURNACE_FUEL_PRESET.equalsIgnoreCase(itemOrTag.trim());
+    }
+
+    /**
+     * Icon item id for a pack material/fuel reference. The vanilla furnace fuel preset resolves to
+     * a representative vanilla fuel (coal) instead of the unregistered
+     * {@code minecraft:vanilla_furnace_fuel}, which would render an empty slot.
+     */
+    public static String iconItemId(String itemOrTag) {
+        return isVanillaFurnaceFuel(itemOrTag) ? VANILLA_FUEL_ICON_ID : itemOrTag;
     }
 
     public static boolean canUnlock(DefView def, int experienceLevel) {

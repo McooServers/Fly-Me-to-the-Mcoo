@@ -88,6 +88,14 @@ PACKS = [
         "rev": True,
         "audio_source": "rally_car",
         "thirds": None,
+        # Explicit vanilla fuel list (P6-9 batch 15): the GUI cannot resolve the
+        # "vanilla_furnace_fuel" preset into an item icon, so street cars declare
+        # exactly what they burn.
+        "fuel": [
+            {"item": "minecraft:coal", "count": 1, "fuel_value": 1.0},
+            {"item": "minecraft:charcoal", "count": 1, "fuel_value": 1.0},
+            {"item": "minecraft:coal_block", "count": 1, "fuel_value": 9.0},
+        ],
     },
     {
         "archive": "福特野马65赛道版.zip",
@@ -152,6 +160,13 @@ PACKS = [
         # contact plane; at scale 1.06 minus the -0.02 grip trim that is -0.003 (clipping the
         # ground). Raise the bone's elements by 0.07 so the rendered splitter keeps > 0.05.
         "splitter": {"bone": "front_fender", "lift": 0.07},
+        # Track fuel burns hotter: coal blocks and blaze items only (no charcoal).
+        "fuel": [
+            {"item": "minecraft:coal", "count": 1, "fuel_value": 1.0},
+            {"item": "minecraft:coal_block", "count": 1, "fuel_value": 9.0},
+            {"item": "minecraft:blaze_rod", "count": 1, "fuel_value": 4.0},
+            {"item": "minecraft:blaze_powder", "count": 1, "fuel_value": 2.0},
+        ],
         "thirds": {
             "zh": "福特野马 65 赛道版",
             "en": "Ford Mustang '65 Track",
@@ -228,6 +243,13 @@ PACKS = [
         "rev": False,
         "audio_source": "suv",
         "thirds": None,
+        # Off-road jeep accepts the classic coal pair plus coal blocks and blaze rods.
+        "fuel": [
+            {"item": "minecraft:coal", "count": 1, "fuel_value": 1.0},
+            {"item": "minecraft:charcoal", "count": 1, "fuel_value": 1.0},
+            {"item": "minecraft:coal_block", "count": 1, "fuel_value": 9.0},
+            {"item": "minecraft:blaze_rod", "count": 1, "fuel_value": 4.0},
+        ],
     },
 ]
 
@@ -481,6 +503,11 @@ def patch_definition(definition: dict, pack: dict) -> None:
 
     ground = definition.setdefault("ground", {})
     ground.update(pack["ground"])
+
+    # P6-9 batch 15: replace the opaque "vanilla_furnace_fuel" preset with the exact vanilla
+    # items each car burns, matching the flying packs and giving the GUI a real item icon.
+    fuel_system = definition.setdefault("fuel_system", {})
+    fuel_system["accepted"] = [dict(entry) for entry in pack["fuel"]]
 
     definition["sound"] = sound_section(pack["prefix"], pack["rev"])
     if pack["thirds"]:

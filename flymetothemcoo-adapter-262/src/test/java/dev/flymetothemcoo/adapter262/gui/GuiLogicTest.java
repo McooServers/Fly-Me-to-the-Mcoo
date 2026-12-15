@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
@@ -156,6 +157,26 @@ class GuiLogicTest {
                 new StatsView(0.0, 0.0, 0L, 0, 0, 0), 999L);
         assertEquals(new GarageViewLogic.Selection("p:alpha", ""),
                 GarageViewLogic.resolveSelection(defs, List.of(phantom), "", "", "", ""));
+    }
+
+    @Test
+    void vanillaFurnaceFuelPresetResolvesToCoalIconAndReadableNameKey() {
+        assertTrue(GarageViewLogic.isVanillaFurnaceFuel("vanilla_furnace_fuel"));
+        assertTrue(GarageViewLogic.isVanillaFurnaceFuel("  Vanilla_Furnace_Fuel  "));
+        assertFalse(GarageViewLogic.isVanillaFurnaceFuel(null));
+        assertFalse(GarageViewLogic.isVanillaFurnaceFuel("minecraft:coal"));
+
+        // The preset must never surface as the unregistered minecraft:vanilla_furnace_fuel id.
+        assertEquals("minecraft:coal",
+                GarageViewLogic.iconItemId("vanilla_furnace_fuel"));
+        assertEquals("minecraft:coal", GarageViewLogic.VANILLA_FUEL_ICON_ID);
+        assertEquals("flymetothemcoo.gui.fuel.any_furnace_fuel",
+                GarageViewLogic.VANILLA_FUEL_NAME_KEY);
+
+        // Exact ids and tags are passed through untouched.
+        assertEquals("minecraft:blaze_rod", GarageViewLogic.iconItemId("minecraft:blaze_rod"));
+        assertEquals("#minecraft:coals", GarageViewLogic.iconItemId("#minecraft:coals"));
+        assertNull(GarageViewLogic.iconItemId(null));
     }
 
     @Test

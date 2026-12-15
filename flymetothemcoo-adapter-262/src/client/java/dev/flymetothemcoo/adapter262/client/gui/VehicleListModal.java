@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
+import dev.flymetothemcoo.adapter262.client.gui.preview.GarageGameObjectRenderer;
 import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
 import dev.flymetothemcoo.adapter262.gui.GarageViewLogic;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
@@ -333,9 +334,13 @@ final class VehicleListModal {
     /** Card host with its own viewport clip; only intersecting cards are updated and rendered. */
     private static final class ListViewport extends GarageWidget {
         private final List<VehicleCardWidget> cards = new ArrayList<>();
+        /** Non-null when the screen uses the FlyMe renderer, which can balance the native stack. */
+        private final GarageGameObjectRenderer nativeScissors;
 
         private ListViewport(ComponentContext context) {
             super(context);
+            this.nativeScissors = context.gameObjectRenderer()
+                    instanceof GarageGameObjectRenderer renderer ? renderer : null;
             style().position(LayoutStyle.Position.ABSOLUTE)
                     .left(VIEWPORT_X).top(VIEWPORT_Y)
                     .width(VIEWPORT_W).height(VIEWPORT_H);
@@ -377,35 +382,52 @@ final class VehicleListModal {
 
         @Override
         public void renderBackground(IRenderContext ctx) {
-            if (isQuarantined()) {
-                return;
-            }
-            ctx.pushClip(bounds());
-            try {
-                for (VehicleCardWidget card : cards) {
-                    if (intersects(card)) {
-                        card.renderBackground(ctx);
-                    }
-                }
-            } finally {
-                ctx.popClip();
-            }
+            renderCards(ctx, false);
         }
 
         @Override
         public void renderForeground(IRenderContext ctx) {
+            renderCards(ctx, true);
+        }
+
+        /**
+         * Clips the card pass with a balanced native scissor layer.
+         *
+         * <p>{@code ctx.pushClip/popClip} cannot be used inside a modal: HiOre's
+         * {@code popClip()} re-enables the parent rectangle with {@code enableScissor} instead of
+         * popping the nested layer, and 26.2's {@code enableScissor} intersects with the current
+         * stack top. The list viewport therefore stayed latched for the rest of the frame and
+         * clipped away the search field, its hint and the type filter below it. Pushing and
+         * popping the native layer keeps the vanilla scissor stack balanced, so once this pass
+         * ends the modal's content rectangle is active again.</p>
+         */
+        private void renderCards(IRenderContext ctx, boolean foreground) {
             if (isQuarantined()) {
                 return;
             }
-            ctx.pushClip(bounds());
+            boolean nativeScissor = nativeScissors != null
+                    && nativeScissors.pushNativeScissor(bounds());
+            if (!nativeScissor) {
+                // Fallback for a foreign game-object renderer; still clips, but relies on HiOre.
+                ctx.pushClip(bounds());
+            }
             try {
                 for (VehicleCardWidget card : cards) {
-                    if (intersects(card)) {
+                    if (!intersects(card)) {
+                        continue;
+                    }
+                    if (foreground) {
                         card.renderForeground(ctx);
+                    } else {
+                        card.renderBackground(ctx);
                     }
                 }
             } finally {
-                ctx.popClip();
+                if (nativeScissor) {
+                    nativeScissors.popNativeScissor();
+                } else {
+                    ctx.popClip();
+                }
             }
         }
     }

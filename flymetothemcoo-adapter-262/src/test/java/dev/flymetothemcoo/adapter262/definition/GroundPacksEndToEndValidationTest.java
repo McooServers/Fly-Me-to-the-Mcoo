@@ -15,6 +15,7 @@ import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBAnimationVariables;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModel;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleType;
+import dev.flymetothemcoo.core.ia.FuelEntry;
 import dev.flymetothemcoo.core.ia.ModelConfig;
 import dev.flymetothemcoo.core.pack.PackAssetRef;
 import dev.flymetothemcoo.core.pack.PackModelValidator;
@@ -67,6 +68,17 @@ class GroundPacksEndToEndValidationTest {
                 80.0f, 0.94f, 2.44f, 1.95f, 2.26f, 2.44f, false, 5));
     }
 
+    /** P6-9 batch 15: every ground pack declares its exact vanilla fuel list, in pack order. */
+    private static final Map<String, List<String>> EXPECTED_FUELS = Map.of(
+            "福特野马65.zip",
+            List.of("minecraft:coal", "minecraft:charcoal", "minecraft:coal_block"),
+            "福特野马65赛道版.zip",
+            List.of("minecraft:coal", "minecraft:coal_block", "minecraft:blaze_rod",
+                    "minecraft:blaze_powder"),
+            "侏罗纪公园吉普.zip",
+            List.of("minecraft:coal", "minecraft:charcoal", "minecraft:coal_block",
+                    "minecraft:blaze_rod"));
+
     private record ExpectedPack(String definitionId, GroundProfile profile, float stepHeight,
                                 float fuelCapacity, float blocksPerFuel, float seatY,
                                 float eyeHeight, float scale, float hitboxWidth,
@@ -105,6 +117,21 @@ class GroundPacksEndToEndValidationTest {
                     entry.getKey() + " ground contact trim");
             assertEquals(expected.rev(), definition.sound().loopProfile().hasRev(),
                     entry.getKey() + " rev declaration");
+            List<FuelEntry> fuels = definition.fuelItems();
+            assertFalse(fuels.isEmpty(),
+                    () -> entry.getKey() + " must declare explicit fuel items");
+            assertEquals(EXPECTED_FUELS.get(entry.getKey()),
+                    fuels.stream().map(FuelEntry::item).toList(),
+                    () -> entry.getKey() + " fuel list/order");
+            assertFalse(definition.acceptedFuels()
+                            .contains(FuelEntry.VANILLA_FURNACE_FUEL_PRESET),
+                    () -> entry.getKey() + " must not rely on the unresolved fuel preset");
+            for (FuelEntry fuel : fuels) {
+                assertTrue(fuel.count() >= 1,
+                        () -> entry.getKey() + " fuel count for " + fuel.item());
+                assertTrue(fuel.fuelValue() > 0f,
+                        () -> entry.getKey() + " fuel value for " + fuel.item());
+            }
         }
         float race = packs.get("福特野马65赛道版.zip").definition().fuelCapacity();
         float street = packs.get("福特野马65.zip").definition().fuelCapacity();

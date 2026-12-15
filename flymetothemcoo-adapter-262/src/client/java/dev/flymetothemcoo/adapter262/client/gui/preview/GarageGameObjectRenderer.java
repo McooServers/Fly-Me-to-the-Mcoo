@@ -88,6 +88,44 @@ public final class GarageGameObjectRenderer implements IGameObjectRenderer {
                 scissor, yaw, pitch, zoom, partialTick));
     }
 
+    /**
+     * Pushes exactly one vanilla scissor layer for a HiOre logical rectangle.
+     *
+     * <p>HiOre's {@code Fabric26RenderContext.popClip()} re-enables the parent clip through
+     * {@code enableScissor} instead of popping the nested layer. Because 26.2's
+     * {@code GuiGraphicsExtractor.enableScissor} intersects the new rectangle with the current
+     * stack top, that leaves the nested scissor latched for the rest of the frame (the list
+     * viewport clipped out the search row below it). Callers that need a nested clip push and pop
+     * the native layer themselves so the stack stays balanced.</p>
+     *
+     * <p>{@code enableScissor(x0, y0, x1, y1)} takes the same logical (pre-pose) coordinates as
+     * HiOre's {@code pushClip} and applies the live pose transform itself, so no manual pose
+     * multiplication is performed here (doing both would double-scale the rectangle).</p>
+     *
+     * @return {@code true} when a layer was pushed; pass the result to {@link #popNativeScissor()}
+     */
+    public boolean pushNativeScissor(Rect2f logicalRect) {
+        if (extractor == null || logicalRect == null || logicalRect.isEmpty()) {
+            return false;
+        }
+        int x0 = Math.round(logicalRect.x());
+        int y0 = Math.round(logicalRect.y());
+        int x1 = Math.round(logicalRect.right());
+        int y1 = Math.round(logicalRect.bottom());
+        if (x1 <= x0 || y1 <= y0) {
+            return false;
+        }
+        extractor.enableScissor(x0, y0, x1, y1);
+        return true;
+    }
+
+    /** Pops exactly one layer pushed by {@link #pushNativeScissor(Rect2f)}. */
+    public void popNativeScissor() {
+        if (extractor != null) {
+            extractor.disableScissor();
+        }
+    }
+
     /** Preview handle for a distributed or classpath model id; ready only when it parsed. */
     public static IModelPreviewHandle handleFor(Identifier modelId) {
         BBModel model = modelId == null ? null : BBModelLoader.get(modelId);

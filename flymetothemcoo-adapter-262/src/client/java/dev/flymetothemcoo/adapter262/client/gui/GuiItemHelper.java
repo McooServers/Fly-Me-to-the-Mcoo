@@ -1,16 +1,20 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
+import dev.flymetothemcoo.adapter262.gui.GarageViewLogic;
 import dev.hiore.adapter262.Fabric26ItemHandle;
 import dev.hiore.components.platform.IGameObjectRenderer.IItemHandle;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 
 /** Resolves pack material ids / {@code #tag} references into real Minecraft item stacks. */
@@ -20,11 +24,20 @@ final class GuiItemHelper {
 
     /** @return the icon stack for an exact item id or the first valid member of a tag. */
     static ItemStack stackFor(String itemOrTag) {
-        if (itemOrTag == null || itemOrTag.isBlank()) {
+        String iconId = GarageViewLogic.iconItemId(itemOrTag);
+        if (iconId == null || iconId.isBlank()) {
             return ItemStack.EMPTY;
         }
-        if (itemOrTag.startsWith("#")) {
-            Identifier tagId = Identifier.tryParse(itemOrTag.substring(1));
+        if (GarageViewLogic.isVanillaFurnaceFuel(itemOrTag)) {
+            // The preset expands to the whole vanilla furnace table on the server; a coal icon plus
+            // the readable preset name keeps third-party packs from showing an empty fuel slot.
+            ItemStack stack = new ItemStack(Items.COAL);
+            stack.set(DataComponents.CUSTOM_NAME,
+                    Component.translatable(GarageViewLogic.VANILLA_FUEL_NAME_KEY));
+            return stack;
+        }
+        if (iconId.startsWith("#")) {
+            Identifier tagId = Identifier.tryParse(iconId.substring(1));
             if (tagId == null) {
                 return ItemStack.EMPTY;
             }
@@ -37,7 +50,7 @@ final class GuiItemHelper {
             }
             return ItemStack.EMPTY;
         }
-        Identifier id = Identifier.tryParse(itemOrTag);
+        Identifier id = Identifier.tryParse(iconId);
         if (id == null) {
             return ItemStack.EMPTY;
         }
@@ -56,6 +69,9 @@ final class GuiItemHelper {
     }
 
     static String displayName(String itemOrTag) {
+        if (GarageViewLogic.isVanillaFurnaceFuel(itemOrTag)) {
+            return GarageTexts.tr(GarageViewLogic.VANILLA_FUEL_NAME_KEY, "任意熔炉燃料");
+        }
         ItemStack stack = stackFor(itemOrTag);
         return stack.isEmpty() ? bareId(itemOrTag) : stack.getHoverName().getString();
     }

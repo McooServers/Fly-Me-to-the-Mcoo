@@ -201,8 +201,13 @@
     "enabled": true,
     "capacity": 500.0,
     "blocks_per_fuel": 70.0,
-    // 可直接写 "vanilla_furnace_fuel"，也可写物品/标签数组。
-    "accepted": "vanilla_furnace_fuel"
+    // 推荐显式列出物品/标签数组：GUI 能显示真实图标。也兼容预设字符串
+    // "vanilla_furnace_fuel"（服务端展开为原版熔炉燃料表，客户端以煤炭图标兜底）。
+    "accepted": [
+      { "item": "minecraft:coal", "count": 1, "fuel_value": 1.0 },
+      { "item": "minecraft:charcoal", "count": 1, "fuel_value": 1.0 },
+      { "item": "minecraft:coal_block", "count": 1, "fuel_value": 9.0 }
+    ]
   },
 
   // 所有权、血量、维度与碰撞伤害限制。
