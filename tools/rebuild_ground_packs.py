@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuilds the three Phase-6 ground packs for P6-6 batch 12.
+"""Rebuilds the three Phase-6 ground packs for P6-11 batch 16.
 
 The user-owned source packs live in ``载具包/`` (git-ignored). This tool reads the current
 archives, installs the freshly prepared models/textures, rewrites the exact lamp anchors (bone
@@ -531,7 +531,7 @@ def write_zip(path: Path, entries: dict[str, bytes]) -> None:
             archive.writestr(name, data)
 
 
-def patch_definition(definition: dict, pack: dict) -> None:
+def patch_definition(definition: dict, pack: dict, body_length: float) -> None:
     model = definition.setdefault("model", {})
     model["scale"] = pack["scale"]
     model["origin_offset"] = pack["origin_offset"]
@@ -553,6 +553,10 @@ def patch_definition(definition: dict, pack: dict) -> None:
 
     ground = definition.setdefault("ground", {})
     ground.update(pack["ground"])
+    # P6-11 batch 16: exact rendered body length from the prepared model's world bbox, scaled to
+    # world units. Ground collision uses this for the oriented multi-box footprint so the nose and
+    # bumpers can never sink into a wall before the proxy body reacts.
+    ground["body_length"] = body_length
 
     # P6-9 batch 15: replace the opaque "vanilla_furnace_fuel" preset with the exact vanilla
     # items each car burns, matching the flying packs and giving the GUI a real item icon.
@@ -650,8 +654,10 @@ def main(argv: list[str] | None = None) -> int:
         entries[pack["lights"]["file"]] = json.dumps(lights, ensure_ascii=False,
                                                       indent=2).encode("utf-8")
 
+        body_length = round(float(report["world_bbox"]["size"][2]) * pack["scale"], 2)
+        print(f"{pack['output']}: body_length={body_length}")
         definition = json.loads(entries["vehicle.jsonc"].decode("utf-8"))
-        patch_definition(definition, pack)
+        patch_definition(definition, pack, body_length)
         entries["vehicle.jsonc"] = json.dumps(definition, ensure_ascii=False,
                                                 indent=2).encode("utf-8")
         patch_lang(entries, pack)

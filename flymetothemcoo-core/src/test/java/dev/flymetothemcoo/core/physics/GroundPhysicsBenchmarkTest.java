@@ -35,6 +35,13 @@ class GroundPhysicsBenchmarkTest {
         SweptBlockCollision.BlockProbe freeProbe = (minX, minY, minZ, maxX, maxY, maxZ) -> true;
         GroundStepResolver.SupportSurfaceProbe stepSurface =
                 (minX, maxX, minZ, maxZ, minY, maxY) -> minY + 0.45;
+        // P6-11 batch 16: exercise the oriented multi-box ground move resolver for every
+        // instance as well. Flat open ground hits the sweep-clear fast path, which is exactly the
+        // 100-instance steady state the Iron Law 11 budget covers.
+        GroundMoveResolver.Result[] moves = new GroundMoveResolver.Result[INSTANCES];
+        for (int index = 0; index < INSTANCES; index++) {
+            moves[index] = new GroundMoveResolver.Result();
+        }
 
         long[] latencies = new long[SAMPLE_TICKS];
         int totalTicks = WARMUP_TICKS + SAMPLE_TICKS;
@@ -49,6 +56,14 @@ class GroundPhysicsBenchmarkTest {
                         false, false, samples[index].averageHeight(), false, 0f, samples[index]));
                 GroundStepResolver.resolve(freeProbe, stepSurface, 0.0, 64.0, 0.0, 0.3, 0.2,
                         1.2f, 1.0f, 0.5f, 0.28f, stepResult);
+                double nextX = solver.x() + solver.vx();
+                double nextZ = solver.z() + solver.vz();
+                GroundMoveResolver.resolve((minX, minY, minZ, maxX, maxY, maxZ) -> true,
+                        freeProbe, (minX, maxX, minZ, maxZ, minY, maxY) -> Double.NaN,
+                        solver.x(), solver.y(), solver.z(), nextX, solver.y(), nextZ,
+                        2.53f, 1.86f, solver.config().stepHeight(), solver.config().climbSpeed(),
+                        solver.yaw(), solver.config().bodyLength(), solver.onGround(),
+                        solver.onGround(), moves[index]);
             }
             long elapsed = System.nanoTime() - start;
             if (tick >= WARMUP_TICKS) {

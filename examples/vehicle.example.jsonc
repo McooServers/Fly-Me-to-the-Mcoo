@@ -127,6 +127,9 @@
   "ground": {
     "profile": "STREET",
     "step_height": 0.5,
+    // 碰撞体全长（格）。0 = 自动按轮位推导 max(|wheel.z|)*2 + 2*wheel_radius；
+    // 建议按模型实际前后保险杠长度显式填写，避免车头先于碰撞箱插进方块。
+    "body_length": 5.4,
     "max_forward_speed": 28.0,
     "max_reverse_speed": 8.0,
     "acceleration": 7.5,

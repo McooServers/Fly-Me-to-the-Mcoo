@@ -45,6 +45,7 @@ public record GroundPhysicsConfig(
         float maxPitchDeg,
         float maxRollDeg,
         List<WheelPosition> wheelPositions,
+        float bodyLength,
         boolean launchControlEnabled,
         float launchChargeSeconds,
         float launchSpeedRatio) {
@@ -57,6 +58,8 @@ public record GroundPhysicsConfig(
     public static final float DEFAULT_MAX_PITCH_DEG = 32.0f;
     public static final float DEFAULT_MAX_ROLL_DEG = 26.0f;
     public static final float DEFAULT_LAUNCH_CHARGE_SECONDS = 1.5f;
+    /** Upper bound for {@code body_length}; keeps a malformed pack from scanning a huge footprint. */
+    public static final float MAX_BODY_LENGTH = 16.0f;
     public static final float STREET_LAUNCH_SPEED_RATIO = 0.38f;
     public static final float RACE_LAUNCH_SPEED_RATIO = 0.48f;
     public static final float OFFROAD_LAUNCH_SPEED_RATIO = 0.30f;
@@ -115,6 +118,18 @@ public record GroundPhysicsConfig(
             copy.add(wheel);
         }
         wheelPositions = List.copyOf(copy);
+        requireRange("bodyLength", bodyLength, 0f, MAX_BODY_LENGTH);
+        if (bodyLength <= 0f) {
+            // A pack that does not author body_length still gets a footprint long enough to cover
+            // its own axles plus the wheel radius: third-party bodies never poke their wheels into
+            // a wall before the collision footprint touches it.
+            float axleExtent = 0f;
+            for (WheelPosition wheel : wheelPositions) {
+                axleExtent = Math.max(axleExtent, Math.abs(wheel.z()));
+            }
+            bodyLength = Math.min(MAX_BODY_LENGTH,
+                    Math.max(1.0f, axleExtent * 2f + wheelRadius * 2f));
+        }
     }
 
     /** Returns the built-in default template for {@code profile}. */
@@ -158,7 +173,7 @@ public record GroundPhysicsConfig(
                         new WheelPosition(halfTrack, 0f, halfWheelbase),
                         new WheelPosition(-halfTrack, 0f, -halfWheelbase),
                         new WheelPosition(halfTrack, 0f, -halfWheelbase)),
-                true, DEFAULT_LAUNCH_CHARGE_SECONDS, launchSpeedRatio);
+                0f, true, DEFAULT_LAUNCH_CHARGE_SECONDS, launchSpeedRatio);
     }
 
     private static void requireRange(String name, float value, float min, float max) {

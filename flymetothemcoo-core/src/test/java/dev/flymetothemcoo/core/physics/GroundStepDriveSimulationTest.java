@@ -1,6 +1,7 @@
 package dev.flymetothemcoo.core.physics;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.flymetothemcoo.core.VehicleInput;
@@ -328,7 +329,7 @@ class GroundStepDriveSimulationTest {
             double cos = Math.cos(yaw);
             double sin = Math.sin(yaw);
             List<GroundPhysicsConfig.WheelPosition> wheels = config.wheelPositions();
-            double maxRise = config.stepHeight() + 0.6;
+            double maxRise = config.stepHeight() + 0.05;
             float[] heights = new float[4];
             for (int index = 0; index < 4; index++) {
                 GroundPhysicsConfig.WheelPosition wheel = wheels.get(index);
@@ -450,6 +451,220 @@ class GroundStepDriveSimulationTest {
                 new BandedWorld(1.0, 6.0, 0.5), 10);
         assertTrue(race.blockedTicks > 0, "RACE stepHeight=0 cannot climb a half slab");
         assertTrue(race.damageTicks > 0, "a 36 m/s RACE wall hit must damage");
+    }
+
+    /**
+     * P6-11 batch 16: the RACE body is 5.40 long. Its render nose reaches 2.70 ahead of the
+     * centre while the deflated collision front is 2.65, so the whole body must stop outside a
+     * 1.0 wall and a 0.5 slab instead of letting the nose sink into the block.
+     */
+    @Test
+    void raceLongBodyIsStoppedOutsideAOneBlockWallAndAHalfSlab() {
+        for (double top : new double[] {1.0, 0.5}) {
+            LongOutcome outcome = driveLong(GroundProfile.RACE, 5.40f, 0.0, 0f,
+                    new BandedWorld(1.0, 6.0, top), 40, 2.53f, 1.86f);
+            assertTrue(outcome.maxNoseZ <= 6.0 + 0.10,
+                    "RACE nose must stay outside a " + top + " obstacle, nose="
+                            + outcome.maxNoseZ);
+            assertEquals(0.0, outcome.y, 0.03,
+                    "RACE must stay at ground level, y=" + outcome.y);
+            assertEquals(0.0, outcome.maxY, 0.03,
+                    "RACE must never climb, maxY=" + outcome.maxY);
+        }
+    }
+
+    /**
+     * P6-11 batch 16: a 0.5-step STREET car must never be pulled onto a full 1.0 block by the
+     * four-wheel sampler, at crawl or full speed, regardless of its 5.40-block body.
+     */
+    @Test
+    void streetLongBodyNeverClimbsAOneBlockWallAtLowOrFullSpeed() {
+        for (double speed : new double[] {2.0, 28.0}) {
+            LongOutcome outcome = driveLong(GroundProfile.STREET, 5.40f, speed, 0f,
+                    new BandedWorld(4.0, 6.0, 1.0), 40, 2.53f, 1.86f);
+            assertTrue(outcome.maxNoseZ <= 6.0 + 0.10,
+                    "STREET nose must never enter the 1.0 wall at " + speed + " m/s, nose="
+                            + outcome.maxNoseZ);
+            assertEquals(0.0, outcome.maxY, 0.03,
+                    "STREET must stay at ground level, maxY=" + outcome.maxY);
+        }
+    }
+
+    /** P6-11 batch 16: half slabs stay fluid for a long-bodied STREET car. */
+    @Test
+    void streetLongBodyClimbsAHalfSlabAndTheHalfBlockLadderWithoutDamage() {
+        for (double speed : new double[] {2.0, 28.0}) {
+            LongOutcome half = driveLong(GroundProfile.STREET, 5.40f, speed, 0f,
+                    new BandedWorld(1.0, 6.0, 0.5), speed < 5.0 ? 40 : 16, 2.53f, 1.86f);
+            assertEquals(0, half.damageTicks, "a 0.5 slab must never damage at " + speed
+                    + " m/s, z=" + half.z);
+            assertTrue(half.maxY >= 0.49, "the body must reach the slab top, maxY="
+                    + half.maxY);
+
+            LongOutcome ladder = driveLong(GroundProfile.STREET, 5.40f, speed, 0f,
+                    new BandedWorld(2.0, 6.0, 0.5, 1.0, 1.5, 2.0),
+                    speed < 5.0 ? 100 : 20, 2.53f, 1.86f);
+            assertEquals(0, ladder.damageTicks,
+                    "a continuous half-block ladder must never damage at " + speed + " m/s, z="
+                            + ladder.z);
+            assertTrue(ladder.maxY >= 1.99, "the body must reach the 2.0 top, maxY="
+                    + ladder.maxY);
+        }
+    }
+
+    /** P6-11 batch 16: OFFROAD keeps its 1.0 full-block capability but not a 2.0 wall. */
+    @Test
+    void offroadLongBodyClimbsAFullBlockButNotATwoBlockWall() {
+        LongOutcome full = driveLong(GroundProfile.OFFROAD, 4.55f, 21.0, 0f,
+                new BandedWorld(2.0, 6.0, 1.0), 16, 2.26f, 2.44f);
+        assertEquals(0, full.damageTicks, "a full block inside the step must not damage");
+        assertTrue(full.maxY >= 0.99, "OFFROAD must reach the block top, maxY=" + full.maxY);
+
+        LongOutcome wall = driveLong(GroundProfile.OFFROAD, 4.55f, 21.0, 0f,
+                new BandedWorld(4.0, 6.0, 2.0), 20, 2.26f, 2.44f);
+        assertTrue(wall.blockedTicks > 0, "a 2.0 wall must block OFFROAD");
+        assertTrue(wall.maxNoseZ <= 6.0 + 0.10,
+                "OFFROAD nose must stay outside the 2.0 wall, nose=" + wall.maxNoseZ);
+        assertEquals(0.0, wall.maxY, 0.03, "OFFROAD must never climb the 2.0 wall");
+    }
+
+    /** P6-11 batch 16: a long body slides tangentially along a 45-degree wall hit. */
+    @Test
+    void longBodySlidesAlongAOneBlockWallAtFortyFiveDegrees() {
+        LongOutcome outcome = driveLong(GroundProfile.STREET, 5.40f, 28.0, 45f,
+                new BandedWorld(1.0, 6.0, 1.0), 16, 2.53f, 1.86f);
+        assertTrue(outcome.blockedTicks > 0, "the diagonal approach must hit the wall");
+        assertTrue(outcome.maxNoseZ <= 6.0 + 0.10,
+                "the rotated nose must stay outside the wall, nose=" + outcome.maxNoseZ);
+        assertTrue(outcome.x < -3.0,
+                "the free tangential axis must keep sliding, x=" + outcome.x);
+    }
+
+    /** P6-11 batch 16: reversing must always free a long body stopped against a wall. */
+    @Test
+    void longBodyReversesAwayAfterBeingStoppedByAWall() {
+        for (GroundProfile profile : new GroundProfile[] {GroundProfile.RACE,
+                GroundProfile.STREET}) {
+            GroundPhysicsConfig config = withBodyLength(
+                    GroundPhysicsConfig.defaultsFor(profile), 5.40f);
+            GroundPhysicsSolver solver = new GroundPhysicsSolver(config, 0.0, 0.0, 0.0, 0f);
+            // RACE cannot climb even a 0.5 slab; STREET cannot climb the 1.0 full block.
+            BandedWorld wall = new BandedWorld(4.0, 6.0,
+                    profile == GroundProfile.RACE ? 0.5 : 1.0);
+            GroundMoveResolver.Result move = new GroundMoveResolver.Result();
+            VehicleInput forward = new VehicleInput(0, 1.0f, 0.0f, 0.0f, false);
+            for (int tick = 0; tick < 60; tick++) {
+                stepLong(solver, config, wall, forward, 2.53f, 1.86f, move);
+            }
+            double blockedZ = solver.z();
+            assertTrue(blockedZ > 2.0, profile + " must drive up to the wall, z=" + blockedZ);
+            assertTrue(move.blocked, profile + " last forward tick must report the wall");
+
+            VehicleInput reverse = new VehicleInput(0, -1.0f, 0.0f, 0.0f, false);
+            for (int tick = 0; tick < 40; tick++) {
+                stepLong(solver, config, wall, reverse, 2.53f, 1.86f, move);
+            }
+            assertTrue(solver.z() < blockedZ - 0.5,
+                    profile + " reversing must move the car away, blockedZ=" + blockedZ
+                            + " z=" + solver.z());
+        }
+    }
+
+    /**
+     * Runs the exact {@code VehicleRuntime} long-body ground path: solver step, multi-box
+     * {@link GroundMoveResolver}, and the same write-back condition (including the batch-16 fix
+     * that a first-sub-step block with {@code moved=false} is still written back).
+     */
+    private static LongOutcome driveLong(GroundProfile profile, float bodyLength, double speedMps,
+                                         float yawDeg, BandedWorld world, int ticks,
+                                         float width, float height) {
+        GroundPhysicsConfig config = withBodyLength(
+                GroundPhysicsConfig.defaultsFor(profile), bodyLength);
+        GroundPhysicsSolver solver = new GroundPhysicsSolver(config, 0.0, 0.0, 0.0, yawDeg);
+        double yawRadians = Math.toRadians(yawDeg);
+        if (speedMps > 0.0) {
+            double forwardVelocity = speedMps * SECONDS_PER_TICK;
+            solver.restore(new VehiclePhysicsState(0.0, 0.0, 0.0,
+                    -Math.sin(yawRadians) * forwardVelocity, 0.0,
+                    Math.cos(yawRadians) * forwardVelocity,
+                    yawDeg, 0f, 0f, 1f, 1f, 0f, 100f, 100f, 100f, 100f,
+                    true, true, false, 0f, 1f, 0f));
+        }
+        VehicleInput control = new VehicleInput(0, 1.0f, 0.0f, 0.0f, false);
+        GroundMoveResolver.Result move = new GroundMoveResolver.Result();
+        double maxY = 0.0;
+        double minForward = speedMps;
+        double maxNoseZ = Double.NEGATIVE_INFINITY;
+        int damageTicks = 0;
+        int blockedTicks = 0;
+
+        for (int tick = 0; tick < ticks; tick++) {
+            double impact = stepLong(solver, config, world, control, width, height, move);
+            if (move.blocked) {
+                blockedTicks++;
+            }
+            if (impact > 5.0) {
+                damageTicks++;
+            }
+            maxY = Math.max(maxY, solver.y());
+            minForward = Math.min(minForward,
+                    (-Math.sin(yawRadians) * solver.vx()
+                            + Math.cos(yawRadians) * solver.vz()) * 20.0);
+            maxNoseZ = Math.max(maxNoseZ,
+                    solver.z() + Math.cos(yawRadians) * bodyLength * 0.5);
+        }
+        return new LongOutcome(solver.z(), solver.x(), solver.y(), maxY, minForward,
+                damageTicks, blockedTicks, maxNoseZ);
+    }
+
+    /** One runtime-equivalent long-body tick; returns the collision impact speed in m/s. */
+    private static double stepLong(GroundPhysicsSolver solver, GroundPhysicsConfig config,
+                                   BandedWorld world, VehicleInput control,
+                                   float width, float height, GroundMoveResolver.Result move) {
+        GroundTerrainSample sample = world.sample(solver, config);
+        VehiclePhysicsInput input = new VehiclePhysicsInput(control, true, false, false,
+                0.0, false, solver.yaw(), sample);
+        double previousX = solver.x();
+        double previousY = solver.y();
+        double previousZ = solver.z();
+        double previousVy = solver.vy();
+        boolean wasOnGround = solver.onGround();
+
+        solver.step(input);
+
+        GroundMoveResolver.resolve(world, world, world, previousX, previousY, previousZ,
+                solver.x(), solver.y(), solver.z(), width, height, config.stepHeight(),
+                config.climbSpeed(), solver.yaw(), config.bodyLength(),
+                wasOnGround, solver.onGround(), move);
+        boolean positionDiffers = Math.abs(move.x - solver.x()) > 1.0E-9
+                || Math.abs(move.y - solver.y()) > 1.0E-9
+                || Math.abs(move.z - solver.z()) > 1.0E-9;
+        if (move.moved || move.blocked || move.stepped || positionDiffers) {
+            solver.resolveCollision(move.x, move.y, move.z,
+                    move.blockedX ? 0.0 : 1.0, 1.0, move.blockedZ ? 0.0 : 1.0,
+                    move.grounded);
+        }
+        double slam = SweptBlockCollision.verticalSlamMps(wasOnGround,
+                solver.onGround() || move.grounded, previousVy);
+        slam = GroundImpactRules.verticalSlamForDamage(true, config.stepHeight(), 0.0, slam);
+        return SweptBlockCollision.impactSpeedMps(move.blocked, move.blockedSpeedMps, slam);
+    }
+
+    private static GroundPhysicsConfig withBodyLength(GroundPhysicsConfig d, float bodyLength) {
+        return new GroundPhysicsConfig(d.profile(), d.stepHeight(), d.maxForwardSpeed(),
+                d.maxReverseSpeed(), d.acceleration(), d.braking(), d.engineBraking(),
+                d.handbrakeDecel(), d.turnRateMax(), d.turnRateHighSpeedFactor(),
+                d.steeringSmoothing(), d.grip(), d.driftGrip(), d.driftYawGain(),
+                d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.bodyPitchFactor(),
+                d.bodyRollFactor(), d.massKg(), d.rollingResistance(), d.dragCoefficient(),
+                d.steeringDeadzone(), d.climbSpeed(), d.wheelRadius(), d.wheelbase(),
+                d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions(),
+                bodyLength, d.launchControlEnabled(), d.launchChargeSeconds(),
+                d.launchSpeedRatio());
+    }
+
+    private record LongOutcome(double z, double x, double y, double maxY, double minForwardMps,
+                               int damageTicks, int blockedTicks, double maxNoseZ) {
     }
 
     /** Runs the exact {@code VehicleRuntime} ground path at a preset full speed. */
@@ -619,7 +834,7 @@ class GroundStepDriveSimulationTest {
             double cos = Math.cos(yaw);
             double sin = Math.sin(yaw);
             List<GroundPhysicsConfig.WheelPosition> wheels = config.wheelPositions();
-            double maxRise = config.stepHeight() + 0.6;
+            double maxRise = config.stepHeight() + 0.05;
             float[] heights = new float[4];
             for (int index = 0; index < 4; index++) {
                 GroundPhysicsConfig.WheelPosition wheel = wheels.get(index);
@@ -734,7 +949,7 @@ class GroundStepDriveSimulationTest {
             double cos = Math.cos(yaw);
             double sin = Math.sin(yaw);
             List<GroundPhysicsConfig.WheelPosition> wheels = config.wheelPositions();
-            double maxRise = config.stepHeight() + 0.6;
+            double maxRise = config.stepHeight() + 0.05;
             float[] heights = new float[4];
             for (int index = 0; index < 4; index++) {
                 GroundPhysicsConfig.WheelPosition wheel = wheels.get(index);

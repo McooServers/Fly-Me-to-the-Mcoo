@@ -1,7 +1,8 @@
 package dev.flymetothemcoo.core.physics;
 
 /**
- * Sub-stepped horizontal move resolution for {@code GROUND} vehicles (P6-6 batch 12, issue 2).
+ * Sub-stepped horizontal move resolution for {@code GROUND} vehicles (P6-6 batch 12, issue 2;
+ * P6-11 batch 16 long-body footprint).
  *
  * <p>A ground vehicle at full speed moves up to 1.4 blocks per tick (STREET 28 m/s) or 1.8 blocks
  * (RACE 36 m/s). Resolving that whole displacement as one swept box has two failure modes:</p>
@@ -21,6 +22,12 @@ package dev.flymetothemcoo.core.physics;
  * keeps the full horizontal velocity; only a genuinely unclimbable obstacle stops the vehicle and
  * feeds the impact rules.</p>
  *
+ * <p>Batch 16 adds an oriented multi-box footprint: a square proxy hitbox is much shorter than the
+ * rendered body, so the whole body is covered by up to {@link GroundFootprint#MAX_BOXES}
+ * overlapping square sub-boxes laid along the current yaw. Every query is allocation-free and the
+ * block probe's exact collision boxes are collected once per tick with a single
+ * {@code prepare(union)} scan.</p>
+ *
  * <p>The vertical target is owned by {@link GroundPhysicsSolver}; this helper only writes the
  * authoritative feet height when a sub-step snapped onto a climbed step top. Pure Java, fully
  * unit-testable, no Minecraft dependency.</p>
@@ -32,9 +39,6 @@ public final class GroundMoveResolver {
 
     /** Hard cap so a malformed teleport can never turn one tick into an unbounded scan. */
     public static final int MAX_SUBSTEPS = 16;
-
-    /** Extra vertical probe range above the body when deciding whether an overlap is a wall. */
-    private static final double WALL_PROBE_MARGIN = 2.0;
 
     /** Reusable resolver output; the tick path never allocates one per tick. */
     public static final class Result {
@@ -69,7 +73,25 @@ public final class GroundMoveResolver {
     }
 
     /**
-     * Resolves one authoritative tick of ground movement.
+     * Resolves one authoritative tick of ground movement with the historical square footprint.
+     *
+     * <p>Kept for all existing callers and unit tests: delegating with {@code bodyLength = width}
+     * produces exactly one centre sub-box, which is byte-for-byte the pre-batch-16 behaviour.</p>
+     */
+    public static void resolve(SweptBlockCollision.SweepProbe sweepProbe,
+                               SweptBlockCollision.BlockProbe blockProbe,
+                               GroundStepResolver.SupportSurfaceProbe surfaceProbe,
+                               double previousX, double previousY, double previousZ,
+                               double nextX, double nextY, double nextZ,
+                               float width, float height, float stepHeight, float climbSpeed,
+                               boolean wasOnGround, boolean nowOnGround, Result out) {
+        resolve(sweepProbe, blockProbe, surfaceProbe, previousX, previousY, previousZ,
+                nextX, nextY, nextZ, width, height, stepHeight, climbSpeed, 0.0, width,
+                wasOnGround, nowOnGround, out);
+    }
+
+    /**
+     * Resolves one authoritative tick of ground movement over the oriented multi-box footprint.
      *
      * @param sweepProbe      conservative swept-volume probe
      * @param blockProbe      exact block-collision probe
@@ -84,6 +106,8 @@ public final class GroundMoveResolver {
      * @param height          unified hitbox height
      * @param stepHeight      configured maximum step height (0 disables climbing)
      * @param climbSpeed      maximum vertical rise per tick, in blocks
+     * @param yawDeg          current vehicle yaw; local {@code +Z} forward is rotated by it
+     * @param bodyLength      full collision-body length; {@code <= width + 0.05} is a single box
      * @param wasOnGround     the solver was grounded before this tick
      * @param nowOnGround     the solver reports ground contact after this tick
      * @param out             reusable result
@@ -94,6 +118,7 @@ public final class GroundMoveResolver {
                                double previousX, double previousY, double previousZ,
                                double nextX, double nextY, double nextZ,
                                float width, float height, float stepHeight, float climbSpeed,
+                               double yawDeg, float bodyLength,
                                boolean wasOnGround, boolean nowOnGround, Result out) {
         out.reset();
         if (!Double.isFinite(previousX) || !Double.isFinite(previousY)
@@ -120,11 +145,43 @@ public final class GroundMoveResolver {
 
         int substeps = (int) Math.ceil(horizontalDistance / MAX_SUBSTEP_DISTANCE);
         substeps = Math.max(1, Math.min(MAX_SUBSTEPS, substeps));
-        double half = Math.max(SweptBlockCollision.MIN_HALF_WIDTH,
-                width * 0.5 - SweptBlockCollision.BODY_DEFLATE);
+        float effectiveLength = Float.isFinite(bodyLength) && bodyLength > 0f
+                ? bodyLength : width;
+        double extentX = GroundFootprint.extentX(width, effectiveLength, yawDeg);
+        double extentZ = GroundFootprint.extentZ(width, effectiveLength, yawDeg);
+        double topOffset = GroundFootprint.topOffset(height);
+        // Every sub-step may climb once; prepare() must cover the highest possible raised body or
+        // a cached collision box list from a lower union would silently miss the step-top blocks.
+        double maxRise = stepHeight > 0f
+                ? substeps * (stepHeight + GroundStepResolver.STEP_TOLERANCE) : 0.0;
+        double unionMinX = Math.min(previousX, nextX) - extentX;
+        double unionMaxX = Math.max(previousX, nextX) + extentX;
+        double unionMinZ = Math.min(previousZ, nextZ) - extentZ;
+        double unionMaxZ = Math.max(previousZ, nextZ) + extentZ;
+        double unionMinY = Math.min(previousY, nextY) + SweptBlockCollision.BODY_LIFT;
+        double unionMaxY = Math.max(previousY, nextY) + maxRise + topOffset;
+
+        if (sweepProbe != null
+                && sweepProbe.isSweptClear(unionMinX, unionMinY, unionMinZ,
+                unionMaxX, unionMaxY, unionMaxZ)) {
+            out.x = nextX;
+            out.y = nextY;
+            out.z = nextZ;
+            out.moved = horizontalDistance > SweptBlockCollision.MOVE_EPSILON
+                    || Math.abs(dy) > SweptBlockCollision.MOVE_EPSILON;
+            out.grounded = nowOnGround;
+            return;
+        }
+        if (blockProbe != null) {
+            blockProbe.prepare(unionMinX, unionMinY, unionMinZ, unionMaxX, unionMaxY, unionMaxZ);
+        }
 
         double cursorX = previousX;
-        double cursorY = previousY;
+        // Horizontal collision runs at the solver's already-resolved feet height for this tick.
+        // The four-wheel sampler may have snapped the authoritative Y onto a climbable rise
+        // before this resolver runs; using previousY would then reject the next rung (0.5 -> 1.0)
+        // even though the body already stands on the lower step top.
+        double cursorY = nextY;
         double cursorZ = previousZ;
         double steppedTopY = Double.NaN;
         boolean blocked = false;
@@ -134,12 +191,11 @@ public final class GroundMoveResolver {
         for (int index = 1; index <= substeps; index++) {
             double targetX = previousX + dx * index / substeps;
             double targetZ = previousZ + dz * index / substeps;
-            out.collision.reset();
-            SweptBlockCollision.resolve(sweepProbe, blockProbe, cursorX, cursorY, cursorZ,
-                    targetX, cursorY, targetZ, width, height, true, out.collision);
-            int outcome = out.collision.outcome;
-            if (outcome == SweptBlockCollision.OUTCOME_CLEAR
-                    || outcome == SweptBlockCollision.OUTCOME_NO_MOVE) {
+            double boxMinY = cursorY + SweptBlockCollision.BODY_LIFT;
+            double boxMaxY = cursorY + topOffset;
+
+            if (GroundFootprint.allFree(blockProbe, targetX, targetZ, yawDeg, width,
+                    effectiveLength, boxMinY, boxMaxY)) {
                 cursorX = targetX;
                 cursorZ = targetZ;
                 continue;
@@ -151,34 +207,83 @@ public final class GroundMoveResolver {
             if (stepHeight > 0f && horizontalMove && groundContact) {
                 out.step.reset();
                 GroundStepResolver.resolve(blockProbe, surfaceProbe, cursorX, cursorY, cursorZ,
-                        targetX, targetZ, width, height, stepHeight, climbSpeed, out.step);
+                        targetX, targetZ, width, height, stepHeight, climbSpeed,
+                        yawDeg, effectiveLength, out.step);
                 if (out.step.allowed) {
                     cursorX = out.step.nextX;
                     cursorY = out.step.stepTopY;
                     cursorZ = out.step.nextZ;
                     steppedTopY = cursorY;
                     out.stepped = true;
+                    restoreUnion(blockProbe, unionMinX, unionMinY, unionMinZ,
+                            unionMaxX, unionMaxY, unionMaxZ);
+                    continue;
+                }
+                // GroundStepResolver prepares its raised union; restore the moving union before
+                // any sliding query or the cached collision boxes would belong to a different box.
+                restoreUnion(blockProbe, unionMinX, unionMinY, unionMinZ,
+                        unionMaxX, unionMaxY, unionMaxZ);
+            }
+
+            // A step top just above the feet is the normal "leaving a step top" state: the rear
+            // overhang still overlaps the slab while the wheels have already sampled flat ground
+            // and the body is dropping. Treating that overlap as a wall would charge a full-speed
+            // impact every time a long car drives off a curb, so let the low-step sweep pass
+            // without damage; stepHeight=0 profiles never enter this branch.
+            if (stepHeight > 0f && surfaceProbe != null) {
+                double targetMinX = targetX - extentX;
+                double targetMaxX = targetX + extentX;
+                double targetMinZ = targetZ - extentZ;
+                double targetMaxZ = targetZ + extentZ;
+                double lowTop = surfaceProbe.highestSupportTop(targetMinX, targetMaxX,
+                        targetMinZ, targetMaxZ,
+                        cursorY - stepHeight - GroundStepResolver.STEP_TOLERANCE,
+                        cursorY + stepHeight + GroundStepResolver.STEP_TOLERANCE);
+                double rise = lowTop - cursorY;
+                if (Double.isFinite(lowTop) && rise > GroundStepResolver.MIN_RISE
+                        && rise <= stepHeight + GroundStepResolver.STEP_TOLERANCE) {
+                    cursorX = targetX;
+                    cursorZ = targetZ;
                     continue;
                 }
             }
 
-            if (outcome == SweptBlockCollision.OUTCOME_BLOCKED) {
-                blocked = true;
-                blockedX = out.collision.blockedX;
-                blockedZ = out.collision.blockedZ;
-                break;
+            // Escape from a pre-existing slight overlap (steering the nose into a corner while
+            // parked against a wall). Reversing away or reducing the number of blocked sub-boxes
+            // is always allowed; pushing further forward into the same obstacle is not.
+            int startOverlap = GroundFootprint.blockedBoxCount(blockProbe, cursorX, cursorZ,
+                    yawDeg, width, effectiveLength, boxMinY, boxMaxY);
+            if (startOverlap > 0) {
+                int targetOverlap = GroundFootprint.blockedBoxCount(blockProbe, targetX, targetZ,
+                        yawDeg, width, effectiveLength, boxMinY, boxMaxY);
+                double forwardDot = (targetX - cursorX) * GroundFootprint.forwardX(yawDeg)
+                        + (targetZ - cursorZ) * GroundFootprint.forwardZ(yawDeg);
+                if (targetOverlap == 0 || targetOverlap < startOverlap
+                        || (targetOverlap == startOverlap && forwardDot <= 0.0)) {
+                    cursorX = targetX;
+                    cursorZ = targetZ;
+                    continue;
+                }
             }
-            // OVERLAPPING without a climbable step: the body is already touching the obstacle.
-            // A short overlap is the normal "leaving a step top" state and must slide free
-            // without damage; only a surface taller than stepHeight is a real wall.
-            double wallTop = surfaceProbe.highestSupportTop(
-                    cursorX - half, cursorX + half, cursorZ - half, cursorZ + half,
-                    cursorY - 0.05, cursorY + height + WALL_PROBE_MARGIN);
-            if (Double.isFinite(wallTop)
-                    && wallTop - cursorY > stepHeight + GroundStepResolver.STEP_TOLERANCE) {
+
+            // Per-axis wall slide: X first, then Z measured from the possibly updated X. A blocked
+            // axis stays at the cursor and reports its blocked flag so the runtime can zero the
+            // corresponding velocity without touching the free axis.
+            boolean xFree = GroundFootprint.allFree(blockProbe, targetX, cursorZ, yawDeg, width,
+                    effectiveLength, boxMinY, boxMaxY);
+            if (xFree) {
+                cursorX = targetX;
+            } else {
+                blockedX = true;
                 blocked = true;
-                blockedX = horizontalMove;
-                blockedZ = horizontalMove;
+            }
+            boolean zFree = GroundFootprint.allFree(blockProbe, cursorX, targetZ, yawDeg, width,
+                    effectiveLength, boxMinY, boxMaxY);
+            if (zFree) {
+                cursorZ = targetZ;
+            } else {
+                blockedZ = true;
+                blocked = true;
             }
             break;
         }
@@ -198,6 +303,14 @@ public final class GroundMoveResolver {
             // sub-step's displacement would under-report the crash.
             out.blockedSpeedMps = Math.sqrt(
                     square(blockedX ? dx : 0.0) + square(blockedZ ? dz : 0.0)) * 20.0;
+        }
+    }
+
+    private static void restoreUnion(SweptBlockCollision.BlockProbe blockProbe,
+                                     double minX, double minY, double minZ,
+                                     double maxX, double maxY, double maxZ) {
+        if (blockProbe != null) {
+            blockProbe.prepare(minX, minY, minZ, maxX, maxY, maxZ);
         }
     }
 

@@ -101,6 +101,11 @@ class GroundPacksEndToEndValidationTest {
             assertEquals(expected.fuelCapacity(), definition.fuelCapacity(), 1.0e-6f);
             assertEquals(expected.blocksPerFuel(), definition.blocksPerFuel(), 1.0e-6f);
             assertEquals(4, definition.groundPhysics().wheelPositions().size());
+            float minBodyLength = entry.getKey().contains("吉普") ? 4.3f : 5.0f;
+            assertTrue(definition.groundPhysics().bodyLength() > minBodyLength,
+                    () -> entry.getKey() + " body_length="
+                            + definition.groundPhysics().bodyLength() + " must exceed "
+                            + minBodyLength);
             assertTrue(definition.author().contains("@9greenworks"), definition.author());
             assertEquals("CC-BY-4.0", definition.license());
             assertEquals(expected.seatY(), definition.seatCamera().seatY(), 1.0e-6f,
@@ -373,6 +378,9 @@ class GroundPacksEndToEndValidationTest {
         assertEquals(1.0f, definition.groundPhysics().stepHeight(), 1.0e-6f);
         assertEquals(123.0f, definition.fuelCapacity(), 1.0e-6f);
         assertEquals(4, definition.groundPhysics().wheelPositions().size());
+        assertTrue(definition.groundPhysics().bodyLength() >= 2.5f,
+                "synthetic wheels z=0.8 and radius 0.45 derive at least 2.5, got "
+                        + definition.groundPhysics().bodyLength());
         assertTrue(definition.actuators().lights().enabled());
 
         byte[] lightsBytes = asset(result.value(), PackAssetRef.KIND_LIGHTS);

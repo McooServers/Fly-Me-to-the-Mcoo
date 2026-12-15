@@ -820,7 +820,11 @@ public final class VehicleRuntime {
         double cos = Math.cos(yawRadians);
         double sin = Math.sin(yawRadians);
         List<GroundPhysicsConfig.WheelPosition> wheels = config.wheelPositions();
-        double maxRise = config.stepHeight() + 0.6;
+        // P6-11 batch 16: a wheel may only sample a support it can actually climb. The old +0.6
+        // let a 0.5-step car sample a full-block wall top as its front-wheel ground and pitch the
+        // nose through it; +0.05 keeps 0.5 slabs (0.5 <= 0.55) and OFFROAD full blocks (1.0 <=
+        // 1.05) climbable while 1.0 walls are invisible to a STREET wheel and every curb to a RACE.
+        double maxRise = config.stepHeight() + 0.05;
         for (int index = 0; index < 4; index++) {
             GroundPhysicsConfig.WheelPosition wheel = wheels.get(index);
             double worldX = solver.x() + wheel.x() * cos - wheel.z() * sin;
@@ -1081,8 +1085,18 @@ public final class VehicleRuntime {
         GroundMoveResolver.resolve(collisionQuery, collisionQuery, stepSurfaceProbe,
                 previousX, previousY, previousZ, nextX, nextY, nextZ,
                 width, height, config.stepHeight(), config.climbSpeed(),
+                solver.yaw(), config.bodyLength(),
                 wasOnGround, solver.onGround(), groundMoveResult);
-        if (groundMoveResult.moved) {
+        // Critical (P6-11 batch 16): a first-sub-step wall hit leaves cursorX/cursorZ at the
+        // previous position, so moved=false even though the solver had already advanced x/z into
+        // the block and kept all velocity. Any blocked/stepped tick - and any position that
+        // differs from the solver target - must be written back, otherwise the car drills into a
+        // wall for one tick and then keeps skipping the clamp on every OVERLAPPING follow-up.
+        boolean positionDiffers = Math.abs(groundMoveResult.x - nextX) > 1.0E-9
+                || Math.abs(groundMoveResult.y - nextY) > 1.0E-9
+                || Math.abs(groundMoveResult.z - nextZ) > 1.0E-9;
+        if (groundMoveResult.moved || groundMoveResult.blocked || groundMoveResult.stepped
+                || positionDiffers) {
             solver.resolveCollision(groundMoveResult.x, groundMoveResult.y, groundMoveResult.z,
                     groundMoveResult.blockedX ? 0.0 : 1.0, 1.0,
                     groundMoveResult.blockedZ ? 0.0 : 1.0, groundMoveResult.grounded);

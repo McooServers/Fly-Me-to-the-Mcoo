@@ -700,6 +700,11 @@
           "minimum": 0,
           "maximum": 1.5
         },
+        "body_length": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 16
+        },
         "max_forward_speed": {
           "type": "number",
           "minimum": 1,

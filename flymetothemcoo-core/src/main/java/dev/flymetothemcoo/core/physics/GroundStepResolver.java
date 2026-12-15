@@ -7,6 +7,11 @@ package dev.flymetothemcoo.core.physics;
  * whether the obstacle is a low step that the configured {@code stepHeight} may climb. The helper
  * only reads probes supplied by the caller, so it is fully unit-testable without a live level.</p>
  *
+ * <p>Batch 16 adds the oriented multi-box footprint: the support surface is looked up over the
+ * union of every body sub-box and the raised clearance check requires <b>all</b> sub-boxes to be
+ * free. A long body therefore cannot pivot its nose over a step while the rest of the chassis is
+ * still embedded in the wall.</p>
+ *
  * <p>The vertical target is raised with a cosine arc capped by {@code climbSpeed} (blocks/tick);
  * the runtime then feeds that target into the solver instead of teleporting the vehicle up.</p>
  */
@@ -46,7 +51,23 @@ public final class GroundStepResolver {
     }
 
     /**
-     * Attempts to climb one step.
+     * Attempts to climb one step with the historical single square footprint.
+     *
+     * <p>Kept for every existing caller and unit test: {@code bodyLength = width} degenerates to
+     * one centre sub-box, byte-for-byte the pre-batch-16 behaviour.</p>
+     */
+    public static void resolve(SweptBlockCollision.BlockProbe blockProbe,
+                               SupportSurfaceProbe surfaceProbe,
+                               double currentX, double currentY, double currentZ,
+                               double desiredX, double desiredZ,
+                               float width, float height, float stepHeight, float climbSpeed,
+                               Result out) {
+        resolve(blockProbe, surfaceProbe, currentX, currentY, currentZ, desiredX, desiredZ,
+                width, height, stepHeight, climbSpeed, 0.0, width, out);
+    }
+
+    /**
+     * Attempts to climb one step over the oriented multi-box footprint.
      *
      * @param blockProbe    exact block-collision probe used for the raised clearance check
      * @param surfaceProbe  highest support-surface lookup under the vehicle's target footprint
@@ -59,6 +80,8 @@ public final class GroundStepResolver {
      * @param height        unified hitbox height
      * @param stepHeight    configured maximum step height (0 disables climbing)
      * @param climbSpeed    maximum vertical rise per tick, in blocks
+     * @param yawDeg        current vehicle yaw; local {@code +Z} forward is rotated by it
+     * @param bodyLength    full collision-body length; {@code <= width + 0.05} is a single box
      * @param out           reusable result; {@code allowed=false} keeps the original block hit
      */
     public static void resolve(SweptBlockCollision.BlockProbe blockProbe,
@@ -66,7 +89,7 @@ public final class GroundStepResolver {
                                double currentX, double currentY, double currentZ,
                                double desiredX, double desiredZ,
                                float width, float height, float stepHeight, float climbSpeed,
-                               Result out) {
+                               double yawDeg, float bodyLength, Result out) {
         out.reset();
         if (blockProbe == null || surfaceProbe == null) {
             return;
@@ -76,14 +99,16 @@ public final class GroundStepResolver {
                 || !Double.isFinite(desiredZ)) {
             return;
         }
-        double half = Math.max(SweptBlockCollision.MIN_HALF_WIDTH,
-                width * 0.5 - SweptBlockCollision.BODY_DEFLATE);
-        double topOffset = Math.max(SweptBlockCollision.MIN_BODY_TOP,
-                height - SweptBlockCollision.BODY_DEFLATE);
-        double minX = desiredX - half;
-        double maxX = desiredX + half;
-        double minZ = desiredZ - half;
-        double maxZ = desiredZ + half;
+        float effectiveLength = Float.isFinite(bodyLength) && bodyLength > 0f
+                ? bodyLength : width;
+        double half = GroundFootprint.halfWidth(width);
+        double topOffset = GroundFootprint.topOffset(height);
+        double extentX = GroundFootprint.extentX(width, effectiveLength, yawDeg);
+        double extentZ = GroundFootprint.extentZ(width, effectiveLength, yawDeg);
+        double minX = desiredX - extentX;
+        double maxX = desiredX + extentX;
+        double minZ = desiredZ - extentZ;
+        double maxZ = desiredZ + extentZ;
         double maxY = currentY + stepHeight + STEP_TOLERANCE;
         double stepTopY = surfaceProbe.highestSupportTop(minX, maxX, minZ, maxZ,
                 currentY - 0.05, maxY);
@@ -97,7 +122,8 @@ public final class GroundStepResolver {
         double boxMinY = stepTopY + SweptBlockCollision.BODY_LIFT;
         double boxMaxY = stepTopY + topOffset;
         blockProbe.prepare(minX, boxMinY, minZ, maxX, boxMaxY, maxZ);
-        if (!blockProbe.isFree(minX, boxMinY, minZ, maxX, boxMaxY, maxZ)) {
+        if (!GroundFootprint.allFree(blockProbe, desiredX, desiredZ, yawDeg, width,
+                effectiveLength, boxMinY, boxMaxY)) {
             return;
         }
         out.allowed = true;

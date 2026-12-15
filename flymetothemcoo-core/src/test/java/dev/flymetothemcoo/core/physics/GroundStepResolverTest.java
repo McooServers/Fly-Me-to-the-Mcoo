@@ -47,6 +47,32 @@ class GroundStepResolverTest {
     }
 
     @Test
+    void multiBoxStepRequiresEverySubBoxToClearTheRaisedStep() {
+        GroundStepResolver.Result single = new GroundStepResolver.Result();
+        GroundStepResolver.SupportSurfaceProbe surface = (minX, maxX, minZ, maxZ, minY, maxY) ->
+                0.5;
+        // A low obstruction under the rear box only. It is raised with the body, so the whole
+        // footprint must reject the step even though the centre square is clear.
+        SweptBlockCollision.BlockProbe rearBlocked = (minX, minY, minZ, maxX, maxY, maxZ) ->
+                !(maxY > 0.5 && minY < 1.0 && maxZ > -2.55 && minZ < -2.45);
+
+        GroundStepResolver.resolve(rearBlocked, surface, 0.0, 0.0, 0.0, 0.5, 0.0,
+                1.2f, 1.0f, 0.5f, 0.28f, single);
+        assertTrue(single.allowed, "the legacy square footprint only checks the centre box");
+
+        GroundStepResolver.Result multi = new GroundStepResolver.Result();
+        GroundStepResolver.resolve(rearBlocked, surface, 0.0, 0.0, 0.0, 0.5, 0.0,
+                2.53f, 1.86f, 0.5f, 0.28f, 0.0, 5.40f, multi);
+        assertFalse(multi.allowed, "one blocked rear sub-box must reject the climb");
+
+        GroundStepResolver.Result clear = new GroundStepResolver.Result();
+        SweptBlockCollision.BlockProbe air = (minX, minY, minZ, maxX, maxY, maxZ) -> true;
+        GroundStepResolver.resolve(air, surface, 0.0, 0.0, 0.0, 0.5, 0.0,
+                2.53f, 1.86f, 0.5f, 0.28f, 0.0, 5.40f, clear);
+        assertTrue(clear.allowed, "a fully clear raised footprint may climb the 0.5 step");
+    }
+
+    @Test
     void smoothStepArcIsClimbSpeedLimitedAndReachesTheTarget() {
         double y = 64.0;
         double target = 65.0;

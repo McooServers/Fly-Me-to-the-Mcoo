@@ -30,7 +30,13 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     private static final float GRAVITY_PER_TICK = 0.08f;
     private static final float MAX_FALL_SPEED = 1.2f;
     private static final float GROUND_SNAP_MARGIN = 0.08f;
-    private static final float CLIMB_MARGIN = 0.15f;
+    /**
+     * Strict vertical tolerance for snapping feet onto a sampled support surface. It must stay
+     * below both a half slab (0.5) and a snow layer (0.125): with {@code stepHeight = 0} the most
+     * the body may ever rise from a terrain sample is this margin (0.03), so a no-step vehicle
+     * can never "climb" a 0.5 curb through the contact path.
+     */
+    private static final float CLIMB_MARGIN = 0.03f;
     private static final float MAX_TERRAIN_ATTITUDE_STEP_DEG = 7.0f;
     private static final float MAX_BODY_PITCH_DEG = 6.0f;
     private static final float MAX_BODY_ROLL_DEG = 8.0f;
@@ -438,14 +444,13 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 onGround = true;
             }
         } else if (heightAboveSupport < -(config.stepHeight() + CLIMB_MARGIN)) {
-            onGround = false;
-            velocityY = Math.max(velocityY - GRAVITY_PER_TICK, -MAX_FALL_SPEED);
-            y += velocityY;
-            if (y <= supportY) {
-                y = supportY;
-                velocityY = 0.0;
-                onGround = true;
-            }
+            // The sampled "support" is above the feet by more than the vehicle may ever climb:
+            // this is a wall top or high ledge, not a floor. Never pull the body upward onto it;
+            // the old code did so unconditionally because y < supportY made the landing branch
+            // always true, teleporting a 0.5-step car straight onto a 1.0 (or 10.0) block wall.
+            // The horizontal sweep owns keeping the body outside the obstacle.
+            onGround = true;
+            velocityY = 0.0;
         } else {
             onGround = true;
             velocityY = 0.0;
@@ -553,7 +558,14 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         Arrays.sort(wheelHeightsSorted);
         // Lower middle value, not the mean of the two middles: an axle pair on the step must
         // never raise the body by half a step while the other pair is still on the ground.
-        return wheelHeightsSorted[1];
+        double lowestMiddle = wheelHeightsSorted[1];
+        if (lowestMiddle - y > riseLimit) {
+            // Even the most conservative wheel is above the allowed climb: there is no usable
+            // support surface under this body (all sampled columns are wall tops). Returning the
+            // feet height keeps updateGroundContact from lifting the vehicle at all.
+            return y;
+        }
+        return lowestMiddle;
     }
 
     private double[] sanitizeWheelHeights(GroundTerrainSample sample) {
@@ -569,7 +581,10 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         // vehicle underground. The upper middle stays on the ground majority in that case and
         // still keeps a genuine axle pair on a climbable step.
         double median = wheelHeightsSorted[2];
-        double threshold = config.stepHeight() + 0.6;
+        // Only wheel heights within the configured step (plus the strict tolerance) may ever
+        // influence the support pose; anything taller is a wall and is flattened to the median so
+        // it cannot pitch the nose up or feed an upward snap.
+        double threshold = config.stepHeight() + CLIMB_MARGIN;
         for (int index = 0; index < 4; index++) {
             if (Math.abs(wheelHeights[index] - median) > threshold) {
                 wheelHeights[index] = median;

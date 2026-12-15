@@ -65,6 +65,7 @@ class DefinitionLoaderGroundTest {
                  "grip":0.71,
                  "wheelbase":2.8,
                  "track_width":1.7,
+                 "body_length":5.1,
                  "wheel_positions":[[-0.85,0,1.4],[0.85,0,1.4],[-0.85,0,-1.4],[0.85,0,-1.4]]
                 }}
                 """);
@@ -75,8 +76,28 @@ class DefinitionLoaderGroundTest {
         assertEquals(0.71f, config.grip(), 1.0e-6f);
         assertEquals(2.8f, config.wheelbase(), 1.0e-6f);
         assertEquals(1.7f, config.trackWidth(), 1.0e-6f);
+        assertEquals(5.1f, config.bodyLength(), 1.0e-6f);
         assertEquals(-0.85f, config.wheelPositions().get(0).x(), 1.0e-6f);
         assertEquals(1.4f, config.wheelPositions().get(1).z(), 1.0e-6f);
+    }
+
+    @Test
+    void missingBodyLengthDerivesFromThePacksOwnWheels() {
+        GroundPhysicsConfig config = parse("""
+                {"id":"test:auto_body","type":"GROUND","ground":{
+                 "wheel_radius":0.5,
+                 "wheel_positions":[[-0.8,0,1.4],[0.8,0,1.4],[-0.8,0,-1.4],[0.8,0,-1.4]]
+                }}
+                """).groundPhysics();
+        assertEquals(3.8f, config.bodyLength(), 1.0e-6f,
+                "2 * 1.4 + 2 * 0.5 = 3.8 when body_length is absent");
+
+        IllegalArgumentException negative = assertThrows(IllegalArgumentException.class,
+                () -> parse("""
+                        {"id":"test:bad_body","type":"GROUND","ground":{"body_length":-0.1}}
+                        """));
+        assertTrue(negative.getMessage().startsWith("GROUND_INVALID:"),
+                negative.getMessage());
     }
 
     @Test

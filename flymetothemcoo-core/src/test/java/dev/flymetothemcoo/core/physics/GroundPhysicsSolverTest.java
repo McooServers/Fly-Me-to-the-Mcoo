@@ -199,6 +199,33 @@ class GroundPhysicsSolverTest {
     }
 
     @Test
+    void updateGroundContactNeverLiftsOntoAWallTallerThanStepHeight() {
+        for (GroundProfile profile : new GroundProfile[] {GroundProfile.STREET,
+                GroundProfile.RACE}) {
+            GroundPhysicsConfig config = GroundPhysicsConfig.defaultsFor(profile);
+            GroundPhysicsSolver fullBlock = new GroundPhysicsSolver(config,
+                    0.0, GROUND_Y, 0.0, 0f);
+            GroundTerrainSample wallTop = GroundTerrainSample.fourWheel(0.6f,
+                    (float) GROUND_Y + 1.0f, (float) GROUND_Y + 1.0f,
+                    (float) GROUND_Y + 1.0f, (float) GROUND_Y + 1.0f, false);
+            fullBlock.step(input(0f, 0f, false, false, wallTop));
+            assertEquals(GROUND_Y, fullBlock.y(), 0.031,
+                    profile + " must never be pulled onto a 1.0 wall top");
+
+            GroundPhysicsSolver halfSlab = new GroundPhysicsSolver(config,
+                    0.0, GROUND_Y, 0.0, 0f);
+            GroundTerrainSample halfTop = GroundTerrainSample.fourWheel(0.6f,
+                    (float) GROUND_Y + 0.5f, (float) GROUND_Y + 0.5f,
+                    (float) GROUND_Y + 0.5f, (float) GROUND_Y + 0.5f, false);
+            halfSlab.step(input(0f, 0f, false, false, halfTop));
+            if (profile == GroundProfile.RACE) {
+                assertEquals(GROUND_Y, halfSlab.y(), 0.031,
+                        "a 0.0-step RACE car must never snap onto a 0.5 half slab");
+            }
+        }
+    }
+
+    @Test
     void leavingACliffUsesRealGravityAndLandsSafely() {
         GroundPhysicsSolver solver = new GroundPhysicsSolver(
                 GroundPhysicsConfig.defaultsFor(GroundProfile.STREET), 0.0, 70.0, 0.0, 0f);
@@ -373,7 +400,7 @@ class GroundPhysicsSolverTest {
                 d.bodyRollFactor(), d.massKg(), d.rollingResistance(), d.dragCoefficient(),
                 d.steeringDeadzone(), d.climbSpeed(), d.wheelRadius(), d.wheelbase(),
                 d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions(),
-                false, d.launchChargeSeconds(), d.launchSpeedRatio());
+                d.bodyLength(), false, d.launchChargeSeconds(), d.launchSpeedRatio());
     }
 
     private static float speedAfterThrottle(GroundProfile profile, int ticks) {

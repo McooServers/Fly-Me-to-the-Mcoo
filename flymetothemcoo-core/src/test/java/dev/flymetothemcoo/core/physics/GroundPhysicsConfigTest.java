@@ -110,12 +110,53 @@ class GroundPhysicsConfigTest {
                         new GroundPhysicsConfig.WheelPosition(0.7f, 0f, 1.2f),
                         new GroundPhysicsConfig.WheelPosition(-0.7f, 0f, -1.2f),
                         new GroundPhysicsConfig.WheelPosition(0.7f, 0f, -1.2f)),
-                true, 1.5f, 0.38f);
+                5.1f, true, 1.5f, 0.38f);
         assertEquals(GroundProfile.OFFROAD, custom.profile());
         assertEquals(0.7f, custom.stepHeight(), 1.0e-6f);
         assertEquals(30.0f, custom.maxForwardSpeed(), 1.0e-6f);
+        assertEquals(5.1f, custom.bodyLength(), 1.0e-6f);
         assertEquals(0.7f, custom.wheelPositions().get(1).x(), 1.0e-6f);
         assertEquals(base.profile(), GroundProfile.STREET);
+    }
+
+    @Test
+    void bodyLengthIsDerivedFromWheelExtentsWhenNotAuthored() {
+        assertEquals(3.5f, GroundPhysicsConfig.defaultsFor(GroundProfile.STREET).bodyLength(),
+                1.0e-6f,
+                "default wheels z=+/-1.3 and radius 0.45 give 2.6 + 0.9 = 3.5");
+
+        GroundPhysicsConfig street = GroundPhysicsConfig.defaultsFor(GroundProfile.STREET);
+        List<GroundPhysicsConfig.WheelPosition> longWheels = List.of(
+                new GroundPhysicsConfig.WheelPosition(-0.8f, 0f, 1.4f),
+                new GroundPhysicsConfig.WheelPosition(0.8f, 0f, 1.4f),
+                new GroundPhysicsConfig.WheelPosition(-0.8f, 0f, -1.4f),
+                new GroundPhysicsConfig.WheelPosition(0.8f, 0f, -1.4f));
+        assertEquals(3.7f, copy(street, longWheels, 0f).bodyLength(), 1.0e-6f,
+                "auto bodyLength = 2 * max|wheel.z| + 2 * default wheelRadius (0.45)");
+        assertEquals(5.4f, copy(street, longWheels, 5.4f).bodyLength(), 1.0e-6f,
+                "an authored body_length must be preserved");
+    }
+
+    @Test
+    void bodyLengthOutOfRangeIsRejected() {
+        GroundPhysicsConfig d = GroundPhysicsConfig.defaultsFor(GroundProfile.STREET);
+        IllegalArgumentException tooLong = assertThrows(IllegalArgumentException.class,
+                () -> copy(d, d.wheelPositions(), 16.1f));
+        assertTrue(tooLong.getMessage().contains("bodyLength"), tooLong.getMessage());
+    }
+
+    private static GroundPhysicsConfig copy(GroundPhysicsConfig d,
+                                            List<GroundPhysicsConfig.WheelPosition> wheels,
+                                            float bodyLength) {
+        return new GroundPhysicsConfig(d.profile(), d.stepHeight(), d.maxForwardSpeed(),
+                d.maxReverseSpeed(), d.acceleration(), d.braking(), d.engineBraking(),
+                d.handbrakeDecel(), d.turnRateMax(), d.turnRateHighSpeedFactor(),
+                d.steeringSmoothing(), d.grip(), d.driftGrip(), d.driftYawGain(),
+                d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.bodyPitchFactor(),
+                d.bodyRollFactor(), d.massKg(), d.rollingResistance(), d.dragCoefficient(),
+                d.steeringDeadzone(), d.climbSpeed(), d.wheelRadius(), d.wheelbase(),
+                d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), wheels, bodyLength,
+                d.launchControlEnabled(), d.launchChargeSeconds(), d.launchSpeedRatio());
     }
 
     @Test
@@ -129,7 +170,7 @@ class GroundPhysicsConfigTest {
                         d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.bodyPitchFactor(),
                         d.bodyRollFactor(), d.massKg(), d.rollingResistance(), d.dragCoefficient(),
                         d.steeringDeadzone(), d.climbSpeed(), d.wheelRadius(), d.wheelbase(),
-                        d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions(),
+                        d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions(), d.bodyLength(),
                         d.launchControlEnabled(), d.launchChargeSeconds(), d.launchSpeedRatio()));
         assertTrue(nanStep.getMessage().contains("stepHeight"), nanStep.getMessage());
 
@@ -142,7 +183,7 @@ class GroundPhysicsConfigTest {
                         d.bodyPitchFactor(), d.bodyRollFactor(), d.massKg(),
                         d.rollingResistance(), d.dragCoefficient(), d.steeringDeadzone(),
                         d.climbSpeed(), d.wheelRadius(), d.wheelbase(), d.trackWidth(),
-                        d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions(),
+                        d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions(), d.bodyLength(),
                         d.launchControlEnabled(), d.launchChargeSeconds(), d.launchSpeedRatio()));
         assertTrue(infiniteGrip.getMessage().contains("grip"), infiniteGrip.getMessage());
 
@@ -154,7 +195,7 @@ class GroundPhysicsConfigTest {
                         d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.bodyPitchFactor(),
                         d.bodyRollFactor(), d.massKg(), d.rollingResistance(), d.dragCoefficient(),
                         d.steeringDeadzone(), d.climbSpeed(), d.wheelRadius(), d.wheelbase(),
-                        d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), List.of(),
+                        d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), List.of(), d.bodyLength(),
                         d.launchControlEnabled(), d.launchChargeSeconds(), d.launchSpeedRatio()));
         assertTrue(badWheels.getMessage().contains("wheelPositions"), badWheels.getMessage());
 
@@ -166,7 +207,7 @@ class GroundPhysicsConfigTest {
                         d.surfaceFrictionSensitivity(), d.suspensionTravel(), d.bodyPitchFactor(),
                         d.bodyRollFactor(), d.massKg(), d.rollingResistance(), d.dragCoefficient(),
                         d.steeringDeadzone(), d.climbSpeed(), d.wheelRadius(), d.wheelbase(),
-                        d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions(),
+                        d.trackWidth(), d.maxPitchDeg(), d.maxRollDeg(), d.wheelPositions(), d.bodyLength(),
                         true, 1.5f, 0.9f));
         assertTrue(badLaunch.getMessage().contains("launchSpeedRatio"), badLaunch.getMessage());
 

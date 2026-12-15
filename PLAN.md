@@ -11,8 +11,8 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-15
-- **当前版本**：`26.48.95+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
-- **当前阶段**：**Phase 6 — 地面载具（已完成）**；P6-0 平台模型/动画底座、P6-1 三剖面地面物理与台阶/地形贴合、P6-2 地面驾驶反馈闭环、P6-3 三款地面载具包/schema/示例与版本收口、P6-4 实机 10 项问题修复、P6-5 实机 6 项问题修复、P6-6 实机 4 项问题修复、P6-7 实机 4 项问题修复与弹射/长按轰鸣体验、P6-8 列表平滑滚动与自动转向/双闪、P6-9 列表弹窗裁剪修复与地面燃料定义、P6-10 地面载具客户端 API 1.3 全部完成。
+- **当前版本**：`26.48.96+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **当前阶段**：**Phase 6 — 地面载具（已完成）**；P6-0 平台模型/动画底座、P6-1 三剖面地面物理与台阶/地形贴合、P6-2 地面驾驶反馈闭环、P6-3 三款地面载具包/schema/示例与版本收口、P6-4 实机 10 项问题修复、P6-5 实机 6 项问题修复、P6-6 实机 4 项问题修复、P6-7 实机 4 项问题修复与弹射/长按轰鸣体验、P6-8 列表平滑滚动与自动转向/双闪、P6-9 列表弹窗裁剪修复与地面燃料定义、P6-10 地面载具客户端 API 1.3、P6-11 无越障车撞墙穿模与 0.5 越障上限修复全部完成。
 - **现状摘要**：
   - Stage 0、Phase 1–5 已通过单测与实机验收：平台 jar 零内置第三方模型、仅加载 `packs/*.zip`；100 实例压测、四端发布矩阵与 GPL/LGPL 合规审计完成；证据见 [Phase5 发布验证](docs/evidence/Phase5-release-verification.md)。
   - 平台当前支持 `AIRPLANE`/`AIRSHIP`/`ROTORCRAFT`/`QUADCOPTER`/`HELICOPTER`/`SPACESHIP` 飞行剖面与 `GROUND` 三剖面地面物理；载具包驱动模型、动画、物理、相机、碰撞箱、灯光、舱门、起落架与 OGG 循环音效。
@@ -27,10 +27,11 @@
   - P6-8 已闭环列表与灯光 2 项问题：全部/收藏载具列表弹窗改为连续像素平滑滚动（滚轮步进 40 px、22/s 指数趋近、可拖拽滚动条、列表视口裁剪与仅相交卡片渲染，3D 预览随卡片布局与裁剪）；地面 `A`/`D` 自动左右转向灯（8 tick 灭灯保持、反向立即切换）、耐久严格 `<20%` 自动双闪（左右同相、无人停放也持续、维修回血自动关闭）、v4 `flags` 空闲 13..15 位零破坏扩展；三款地面包补齐前后琥珀转向灯，吉普倒车灯从上层琥珀位挪至后保险杠左右外下角（x=±0.44, y=0.30, z=-1.14）；证据见 [P6-8 列表滚动与转向灯](docs/evidence/P6-8-list-scroll-and-turn-signals.md)。
   - P6-9 已闭环列表弹窗搜索/筛选器消失与地面燃料图标 2 项问题：HiOre `popClip()` 嵌套裁剪在 26.2 `enableScissor` 交集语义下永久锁死视口裁剪，改用 `GarageGameObjectRenderer` 原生 scissor 成对 push/pop，恢复底部搜索框、占位提示与类型筛选器（全部/收藏两个列表弹窗）；三款地面包把 `vanilla_furnace_fuel` 预设替换为按车型差异化的明确燃料数组，平台侧同时为仍使用该预设的第三方包提供煤炭图标与「任意熔炉燃料」名称兜底；证据见 [P6-9 弹窗裁剪与地面燃料](docs/evidence/P6-9-modal-scissor-and-ground-fuel.md)。
   - P6-10 已交付 `flymetothemcoo-api` 1.3 地面载具客户端 API：新增 `GroundVehicleStatus`/`GroundVehicleParams`/`GroundControlContext`/`GroundInputSink`/`GroundControlProvider`，`FlyMeApi` 提供地面 Provider 注册与只读状态/包线查询；新增可选 `v4/proxy_ground_config` S2C 通道，客户端按注册顺序采样地面 Provider 并支持限幅/异常隔离/顺序回退/精确 `onControlLost`/临时相机接管/喇叭与轰油门；原生键盘输入在无 Provider 或全部返回 false 时 100% 保持原样；证据见 [P6-10 地面载具 API 1.3](docs/evidence/P6-10-ground-vehicle-api-1.3.md)。
+  - P6-11 已闭环无越障车撞墙穿模与 0.5 越障野马爬 1 格墙 2 项实机问题：`VehicleRuntime.resolveGroundMove` 在首个子步即被挡（`moved=false`）时漏写回碰撞位置，导致车身直接扎入方块；`GroundPhysicsSolver.updateGroundContact` 在支撑面高于车辆时无条件把 `y` 瞬移到墙顶；四轮采样 `maxRise` 与轮高阈值 0.6 过宽，使 0.5 车型把 1.0 整格当成前轮地面。修复为“任何 blocked/stepped/位置偏差都写回”、`CLIMB_MARGIN` 收紧至 0.03 且支撑面高于 `stepHeight + 0.03` 时绝不抬升、`maxRise = stepHeight + 0.05`；同时新增数据驱动 `ground.body_length`（0=按轮位自动推导）与按 yaw 展开的多子盒纵列足迹（最多 5 个重叠子盒，统一越障/滑墙/脱困校验），三款地面包按模型 bbox 写入 5.48/5.87/4.75；证据见 [P6-11 撞墙与越障上限](docs/evidence/P6-11-ground-wall-collision-and-step-limit.md)。
   - API 1.0–1.3 已发布（`flymetothemcoo-api`，协议 v4 兼容）；飞行附属接入见 [Flight Control API](docs/wiki/Flight-Control-API.md)，地面附属接入见 [Ground Vehicle API](docs/wiki/Ground-Vehicle-API.md)。
   - 11 个本地载具包（8 架飞行器：天鹰、弗尔甘、日蚀、科曼奇、游侠、水滴、双翼机、竹跃机；3 辆地面车：福特野马 65、福特野马 65 赛道版、侏罗纪公园吉普）与 `载具包/` 本地副本保持可用；中文 ZIP 文件名已支持。
 - **性能**：R-03 修复后 50/50 两轮 Avg **0.890 / 0.679**、100 全 AIR 两轮 **0.966 / 0.602 ms/tick**，满足 <1.0 ms/tick；证据见 [R03 性能修复](docs/evidence/R03-perf-fix-26.44.86.md)，修复前基线见 [R03 性能复测](docs/evidence/R03-perf-recheck-26.44.85.md)。
-- **下一阶段**：`26.48.95+26.2` 全量单测、`docsCheck` 与发布构件验证通过后进入发布收口：同步 README 与 GitHub Wiki，执行发布流程（远端代码/文档同步、GitHub Release、Wiki 更新）并核验远端产物。
+- **下一阶段**：`26.48.96+26.2` 全量单测、`docsCheck` 与发布构件验证通过后进入发布收口：同步 README 与 GitHub Wiki，执行发布流程（远端代码/文档同步、GitHub Release、Wiki 更新）并核验远端产物。
 
 ---
 
@@ -50,6 +51,7 @@
 
 | 日期 | 里程碑 |
 | :--- | :--- |
+| 2026-12-15 | **26.48.96+26.2 / P6-11**：无越障车撞墙穿模与 0.5 越障上限修复（首子步 blocked 写回、`updateGroundContact` 禁止向上吸附、四轮 `maxRise`/轮高阈值收紧、`ground.body_length` + 按 yaw 多子盒纵列足迹）；三款地面包重建；全量单测与 `docsCheck` 通过，见 [P6-11 撞墙与越障上限](docs/evidence/P6-11-ground-wall-collision-and-step-limit.md)。 |
 | 2026-12-15 | **26.48.95+26.2 / P6-10**：`flymetothemcoo-api` 1.3 地面载具客户端 API（`GroundVehicleStatus`/`GroundVehicleParams`/`GroundControlContext`/`GroundInputSink`/`GroundControlProvider`、`v4/proxy_ground_config`、Provider 采样回退与相机/HUD 协同）；全量单测与 `docsCheck` 通过，见 [P6-10 地面载具 API 1.3](docs/evidence/P6-10-ground-vehicle-api-1.3.md)。 |
 | 2026-12-15 | **26.47.95+26.2 / P6-9**：修复全部/收藏载具列表弹窗底部搜索框、占位提示与类型筛选器被嵌套裁剪永久裁掉（原生 scissor 成对 push/pop）；三款地面包改为明确燃料数组并补充 `vanilla_furnace_fuel` 预设的图标/名称兜底；全量单测与 `docsCheck` 通过，见 [P6-9 弹窗裁剪与地面燃料](docs/evidence/P6-9-modal-scissor-and-ground-fuel.md)。 |
 | 2026-12-15 | **26.47.94+26.2 / P6-8**：载具列表弹窗连续平滑滚动（滚轮/可拖拽滚动条/视口裁剪）与地面自动转向灯、低耐久自动双闪、吉普倒车灯挪至后杠外下角；全量单测与 `docsCheck` 通过，见 [P6-8 列表滚动与转向灯](docs/evidence/P6-8-list-scroll-and-turn-signals.md)。 |

@@ -33,7 +33,7 @@ final class GroundSectionReader {
             "drift_yaw_gain", "surface_friction_sensitivity", "suspension_travel",
             "body_pitch_factor", "body_roll_factor", "mass_kg", "rolling_resistance",
             "drag_coefficient", "steering_deadzone", "climb_speed", "wheel_radius", "wheelbase",
-            "track_width", "max_pitch_deg", "max_roll_deg", "wheel_positions",
+            "track_width", "max_pitch_deg", "max_roll_deg", "wheel_positions", "body_length",
             "launch_control_enabled", "launch_charge_seconds", "launch_speed_ratio");
 
     private GroundSectionReader() {
@@ -108,6 +108,9 @@ final class GroundSectionReader {
                     finiteFloat(ground, "max_roll_deg", defaults.maxRollDeg(), true,
                             "GROUND_INVALID"),
                     wheels,
+                    // Zero means "derive from this pack's wheel positions"; using the profile
+                    // template default here would ignore the pack's own axle geometry.
+                    finiteFloat(ground, "body_length", 0f, true, "GROUND_INVALID"),
                     optBool(ground, "launch_control_enabled", defaults.launchControlEnabled()),
                     finiteFloat(ground, "launch_charge_seconds", defaults.launchChargeSeconds(),
                             true, "GROUND_INVALID"),
