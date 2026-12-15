@@ -26,5 +26,8 @@ public record GroundStateSnapshot(
         boolean handbraking,
         boolean drifting,
         boolean onGround,
-        float launchCharge) {
+        float launchCharge,
+        boolean turnLeft,
+        boolean turnRight,
+        boolean hazard) {
 }

@@ -16,12 +16,13 @@ class GroundTelemetrySmootherTest {
                                                 float pitch, float roll, float fl, float fr,
                                                 float rl, float rr) {
         return new GroundStateSnapshot(wheelSpin, wheelSteer, steering, forwardSpeed, speed, drift,
-                pitch, roll, fl, fr, rl, rr, false, false, false, false, true, 0f);
+                pitch, roll, fl, fr, rl, rr, false, false, false, false, true, 0f,
+                false, false, false);
     }
 
     private static GroundStateSnapshot snapshotWithLaunch(float launch) {
         return new GroundStateSnapshot(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f,
-                false, false, false, false, true, launch);
+                false, false, false, false, true, launch, false, false, false);
     }
 
     @Test

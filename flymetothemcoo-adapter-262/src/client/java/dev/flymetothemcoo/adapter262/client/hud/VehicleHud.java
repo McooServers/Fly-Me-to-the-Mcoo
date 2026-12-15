@@ -193,6 +193,16 @@ public final class VehicleHud implements HudElement {
                 tr("hud.flymetothemcoo.status.drift", "DRIFT"));
         appendStatus(status, state.groundHandbraking,
                 tr("hud.flymetothemcoo.status.handbrake", "HANDBRAKE"));
+        // P6-8 batch 14: below 20% durability the server drives both indicators as hazards.
+        // Hazards replace the single-side arrow so the HUD never shows an ambiguous combination.
+        if (state.groundHazard) {
+            appendStatus(status, true, tr("hud.flymetothemcoo.status.hazard", "HAZARD"));
+        } else {
+            appendStatus(status, state.groundTurnLeft,
+                    tr("hud.flymetothemcoo.status.turn_left", "◀"));
+            appendStatus(status, state.groundTurnRight,
+                    tr("hud.flymetothemcoo.status.turn_right", "▶"));
+        }
         float launchCharge = state.groundTelemetry.launchCharge(1f);
         if (launchCharge > 0.05f) {
             String label = launchCharge >= 0.95f

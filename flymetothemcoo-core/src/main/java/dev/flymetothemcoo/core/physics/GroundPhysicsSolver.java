@@ -47,6 +47,12 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     private static final float LAUNCH_ENGINE_BASE = 0.45f;
     private static final float LAUNCH_ENGINE_GAIN = 0.55f;
     private static final float LAUNCH_WHEEL_SPIN_DEG_PER_SECOND = 90.0f;
+    /** A: positive steer is a left turn on this platform; D is negative. */
+    private static final float TURN_SIGNAL_DEADZONE = 0.1f;
+    /** Eight ticks (0.4 s) of extra lamp-on time after the steering input returns to zero. */
+    private static final int TURN_SIGNAL_HOLD_TICKS = 8;
+    /** Strictly below 20% durability the ground vehicle automatically blinks both hazards. */
+    private static final float HAZARD_HEALTH_RATIO = 0.20f;
 
     private final GroundPhysicsConfig config;
     private final VehicleProperties properties;
@@ -98,6 +104,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     private boolean onGround = true;
     private boolean launching;
     private float launchCharge;
+    /** Positive = left indicator, negative = right indicator, zero = off after the hold expires. */
+    private int turnSignalTicks;
     private double stepClimbTargetY = Double.NaN;
     private final double[] wheelHeights = new double[4];
     private final double[] wheelHeightsSorted = new double[4];
@@ -171,6 +179,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
 
         float steerInput = applyDeadzone(rawSteer, config.steeringDeadzone());
         smoothedSteer += (steerInput - smoothedSteer) * config.steeringSmoothing();
+        updateTurnSignal(hasControl, steerInput);
 
         double yawRadians = Math.toRadians(yaw);
         double forwardX = -Math.sin(yawRadians);
@@ -336,6 +345,24 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             pressingX.update(0f);
             pressingY.update(0f);
             pressingZ.update(0f);
+        }
+    }
+
+    private void updateTurnSignal(boolean hasControl, float steerInput) {
+        if (turnSignalTicks > 0) {
+            turnSignalTicks--;
+        } else if (turnSignalTicks < 0) {
+            turnSignalTicks++;
+        }
+        if (!hasControl) {
+            // Unmanned/parked vehicles keep no stale indicator; the hold simply decays to zero.
+            return;
+        }
+        if (steerInput > TURN_SIGNAL_DEADZONE) {
+            // GroundControlMapper sends +1 for A, so positive steer is the left indicator.
+            turnSignalTicks = TURN_SIGNAL_HOLD_TICKS;
+        } else if (steerInput < -TURN_SIGNAL_DEADZONE) {
+            turnSignalTicks = -TURN_SIGNAL_HOLD_TICKS;
         }
     }
 
@@ -588,6 +615,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         stepClimbTargetY = Double.NaN;
         launching = false;
         launchCharge = 0f;
+        turnSignalTicks = 0;
     }
 
     @Override
@@ -819,7 +847,8 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         return new GroundStateSnapshot(wheelSpinDeg, wheelSteerDeg, smoothedSteer,
                 (float) forwardSpeed, (float) speedMetersPerSecond(), driftAngle, bodyPitchDynDeg,
                 bodyRollDynDeg, suspensionFl, suspensionFr, suspensionRl, suspensionRr, braking,
-                reversing, handbraking, drifting, onGround, launchCharge);
+                reversing, handbraking, drifting, onGround, launchCharge,
+                turnSignalTicks > 0, turnSignalTicks < 0, health < maxHealth * HAZARD_HEALTH_RATIO);
     }
 
     /** Resolved configuration (never null). */

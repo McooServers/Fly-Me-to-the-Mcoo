@@ -8,7 +8,6 @@ import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.LabelOverflow;
 import dev.hiore.components.LiteralText;
-import dev.hiore.components.OreBox;
 import dev.hiore.components.OreLabel;
 import dev.hiore.components.OreModal;
 import dev.hiore.components.OreSegmentedControl;
@@ -25,31 +24,47 @@ import java.util.List;
 /**
  * 640×360 list modal shared by “all vehicles” and “favorites”.
  *
- * <p>Cards are a fixed 5×2 grid. Because the 26.2 PIP submission cannot follow
- * {@code OreScrollPane}'s transform, the modal pages the grid while drawing a scrollbar-like
- * indicator; model previews therefore stay pixel-aligned with their cards.</p>
+ * <p>The list is a continuous pixel scroller (P6-8 batch 14): every card's live frame is derived
+ * from one smoothed {@code scrollY}, the wheel and a draggable thumb move a clamped target, and a
+ * viewport clip keeps partially visible cards from bleeding over the header or the search/filter
+ * row. Cards are layout-positioned rather than drawn under a transformed container, so the 26.2
+ * PIP preview of each card stays pixel-aligned with its own 100×100 frame and inherits the list
+ * scissor through {@code GarageGameObjectRenderer}.</p>
  */
 final class VehicleListModal {
     private static final float MODAL_W = 640f;
     private static final float MODAL_H = 360f;
     private static final int COLUMNS = 5;
-    private static final int ROWS = 2;
-    private static final int PAGE_SIZE = COLUMNS * ROWS;
     private static final float[] COLUMN_X = {27f, 148f, 268f, 389f, 509f};
-    private static final float[] ROW_Y = {14f, 146f};
+    /** Viewport top keeps the modal header clear; the bottom stops above the search row at 314. */
+    private static final float VIEWPORT_X = 0f;
+    private static final float VIEWPORT_Y = 8f;
+    private static final float VIEWPORT_W = 628f;
+    private static final float VIEWPORT_H = 296f;
+    /** First card top and row pitch, both relative to the viewport. */
+    private static final float FIRST_ROW_Y = 6f;
+    private static final float ROW_STRIDE = 132f;
+    private static final float ROW_BOTTOM_PAD = 6f;
+    private static final float SCROLLBAR_X = 634f;
+    private static final float SCROLLBAR_W = 4f;
+    private static final float SCROLLBAR_HIT_PAD = 4f;
+    private static final float MIN_THUMB_H = 24f;
+    private static final float WHEEL_STEP = 40f;
+    /** Exponential smoothing rate (per second); fast enough to feel direct, never a hard page flip. */
+    private static final float SCROLL_RATE = 22f;
+    private static final float SCROLL_SNAP = 0.05f;
 
     private final VehicleGarageScreen screen;
     private final ComponentContext context;
     private final boolean favoritesOnly;
-    private final OreBox content;
+    private final ListContent content;
     private final OreModal modal;
     private final ListChrome chrome;
-    private final List<VehicleCardWidget> cards = new ArrayList<>();
+    private final ListViewport viewport;
     private OreTextField searchField;
     private SearchHint searchHint;
     private OreSegmentedControl typeFilter;
     private OreLabel emptyLabel;
-    private int page;
     private int lastFilter = -1;
     private String lastSearch = "";
 
@@ -57,13 +72,12 @@ final class VehicleListModal {
         this.screen = screen;
         this.context = context;
         this.favoritesOnly = favoritesOnly;
-        this.content = new OreBox(context);
-        this.chrome = new ListChrome(context);
-        this.chrome.setOnPageChanged(() -> {
-            page = chrome.pageIndex();
-            rebuildCards();
-        });
+        this.content = new ListContent(context);
+        this.viewport = new ListViewport(context);
+        this.chrome = new ListChrome(context, content);
+        content.bind(viewport);
         content.addChild(chrome);
+        content.addChild(viewport);
         this.modal = new OreModal(context,
                 new LiteralText(favoritesOnly
                         ? GarageTexts.tr("flymetothemcoo.gui.favorites.title", "收藏载具列表")
@@ -82,6 +96,7 @@ final class VehicleListModal {
     }
 
     void open() {
+        content.resetScroll();
         modal.setOpen(true);
         screen.overlayManager().push(modal, OverlayManager.Layer.MODAL);
     }
@@ -115,7 +130,8 @@ final class VehicleListModal {
         if (!search.equals(lastSearch) || filter != lastFilter) {
             lastSearch = search;
             lastFilter = filter;
-            page = 0;
+            // A new result set has no meaningful old offset: jump back to the first row.
+            content.resetScroll();
             rebuildCards();
         }
     }
@@ -140,10 +156,7 @@ final class VehicleListModal {
     }
 
     private void rebuildCards() {
-        for (VehicleCardWidget card : cards) {
-            content.removeChild(card);
-        }
-        cards.clear();
+        viewport.clearCards();
         if (emptyLabel != null) {
             content.removeChild(emptyLabel);
             emptyLabel = null;
@@ -161,25 +174,19 @@ final class VehicleListModal {
             }
             defs = favorites;
         }
-        chrome.setPages(Math.max(1, (defs.size() + PAGE_SIZE - 1) / PAGE_SIZE));
-        page = Math.max(0, Math.min(page, chrome.pageCount() - 1));
-        chrome.setPage(page);
-        int start = page * PAGE_SIZE;
-        int end = Math.min(defs.size(), start + PAGE_SIZE);
-        for (int i = start; i < end; i++) {
+        for (int i = 0; i < defs.size(); i++) {
             DefView def = defs.get(i);
-            int slot = i - start;
-            float x = COLUMN_X[slot % COLUMNS];
-            float y = ROW_Y[slot / COLUMNS];
             InstView instance = GarageViewLogic.firstInstance(state.instances(), def.id());
             boolean locked = !def.unlocked();
             String name = ClientPackLangOverlay.resolve(def.nameKey(), def.name());
             VehicleCardWidget card = new VehicleCardWidget(context, def.id(), name, locked,
                     GuiItemHelper.modelId(def.id()), () -> onCard(def, instance));
-            card.place(x, y);
-            content.addChild(card);
-            cards.add(card);
+            int column = i % COLUMNS;
+            int row = i / COLUMNS;
+            card.place(COLUMN_X[column], FIRST_ROW_Y + row * ROW_STRIDE);
+            viewport.addCard(card);
         }
+        content.setRows((defs.size() + COLUMNS - 1) / COLUMNS);
         if (defs.isEmpty()) {
             String emptyText = GarageTexts.tr("flymetothemcoo.gui.list.empty", "暂无匹配载具");
             float textWidth = context.textMeasurer()
@@ -188,7 +195,8 @@ final class VehicleListModal {
             emptyLabel = new OreLabel(context,
                     new LiteralText(emptyText),
                     TypeRole.BODY, LabelOverflow.ELLIPSIS, Math.max(1, Math.round(labelWidth)));
-            place(emptyLabel, (MODAL_W - labelWidth) * 0.5f, 150f, labelWidth,
+            place(emptyLabel, (MODAL_W - labelWidth) * 0.5f,
+                    VIEWPORT_Y + (VIEWPORT_H - TypeRole.BODY.lineHeight()) * 0.5f, labelWidth,
                     TypeRole.BODY.lineHeight());
             content.addChild(emptyLabel);
         }
@@ -210,44 +218,223 @@ final class VehicleListModal {
     }
 
     /**
-     * Scrollbar indicator + paging hit area. The visible cards stay on a fixed pixel grid so their
-     * PIP previews never leave their 100×100 frames.
+     * Content root of the modal. Owns the single scroll state and the per-frame card layout. The
+     * wheel is handled here because {@code ComponentTree} walks the parent chain: a wheel over a
+     * card, a preview, the scrollbar or a blank spot always reaches this widget.
+     */
+    private static final class ListContent extends GarageWidget {
+        private ListViewport viewport;
+        private float targetScrollY;
+        private float scrollY;
+        private float maxScrollY;
+        private float appliedScrollY = Float.NaN;
+
+        private ListContent(ComponentContext context) {
+            super(context);
+        }
+
+        private void bind(ListViewport viewport) {
+            this.viewport = viewport;
+        }
+
+        private void setRows(int rows) {
+            maxScrollY = ListScrollMath.maxScroll(
+                    rows, FIRST_ROW_Y, ROW_STRIDE, VehicleCardWidget.CARD_HEIGHT, ROW_BOTTOM_PAD,
+                    VIEWPORT_H);
+            targetScrollY = ListScrollMath.clampScroll(targetScrollY, maxScrollY);
+            scrollY = ListScrollMath.clampScroll(scrollY, maxScrollY);
+            applyLayout(true);
+        }
+
+        private void resetScroll() {
+            targetScrollY = 0f;
+            scrollY = 0f;
+            applyLayout(true);
+        }
+
+        private float maxScrollY() {
+            return maxScrollY;
+        }
+
+        private float thumbHeight() {
+            return ListScrollMath.thumbHeight(VIEWPORT_H, VIEWPORT_H, maxScrollY, MIN_THUMB_H);
+        }
+
+        private float thumbTop() {
+            return ListScrollMath.thumbTop(bounds().y() + VIEWPORT_Y, VIEWPORT_H, thumbHeight(),
+                    scrollY, maxScrollY);
+        }
+
+        /** Direct thumb-drag mapping; the rendered offset follows the pointer without lag. */
+        private void dragThumbTo(float thumbTop) {
+            float height = thumbHeight();
+            scrollY = ListScrollMath.scrollForThumbTop(
+                    thumbTop, bounds().y() + VIEWPORT_Y, VIEWPORT_H, height, maxScrollY);
+            scrollY = ListScrollMath.clampScroll(scrollY, maxScrollY);
+            targetScrollY = scrollY;
+            applyLayout(true);
+        }
+
+        @Override
+        public boolean wheel(int delta) {
+            // A modal is exclusive, but consuming the wheel here also keeps the list from being
+            // interpreted by any future parent scroller and gives one clear owner for the gesture.
+            targetScrollY = ListScrollMath.wheelTarget(targetScrollY, delta, WHEEL_STEP, maxScrollY);
+            return true;
+        }
+
+        @Override
+        public void update(float deltaSeconds) {
+            scrollY = ListScrollMath.approach(scrollY, targetScrollY, deltaSeconds, SCROLL_RATE,
+                    SCROLL_SNAP);
+            scrollY = ListScrollMath.clampScroll(scrollY, maxScrollY);
+            applyLayout(false);
+            super.update(deltaSeconds);
+        }
+
+        @Override
+        public void syncFrames() {
+            super.syncFrames();
+            // A layout pass rewrites frames from the authored grid; reapply the live offset so the
+            // first frame after a resize/viewport change already matches the scroll state.
+            applyLayout(true);
+        }
+
+        /**
+         * Writes each card's live frame from the continuous offset. Direct frame assignment is
+         * deliberate: the tree only re-runs Taffy when dirty, and a wheel gesture must not pay a
+         * full layout pass per frame. {@code syncFrames()} is called on each card so hit-testing
+         * and rendering see the same coordinates.
+         */
+        private void applyLayout(boolean force) {
+            float next = ListScrollMath.clampScroll(scrollY, maxScrollY);
+            scrollY = next;
+            if (!force && Math.abs(next - appliedScrollY) <= 1.0E-4f) {
+                return;
+            }
+            appliedScrollY = next;
+            if (viewport == null) {
+                return;
+            }
+            float originX = viewport.bounds().x();
+            float originY = viewport.bounds().y();
+            List<VehicleCardWidget> cards = viewport.cards();
+            for (int i = 0; i < cards.size(); i++) {
+                VehicleCardWidget card = cards.get(i);
+                float x = originX + COLUMN_X[i % COLUMNS];
+                float y = originY + FIRST_ROW_Y + (i / COLUMNS) * ROW_STRIDE - next;
+                card.layoutNode().frame().set(x, y, VehicleCardWidget.CARD_WIDTH,
+                        VehicleCardWidget.CARD_HEIGHT);
+                card.syncFrames();
+            }
+        }
+    }
+
+    /** Card host with its own viewport clip; only intersecting cards are updated and rendered. */
+    private static final class ListViewport extends GarageWidget {
+        private final List<VehicleCardWidget> cards = new ArrayList<>();
+
+        private ListViewport(ComponentContext context) {
+            super(context);
+            style().position(LayoutStyle.Position.ABSOLUTE)
+                    .left(VIEWPORT_X).top(VIEWPORT_Y)
+                    .width(VIEWPORT_W).height(VIEWPORT_H);
+        }
+
+        private void clearCards() {
+            for (VehicleCardWidget card : cards) {
+                removeChild(card);
+            }
+            cards.clear();
+        }
+
+        private void addCard(VehicleCardWidget card) {
+            cards.add(card);
+            addChild(card);
+        }
+
+        private List<VehicleCardWidget> cards() {
+            return cards;
+        }
+
+        private boolean intersects(VehicleCardWidget card) {
+            float x = bounds().x();
+            float y = bounds().y();
+            float right = bounds().right();
+            float bottom = bounds().bottom();
+            return card.bounds().right() > x && card.bounds().x() < right
+                    && card.bounds().bottom() > y && card.bounds().y() < bottom;
+        }
+
+        @Override
+        public void update(float deltaSeconds) {
+            for (VehicleCardWidget card : cards) {
+                if (intersects(card)) {
+                    card.update(deltaSeconds);
+                }
+            }
+        }
+
+        @Override
+        public void renderBackground(IRenderContext ctx) {
+            if (isQuarantined()) {
+                return;
+            }
+            ctx.pushClip(bounds());
+            try {
+                for (VehicleCardWidget card : cards) {
+                    if (intersects(card)) {
+                        card.renderBackground(ctx);
+                    }
+                }
+            } finally {
+                ctx.popClip();
+            }
+        }
+
+        @Override
+        public void renderForeground(IRenderContext ctx) {
+            if (isQuarantined()) {
+                return;
+            }
+            ctx.pushClip(bounds());
+            try {
+                for (VehicleCardWidget card : cards) {
+                    if (intersects(card)) {
+                        card.renderForeground(ctx);
+                    }
+                }
+            } finally {
+                ctx.popClip();
+            }
+        }
+    }
+
+    /**
+     * Draggable scrollbar. Pressing the thumb starts a Captured drag (the component tree keeps
+     * routing pointer moves even outside the track); pressing the empty track snaps the thumb to
+     * that position and continues as a drag, exactly like a native scrollbar.
      */
     private static final class ListChrome extends GarageWidget {
-        private int page;
-        private int pages = 1;
-        private Runnable onPageChanged;
+        private final ListContent content;
+        private boolean dragging;
+        private float dragOffset;
 
-        private ListChrome(ComponentContext context) {
+        private ListChrome(ComponentContext context, ListContent content) {
             super(context);
+            this.content = content;
             style().position(LayoutStyle.Position.ABSOLUTE)
                     .left(0f).top(0f).width(MODAL_W).height(MODAL_H - 20f);
         }
 
-        void setOnPageChanged(Runnable onPageChanged) {
-            this.onPageChanged = onPageChanged;
-        }
-
-        int pageIndex() {
-            return page;
-        }
-
-        void setPage(int page) {
-            this.page = page;
-        }
-
-        int pageCount() {
-            return pages;
-        }
-
-        void setPages(int pages) {
-            this.pages = Math.max(1, pages);
-        }
-
         @Override
         public boolean contains(float x, float y) {
-            return x >= bounds().x() + 628f && x < bounds().right()
-                    && y >= bounds().y() && y < bounds().bottom();
+            if (content.maxScrollY() <= 0f) {
+                return false;
+            }
+            return x >= bounds().x() + SCROLLBAR_X - SCROLLBAR_HIT_PAD && x < bounds().right()
+                    && y >= bounds().y() + VIEWPORT_Y
+                    && y < bounds().y() + VIEWPORT_Y + VIEWPORT_H;
         }
 
         @Override
@@ -255,29 +442,48 @@ final class VehicleListModal {
             if (!contains(x, y)) {
                 return false;
             }
-            page = (page + 1) % pages;
-            if (onPageChanged != null) {
-                onPageChanged.run();
+            float thumbTop = content.thumbTop();
+            float thumbHeight = content.thumbHeight();
+            if (y >= thumbTop && y < thumbTop + thumbHeight) {
+                dragging = true;
+                dragOffset = y - thumbTop;
+            } else {
+                dragging = true;
+                dragOffset = thumbHeight * 0.5f;
+                content.dragThumbTo(y - dragOffset);
             }
             return true;
         }
 
         @Override
+        public boolean pointerMove(float x, float y) {
+            if (!dragging) {
+                return false;
+            }
+            content.dragThumbTo(y - dragOffset);
+            return true;
+        }
+
+        @Override
+        public boolean pointerUp(float x, float y) {
+            if (!dragging) {
+                return false;
+            }
+            dragging = false;
+            return true;
+        }
+
+        @Override
         public void renderBackground(IRenderContext ctx) {
-            // Leave the modal's 1px right border at x=639 untouched (track occupies 634..638).
-            float x = bounds().x() + 634f;
-            float y = bounds().y() + 1f;
-            float height = bounds().height() - 2f;
-            rect(ctx, x, y, 4f, height, 0xFF141415);
-            if (pages <= 1) {
+            if (content.maxScrollY() <= 0f) {
                 return;
             }
-            float thumbHeight = Math.max(24f, height / pages);
-            float travel = Math.max(1f, height - thumbHeight);
-            float thumbY = y + travel * page / (pages - 1f);
-            rect(ctx, x, thumbY, 4f, thumbHeight, 0xFFCCCCCC);
-            text(ctx, (page + 1) + "/" + pages, x - 16f, y + height - 11f, TypeRole.CAPTION,
-                    MUTED);
+            float x = bounds().x() + SCROLLBAR_X;
+            float trackTop = bounds().y() + VIEWPORT_Y;
+            float thumbHeight = content.thumbHeight();
+            rect(ctx, x, trackTop, SCROLLBAR_W, VIEWPORT_H, 0xFF141415);
+            rect(ctx, x, content.thumbTop(), SCROLLBAR_W, thumbHeight,
+                    dragging ? 0xFFE8E8E8 : 0xFFCCCCCC);
         }
     }
 

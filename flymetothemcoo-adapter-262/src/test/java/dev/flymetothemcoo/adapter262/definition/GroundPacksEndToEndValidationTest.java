@@ -489,6 +489,8 @@ class GroundPacksEndToEndValidationTest {
         }
         assertTrue(variables.containsAll(Set.of("headlight", "brake_light", "reverse_light")),
                 () -> archive + " light variables: " + variables);
+        assertTrue(variables.containsAll(Set.of("turn_left_light", "turn_right_light")),
+                () -> archive + " needs automatic turn indicators: " + variables);
     }
 
     private static void assertTexturesPresent(String archive, LoadedPack pack,

@@ -343,6 +343,81 @@ class LightEvaluatorTest {
     }
 
     @Test
+    void automaticTurnSignalsBlinkWithTheCycleAndHazardOverridesBothSides() {
+        LightEvaluator.GroundLightState left =
+                new LightEvaluator.GroundLightState(false, false, false, true, false, false);
+        LightEvaluator.GroundLightState right =
+                new LightEvaluator.GroundLightState(false, false, false, false, true, false);
+        LightEvaluator.GroundLightState hazard =
+                new LightEvaluator.GroundLightState(false, false, false, false, false, true);
+
+        assertEquals(1f, LightEvaluator.variable("turn_left_light", false, false, 0f, 0.5f,
+                true, false, 0L, 0f, left), EPSILON, "left indicator ignores the headlight switch");
+        assertEquals(0f, LightEvaluator.variable("turn_left_light", true, false, 0f, 0.5f,
+                true, false, 0L, 0f, right), EPSILON);
+        assertEquals(1f, LightEvaluator.variable("turn_signal_left", false, false, 0f, 0.5f,
+                true, false, 0L, 0f, left), EPSILON);
+        assertEquals(1f, LightEvaluator.variable("left_turn_light", false, false, 0f, 0.5f,
+                true, false, 0L, 0f, left), EPSILON);
+        assertEquals(1f, LightEvaluator.variable("turn_right_light", false, false, 0f, 0.5f,
+                true, false, 0L, 0f, right), EPSILON);
+        assertEquals(0f, LightEvaluator.variable("turn_right_light", true, false, 0f, 0.5f,
+                true, false, 0L, 0f, left), EPSILON);
+
+        assertEquals(1f, LightEvaluator.variable("turn_left_light", false, false, 0f, 0.5f,
+                true, false, 0L, 0f, hazard), EPSILON, "hazard lights the left side too");
+        assertEquals(1f, LightEvaluator.variable("turn_right_light", false, false, 0f, 0.5f,
+                true, false, 0L, 0f, hazard), EPSILON, "hazard lights the right side too");
+        assertEquals(0f, LightEvaluator.variable("hazard_light", true, false, 0f, 0.5f,
+                true, false, 0L, 0f, left), EPSILON);
+        assertEquals(1f, LightEvaluator.variable("hazard_light", false, false, 0f, 0.5f,
+                true, false, 0L, 0f, hazard), EPSILON);
+
+        assertEquals(1f, LightEvaluator.variable("8_8_0_cycle", false, false, 0f, 0.5f,
+                true, false, 0L), EPSILON);
+        assertEquals(1f, LightEvaluator.variable("8_8_0_cycle", false, false, 0f, 0.5f,
+                true, false, 7L), EPSILON);
+        assertEquals(0f, LightEvaluator.variable("8_8_0_cycle", false, false, 0f, 0.5f,
+                true, false, 8L), EPSILON);
+        assertEquals(0f, LightEvaluator.variable("8_8_0_cycle", false, false, 0f, 0.5f,
+                true, false, 15L), EPSILON);
+        assertEquals(1f, LightEvaluator.variable("8_8_0_cycle", false, false, 0f, 0.5f,
+                true, false, 16L), EPSILON);
+    }
+
+    @Test
+    void hazardTurnsBothIndicatorsOnAndOffInTheSameCyclePhase() {
+        var leftLamp = LightDefinition.parse("""
+                {"objectName":"&LeftTurn","emissive":true,"independent":true,
+                 "brightnessAnimations":[{"variable":"turn_left_light"},
+                                         {"variable":"8_8_0_cycle"}]}
+                """).lights().getFirst();
+        var rightLamp = LightDefinition.parse("""
+                {"objectName":"&RightTurn","emissive":true,"independent":true,
+                 "brightnessAnimations":[{"variable":"turn_right_light"},
+                                         {"variable":"8_8_0_cycle"}]}
+                """).lights().getFirst();
+        LightEvaluator.Brightness left = new LightEvaluator.Brightness();
+        LightEvaluator.Brightness right = new LightEvaluator.Brightness();
+        LightEvaluator.GroundLightState hazard =
+                new LightEvaluator.GroundLightState(false, false, false, false, false, true);
+
+        LightEvaluator.applyAnimations(leftLamp.brightnessAnimations(), left, false, false,
+                30f, 0.5f, true, false, 0L, 0f, hazard);
+        LightEvaluator.applyAnimations(rightLamp.brightnessAnimations(), right, false, false,
+                30f, 0.5f, true, false, 0L, 0f, hazard);
+        assertEquals(1f, left.brightness, EPSILON);
+        assertEquals(1f, right.brightness, EPSILON, "both sides blink in the same on phase");
+
+        LightEvaluator.applyAnimations(leftLamp.brightnessAnimations(), left, false, false,
+                30f, 0.5f, true, false, 8L, 0f, hazard);
+        LightEvaluator.applyAnimations(rightLamp.brightnessAnimations(), right, false, false,
+                30f, 0.5f, true, false, 8L, 0f, hazard);
+        assertEquals(0f, left.brightness, EPSILON);
+        assertEquals(0f, right.brightness, EPSILON, "both sides blink in the same off phase");
+    }
+
+    @Test
     void nearGroundHysteresisNeedsTenTicksAboveExit() {
         NearGroundHysteresis hysteresis = new NearGroundHysteresis();
         assertFalse(hysteresis.nearGround());

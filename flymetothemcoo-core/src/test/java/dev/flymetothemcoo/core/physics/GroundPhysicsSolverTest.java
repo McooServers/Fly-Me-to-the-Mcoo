@@ -327,6 +327,43 @@ class GroundPhysicsSolverTest {
                 "disabled launch must only use the normal first-tick drive");
     }
 
+    @Test
+    void automaticTurnSignalsFollowLeftPositiveSteeringAndHoldForEightTicks() {
+        GroundPhysicsSolver solver = solver(GroundPhysicsConfig.defaultsFor(GroundProfile.STREET), 0f);
+        solver.step(input(0f, 1f, false, false));
+        assertTrue(solver.groundState().turnLeft(), "A (+steer) must drive the left indicator");
+        assertFalse(solver.groundState().turnRight());
+
+        solver.step(input(0f, -1f, false, false));
+        assertFalse(solver.groundState().turnLeft(), "reversing the wheel must switch sides at once");
+        assertTrue(solver.groundState().turnRight(), "D (-steer) must drive the right indicator");
+
+        for (int tick = 0; tick < 7; tick++) {
+            solver.step(input(0f, 0f, false, false));
+        }
+        assertTrue(solver.groundState().turnRight(), "the 8-tick hold must survive 7 idle ticks");
+        solver.step(input(0f, 0f, false, false));
+        assertFalse(solver.groundState().turnRight(), "the indicator must switch off after the hold");
+    }
+
+    @Test
+    void lowDurabilityDrivesHazardEvenWithoutADriver() {
+        GroundPhysicsConfig config = GroundPhysicsConfig.defaultsFor(GroundProfile.STREET);
+        GroundPhysicsSolver damaged = new GroundPhysicsSolver(config, new VehicleProperties(null),
+                100f, 0f, false, 100f, 1f, 4096.0, 0.0, GROUND_Y, 0.0, 0f, 0f, 100f, 19.99f);
+        damaged.step(new VehiclePhysicsInput(VehicleInput.idle(0), false, false, false,
+                GROUND_Y, false, 0f, null));
+        assertTrue(damaged.groundState().hazard(), "parked 19.99% durability must blink hazards");
+
+        GroundPhysicsSolver healthy = new GroundPhysicsSolver(config, new VehicleProperties(null),
+                100f, 0f, false, 100f, 1f, 4096.0, 0.0, GROUND_Y, 0.0, 0f, 0f, 100f, 20f);
+        healthy.step(input(0f, 0f, false, false));
+        assertFalse(healthy.groundState().hazard(), "exactly 20% is not below the hazard threshold");
+
+        damaged.setHealth(60f);
+        assertFalse(damaged.groundState().hazard(), "repairing above 20% must clear the hazard");
+    }
+
     private static GroundPhysicsConfig withoutLaunch(GroundPhysicsConfig d) {
         return new GroundPhysicsConfig(d.profile(), d.stepHeight(), d.maxForwardSpeed(),
                 d.maxReverseSpeed(), d.acceleration(), d.braking(), d.engineBraking(),

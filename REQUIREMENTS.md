@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.48（2026-12-15）**。本文件是**唯一产品需求与决策（D1–D17）事实源**；变更历史见 `git log`。
+> 状态：**v0.49（2026-12-15）**。本文件是**唯一产品需求与决策（D1–D17）事实源**；变更历史见 `git log`。
 > 开发约束见 `AGENTS.md`；阶段进度见 `PLAN.md`；GUI 映射见 `GUI_DESIGN_MAPPING.md`；载具包/协议详规见 `VEHICLE_PACK_SPEC.md`；HiOre 3D 预览见 `HIORE_MODEL_PREVIEW.md`；Phase 0 调研见 `docs/archive/FEASIBILITY.md`。
 
 ---
@@ -56,7 +56,7 @@ Fly Me to the Mcoo 是 Minecraft **26.2**（Fabric）的**通用载具平台（�
 
 ### FR-07 HiOre 8 屏 GUI 与自适应布局
 
-全部交互由 HiOre 客户端承载（不打开原版容器），坐标与组件见 `GUI_DESIGN_MAPPING.md`：`1600×900` 基准、共用顶栏与 `仓库`/`设置`/`关于` 标签；仓库页含 3D 预览、全部载具/统计/收藏/维护入口与管理区；5 个弹窗覆盖列表、解锁、维护、统计；设置/关于页含三栏偏好与 10 个双向键位；`GuiStatePayload` 到达时原地刷新；设计基准 + Fit-Scale + 弹性/滚动适配各分辨率与 GUI Scale。
+全部交互由 HiOre 客户端承载（不打开原版容器），坐标与组件见 `GUI_DESIGN_MAPPING.md`：`1600×900` 基准、共用顶栏与 `仓库`/`设置`/`关于` 标签；仓库页含 3D 预览、全部载具/统计/收藏/维护入口与管理区；5 个弹窗覆盖列表、解锁、维护、统计；设置/关于页含三栏偏好与 10 个双向键位；`GuiStatePayload` 到达时原地刷新；设计基准 + Fit-Scale + 弹性/滚动适配各分辨率与 GUI Scale。P6-8 起全部/收藏载具列表为连续像素滚动：滚轮 40 px/格、22/s 指数平滑、可拖拽滚动条与轨道点击、视口裁剪（含 3D 预览），搜索/筛选/重开复位。
 
 ### FR-08 操控、物理、动画、相机、燃料与 HUD
 
@@ -86,7 +86,7 @@ AIR 代理为幼年 `minecraft:happy_ghast` + 红色发光；GROUND 为 `minecra
 
 ### FR-14 地面载具
 
-定义类型、代理实体（矿车 + 黄发光）、状态机与 GUI 过滤器支持 `GROUND`；P6-1 已实现三剖面地面物理、4 点地形/摩擦采样、台阶跨越与真实重力；P6-2 已打通地面驾驶闭环：W/Space 兼容油门、S 停稳自动倒车、Shift 手刹、G 地面喇叭、鼠标自由观察、`control_ground`/`horn`/`proxy_ground_telemetry` v4 通道、20 个地面动画变量、骨骼锚点大灯/刹车灯/倒车灯、原版轮胎烟/尘土与 m/s+km/h 地面 HUD。P6-3 已交付三款地面载具包（福特野马 65/福特野马 65 改装/侏罗纪公园吉普）与 `examples/vehicle.example.jsonc`/`schema/vehicle.schema.json`。
+定义类型、代理实体（矿车 + 黄发光）、状态机与 GUI 过滤器支持 `GROUND`；P6-1 已实现三剖面地面物理、4 点地形/摩擦采样、台阶跨越与真实重力；P6-2 已打通地面驾驶闭环：W/Space 兼容油门、S 停稳自动倒车、Shift 手刹、G 地面喇叭、鼠标自由观察、`control_ground`/`horn`/`proxy_ground_telemetry` v4 通道、20 个地面动画变量、骨骼锚点大灯/刹车灯/倒车灯、原版轮胎烟/尘土与 m/s+km/h 地面 HUD。P6-3 已交付三款地面载具包（福特野马 65/福特野马 65 改装/侏罗纪公园吉普）与 `examples/vehicle.example.jsonc`/`schema/vehicle.schema.json`。P6-8 增加服务端权威自动转向灯（`A`/`D` 超 0.1 死区点亮对应侧，8 tick 灭灯保持，反向立即切换）与耐久严格 `<20%` 自动双闪（左右同相、大灯关闭与无人停放均保持、维修回血自动关闭）；状态经 `proxy_ground_telemetry` 的 `flags` bit 13..15 以 v4 零破坏方式同步，三包前后琥珀转向灯与吉普后杠外下角倒车灯按模型几何锚定。
 
 ---
 

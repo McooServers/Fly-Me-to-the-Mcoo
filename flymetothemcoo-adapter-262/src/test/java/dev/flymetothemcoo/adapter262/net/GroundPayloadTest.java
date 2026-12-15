@@ -142,6 +142,41 @@ class GroundPayloadTest {
     }
 
     @Test
+    void automaticSignalBitsRoundTripInTheExistingFlagsVarint() {
+        int flags = ProxyGroundTelemetryPayload.FLAG_TURN_LEFT
+                | ProxyGroundTelemetryPayload.FLAG_TURN_RIGHT
+                | ProxyGroundTelemetryPayload.FLAG_HAZARD
+                | ProxyGroundTelemetryPayload.FLAG_ON_GROUND
+                | ProxyGroundTelemetryPayload.encodeLaunchCharge(0.3f);
+        ProxyGroundTelemetryPayload payload = new ProxyGroundTelemetryPayload(9,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, flags);
+        ProxyGroundTelemetryPayload decoded = roundTrip(
+                ProxyGroundTelemetryPayload.CODEC, payload);
+        assertEquals(flags, decoded.flags());
+        assertTrue(decoded.turnLeft());
+        assertTrue(decoded.turnRight());
+        assertTrue(decoded.hazard());
+        assertTrue(decoded.onGround());
+        assertEquals(0.3f, decoded.launchCharge(), 0.01f);
+
+        assertEquals(0xE000, ProxyGroundTelemetryPayload.FLAG_SIGNAL_MASK,
+                "the three automatic signals occupy bits 13..15");
+        assertEquals(0, ProxyGroundTelemetryPayload.FLAG_SIGNAL_MASK
+                        & (ProxyGroundTelemetryPayload.FLAG_MASK
+                        | ProxyGroundTelemetryPayload.FLAG_LAUNCH_MASK),
+                "signal bits must not collide with the legacy bits or the launch-charge byte");
+
+        ProxyGroundTelemetryPayload overflow = new ProxyGroundTelemetryPayload(10,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, -1);
+        assertEquals(ProxyGroundTelemetryPayload.FLAG_ALL_MASK,
+                overflow.flags() & ProxyGroundTelemetryPayload.FLAG_ALL_MASK,
+                "unknown high bits and the signed overflow must be masked off");
+        assertTrue(overflow.turnLeft());
+        assertTrue(overflow.turnRight());
+        assertTrue(overflow.hazard());
+    }
+
+    @Test
     void totalSpeedIsNonNegativeAndFinite() {
         ProxyGroundTelemetryPayload forward = new ProxyGroundTelemetryPayload(1,
                 0f, 0f, 0f, 10f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0);

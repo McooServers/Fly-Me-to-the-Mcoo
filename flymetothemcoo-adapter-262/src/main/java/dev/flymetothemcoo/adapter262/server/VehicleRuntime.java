@@ -245,6 +245,15 @@ public final class VehicleRuntime {
         if (state.onGround()) {
             flags |= ProxyGroundTelemetryPayload.FLAG_ON_GROUND;
         }
+        if (state.turnLeft()) {
+            flags |= ProxyGroundTelemetryPayload.FLAG_TURN_LEFT;
+        }
+        if (state.turnRight()) {
+            flags |= ProxyGroundTelemetryPayload.FLAG_TURN_RIGHT;
+        }
+        if (state.hazard()) {
+            flags |= ProxyGroundTelemetryPayload.FLAG_HAZARD;
+        }
         flags |= ProxyGroundTelemetryPayload.encodeLaunchCharge(state.launchCharge());
         return new ProxyGroundTelemetryPayload(proxy.getId(), state.wheelSpinDeg(),
                 state.wheelSteerDeg(), state.steeringWheelNorm(), state.forwardSpeedMps(),

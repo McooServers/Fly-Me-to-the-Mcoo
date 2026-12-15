@@ -23,10 +23,22 @@ public final class LightEvaluator {
      * Ground-only lamp context. Brake lights also light up while the handbrake is engaged, and
      * neither the master switch nor the near-ground hysteresis gates brake/reverse lamps: they
      * are safety signals and stay independent of the headlight switch.
+     *
+     * <p>P6-8 batch 14 adds the automatic turn signals and hazard lamps. Hazards win over a
+     * single side: {@code turn_left}/{@code turn_right} are combined with {@code hazard} by the
+     * evaluator, so both sides blink in the exact same phase when the durability is below 20%.
+     * The legacy three-argument constructor stays available for old call sites and tests.</p>
      */
-    public record GroundLightState(boolean braking, boolean handbraking, boolean reversing) {
+    public record GroundLightState(boolean braking, boolean handbraking, boolean reversing,
+                                   boolean turnLeft, boolean turnRight, boolean hazard) {
         /** Self-contained sentinel: never references the enclosing class's static field. */
-        public static final GroundLightState NONE = new GroundLightState(false, false, false);
+        public static final GroundLightState NONE =
+                new GroundLightState(false, false, false, false, false, false);
+
+        /** Legacy air/ground constructor: no turn signals, no hazard. */
+        public GroundLightState(boolean braking, boolean handbraking, boolean reversing) {
+            this(braking, handbraking, reversing, false, false, false);
+        }
 
         public GroundLightState {
             // Records are value carriers; the renderer only feeds authoritative solver bits.
@@ -75,7 +87,9 @@ public final class LightEvaluator {
      * <p>{@code headlight}/{@code headlights} follow only {@code lightsOn} and deliberately ignore
      * the AGL hysteresis (a ground vehicle turns its headlights on with {@code L} at any terrain
      * distance). {@code brake_light}/{@code brake_lights} light for pedal braking or handbraking;
-     * {@code reverse_light}/{@code reverse_lights} light while reversing.</p>
+     * {@code reverse_light}/{@code reverse_lights} light while reversing. The automatic turn
+     * signals ({@code turn_left_light}/{@code turn_right_light}) also light for a hazard state,
+     * so the {@code 8_8_0_cycle} modifier blinks both sides in the same phase.</p>
      */
     public static float variable(String name, boolean lightsOn, boolean nearGround,
                                  float terrainDistance, float fuelRatio, boolean gearDeployed,
@@ -94,6 +108,11 @@ public final class LightEvaluator {
             case "brake_light", "brake_lights" ->
                     groundState.braking() || groundState.handbraking() ? 1f : 0f;
             case "reverse_light", "reverse_lights" -> groundState.reversing() ? 1f : 0f;
+            case "turn_left_light", "turn_signal_left", "left_turn_light" ->
+                    groundState.hazard() || groundState.turnLeft() ? 1f : 0f;
+            case "turn_right_light", "turn_signal_right", "right_turn_light" ->
+                    groundState.hazard() || groundState.turnRight() ? 1f : 0f;
+            case "hazard_light", "hazard_lights" -> groundState.hazard() ? 1f : 0f;
             case "terrain_distance" -> clampFinite(Math.max(0f, terrainDistance));
             case "flight_speed" -> clamp01(clampFinite(flightSpeedMps) / 8f);
             case "fuel" -> clamp01(fuelRatio);

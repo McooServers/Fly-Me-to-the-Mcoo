@@ -150,7 +150,8 @@ public final class VehicleLightRenderer {
                         + proxyState.vy * proxyState.vy + proxyState.vz * proxyState.vz) : 0f;
             this.groundLightState = new LightEvaluator.GroundLightState(
                     proxyState.groundBraking, proxyState.groundHandbraking,
-                    proxyState.groundReversing);
+                    proxyState.groundReversing, proxyState.groundTurnLeft,
+                    proxyState.groundTurnRight, proxyState.groundHazard);
             this.selection = selection;
             this.context = context;
             this.parts = parts;

@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.21（2026-12-15，P6-7 地面弹射起步与长按轰鸣）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.22（2026-12-15，P6-8 自动转向/双闪与列表滚动）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -262,11 +262,15 @@ config/flymetothemcoo/packs/<pack>.zip
 | `headlights` | 大灯总开关 `0/1`（仅跟随 `lightsOn`，不依赖 AGL） | 地面/灯光（P6-2） |
 | `brake_lights` | 刹车灯 `0/1`（脚刹或手刹点亮） | 地面/灯光（P6-2） |
 | `reverse_lights` | 倒车灯 `0/1` | 地面/灯光（P6-2） |
+| `turn_left` / `turn_right` | 自动左/右转向灯状态 `0/1`（含 8 tick 灭灯保持与反向立即切换；双闪时两侧同为 1） | 地面/灯光（P6-8） |
+| `hazard` | 低耐久自动双闪状态 `0/1`（耐久严格 `<20%`，无人停放也保持） | 地面/灯光（P6-8） |
 | `hood` / `trunk` | 机盖/后备箱执行器预留，默认 `0` | 地面（P6-2） |
 
 任何 `animation.variables` 覆盖键不在上表内 → 整包拒绝 `UNKNOWN_ANIMATION_VARIABLE`；覆盖值为有限 float。执行器变量每帧由 `ClientActuatorController` 的服务端权威状态与本地插值写入，不来自 `animation.variables` 常量。地面变量由 `ProxyGroundTelemetryPayload` 的 10 Hz 遥测经 `GroundTelemetrySmoother` 插值后写入；非地面载具每帧归零，禁止跨载具复用上一帧值。
 
 **地面车灯配置约定（P6-2）**：`lights.json` 的 `objectName` 既可命中 cube/mesh 名称（原有 `emissive` 灯面），也可命中**骨骼组名**（如 `mustang2` / `jeep-body`）。命中骨骼时只渲染 `blendableComponents[]` 的 flare/beam，`pos` 作为骨骼局部坐标；若声明 `center`，则按 `pos - center` 换算（无 `center` 时直接用 `pos`）。刹车灯/倒车灯建议配置 `independent: true`，使 `lightsOn=false` 时仍能作为安全信号点亮。
+
+**地面自动转向与双闪（P6-8）**：`turn_left_light` / `turn_right_light`（别名 `turn_signal_*`、`*_turn_light`）由服务端自动判断：`A`（`steer>0.1`）点亮左侧、`D`（`steer<-0.1`）点亮右侧，松开后保持 8 tick，反向立即切换；耐久严格 `<20%` 时 `hazard` 位让左右两侧同时为 1。`hazard_light` / `hazard_lights` 仅双闪时为 1。转向灯/双闪灯条必须 `independent: true`，并在 `brightnessAnimations` 中同时挂接 `8_8_0_cycle`（8 tick 亮/8 tick 灭）；左右与前后共用同一周期变量即可保证绝对同相。三款地面包的 `turn_*` 灯位：吉普后转向在上层琥珀灯位（x=±0.389, y=0.692, z=-1.142）、前转向在前杠大灯下方（x=±0.47, y=0.30, z=1.225）；野马前转向在大灯下方（x=±0.84, y=0.50）、后转向在最外侧三连灯条（x=±0.875）。吉普倒车灯位于后保险杠左右外下角（x=±0.44, y=0.30, z=-1.14）。左侧恒为 `+X`、右侧恒为 `-X`（车头朝 `+Z`）。
 
 ### 4.4 代理实体与统一碰撞箱（D3 / D17 + T3 实测）
 
@@ -1626,8 +1630,8 @@ public interface VehiclePhysicsSolverFactory {
 - GUI 不显示模拟飞行开关；`afterburner` 对地面求解器不生效。
 - **地面键位（P6-2）**：`W` 与 `Space` 任一或同时按下均为 `throttle=+1`（绝不叠加）；`S` 在未按前进时发送 `throttle=-1, brake=false`，由求解器先脚刹停稳再自动倒车；`W`+`S` 为 `throttle=0, brake=true` 双踩紧急制动；`A`/`D` 左/右转（左正）；`Left Shift` 为手刹/漂移；`W`/`Space` 与 `Shift` 同按时原地锁车蓄力（`launch_charge_seconds`），松开 `Shift` 且仍给油时按 `launch_speed_ratio` 弹射；Space 或 `W + Shift` 长按触发 pack 声明的地面 rev 循环（点按短轰、长按持续动态拉转）；`R` 下车；`G` 在地面载具上改为喇叭请求（不再触发起落架）；`L` 沿用灯光总开关；鼠标不接管地面转向/俯仰，保持自由观察。
 - **地面网络（P6-2）**：`v4/control_ground` 承载 `handbrake`，旧客户端继续发 `v4/control`（服务端默认 `handbrake=false`）；`v4/horn` 由服务端校验 owner/驾驶位并执行 8 tick 冷却；`v4/proxy_ground_telemetry` 仅对 GROUND 且 `canSend` 的客户端以 ≤10 Hz 发送，`launchCharge` 量化打包在既有 `flags` 高位（bit 5..12），帧仍是 11 float + varint，旧客户端可继续解码并忽略未知位；客户端插值后驱动动画/灯光/HUD/轮胎粒子。地面 rev 通过 `v4/proxy_sound_rev` 声明包内 key，OGG 本身走既有内容寻址音效资产，不新增任何 SoundEvent。
-- **地面动画/灯光（P6-2）**：§4.3.2 的 20 个地面变量每帧写入；`LightEvaluator` 新增 `headlights`（不依赖 AGL）、`brake_lights`（脚刹或手刹）、`reverse_lights`（倒车）变量；`VehicleLightRenderer` 支持 `objectName` 命中骨骼组并从 `blendableComponents[].pos` 挂载左右双大灯/尾灯的 flare 与 beam。
-- **地面粒子/HUD（P6-2/P6-7）**：漂移、高速急刹或弹射蓄力（`launchCharge>0.15`）每 2 tick 在后轮生成原版 `CAMPFIRE_COSY_SMOKE`/`SMOKE`；车速 >5 m/s 时每 3 tick 生成原版 `BLOCK` 尘土（脚下空气跳过）；HUD 显示 m/s、km/h、油量、耐久、`REV`/`BRAKE`/`DRIFT`/`HANDBRAKE`/`LAUNCH n%`/`LAUNCH READY`/`LIGHTS` 状态标签，隐藏高度/油门等纯飞机项。
+- **地面动画/灯光（P6-2/P6-8）**：§4.3.2 的 20 个地面变量每帧写入；`LightEvaluator` 新增 `headlights`（不依赖 AGL）、`brake_lights`（脚刹或手刹）、`reverse_lights`（倒车）、`turn_left_light`/`turn_right_light`（自动转向，双闪覆盖）与 `hazard_light`（耐久 `<20%`）变量；`VehicleLightRenderer` 支持 `objectName` 命中骨骼组并从 `blendableComponents[].pos` 挂载左右双大灯/尾灯的 flare 与 beam。自动信号位打包在 `v4/proxy_ground_telemetry` 的 `flags` bit 13..15（`FLAG_TURN_LEFT`/`FLAG_TURN_RIGHT`/`FLAG_HAZARD`），帧布局仍是 11 float + varint，v4 旧客户端忽略未知高位；无人停放的受损载具由低频追踪遥测与初始同步持续广播双闪状态。
+- **地面 HUD（P6-2/P6-8）**：漂移、高速急刹或弹射蓄力（`launchCharge>0.15`）每 2 tick 在后轮生成原版 `CAMPFIRE_COSY_SMOKE`/`SMOKE`；车速 >5 m/s 时每 3 tick 生成原版 `BLOCK` 尘土（脚下空气跳过）；HUD 显示 m/s、km/h、油量、耐久、`REV`/`BRAKE`/`DRIFT`/`HANDBRAKE`/`HAZARD`/`◀`/`▶`/`LAUNCH n%`/`LAUNCH READY`/`LIGHTS` 状态标签，隐藏高度/油门等纯飞机项。
 
 ---
 
@@ -1637,7 +1641,7 @@ public interface VehiclePhysicsSolverFactory {
 
 | 项 | 冻结值 | 校验点 |
 | :--- | :--- | :--- |
-| 本规格版本 | `v1.21`（2026-12-15） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
+| 本规格版本 | `v1.22`（2026-12-15） | `tools/docs_check.py` 将其纳入 ACTIVE_DOCS |
 | 网络协议 | `4` | `ClientHelloPayload`/`ServerHelloAckPayload` 实现且拒绝 v2/v3；v4 客户端注册旧版丢弃接收器 |
 | 定义 schema | `4` | `vehicle.jsonc` 解析、1/2/3 迁移、废弃字段规则 |
 | 载具包格式 | `1` | `manifest.json` + `entry` + 严格目录 |

@@ -83,6 +83,16 @@ public final class BBAnimationVariables {
             "hood",
             "trunk");
 
+    /**
+     * Automatic turn/hazard indicator bits (P6-8 batch 14). Kept separate from the stable
+     * {@link #GROUND_VARIABLES} list so existing pack-facing variable counts stay unchanged;
+     * they are still reset with the rest of the ground channels.
+     */
+    public static final List<String> SIGNAL_VARIABLES = List.of(
+            "turn_left",
+            "turn_right",
+            "hazard");
+
     private static final Map<String, Argument> REGISTRY = new LinkedHashMap<>();
 
     static {
@@ -97,6 +107,7 @@ public final class BBAnimationVariables {
         RESERVED_VARIABLES.forEach(BBAnimationVariables::register);
         DYNAMIC_VARIABLES.forEach(BBAnimationVariables::register);
         GROUND_VARIABLES.forEach(BBAnimationVariables::register);
+        SIGNAL_VARIABLES.forEach(BBAnimationVariables::register);
     }
 
     private BBAnimationVariables() {
@@ -148,6 +159,9 @@ public final class BBAnimationVariables {
     /** Clears every ground variable; used by previews and by every airborne world render. */
     public static void resetGround() {
         for (String name : GROUND_VARIABLES) {
+            set(name, 0f);
+        }
+        for (String name : SIGNAL_VARIABLES) {
             set(name, 0f);
         }
     }

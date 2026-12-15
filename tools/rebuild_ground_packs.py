@@ -69,6 +69,21 @@ PACKS = [
             "reverse": {"world": [(-0.50, 0.875, -2.375), (0.50, 0.875, -2.375)],
                         "axis": (0.0, 0.0, -1.0), "flare": 0.18, "beam": (0.0, 0.0),
                         "color": "E8F6FF"},
+            # Batch 14: the outer three-bar lens carries the amber indicators, the inner bar
+            # keeps reverse/brake. Left is +X, right is -X (front faces +Z).
+            "turn_left_rear": {"world": [(0.875, 0.875, -2.42)],
+                               "axis": (0.0, 0.0, -1.0), "flare": 0.24, "beam": (0.0, 0.0),
+                               "color": "FF9900"},
+            "turn_right_rear": {"world": [(-0.875, 0.875, -2.42)],
+                                "axis": (0.0, 0.0, -1.0), "flare": 0.24, "beam": (0.0, 0.0),
+                                "color": "FF9900"},
+            # Below the main headlight lens, on the front valance.
+            "turn_left_front": {"world": [(0.84, 0.50, 2.47)],
+                                "axis": (0.0, -0.15, 1.0), "flare": 0.24, "beam": (0.0, 0.0),
+                                "color": "FF9900"},
+            "turn_right_front": {"world": [(-0.84, 0.50, 2.47)],
+                                 "axis": (0.0, -0.15, 1.0), "flare": 0.24, "beam": (0.0, 0.0),
+                                 "color": "FF9900"},
         },
         "rev": True,
         "audio_source": "rally_car",
@@ -118,6 +133,18 @@ PACKS = [
             "reverse": {"world": [(-0.50, 0.812, -2.396), (0.50, 0.812, -2.396)],
                         "axis": (0.0, 0.0, -1.0), "flare": 0.18, "beam": (0.0, 0.0),
                         "color": "E8F6FF"},
+            "turn_left_rear": {"world": [(0.875, 0.812, -2.44)],
+                               "axis": (0.0, 0.0, -1.0), "flare": 0.24, "beam": (0.0, 0.0),
+                               "color": "FF9900"},
+            "turn_right_rear": {"world": [(-0.875, 0.812, -2.44)],
+                                "axis": (0.0, 0.0, -1.0), "flare": 0.24, "beam": (0.0, 0.0),
+                                "color": "FF9900"},
+            "turn_left_front": {"world": [(0.84, 0.50, 2.46)],
+                                "axis": (0.0, -0.15, 1.0), "flare": 0.24, "beam": (0.0, 0.0),
+                                "color": "FF9900"},
+            "turn_right_front": {"world": [(-0.84, 0.50, 2.46)],
+                                 "axis": (0.0, -0.15, 1.0), "flare": 0.24, "beam": (0.0, 0.0),
+                                 "color": "FF9900"},
         },
         "rev": True,
         "audio_source": "formula_car",
@@ -165,9 +192,9 @@ PACKS = [
             "headlight": {"world": [(-0.438, 0.347, 1.17), (0.438, 0.347, 1.17)],
                           "axis": (0.0, -0.18, 1.0), "flare": 0.36, "beam": (4.4, 12.0),
                           "color": "FFE9B8"},
-            # Wrangler YJ tail lamp stack: the real red brake/tail lens is the lower lamp at
-            # y=0.570, while the white reverse lens is the upper lamp at y=0.692. The previous
-            # build had these two positions swapped on the live vehicle (batch 13 issue 3).
+            # Batch 14: the upper amber lens (the old reverse lamp position) becomes the amber
+            # indicator, while the reverse lamp moves to the lower outer corners of the beige
+            # rear bumper (x=+/-0.44, y=0.30 on the z=-1.125 tail face, +0.015 proud).
             "tail": {"file_bone": "jeep-taillights",
                      "world": [(-0.389, 0.570, -1.142), (0.389, 0.570, -1.142)],
                      "axis": (0.0, 0.0, -1.0), "flare": 0.28, "beam": (0.0, 0.0),
@@ -176,10 +203,27 @@ PACKS = [
                       "world": [(-0.389, 0.570, -1.142), (0.389, 0.570, -1.142)],
                       "axis": (0.0, 0.0, -1.0), "flare": 0.36, "beam": (0.0, 0.0),
                       "color": "FF1A1A"},
-            "reverse": {"file_bone": "jeep-taillights",
-                        "world": [(-0.389, 0.692, -1.142), (0.389, 0.692, -1.142)],
-                        "axis": (0.0, 0.0, -1.0), "flare": 0.18, "beam": (0.0, 0.0),
+            "reverse": {"file_bone": "jeep-body",
+                        "world": [(-0.44, 0.30, -1.14), (0.44, 0.30, -1.14)],
+                        "axis": (0.0, 0.0, -1.0), "flare": 0.20, "beam": (0.0, 0.0),
                         "color": "E8F6FF"},
+            "turn_left_rear": {"file_bone": "jeep-taillights",
+                               "world": [(0.389, 0.692, -1.142)],
+                               "axis": (0.0, 0.0, -1.0), "flare": 0.24, "beam": (0.0, 0.0),
+                               "color": "FF9900"},
+            "turn_right_rear": {"file_bone": "jeep-taillights",
+                                "world": [(-0.389, 0.692, -1.142)],
+                                "axis": (0.0, 0.0, -1.0), "flare": 0.24, "beam": (0.0, 0.0),
+                                "color": "FF9900"},
+            # The front bumper face is z=1.219; mount below/outboard of the round headlights.
+            "turn_left_front": {"file_bone": "jeep-body",
+                                "world": [(0.47, 0.30, 1.225)],
+                                "axis": (0.0, -0.15, 1.0), "flare": 0.24, "beam": (0.0, 0.0),
+                                "color": "FF9900"},
+            "turn_right_front": {"file_bone": "jeep-body",
+                                 "world": [(-0.47, 0.30, 1.225)],
+                                 "axis": (0.0, -0.15, 1.0), "flare": 0.24, "beam": (0.0, 0.0),
+                                 "color": "FF9900"},
         },
         "rev": False,
         "audio_source": "suv",
@@ -247,7 +291,7 @@ def bone_local(world, bone):
     return [sum(matrix[r][c] * dx[r] for r in range(3)) for c in range(3)]
 
 
-def lamp_entry(bone_name, lamp, variable, independent=False):
+def lamp_entry(bone_name, lamp, variable, independent=False, cycle=None):
     components = []
     for world in lamp["world"]:
         local = bone_local(world, lamp["_bone"])
@@ -259,12 +303,17 @@ def lamp_entry(bone_name, lamp, variable, independent=False):
             "beamDiameter": lamp["beam"][0],
             "beamLength": lamp["beam"][1],
         })
+    animations = [{"variable": variable, "animationType": "visibility"}]
+    if cycle:
+        # A second visibility gate multiplies the signal bit by the 50% duty cycle, so left and
+        # right (and both hazard sides) share one phase and blink exactly together.
+        animations.append({"variable": cycle, "animationType": "visibility"})
     return {
         "objectName": bone_name,
         "color": lamp["color"],
         "emissive": False,
         "independent": independent,
-        "brightnessAnimations": [{"variable": variable, "animationType": "visibility"}],
+        "brightnessAnimations": animations,
         "blendableComponents": components,
     }
 
@@ -274,14 +323,21 @@ def build_lights(pack: dict, report: dict) -> list[dict]:
     spec = pack["lights"]
     default_bone = bones[spec["bone"]]
     lights = []
-    for key, variable, independent in (("headlight", "headlight", False),
-                                       ("tail", "headlight", False),
-                                       ("brake", "brake_light", True),
-                                       ("reverse", "reverse_light", True)):
+    for key, variable, independent, cycle in (
+            ("headlight", "headlight", False, None),
+            ("tail", "headlight", False, None),
+            ("brake", "brake_light", True, None),
+            ("reverse", "reverse_light", True, None),
+            ("turn_left_rear", "turn_left_light", True, "8_8_0_cycle"),
+            ("turn_right_rear", "turn_right_light", True, "8_8_0_cycle"),
+            ("turn_left_front", "turn_left_light", True, "8_8_0_cycle"),
+            ("turn_right_front", "turn_right_light", True, "8_8_0_cycle")):
+        if key not in spec:
+            continue
         lamp = dict(spec[key])
         bone_name = lamp.pop("file_bone", spec["bone"])
         lamp["_bone"] = bones[bone_name] if bone_name != spec["bone"] else default_bone
-        lights.append(lamp_entry(bone_name, lamp, variable, independent))
+        lights.append(lamp_entry(bone_name, lamp, variable, independent, cycle))
     return lights
 
 

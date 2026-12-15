@@ -505,6 +505,9 @@ public final class ClientProxyStateRegistry {
         state.groundDrifting = payload.drifting();
         state.groundOnGround = payload.onGround();
         state.groundLaunchCharge = payload.launchCharge();
+        state.groundTurnLeft = payload.turnLeft();
+        state.groundTurnRight = payload.turnRight();
+        state.groundHazard = payload.hazard();
         state.groundTelemetry.accept(new GroundStateSnapshot(
                 payload.wheelSpinDeg(), payload.wheelSteerDeg(), payload.steeringWheelNorm(),
                 payload.forwardSpeedMps(), payload.speedMps(), payload.driftAngleDeg(),
@@ -512,7 +515,8 @@ public final class ClientProxyStateRegistry {
                 payload.suspensionFl(), payload.suspensionFr(), payload.suspensionRl(),
                 payload.suspensionRr(), payload.braking(), payload.reversing(),
                 payload.handbraking(), payload.drifting(), payload.onGround(),
-                payload.launchCharge()));
+                payload.launchCharge(), payload.turnLeft(), payload.turnRight(),
+                payload.hazard()));
     }
 
     private static void onFlightParams(ProxyFlightParamsPayload payload) {
@@ -827,6 +831,10 @@ public final class ClientProxyStateRegistry {
         public boolean groundOnGround = true;
         /** Server-authoritative launch-control charge 0..1 (P6-7 batch 13). */
         public float groundLaunchCharge;
+        /** Automatic turn/hazard signal bits (P6-8 batch 14). */
+        public boolean groundTurnLeft;
+        public boolean groundTurnRight;
+        public boolean groundHazard;
         /** Continuous 10 Hz ground channels with wheel-spin angular extrapolation. */
         public final GroundTelemetrySmoother groundTelemetry = new GroundTelemetrySmoother();
         /** Read-only flight parameters synchronized by {@code proxy_flight_params}. */

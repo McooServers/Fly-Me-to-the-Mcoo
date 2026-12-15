@@ -337,11 +337,10 @@ class GroundPackLampAndSteeringTest {
     }
 
     /**
-     * Lens centres measured by {@code tools/inspect_ground_lamps.py} (geometry plus authored
-     * texture pixels) from the prepared models. Batch 12 moved the Mustang tail/brake lamps from
-     * the old boot-latch blocks (+/-0.919, 0.672, -2.46) onto the real three-bar lens groups and
-     * the Jeep reverse lamp from the tailgate (-1.13) to the white lens directly under the brake
-     * lamp (y=0.570).
+     * Lens centres measured from the prepared models. Batch 14 moves the Jeep reverse lamps to
+     * the lower outer corners of the beige rear bumper and reuses the old upper amber lens as
+     * the rear indicator; both Mustangs gain amber indicators on the outer tail bar and below
+     * the front headlights. Left is +X, right is -X (the vehicle front faces +Z).
      */
     private static List<float[]> expectedLamps(String archive, String variable, boolean front) {
         List<float[]> lamps = new ArrayList<>();
@@ -356,10 +355,38 @@ class GroundPackLampAndSteeringTest {
                 lamps.add(new float[] {-0.844f, 0.719f, 2.46f});
                 lamps.add(new float[] {0.844f, 0.719f, 2.46f});
             }
+        } else if ("turn_left_light".equals(variable)) {
+            if (front) {
+                lamps.add(archive.contains("吉普")
+                        ? new float[] {0.47f, 0.30f, 1.225f}
+                        : archive.contains("赛道")
+                                ? new float[] {0.84f, 0.50f, 2.46f}
+                                : new float[] {0.84f, 0.50f, 2.47f});
+            } else {
+                lamps.add(archive.contains("吉普")
+                        ? new float[] {0.389f, 0.692f, -1.142f}
+                        : archive.contains("赛道")
+                                ? new float[] {0.875f, 0.812f, -2.44f}
+                                : new float[] {0.875f, 0.875f, -2.42f});
+            }
+        } else if ("turn_right_light".equals(variable)) {
+            if (front) {
+                lamps.add(archive.contains("吉普")
+                        ? new float[] {-0.47f, 0.30f, 1.225f}
+                        : archive.contains("赛道")
+                                ? new float[] {-0.84f, 0.50f, 2.46f}
+                                : new float[] {-0.84f, 0.50f, 2.47f});
+            } else {
+                lamps.add(archive.contains("吉普")
+                        ? new float[] {-0.389f, 0.692f, -1.142f}
+                        : archive.contains("赛道")
+                                ? new float[] {-0.875f, 0.812f, -2.44f}
+                                : new float[] {-0.875f, 0.875f, -2.42f});
+            }
         } else if (archive.contains("吉普")) {
             if ("reverse_light".equals(variable)) {
-                lamps.add(new float[] {-0.389f, 0.692f, -1.142f});
-                lamps.add(new float[] {0.389f, 0.692f, -1.142f});
+                lamps.add(new float[] {-0.44f, 0.30f, -1.14f});
+                lamps.add(new float[] {0.44f, 0.30f, -1.14f});
             } else {
                 lamps.add(new float[] {-0.389f, 0.570f, -1.142f});
                 lamps.add(new float[] {0.389f, 0.570f, -1.142f});
@@ -385,33 +412,72 @@ class GroundPackLampAndSteeringTest {
     }
 
     /**
-     * Batch 13 swapped the Jeep lamps: the red brake/tail lens is the lower lamp (y=0.570) and
-     * the white reverse lens is the upper lamp (y=0.692). They must share X/Z, stay away from the
-     * tailgate centre line and remain 0.09-0.13 blocks apart.
+     * Batch 14 swaps the Jeep tail stack again: the upper amber lens becomes the rear indicator
+     * and the white reverse lamps move to the outer lower corners of the beige bumper
+     * (x=+/-0.44, y=0.30, z=-1.14 on the z=-1.125 tail face).
      */
     @Test
-    void jeepReverseLampSitsDirectlyAboveTheBrakeLamp() {
+    void jeepSignalsUseTheUpperAmberLensAndBumperCornerReverseLamps() {
         LoadedPack pack = loadPacks().get("侏罗纪公园吉普.zip");
         BBModel model = parseModel(pack);
         LightDefinition.Result lights = LightDefinition.parse(new String(
                 asset(pack, PackAssetRef.KIND_LIGHTS), StandardCharsets.UTF_8));
         List<Vector3f> brake = worldLampPositions(model, lights, "brake_light");
         List<Vector3f> reverse = worldLampPositions(model, lights, "reverse_light");
+        List<Vector3f> leftRear = rearLampPositions(model, lights, "turn_left_light");
+        List<Vector3f> rightRear = rearLampPositions(model, lights, "turn_right_light");
         assertEquals(2, brake.size());
         assertEquals(2, reverse.size());
-        for (int index = 0; index < 2; index++) {
-            Vector3f red = brake.get(index);
-            Vector3f white = reverse.get(index);
-            assertEquals(Math.abs(red.x()), Math.abs(white.x()), 1.0E-3f,
-                    "reverse lamp must keep the brake lamp X");
-            assertEquals(red.z(), white.z(), 1.0E-3f,
-                    "reverse lamp must keep the brake lamp Z");
-            float rise = white.y() - red.y();
-            assertTrue(rise >= 0.09f && rise <= 0.13f,
-                    "reverse lamp must sit 0.09-0.13 above the brake lamp, rise=" + rise);
-            assertTrue(Math.abs(white.x()) > 0.30f,
-                    "reverse lamp must never sit on the tailgate centre line, x=" + white.x());
+        assertEquals(1, leftRear.size());
+        assertEquals(1, rightRear.size());
+        for (Vector3f white : reverse) {
+            assertTrue(Math.abs(white.x()) >= 0.40f && Math.abs(white.x()) <= 0.48f,
+                    "reverse lamp must sit at the bumper outer corner, x=" + white.x());
+            assertTrue(white.y() >= 0.28f && white.y() <= 0.33f,
+                    "reverse lamp must sit on the bumper bottom edge, y=" + white.y());
+            assertTrue(white.z() <= -1.12f && white.z() >= -1.16f,
+                    "reverse lamp must sit on the rear bumper face, z=" + white.z());
+            assertTrue(brake.get(0).y() - white.y() > 0.20f,
+                    "reverse lamp must be clearly below the red tail lens");
         }
+        assertEquals(0.692f, leftRear.get(0).y(), 1.0E-3f,
+                "the upper amber lens is now the left indicator");
+        assertEquals(-1.142f, leftRear.get(0).z(), 1.0E-3f);
+        assertTrue(leftRear.get(0).x() > 0.30f, "left indicator must stay on +X");
+        assertTrue(rightRear.get(0).x() < -0.30f, "right indicator must stay on -X");
+    }
+
+    /** Left indicators are always +X and right ones -X, front and rear, for all three packs. */
+    @Test
+    void turnSignalsKeepLeftPositiveXAndRightNegativeX() {
+        Map<String, LoadedPack> packs = loadPacks();
+        for (String archive : ARCHIVES.keySet()) {
+            LoadedPack pack = packs.get(archive);
+            BBModel model = parseModel(pack);
+            LightDefinition.Result lights = LightDefinition.parse(new String(
+                    asset(pack, PackAssetRef.KIND_LIGHTS), StandardCharsets.UTF_8));
+            List<Vector3f> left = worldLampPositions(model, lights, "turn_left_light");
+            List<Vector3f> right = worldLampPositions(model, lights, "turn_right_light");
+            assertEquals(2, left.size(), () -> archive + " needs front and rear left indicators");
+            assertEquals(2, right.size(), () -> archive + " needs front and rear right indicators");
+            for (Vector3f lamp : left) {
+                assertTrue(lamp.x() > 0f, () -> archive + " left indicator must be +X: " + lamp);
+            }
+            for (Vector3f lamp : right) {
+                assertTrue(lamp.x() < 0f, () -> archive + " right indicator must be -X: " + lamp);
+            }
+        }
+    }
+
+    private static List<Vector3f> rearLampPositions(BBModel model, LightDefinition.Result lights,
+                                                    String variable) {
+        List<Vector3f> rear = new ArrayList<>();
+        for (Vector3f world : worldLampPositions(model, lights, variable)) {
+            if (world.z() < 0f) {
+                rear.add(world);
+            }
+        }
+        return rear;
     }
 
     private static List<Vector3f> worldLampPositions(BBModel model, LightDefinition.Result lights,

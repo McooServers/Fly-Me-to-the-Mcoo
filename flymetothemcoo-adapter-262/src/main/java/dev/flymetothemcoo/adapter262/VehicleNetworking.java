@@ -961,8 +961,9 @@ public final class VehicleNetworking {
      *
      * <p>{@code flags} carries the five legacy bits ({@link #FLAG_BRAKING}, {@link #FLAG_REVERSING},
      * {@link #FLAG_HANDBRAKING}, {@link #FLAG_DRIFTING}, {@link #FLAG_ON_GROUND}) plus the 8-bit
-     * {@code launchCharge} in bits 5..12. The wire layout is unchanged so older clients still
-     * decode the frame and simply ignore the new high bits.</p>
+     * {@code launchCharge} in bits 5..12 and the three automatic signal bits in 13..15. The wire
+     * layout is unchanged so older clients still decode the frame and simply ignore the new high
+     * bits.</p>
      */
     public record ProxyGroundTelemetryPayload(
             int entityId,
@@ -989,7 +990,16 @@ public final class VehicleNetworking {
         public static final int LAUNCH_SHIFT = 5;
         public static final int LAUNCH_MAX = 0xFF;
         public static final int FLAG_LAUNCH_MASK = LAUNCH_MAX << LAUNCH_SHIFT;
-        public static final int FLAG_ALL_MASK = FLAG_MASK | FLAG_LAUNCH_MASK;
+        /**
+         * Automatic signal bits above the launch-charge byte (P6-8 batch 14). Bits 13..15 stay
+         * inside the existing varint {@code flags} field, so the v4 wire layout is unchanged and
+         * older modded clients simply ignore the unknown high bits.
+         */
+        public static final int FLAG_TURN_LEFT = 1 << 13;
+        public static final int FLAG_TURN_RIGHT = 1 << 14;
+        public static final int FLAG_HAZARD = 1 << 15;
+        public static final int FLAG_SIGNAL_MASK = FLAG_TURN_LEFT | FLAG_TURN_RIGHT | FLAG_HAZARD;
+        public static final int FLAG_ALL_MASK = FLAG_MASK | FLAG_LAUNCH_MASK | FLAG_SIGNAL_MASK;
 
         public ProxyGroundTelemetryPayload {
             // Wheel angle is monotonic and may exceed one revolution, so it is only made finite.
@@ -1025,6 +1035,21 @@ public final class VehicleNetworking {
 
         public boolean onGround() {
             return (flags & FLAG_ON_GROUND) != 0;
+        }
+
+        /** Automatic left indicator or hazard state. */
+        public boolean turnLeft() {
+            return (flags & FLAG_TURN_LEFT) != 0;
+        }
+
+        /** Automatic right indicator or hazard state. */
+        public boolean turnRight() {
+            return (flags & FLAG_TURN_RIGHT) != 0;
+        }
+
+        /** Automatic hazard state from durability below 20%. */
+        public boolean hazard() {
+            return (flags & FLAG_HAZARD) != 0;
         }
 
         /**

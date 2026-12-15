@@ -390,6 +390,9 @@ public final class ProxyModelRenderer<T extends Entity>
         BBAnimationVariables.set("brake_lights",
                 proxyState.groundBraking || proxyState.groundHandbraking ? 1f : 0f);
         BBAnimationVariables.set("reverse_lights", proxyState.groundReversing ? 1f : 0f);
+        BBAnimationVariables.set("turn_left", proxyState.groundTurnLeft ? 1f : 0f);
+        BBAnimationVariables.set("turn_right", proxyState.groundTurnRight ? 1f : 0f);
+        BBAnimationVariables.set("hazard", proxyState.groundHazard ? 1f : 0f);
         // Reserved hood/trunk actuators: always present (0 by default) so the prepared
         // `45 * variable.hood` style expressions validate and evaluate without errors.
         BBAnimationVariables.set("hood", 0f);
