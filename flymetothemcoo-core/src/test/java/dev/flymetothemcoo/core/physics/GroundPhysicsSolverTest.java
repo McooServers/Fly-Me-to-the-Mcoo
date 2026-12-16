@@ -12,6 +12,24 @@ class GroundPhysicsSolverTest {
     private static final double GROUND_Y = 64.0;
 
     @Test
+    void normalReversalUnwindsBeforeTurningTheOtherWay() {
+        for (GroundProfile profile : GroundProfile.values()) {
+            for (int sign : new int[]{-1, 1}) {
+                var car = solver(GroundPhysicsConfig.defaultsFor(profile), 0);
+                for (int i = 0; i < 60; i++) car.step(input(1, 0, false, false));
+                for (int i = 0; i < 10; i++) car.step(input(1, -sign, false, false));
+                float before = car.yaw();
+                car.step(input(1, sign, false, false));
+                float first = car.yaw();
+                assertTrue((first - before) * sign > 0);
+                car.step(input(1, sign, false, false));
+                car.step(input(1, sign, false, false));
+                assertTrue((car.yaw() - first) * sign < 0);
+            }
+        }
+    }
+
+    @Test
     void highwayCorrectionTurnsWithoutDriftingAndSettlesAfterRelease() {
         for (boolean sport : new boolean[]{false, true}) {
             var car = solver(GroundPhysicsConfig.defaultsFor(GroundProfile.RACE), 0);
