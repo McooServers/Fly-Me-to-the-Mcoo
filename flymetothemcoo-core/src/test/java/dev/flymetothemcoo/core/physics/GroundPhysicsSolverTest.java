@@ -13,18 +13,30 @@ class GroundPhysicsSolverTest {
 
     @Test
     void normalReversalUnwindsBeforeTurningTheOtherWay() {
-        for (GroundProfile profile : GroundProfile.values()) {
-            for (int sign : new int[]{-1, 1}) {
-                var car = solver(GroundPhysicsConfig.defaultsFor(profile), 0);
-                for (int i = 0; i < 60; i++) car.step(input(1, 0, false, false));
-                for (int i = 0; i < 10; i++) car.step(input(1, -sign, false, false));
-                float before = car.yaw();
-                car.step(input(1, sign, false, false));
-                float first = car.yaw();
-                assertTrue((first - before) * sign > 0);
-                car.step(input(1, sign, false, false));
-                car.step(input(1, sign, false, false));
-                assertTrue((car.yaw() - first) * sign < 0);
+        for (boolean wheelMode : new boolean[]{false, true}) {
+            for (GroundProfile profile : GroundProfile.values()) {
+                for (int sign : new int[]{-1, 1}) {
+                    var car = solver(GroundPhysicsConfig.defaultsFor(profile), 0);
+                    for (int i = 0; i < 60; i++) {
+                        car.step(wheelMode ? wheels(1, 0, false) : input(1, 0, false, false));
+                    }
+                    for (int i = 0; i < 10; i++) {
+                        car.step(wheelMode ? wheels(1, -sign, false) : input(1, -sign, false, false));
+                    }
+                    float before = car.yaw();
+                    car.step(wheelMode ? wheels(1, sign, false) : input(1, sign, false, false));
+                    float first = car.yaw();
+                    double firstDelta = (first - before) * sign;
+                    assertTrue(firstDelta > 0, "first reversal tick keeps easing old turn");
+                    car.step(wheelMode ? wheels(1, sign, false) : input(1, sign, false, false));
+                    float second = car.yaw();
+                    // No single-tick full-lock snap across zero (especially in wheel steering at highway speed).
+                    assertTrue(Math.abs(second - first) < 2.2f,
+                            "no bang-bang snap on tick 2: " + (second - first));
+                    car.step(wheelMode ? wheels(1, sign, false) : input(1, sign, false, false));
+                    car.step(wheelMode ? wheels(1, sign, false) : input(1, sign, false, false));
+                    assertTrue((car.yaw() - second) * sign < 0, "reversal completes promptly");
+                }
             }
         }
     }
@@ -56,12 +68,19 @@ class GroundPhysicsSolverTest {
             for (float grip : new float[]{1f,.82f,.75f,.24f}) {
                 var car = solver(GroundPhysicsConfig.defaultsFor(profile),0);
                 var surface = new GroundTerrainSample(.6f,true,64,64,64,64,false,1,grip);
+                double turned = 0;
+                float prevYaw = 0;
                 for (int i=0;i<150;i++) {
                     car.step(new VehiclePhysicsInput(new VehicleInput(i,.14f,1,0,false),true,false,false,
                             64,false,0,surface,false,true));
+                    double stepYaw = car.yaw() - prevYaw;
+                    if (stepYaw > 180) stepYaw -= 360;
+                    if (stepYaw < -180) stepYaw += 360;
+                    turned += stepYaw;
+                    prevYaw = car.yaw();
                     if (grip == 1) assertFalse(car.groundState().drifting());
                 }
-                assertTrue(Math.abs(car.yaw())>1);
+                assertTrue(Math.abs(turned)>1);
                 car = solver(GroundPhysicsConfig.defaultsFor(profile),0);
                 for (int i=0;i<50;i++) car.step(driftFrame(1,0));
                 for (int i=0;i<10;i++) car.step(new VehiclePhysicsInput(new VehicleInput(i,0,0,0,false,true),

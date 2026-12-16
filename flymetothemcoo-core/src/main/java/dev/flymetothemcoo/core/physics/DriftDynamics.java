@@ -84,7 +84,7 @@ final class DriftDynamics {
             yawTarget += (rearForce - frontForce) * release * c.driftYawGain() * .65;
             if (handbrake) yawTarget *= c.driftYawGain();
             double cap = Math.toRadians(limit * (1 + (handbrake ? .65 : .32) * release));
-            double response = handbrake ? 20 : counter ? 13 : 13 - 10 * slide * (1 - Math.abs(steer));
+            double response = handbrake ? 22 : counter ? 16 : 18 - 13 * slide * (1 - Math.abs(steer));
             if (unwind) response = Math.min(response, 13 - 5.5 * moving);
             if (steer * beta <= 0 && !handbrake) {
                 double buffer = reversal * (1 - slide);
