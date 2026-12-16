@@ -10,7 +10,7 @@
 
 ## 1. 当前状态
 
-- **日期**：2026-12-16
+- **日期**：2026-12-17
 - **当前版本**：`26.57.111+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
 - 地面驾驶入弯和回中响应调校，见 [转向惯性](docs/evidence/steering-inertia.md)。
 - **P6-15**：原生轮式转向（40° 前轮角、轴距弧线与高速渐进回中）、地面漂移物理/轮胎预设、API 1.4 固定喷口与 API 1.5 漂移/跟随镜头。见 [P6-15 验收记录](docs/evidence/P6-15-wheel-steering.md)、[漂移验证](docs/evidence/drift.md)、[轮胎验证](docs/evidence/tires.md)、[喷口联调](docs/evidence/engine-nozzles.md)。
@@ -37,7 +37,7 @@
   - API 1.0–1.5 已发布（`flymetothemcoo-api`，协议 v4 兼容）；飞行附属接入见 [Flight Control API](docs/wiki/Flight-Control-API.md)，地面附属接入见 [Ground Vehicle API](docs/wiki/Ground-Vehicle-API.md)。
   - 11 个本地载具包（8 架飞行器：天鹰、弗尔甘、日蚀、科曼奇、游侠、水滴、双翼机、竹跃机；3 辆地面车：福特野马 65、福特野马 65 赛道版、侏罗纪公园吉普）与 `载具包/` 本地副本保持可用；中文 ZIP 文件名已支持。
 - **性能**：R-03 修复后 50/50 两轮 Avg **0.890 / 0.679**、100 全 AIR 两轮 **0.966 / 0.602 ms/tick**，满足 <1.0 ms/tick；证据见 [R03 性能修复](docs/evidence/R03-perf-fix-26.44.86.md)，修复前基线见 [R03 性能复测](docs/evidence/R03-perf-recheck-26.44.85.md)。
-- **下一阶段**：`26.57.111+26.2` 驾驶手感验证。
+- **下一阶段**：`26.57.111+26.2` 正式发布与远端核验完成后，按实体手柄、公网联机与玩家实测反馈继续优化地面驾驶手感与生态扩展。
 
 ---
 
@@ -57,6 +57,7 @@
 
 | 日期 | 里程碑 |
 | :--- | :--- |
+| 2026-12-17 | **26.57.111+26.2 / 地面转向响应与回中惯性（PR #3）**：修正高速小幅转向偏软与松舵立即停转问题——普通地面驾驶前进分离入弯（`1-(1-r)^2`）与回中（`0.70r`）响应；漂移/特技模式平顺过弯两轴基础侧向附着提升 18%、中小舵量响应曲线增强、松舵保留逐 tick 渐进衰减的偏航惯性（主动反打与手刹优先，低速平滑退化）；恢复存档与水平碰撞清除残余旋转记忆；全量单测、`docsCheck` 与发布构件校验通过并正式发布，见 [转向惯性](docs/evidence/steering-inertia.md)。 |
 | 2026-12-16 | **26.57.110+26.2 / 合并后加固**：PR #2 审计收口——三条新输入通道统一回主线程、轮式偏好纳入控制限频、服务器停止清理运行时与偏好；静止无人载具跳过逐轮轮胎方块查询（滑行/有人/漂移不受影响）；`fly_exhausts` >16 项确定性保留前 16 项并输出结构化告警、喷口 `afterburnerActive` 与强度严格一致；地面 Provider 刹车压力与 `requestDrift()` 顺序无关；API 1.4/1.5 Javadoc、README/规格/Wiki 与证据同步；全量单测、`docsCheck` 与构件校验通过。 |
 | 2026-12-16 | **26.57.109+26.2 / P6-15（PR #2）**：原生轮式转向（40° 前轮角、轴距弧线、高速渐进回中、烧胎前轴支点）、地面漂移物理（摩擦圆、轴荷、逐轮降雨、独立踏板、比例巡航）与 `ground.tire_type` 轮胎预设；API 1.4 固定喷口/加力尾焰与 API 1.5 漂移驾驶/跟随镜头；机库「设置 → 操作」轮式转向开关；见 [P6-15 验收记录](docs/evidence/P6-15-wheel-steering.md)、[漂移验证](docs/evidence/drift.md)、[轮胎验证](docs/evidence/tires.md)、[喷口联调](docs/evidence/engine-nozzles.md)。 |
 | 2026-12-15 | **26.48.99+26.2 / P6-14**：吉普（`OFFROAD`，`step_height=1.0`）越过 2 格墙的越障上限修复（每列只认最高实心方块顶面，杜绝被上层方块覆盖的埋藏面被当成 1.0 台阶；低/中/满速与 30° 斜撞 1.5/2.0 墙及墙脚雪片/地毯/半砖全部阻挡，真 1.0 台阶与 1.0→2.0 阶梯保持通行）；越野悬挂柔化（新增 `suspension_stiffness`/`suspension_damping`、四轮弹簧-阻尼与地形姿态弹簧、OFFROAD 长行程软阻尼、10 Hz 悬挂遥测单独平滑，STREET 适中、RACE 紧致；新增纯视觉垂向吸震 `GroundVisualSuspension`，模型与第一/第三人称相机同步吸收跨台阶冲动，AIR/步行玩家零影响）；全量单测与 `docsCheck` 通过，见 [P6-14 吉普越障与软悬挂](docs/evidence/P6-14-offroad-wall-limit-and-soft-suspension.md)。 |
