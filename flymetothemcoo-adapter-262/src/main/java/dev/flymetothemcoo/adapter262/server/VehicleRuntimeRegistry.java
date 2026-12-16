@@ -68,17 +68,16 @@ public final class VehicleRuntimeRegistry {
 
     public static void register() {
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.DriftPayload.TYPE,
-                (payload, context) -> handleInput(context.player(), payload.frame().instanceId(),
-                        payload.frame().toInput(), true, 0));
+                (payload, context) -> context.server().execute(() ->
+                        handleInput(context.player(), payload.frame().instanceId(),
+                                payload.frame().toInput(), true, 0)));
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.PedalPayload.TYPE,
-                (payload, context) -> handleInput(context.player(), payload.frame().instanceId(),
-                        payload.frame().toInput(), true, payload.pressure()));
+                (payload, context) -> context.server().execute(() ->
+                        handleInput(context.player(), payload.frame().instanceId(),
+                                payload.frame().toInput(), true, payload.pressure())));
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.WheelSteeringPayload.TYPE,
-                (payload, context) -> {
-                    UUID sender = context.player().getUUID();
-                    if (payload.enabled()) WHEEL_STEERING.add(sender);
-                    else WHEEL_STEERING.remove(sender);
-                });
+                (payload, context) -> context.server().execute(() ->
+                        handleWheelSteering(context.player(), payload.enabled())));
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ControlPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleInput(context.player(), null, payload.toInput())));
@@ -136,7 +135,41 @@ public final class VehicleRuntimeRegistry {
 
         ServerTickEvents.START_SERVER_TICK.register(VehicleRuntimeRegistry::tickServer);
         ServerLifecycleEvents.SERVER_STOPPED.register(VehicleStoreManager::clear);
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> clearServerState());
         LOGGER.info("Authoritative IA runtime registered (20 Hz input, 10 Hz HUD/telemetry, SavedData persistence).");
+    }
+
+    /**
+     * Clears per-server state on stop. Runtime proxies belong to the stopping level and must not
+     * keep the server or its entities reachable from this static registry (integrated-server
+     * sessions open and close a server per world).
+     */
+    static void clearServerState() {
+        RUNTIMES.clear();
+        WHEEL_STEERING.clear();
+        tickCounter = 0;
+        lastTickNanos = 0L;
+    }
+
+    /**
+     * Wheel steering is a per-connection preference rather than a vehicle command, but it shares
+     * the control packet budget so a modified client cannot spam preference toggles (iron rule 6).
+     */
+    private static void handleWheelSteering(ServerPlayer player, boolean enabled) {
+        VehicleRequestGate gate = VehicleService.requestGate();
+        UUID sender = player.getUUID();
+        if (!gate.allowControlPacket(sender)) {
+            if (gate.shouldLogControlRateLimit(sender)) {
+                LOGGER.warn("event=net.rate_wheel_steering player={} channel=wheel_steering limit={}/s",
+                        player.getScoreboardName(), VehicleRequestGate.CONTROL_PACKETS_PER_SECOND);
+            }
+            return;
+        }
+        if (enabled) {
+            WHEEL_STEERING.add(sender);
+        } else {
+            WHEEL_STEERING.remove(sender);
+        }
     }
 
     public static VehicleRuntime attach(Entity proxy, VehicleInstance instance, VehicleDefinition definition) {

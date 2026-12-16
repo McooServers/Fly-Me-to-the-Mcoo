@@ -13,7 +13,7 @@ import org.mariuszgromada.math.mxparser.mXparser;
  * {@link Argument} instances; values are then updated in place each frame without recompilation.
  *
  * <p>Eleven variables are driven by proxy telemetry, six reserved IA variables
- * ({@code turret_*}, {@code balloon_*}, {@code chest}) stay at zero, and twelve Wave-2 actuator
+ * ({@code turret_*}, {@code balloon_*}, {@code chest}) stay at zero, and thirteen Wave-2 actuator
  * variables are reset every frame before pack data writes them. Expressions that reference an
  * unknown variable are neutralised by {@link BBKeyframe} (finite zero, never {@code NaN}).</p>
  */

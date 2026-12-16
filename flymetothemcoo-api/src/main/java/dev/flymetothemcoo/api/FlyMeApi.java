@@ -45,11 +45,26 @@ public final class FlyMeApi {
     /** Current API contract version. */
     public static final String API_VERSION = "1.5";
 
+    /**
+     * Read on the client thread. Returns the engine visual telemetry of the local pilot's tracked
+     * aircraft, including the fixed exhaust outlets declared by its pack.
+     *
+     * @return local engine telemetry, or empty without a local pilot or when the optional channel
+     *         is unavailable
+     * @since 1.4
+     */
     public static Optional<EngineStatus> currentEngineStatus() {
         return currentVehicleAttitude().filter(VehicleAttitude::localPlayerPiloting)
                 .flatMap(pose -> engineStatus(pose.instanceId()));
     }
 
+    /**
+     * Returns the tracked engine visual telemetry of any nearby tracked instance.
+     *
+     * @param instanceId server-issued vehicle instance UUID string
+     * @return the tracked engine snapshot, or empty for unknown or untracked instances
+     * @since 1.4
+     */
     public static Optional<EngineStatus> engineStatus(String instanceId) {
         ClientQueryBackend backend = clientQueryBackend;
         if (backend == null || instanceId == null || instanceId.isBlank()) return Optional.empty();
@@ -57,13 +72,26 @@ public final class FlyMeApi {
         catch (RuntimeException ignored) { return Optional.empty(); }
     }
 
+    /**
+     * {@return the fixed exhaust outlets of the tracked instance, or an empty list when unknown}
+     * @param instanceId server-issued vehicle instance UUID string
+     * @since 1.4
+     */
     public static List<EngineStatus.Nozzle> engineNozzles(String instanceId) {
         return engineStatus(instanceId).map(EngineStatus::nozzles).orElse(List.of());
     }
 
     private static volatile java.util.function.Predicate<EngineStatus> exhaustRenderer;
 
-    /** Return true only after accepting the aircraft's entire plume pass. Close to release. */
+    /**
+     * Replaces the platform's exhaust plume pass for the current aircraft. Return true only after
+     * accepting the aircraft's entire plume pass. Close the returned handle to release.
+     *
+     * @param renderer plume renderer, called on the client render thread
+     * @return a close handle; close is idempotent and only releases this exact registration
+     * @throws IllegalStateException when another renderer is already registered
+     * @since 1.4
+     */
     public static synchronized AutoCloseable registerExhaustRenderer(java.util.function.Predicate<EngineStatus> renderer) {
         if (exhaustRenderer != null) throw new IllegalStateException("Exhaust renderer already registered");
         exhaustRenderer = java.util.Objects.requireNonNull(renderer);
@@ -74,7 +102,19 @@ public final class FlyMeApi {
         };
     }
 
+    /**
+     * {@return true when an exhaust renderer is registered}
+     *
+     * @since 1.4
+     */
     public static boolean hasExhaustRenderer() { return exhaustRenderer != null; }
+    /**
+     * Offers one engine snapshot to the registered exhaust renderer.
+     *
+     * @param status engine snapshot for the current pass
+     * @return true when the registered renderer accepted the pass
+     * @since 1.4
+     */
     public static boolean submitExhaust(EngineStatus status) {
         var renderer = exhaustRenderer;
         try { return renderer != null && renderer.test(status); }

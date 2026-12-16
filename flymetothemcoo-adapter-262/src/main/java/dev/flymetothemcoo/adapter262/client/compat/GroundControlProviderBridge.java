@@ -130,7 +130,9 @@ public final class GroundControlProviderBridge {
                 }
                 winner = entry;
                 drift = sink.drift;
-                pressure = sink.pressure;
+                // Pressure is only meaningful for a drift sample; call order inside the sample
+                // (brake before or after requestDrift) must not change the committed result.
+                pressure = sink.drift ? sink.pressure : 0;
                 return new GroundControlSample(true, sink.throttle, sink.steer, sink.brake,
                         sink.handbrake, sink.horn, sink.revving, priorityKeyMappings(entry));
             }
@@ -245,7 +247,10 @@ public final class GroundControlProviderBridge {
         private boolean pedals;
         private float pressure;
         @Override public boolean setBrakePressure(float value) {
-            if (!pedals || !drift || owner != Thread.currentThread() || !Float.isFinite(value)) return false;
+            // Order-independent within one sample: record the pressure whenever pedal support is
+            // negotiated. It is committed only if the same sample also requests drift, so a
+            // provider may call this before requestDrift() without losing the pedal value.
+            if (!pedals || owner != Thread.currentThread() || !Float.isFinite(value)) return false;
             pressure = Math.clamp(value, 0f, 1f);
             return true;
         }

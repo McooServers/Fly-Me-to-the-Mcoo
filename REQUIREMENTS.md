@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.51（2026-12-15）**。本文件是**唯一产品需求与决策（D1–D17）事实源**；变更历史见 `git log`。
+> 状态：**v0.52（2026-12-16）**。本文件是**唯一产品需求与决策（D1–D17）事实源**；变更历史见 `git log`。
 > 开发约束见 `AGENTS.md`；阶段进度见 `PLAN.md`；GUI 映射见 `GUI_DESIGN_MAPPING.md`；载具包/协议详规见 `VEHICLE_PACK_SPEC.md`；HiOre 3D 预览见 `HIORE_MODEL_PREVIEW.md`；Phase 0 调研见 `docs/archive/FEASIBILITY.md`。
 
 ---

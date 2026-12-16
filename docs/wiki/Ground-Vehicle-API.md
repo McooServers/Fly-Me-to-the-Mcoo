@@ -1,10 +1,10 @@
-# 地面载具附属开发指南 · API 1.3
+# 地面载具附属开发指南 · API 1.5
 
-适用于 Fly Me to the Mcoo `26.48.95+26.2` 起的 Minecraft Java 26.2 客户端，使用 Java 25。
+适用于 Fly Me to the Mcoo `26.57.110+26.2` 起的 Minecraft Java 26.2 客户端，使用 Java 25。
 
-**从 API 1.2 或更早版本迁移时**：已有的飞行附属接口、类型和方法签名保持源码与二进制兼容；`FlyMeApi.API_VERSION` 现为 `"1.3"`。地面 API 是新增的可选能力，驾驶 AIR 载具时不会触发任何地面 Provider 采样。只读地面查询在旧服、AIR 载具或未收到地面遥测时返回空，附属可继续使用原有飞行接口。
+**从 API 1.2 或更早版本迁移时**：已有的飞行附属接口、类型和方法签名保持源码与二进制兼容；`FlyMeApi.API_VERSION` 现为 `"1.5"`。地面 API 是新增的可选能力，驾驶 AIR 载具时不会触发任何地面 Provider 采样。只读地面查询在旧服、AIR 载具或未收到地面遥测时返回空，附属可继续使用原有飞行接口。
 
-只读仪表不必注册地面 Provider。需要读取驾驶员状态和地面包线时，请将服务端也更新到 `26.48.95+26.2` 或更高版本。
+只读仪表不必注册地面 Provider。需要读取驾驶员状态和地面包线时，请将服务端也更新到 `26.57.110+26.2` 或更高版本。
 
 ## 接入
 
@@ -12,13 +12,13 @@
 
 ```groovy
 dependencies {
-    compileOnly files('libs/flymetothemcoo-api-26.48.95+26.2.jar')
+    compileOnly files('libs/flymetothemcoo-api-26.57.110+26.2.jar')
 }
 ```
 
 主模组运行时已提供 API。不要把 API 再打进附属，无需引用 `adapter262` 或 `core`。源码和 Javadoc 构件分别带 `-sources` 和 `-javadoc` 后缀。许可为 GPL-3.0-only。
 
-必需依赖可在 `fabric.mod.json` 约束主模组版本。软依赖应先检查平台是否安装，再调用 `FlyMeApi.apiVersion()` 判断运行时版本，最后加载引用 1.3 类型的适配类。避免在通用入口的静态字段、父类或方法签名里直接引用可选类型。
+必需依赖可在 `fabric.mod.json` 约束主模组版本。软依赖应先检查平台是否安装，再调用 `FlyMeApi.apiVersion()` 判断运行时版本，最后加载引用 1.5 类型的适配类。避免在通用入口的静态字段、父类或方法签名里直接引用可选类型。
 
 ## 只读地面状态
 
@@ -166,6 +166,24 @@ FlyMeApi.unregisterGroundControlProvider(provider);
 
 `registerGroundControlProvider(provider, ProviderMetadata.of("my_mod", "My Ground Controls", "1.0.0"))`
 可附带仅用于诊断的元数据。重复注册同一实例是幂等的。
+
+## 漂移驾驶与跟随镜头（API 1.5）
+
+获胜的地面 Provider 可以在同一次 `sample` 中请求动态抓地：
+
+- `sink.requestDrift()`：本帧走漂移分支；旧服或未协商时返回 `false`。
+- `sink.setBrakePressure(pressure)`：暂存 `[0, 1]` 脚刹深度，非有限值被拒绝。压力只在同一次采样也请求漂移时发送；先调刹车再调 `requestDrift()` 或相反顺序结果一致。
+
+平台仅在 `v4/control_drift` 可发送时把 `canDrift` 置为 true，普通驾驶帧与旧客户端完全不受影响。
+
+`FlyMeApi.requestCameraOverride(...)` 返回的 `CameraOverrideHandle` 在 API 1.5 还可调整地面跟随镜头：
+
+| 方法 | 作用 |
+| --- | --- |
+| `setGroundLook(yaw, pitch)` | 相对车身航向的绝对观察角，正值向右、向下，随获胜样本插值 |
+| `setThirdPersonYawOffset(degrees)` | 绕车身的水平跟随偏角，正值沿 Minecraft yaw 增大方向 |
+
+镜头调整随获胜样本生效；换车、下机、断线或失权时自动释放，不需要额外清理。
 
 ## 轴方向与回退规则
 

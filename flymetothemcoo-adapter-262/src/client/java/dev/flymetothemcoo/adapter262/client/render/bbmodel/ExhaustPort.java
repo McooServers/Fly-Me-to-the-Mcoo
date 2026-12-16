@@ -4,15 +4,21 @@ import com.google.gson.JsonObject;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import dev.flymetothemcoo.api.EngineStatus;
 import dev.flymetothemcoo.api.EngineStatus.Vector;
+import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Fixed outlets in model space. Never inherit animated flame length or LOD mesh scaling. */
 public record ExhaustPort(String id, EngineStatus.Type type, Vector position, Vector axis,
                           float rx, float ry, float threshold) {
+    static final int MAX_PORTS = 16;
+    private static final Logger LOGGER = LoggerFactory.getLogger(
+            FlyMeToTheMcoo.MOD_ID + "/bbmodel");
     private static Vector readVector(JsonObject o, String key) {
         var a = o.getAsJsonArray(key);
         if (a.size() != 3) throw new IllegalArgumentException(key);
@@ -26,12 +32,19 @@ public record ExhaustPort(String id, EngineStatus.Type type, Vector position, Ve
     static List<ExhaustPort> read(JsonObject model) {
         if (!model.has("meta") || !model.get("meta").isJsonObject()) return List.of();
         var raw = model.getAsJsonObject("meta").get("fly_exhausts");
-        if (raw == null || !raw.isJsonArray() || raw.getAsJsonArray().size() > 16) return List.of();
+        if (raw == null || !raw.isJsonArray()) return List.of();
+        var array = raw.getAsJsonArray();
+        if (array.size() > MAX_PORTS) {
+            // Cap deterministically instead of dropping every port: a pack that declares a few
+            // extra outlets keeps its first 16 working and the server log explains the truncation.
+            LOGGER.warn("event=model.exhausts_truncated declared={} kept={} action=cap",
+                    array.size(), MAX_PORTS);
+        }
         var ports = new ArrayList<ExhaustPort>();
         var ids = new HashSet<String>();
-        for (var element : raw.getAsJsonArray()) {
+        for (int index = 0; index < Math.min(array.size(), MAX_PORTS); index++) {
             try {
-                var o = element.getAsJsonObject();
+                var o = array.get(index).getAsJsonObject();
                 String id = o.get("id").getAsString();
                 var type = o.has("type") ? EngineStatus.Type.valueOf(o.get("type").getAsString())
                         : EngineStatus.Type.JET;
@@ -74,10 +87,11 @@ public record ExhaustPort(String id, EngineStatus.Type type, Vector position, Ve
             var up = Math.abs(direction.y) > .999f ? new Vector3f(0,0,1) : new Vector3f(0,1,0);
             var right = new Vector3f(direction).cross(up).normalize();
             up.set(right).cross(direction).normalize();
+            float intensity = p.intensity(s);
             result.add(new EngineStatus.Nozzle(p.id, p.type, p.position,
                     new Vector(x + center.x, y + center.y, z + center.z), vector(pose.transform(direction)),
                     vector(pose.transform(right)), vector(pose.transform(up)), p.rx * scale, p.ry * scale,
-                    s.afterburner && p.type == EngineStatus.Type.AFTERBURNING_JET, p.intensity(s)));
+                    intensity > 0f, intensity));
         }
         return new EngineStatus(s.config.instanceId(), s.config.definitionId(), s.enginePower,
                 s.engineTarget, s.afterburner, result);

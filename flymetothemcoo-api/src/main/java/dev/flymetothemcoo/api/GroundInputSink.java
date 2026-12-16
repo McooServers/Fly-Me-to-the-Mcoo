@@ -11,9 +11,24 @@ package dev.flymetothemcoo.api;
  * @since 1.3
  */
 public interface GroundInputSink {
-    /** Stage independent foot brake pressure alongside positive drift throttle. False on older hosts. */
+    /**
+     * Stages independent foot brake pressure alongside positive drift throttle. False on older
+     * hosts or when the connection did not negotiate the optional pedal frame.
+     *
+     * <p>The value is applied only when the same sample also calls {@link #requestDrift()}; call
+     * order inside one sample does not matter.</p>
+     *
+     * @param pressure brake pressure in {@code [0, 1]}; clamped, non-finite is rejected
+     * @return true if the host can transmit pedal pressure and the value was staged
+     * @since 1.5
+     */
     default boolean setBrakePressure(float pressure) { return false; }
-    /** Request dynamic grip for this sample. Returns false on a legacy connection. */
+    /**
+     * Request dynamic grip for this sample. Returns false on a legacy connection.
+     *
+     * @return true if drift driving is available and requested for this sample
+     * @since 1.5
+     */
     default boolean requestDrift() { return false; }
     /**
      * Stages one normalized ground input for this tick.

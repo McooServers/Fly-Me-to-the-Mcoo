@@ -4,12 +4,30 @@ package dev.flymetothemcoo.api;
  * One provider's temporary camera request. The request takes effect only if its sample wins.
  * It expires when the provider loses control or the local pilot session ends.
  *
+ * <p>Since API 1.5 the handle can also adjust a winning ground follow camera through
+ * {@link #setGroundLook(float, float)} and {@link #setThirdPersonYawOffset(float)}. All staging
+ * methods stay scoped to the winning provider sample and are ignored after release.</p>
+ *
  * @since 1.1
  */
 public interface CameraOverrideHandle extends AutoCloseable {
-    /** Absolute look relative to vehicle heading for a ground camera. Positive right and down. */
+    /**
+     * Absolute look relative to vehicle heading for a ground camera. Positive right and down.
+     * Interpolated across the winning sample.
+     *
+     * @param yaw look yaw in degrees, positive right
+     * @param pitch look pitch in degrees, positive down
+     * @return true if accepted for the current provider sample
+     * @since 1.5
+     */
     default boolean setGroundLook(float yaw, float pitch) { return false; }
-    /** Ground follow camera offset in degrees, positive towards increasing Minecraft yaw. */
+    /**
+     * Ground follow camera offset in degrees, positive towards increasing Minecraft yaw.
+     *
+     * @param degrees yaw offset in degrees
+     * @return true if accepted for the current provider sample
+     * @since 1.5
+     */
     default boolean setThirdPersonYawOffset(float degrees) { return false; }
     /**
      * Stages an additive third-person offset in blocks for the current provider sample.

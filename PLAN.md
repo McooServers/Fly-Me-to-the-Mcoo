@@ -11,24 +11,9 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-16
-- **当前版本**：`26.57.109+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
-- 高速渐进转向与转向回中，见 [漂移验证](docs/evidence/drift.md)。
-- 按轴负荷连续过渡轮式转向与侧滑，见 [漂移验证](docs/evidence/drift.md)。
-- 后轴手刹限力与渐进侧滑，见 [漂移验证](docs/evidence/drift.md)。
-- 漂移驾驶接入独立摩擦圆模块与逐轮降雨检测，见 [漂移验证](docs/evidence/drift.md)。
-- 独立比例制动、回正后逐渐恢复附着，见 [漂移验证](docs/evidence/drift.md)。
-- 漂移驾驶比例巡航，见 [油门验证](docs/evidence/tires.md)。
-- 地面视角改为车身中心，支持偏移与帧间插值。见 [漂移验证](docs/evidence/drift.md)。
-- 漂移驾驶改善部分油门起漂与松手刹续漂，见 [漂移验证](docs/evidence/drift.md)。
-- 漂移模式线性油门、草方块地表分类，验证见 [轮胎与油门](docs/evidence/tires.md)。
-- 地面相机租约支持第一、第三人称临时观察角。
-- 未声明喷口类型默认无加力焰，旧包可继续使用动力加速。
-- 可选轮胎预设与旧包兼容，见 [轮胎验证](docs/evidence/tires.md)。
-- API 1.5 [漂移驾驶与跟随镜头](docs/evidence/drift.md)。
-- 机库设置「操作」分组在鼠标控制模式下方显示轮式转向。
-- **API 1.4** 机身固定喷口与加力视觉状态，见 [喷口联调](docs/evidence/engine-nozzles.md)。
-- **P6-15**：Fly 原生轮式转向、地面大舵角与烧胎前轴支点。见 [P6-15 验收记录](docs/evidence/P6-15-wheel-steering.md)。
-- **当前阶段**：**Phase 6 — 地面载具（已完成）**；P6-0 平台模型/动画底座、P6-1 三剖面地面物理与台阶/地形贴合、P6-2 地面驾驶反馈闭环、P6-3 三款地面载具包/schema/示例与版本收口、P6-4 实机 10 项问题修复、P6-5 实机 6 项问题修复、P6-6 实机 4 项问题修复、P6-7 实机 4 项问题修复与弹射/长按轰鸣体验、P6-8 列表平滑滚动与自动转向/双闪、P6-9 列表弹窗裁剪修复与地面燃料定义、P6-10 地面载具客户端 API 1.3、P6-11 无越障车撞墙穿模与 0.5 越障上限修复、P6-12 高速/转向卡方块边缘自动脱困、P6-13 地面夹角倒车转向穿模与入水即损修复、P6-14 吉普 2 格墙越障上限与柔和长行程悬挂全部完成。
+- **当前版本**：`26.57.110+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **P6-15**：原生轮式转向（40° 前轮角、轴距弧线与高速渐进回中）、地面漂移物理/轮胎预设、API 1.4 固定喷口与 API 1.5 漂移/跟随镜头。见 [P6-15 验收记录](docs/evidence/P6-15-wheel-steering.md)、[漂移验证](docs/evidence/drift.md)、[轮胎验证](docs/evidence/tires.md)、[喷口联调](docs/evidence/engine-nozzles.md)。
+- **当前阶段**：**Phase 6 — 地面载具（已完成）**；P6-0 平台模型/动画底座、P6-1 三剖面地面物理与台阶/地形贴合、P6-2 地面驾驶反馈闭环、P6-3 三款地面载具包/schema/示例与版本收口、P6-4 实机 10 项问题修复、P6-5 实机 6 项问题修复、P6-6 实机 4 项问题修复、P6-7 实机 4 项问题修复与弹射/长按轰鸣体验、P6-8 列表平滑滚动与自动转向/双闪、P6-9 列表弹窗裁剪修复与地面燃料定义、P6-10 地面载具客户端 API 1.3、P6-11 无越障车撞墙穿模与 0.5 越障上限修复、P6-12 高速/转向卡方块边缘自动脱困、P6-13 地面夹角倒车转向穿模与入水即损修复、P6-14 吉普 2 格墙越障上限与柔和长行程悬挂、P6-15 原生轮式转向/漂移物理/轮胎预设/API 1.4/1.5 全部完成。
 - **现状摘要**：
   - Stage 0、Phase 1–5 已通过单测与实机验收：平台 jar 零内置第三方模型、仅加载 `packs/*.zip`；100 实例压测、四端发布矩阵与 GPL/LGPL 合规审计完成；证据见 [Phase5 发布验证](docs/evidence/Phase5-release-verification.md)。
   - 平台当前支持 `AIRPLANE`/`AIRSHIP`/`ROTORCRAFT`/`QUADCOPTER`/`HELICOPTER`/`SPACESHIP` 飞行剖面与 `GROUND` 三剖面地面物理；载具包驱动模型、动画、物理、相机、碰撞箱、灯光、舱门、起落架与 OGG 循环音效。
@@ -47,10 +32,11 @@
   - P6-12 已闭环高速撞墙/贴墙转向卡进方块边缘无法脱困：`GroundMoveResolver` 的 `lowStep` 低台阶分支现在要求目标足迹在 `cursorY + stepHeight + 0.02 .. boxMaxY` 区间内全部自由，半砖/雪片/地毯不再能带着车身扫进 1–2 格高墙，且低台阶紧邻可继续攀爬的一级台阶时仍在本 tick 内完成 0.5→1.0 叠加；起始碰撞盒与方块重叠且本 tick 无法自行脱离时，按 8 个世界方向 + 车身前后左右共 12 个方向、`0.04/0.10/0.20/0.35/0.55/0.80` 半径阶梯做最小平移推离（静止且被上次撞墙清零速度时同样生效，平地静止仍走 Stage 0 早退），推离不计碰撞伤害；受阻子步在逐轴滑墙前做 3 次二分贴边停靠；既有重叠的脱困回退从“仅允许倒车”放宽为“不增加被阻挡子盒数即可移动”，前进/倒车/侧滑均不会双轴死锁；证据见 [P6-12 卡方块边缘脱困](docs/evidence/P6-12-ground-anti-wedge-depenetration.md)。
   - P6-13 已闭环地面载具夹角倒车反复 A/D 挤入地下与入水不损坏 2 项实机问题：`GroundMoveResolver` 新增旋转护栏（应用新 `yaw` 前检查多子盒足迹，自由起点二分裁剪到最大安全转角，已贴墙起点只接受严格更浅的逃逸，并把实际 `yaw` 写回 `GroundPhysicsSolver` 做转向收敛）；已重叠起点只能移动到完全自由或 `escapeDepth` 严格更小的位姿，彻底移除“重叠子盒数不变即可推进”的棘轮；最小平移推离新增 last-known-safe 方向偏好、路径“离开又进入”穿墙检测与脚下支撑校验，无合法自由位姿时冻结整 tick（位置/转向/y 均不写）；`GroundWaterProbe` + `VehicleRuntime` 对 GROUND 载具用真实 `FluidTags.WATER` 方块与水面高度判定底盘浸水（雨天/干燥岸边不误判），入水即把耐久归零、状态持久化为 `ACTIVE_DISABLED`、切断水平速度与动力，仅触发一次本地化提示 + 原版水花/烟雾/熄火音效；AIR 浮力逻辑零改动；证据见 [P6-13 夹角防穿模与入水即损](docs/evidence/P6-13-ground-corner-anti-clip-and-water-damage.md)。
   - P6-14 已闭环吉普越过 2 格墙与越野悬挂偏硬 2 项实机问题：`VehicleRuntime.probeStepSurface` 与 `GroundScan` 不再把“最高实心方块柱体内被覆盖的下层顶面”当成台阶面，2.0/1.5 格墙、墙脚雪片/地毯/半砖在低/中/满速与 30° 斜撞下 100% 阻挡，真正的 1.0 台阶与 1.0→2.0 水平阶梯仍可通行；新增 `ground.suspension_stiffness`/`suspension_damping` 与 `GroundSuspensionDynamics` 弹簧-阻尼，OFFROAD 改为 0.36 长行程 + 0.28/0.66 软阻尼，降低地形姿态跟随与动态载荷幅度并单独柔化 10 Hz 悬挂遥测，STREET 适中、RACE 紧致；另加纯视觉垂向吸震（`GroundVisualSuspension`：跨 1.0 台阶首帧仅 0.35 格视觉跳变，模型与第一/第三人称相机同步回到权威位置，平地/AIR/步行玩家恒为 0）；证据见 [P6-14 吉普越障与软悬挂](docs/evidence/P6-14-offroad-wall-limit-and-soft-suspension.md)。
-  - API 1.0–1.3 已发布（`flymetothemcoo-api`，协议 v4 兼容）；飞行附属接入见 [Flight Control API](docs/wiki/Flight-Control-API.md)，地面附属接入见 [Ground Vehicle API](docs/wiki/Ground-Vehicle-API.md)。
+  - P6-15 已交付原生轮式转向、地面漂移物理与轮胎预设：`GROUND` 开启轮式转向后按 `wheelbase` 与后轮中点积分弧线，前轮角上限 28°→40°、高速渐进回中与烧胎前轴支点；漂移分支接入摩擦圆/轴荷/逐轮降雨/独立踏板与比例巡航；`ground.tire_type` 可选 `ROAD`/`RACE`/`OFFROAD`/`SNOW`（`DEFAULT` 普通驾驶保持传统中心摩擦、漂移驾驶使用 `ROAD` 四轮路面表）；API 1.4 固定喷口/加力尾焰与 API 1.5 漂移/跟随镜头；机库「设置 → 操作」提供轮式转向开关；证据见 [P6-15 验收记录](docs/evidence/P6-15-wheel-steering.md)、[漂移验证](docs/evidence/drift.md)、[轮胎验证](docs/evidence/tires.md)、[喷口联调](docs/evidence/engine-nozzles.md)。
+  - API 1.0–1.5 已发布（`flymetothemcoo-api`，协议 v4 兼容）；飞行附属接入见 [Flight Control API](docs/wiki/Flight-Control-API.md)，地面附属接入见 [Ground Vehicle API](docs/wiki/Ground-Vehicle-API.md)。
   - 11 个本地载具包（8 架飞行器：天鹰、弗尔甘、日蚀、科曼奇、游侠、水滴、双翼机、竹跃机；3 辆地面车：福特野马 65、福特野马 65 赛道版、侏罗纪公园吉普）与 `载具包/` 本地副本保持可用；中文 ZIP 文件名已支持。
 - **性能**：R-03 修复后 50/50 两轮 Avg **0.890 / 0.679**、100 全 AIR 两轮 **0.966 / 0.602 ms/tick**，满足 <1.0 ms/tick；证据见 [R03 性能修复](docs/evidence/R03-perf-fix-26.44.86.md)，修复前基线见 [R03 性能复测](docs/evidence/R03-perf-recheck-26.44.85.md)。
-- **下一阶段**：`26.48.99+26.2` 全量单测、`docsCheck` 与发布构件验证通过后进入发布收口：同步 README 与 GitHub Wiki，执行发布流程（远端代码/文档同步、GitHub Release、Wiki 更新）并核验远端产物。
+- **下一阶段**：`26.57.110+26.2` 全量单测、`docsCheck` 与发布构件验证通过后进入发布收口：同步 README 与 GitHub Wiki，执行发布流程（远端代码/文档同步、GitHub Release、Wiki 更新）并核验远端产物。
 
 ---
 
@@ -70,6 +56,8 @@
 
 | 日期 | 里程碑 |
 | :--- | :--- |
+| 2026-12-16 | **26.57.110+26.2 / 合并后加固**：PR #2 审计收口——三条新输入通道统一回主线程、轮式偏好纳入控制限频、服务器停止清理运行时与偏好；静止无人载具跳过逐轮轮胎方块查询（滑行/有人/漂移不受影响）；`fly_exhausts` >16 项确定性保留前 16 项并输出结构化告警、喷口 `afterburnerActive` 与强度严格一致；地面 Provider 刹车压力与 `requestDrift()` 顺序无关；API 1.4/1.5 Javadoc、README/规格/Wiki 与证据同步；全量单测、`docsCheck` 与构件校验通过。 |
+| 2026-12-16 | **26.57.109+26.2 / P6-15（PR #2）**：原生轮式转向（40° 前轮角、轴距弧线、高速渐进回中、烧胎前轴支点）、地面漂移物理（摩擦圆、轴荷、逐轮降雨、独立踏板、比例巡航）与 `ground.tire_type` 轮胎预设；API 1.4 固定喷口/加力尾焰与 API 1.5 漂移驾驶/跟随镜头；机库「设置 → 操作」轮式转向开关；见 [P6-15 验收记录](docs/evidence/P6-15-wheel-steering.md)、[漂移验证](docs/evidence/drift.md)、[轮胎验证](docs/evidence/tires.md)、[喷口联调](docs/evidence/engine-nozzles.md)。 |
 | 2026-12-15 | **26.48.99+26.2 / P6-14**：吉普（`OFFROAD`，`step_height=1.0`）越过 2 格墙的越障上限修复（每列只认最高实心方块顶面，杜绝被上层方块覆盖的埋藏面被当成 1.0 台阶；低/中/满速与 30° 斜撞 1.5/2.0 墙及墙脚雪片/地毯/半砖全部阻挡，真 1.0 台阶与 1.0→2.0 阶梯保持通行）；越野悬挂柔化（新增 `suspension_stiffness`/`suspension_damping`、四轮弹簧-阻尼与地形姿态弹簧、OFFROAD 长行程软阻尼、10 Hz 悬挂遥测单独平滑，STREET 适中、RACE 紧致；新增纯视觉垂向吸震 `GroundVisualSuspension`，模型与第一/第三人称相机同步吸收跨台阶冲动，AIR/步行玩家零影响）；全量单测与 `docsCheck` 通过，见 [P6-14 吉普越障与软悬挂](docs/evidence/P6-14-offroad-wall-limit-and-soft-suspension.md)。 |
 | 2026-12-15 | **26.48.98+26.2 / P6-13**：地面载具夹角倒车反复 A/D 挤入地下与入水不损坏修复（yaw 旋转护栏 + 严格 `escapeDepth` 防加深 + 路径/支撑校验推离 + 冻结兜底；GROUND 真实水方块底盘浸水判定、入水耐久归零 `ACTIVE_DISABLED`、切断动力与一次性反馈，AIR 浮力不变）；全量单测与 `docsCheck` 通过，见 [P6-13 夹角防穿模与入水即损](docs/evidence/P6-13-ground-corner-anti-clip-and-water-damage.md)。 |
 | 2026-12-15 | **26.48.97+26.2 / P6-12**：高速撞墙/贴墙转向卡进方块边缘无法脱困修复（`lowStep` 低台阶分支增加上方高墙校验、静止/移动时最小平移自动推离、撞墙子步 3 次二分贴边、双向脱困不再仅限倒车）；全量单测与 `docsCheck` 通过，见 [P6-12 卡方块边缘脱困](docs/evidence/P6-12-ground-anti-wedge-depenetration.md)。 |

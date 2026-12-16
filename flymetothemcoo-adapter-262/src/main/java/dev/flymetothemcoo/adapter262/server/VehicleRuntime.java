@@ -836,7 +836,7 @@ public final class VehicleRuntime {
         if (level.getNearestPlayer(proxy, 96.0) == null) {
             sample = GroundTerrainSample.singlePoint(friction, groundY, inWater);
         } else {
-            sample = sampleFourWheelTerrain(level, config, friction, inWater);
+            sample = sampleFourWheelTerrain(level, config, friction, inWater, hasControl);
         }
         lastGroundSample = sample;
         groundSampleX = solver.x();
@@ -847,7 +847,8 @@ public final class VehicleRuntime {
     }
 
     private GroundTerrainSample sampleFourWheelTerrain(ServerLevel level, GroundPhysicsConfig config,
-                                                       float friction, boolean inWater) {
+                                                       float friction, boolean inWater,
+                                                       boolean hasControl) {
         double yawRadians = Math.toRadians(solver.yaw());
         double cos = Math.cos(yawRadians);
         double sin = Math.sin(yawRadians);
@@ -858,7 +859,13 @@ public final class VehicleRuntime {
         // 1.05) climbable while 1.0 walls are invisible to a STREET wheel and every curb to a RACE.
         double maxRise = config.stepHeight() + 0.05;
         float front = 0, rear = 0;
-        boolean sampleTires = controls.drift || config.tireType() != TireType.DEFAULT;
+        // Per-tick tire block lookups are only meaningful while drifting, while an explicit tire
+        // preset is being driven, or while an unmanned vehicle is still coasting. A parked
+        // unmanned vehicle (DEFAULT or explicit preset) skips them; the 4 wheel-support heights
+        // are still sampled below for pose/step handling.
+        double horizontalSpeed = Math.sqrt(solver.vx() * solver.vx() + solver.vz() * solver.vz());
+        boolean sampleTires = controls.drift || (config.tireType() != TireType.DEFAULT
+                && (hasControl || horizontalSpeed > 0.05));
         float rain = controls.drift && level.isRaining() ? level.getRainLevel(1f) : 0f;
         for (int index = 0; index < 4; index++) {
             GroundPhysicsConfig.WheelPosition wheel = wheels.get(index);

@@ -50,7 +50,6 @@ class GroundPhysicsSolverTest {
         for (int i=0; i<10; i++) dynamics.step(config,speed,dynamics.side,-25,.5,false,
                 1,rearGrip,1-config.turnRateHighSpeedFactor()*speed/config.maxForwardSpeed(),0,0);
         double angle = Math.toDegrees(Math.atan2(dynamics.side,dynamics.forward));
-        System.out.println("speed="+speed+" rear="+rearGrip+" side="+angle);
         return angle;
     }
 
@@ -74,7 +73,6 @@ class GroundPhysicsSolverTest {
             assertTrue(car.groundState().drifting());
             for (int i=0;i<10;i++) car.step(driftFrame(0,counter?.65f:0));
             double slip = car.groundState().driftAngleDeg();
-            System.out.println("counter="+counter+" half-second slip="+slip);
             if (!counter) assertTrue(slip > 8);
             else assertTrue(slip < 8);
             for (int i=0;i<60;i++) car.step(driftFrame(0,0));
@@ -142,7 +140,6 @@ class GroundPhysicsSolverTest {
                     new VehicleInput(n, 1, -.65f, 0, false), true, false,false,64,false,0,surface,false,true));
             turn[i] = car.yaw();
             slip[i] = car.groundState().driftAngleDeg();
-            System.out.println("surface=" + i + " yaw=" + turn[i] + " slip=" + slip[i]);
         }
         assertTrue(turn[1] < turn[0] * .6);
         assertTrue(slip[2] > slip[0]);

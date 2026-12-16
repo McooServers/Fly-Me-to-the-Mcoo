@@ -255,6 +255,45 @@ class GroundControlProviderBridgeTest {
     }
 
     @Test
+    void brakePressureStagedBeforeDriftRequestIsHonoured() {
+        FlyMeApi.registerGroundControlProvider((context, sink) -> {
+            // Pedal support is negotiated; a provider may stage pressure before requesting drift.
+            assertTrue(sink.setBrakePressure(0.6f));
+            assertTrue(sink.requestDrift());
+            sink.set(0.5f, 0f, false, false);
+            return true;
+        });
+        GroundControlSample sample = GroundControlProviderBridge.sample(context("a"), true, true);
+        assertTrue(sample.claimed());
+        assertTrue(GroundControlProviderBridge.driftRequested());
+        assertEquals(0.6f, GroundControlProviderBridge.brakePressure(), EPSILON);
+    }
+
+    @Test
+    void brakePressureWithoutDriftOrPedalSupportIsNotCommitted() {
+        FlyMeApi.registerGroundControlProvider((context, sink) -> {
+            assertTrue(sink.setBrakePressure(0.8f));
+            sink.set(1f, 0f, false, false);
+            return true;
+        });
+        assertTrue(GroundControlProviderBridge.sample(context("a"), true, true).claimed());
+        assertFalse(GroundControlProviderBridge.driftRequested());
+        assertEquals(0f, GroundControlProviderBridge.brakePressure(), EPSILON,
+                "pressure without a drift request must not be sent");
+
+        GroundControlProviderBridge.clearProviders();
+        boolean[] accepted = new boolean[1];
+        FlyMeApi.registerGroundControlProvider((context, sink) -> {
+            accepted[0] = sink.setBrakePressure(0.5f);
+            sink.set(1f, 0f, false, false);
+            return true;
+        });
+        assertTrue(GroundControlProviderBridge.sample(context("a"), true, false).claimed());
+        assertFalse(accepted[0], "pressure is rejected when the connection has no pedal frame");
+        assertEquals(0f, GroundControlProviderBridge.brakePressure(), EPSILON);
+    }
+
+    @Test
     void providerMetadataIsKeptForDiagnostics() {
         Counter provider = new Counter(true);
         FlyMeApi.registerGroundControlProvider(provider,
