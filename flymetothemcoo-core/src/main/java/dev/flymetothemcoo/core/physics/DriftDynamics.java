@@ -14,7 +14,8 @@ final class DriftDynamics {
               double footDecel, double handDecel) {
         double limit = c.turnRateMax() * speedFactor;
         double steer = angle / WheelMotion.FULL_LOCK;
-        double frontGrip = c.grip() * frontSurface;
+        double roadGrip = c.grip() * 1.18;
+        double frontGrip = roadGrip * frontSurface;
         double rearGrip = c.driftGrip() * rearSurface;
         double axle = c.wheelbase() * .5;
         double beta = Math.atan2(lateral, speed);
@@ -28,21 +29,23 @@ final class DriftDynamics {
         double fullLock = Math.tan(Math.toRadians(WheelMotion.FULL_LOCK));
         double travel = Math.tan(Math.toRadians(angle)) / fullLock;
         double lockRate = speed * fullLock / c.wheelbase();
+        double moving = Math.clamp(speed / 10, 0, 1);
+        travel *= 1 + .55 * moving * (1 - Math.abs(travel));
         double requestedYaw = -travel * Math.min(lockRate, Math.toRadians(limit));
-        double intent = Math.clamp((Math.abs(steer) - .28) / .48, 0, 1);
+        double intent = Math.clamp((Math.abs(steer) - .34) / .46, 0, 1);
         intent *= intent * (3 - 2 * intent);
         double fullResponse = Math.clamp(-travel * lockRate, -Math.toRadians(limit), Math.toRadians(limit));
         requestedYaw += (fullResponse - requestedYaw) * intent;
         double demand = speed * Math.abs(requestedYaw);
-        axles.resolve(frontGrip, c.grip() * rearSurface, drive * c.acceleration(),
+        axles.resolve(frontGrip, roadGrip * rearSurface, drive * c.acceleration(),
                 footDecel, handbrake ? handDecel : 0);
         double frontResponse = axles.frontResponse(demand);
         double rearSlip = axles.rearSlip(demand * frontResponse);
         // The lateral demand is v² / radius. Scale the transition by available axle load.
-        double utilization = demand / (9.81 * Math.max(.05, c.grip() * rearSurface));
+        double utilization = demand / (9.81 * Math.max(.05, roadGrip * rearSurface));
         double weight = utilization * utilization;
         double cornering = weight / (1 + weight);
-        double tractionUse = Math.min(1, drive * c.acceleration() / Math.max(.1, 4.905 * c.grip() * rearSurface));
+        double tractionUse = Math.min(1, drive * c.acceleration() / Math.max(.1, 4.905 * roadGrip * rearSurface));
         double target = handbrake ? 1 : rearSlip * cornering * (.45 + .55 * tractionUse);
         // A sliding rear axle cannot regain all its grip just because the rack is centered.
         double slide = Math.clamp((Math.abs(beta) - .06) / .26, 0, 1);
@@ -60,14 +63,19 @@ final class DriftDynamics {
         double recovery = counter ? 3.5 : 2.5 / (1 + 2 * slide);
         recovery *= Math.sqrt(rearSurface);
         double dt = 1.0 / 80;
-        double omega = Math.toRadians(rate) * blend + requestedYaw * (1 - blend);
+        // Unwinding the rack must not zero the angular velocity as lateral demand falls.
+        double previous = Math.toRadians(rate);
+        boolean unwind = !counter && !handbrake && previous * requestedYaw >= 0
+                && Math.abs(requestedYaw) < Math.abs(previous);
+        double carry = unwind ? Math.max(blend, moving) : blend;
+        double omega = previous * carry + requestedYaw * (1 - carry);
         double sum = 0;
         double magnitude = Math.min(c.maxForwardSpeed(), Math.hypot(speed, lateral));
         for (int i = 0; i < 4; i++) {
             release += (target - release) * dt * (handbrake ? 55 : target > release ? 18 : recovery);
             double front = Math.atan2(lateral - omega * axle, speed) - Math.toRadians(angle);
             double rear = Math.atan2(lateral + omega * axle, speed);
-            double grip = c.grip() * rearSurface * (1 - release) + rearGrip * release;
+            double grip = roadGrip * rearSurface * (1 - release) + rearGrip * release;
             double frontForce = -frontGrip * Math.tanh(front * 3);
             double rearForce = -grip * Math.tanh(rear * 3);
             // Front saturation widens the turn. A sliding rear axle still lets the body yaw.
@@ -77,6 +85,7 @@ final class DriftDynamics {
             if (handbrake) yawTarget *= c.driftYawGain();
             double cap = Math.toRadians(limit * (1 + (handbrake ? .65 : .32) * release));
             double response = handbrake ? 20 : counter ? 13 : 13 - 10 * slide * (1 - Math.abs(steer));
+            if (unwind) response = Math.min(response, 13 - 5.5 * moving);
             if (steer * beta <= 0 && !handbrake) {
                 double buffer = reversal * (1 - slide);
                 response *= 1 - .35 * buffer;
@@ -95,7 +104,7 @@ final class DriftDynamics {
         }
         forward = speed;
         side = lateral;
-        rate = Math.toDegrees(sum / 4);
+        rate = Math.toDegrees(unwind ? omega : sum / 4);
         if (angle == 0 && Math.abs(side) < .015 && Math.abs(rate) < .15) {
             side = rate = 0;
         }

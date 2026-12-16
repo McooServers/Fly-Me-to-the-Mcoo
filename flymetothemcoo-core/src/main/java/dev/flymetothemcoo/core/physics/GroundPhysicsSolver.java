@@ -199,11 +199,16 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         float steerInput = applyDeadzone(rawSteer, config.steeringDeadzone());
         boolean sport = input.drift() && hasControl && onGround && !inWater && !input.inLava();
         float response = config.steeringSmoothing();
-        if (sport && velocityX * velocityX + velocityZ * velocityZ > .04 && !reversing && throttle >= 0) {
-            response = 1 - (1 - response) * (1 - response);
+        if (hasControl && onGround && !inWater && !input.inLava() && !reversing && throttle >= 0
+                && velocityX * velocityX + velocityZ * velocityZ > .04) {
+            if (sport) {
+                response = 1 - (1 - response) * (1 - response) * (1 - response);
+            } else if (!input.wheelSteering()) {
+                response = steerInput == 0 ? .70f * response : 1 - (1 - response) * (1 - response);
+            }
         }
         smoothedSteer += (steerInput - smoothedSteer) * response;
-        if (sport && steerInput == 0 && Math.abs(smoothedSteer) < .0125f) smoothedSteer = 0;
+        if (steerInput == 0 && Math.abs(smoothedSteer) < (sport ? .0125f : .001f)) smoothedSteer = 0;
         if (steeringClipped) {
             // The collision guard rejected last tick's rotation (the body was up against a wall).
             // Decay the accumulated wheel angle so holding A/D at a corner cannot build a larger
@@ -720,6 +725,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         launchCharge = 0f;
         turnSignalTicks = 0;
         steeringClipped = false;
+        drift.reset();
         suspension.reset();
         suspension.seedAttitude(pitch, roll);
         suspensionFl = 0f;
@@ -775,6 +781,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         }
         double previousY = y;
         x = resolvedX;
+        if (dampVx < 1 || dampVz < 1) drift.reset();
         y = resolvedY;
         z = resolvedZ;
         velocityX *= clamp((float) dampVx, 0f, 1f);

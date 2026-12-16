@@ -12,6 +12,26 @@ class GroundPhysicsSolverTest {
     private static final double GROUND_Y = 64.0;
 
     @Test
+    void highwayCorrectionTurnsWithoutDriftingAndSettlesAfterRelease() {
+        for (boolean sport : new boolean[]{false, true}) {
+            var car = solver(GroundPhysicsConfig.defaultsFor(GroundProfile.RACE), 0);
+            for (int i = 0; i < 70; i++) car.step(driftFrame(1, 0));
+            for (int i = 0; i < 10; i++) {
+                car.step(sport ? driftFrame(0, -.4f) : input(0, -.4f, false, false));
+                assertFalse(car.groundState().drifting());
+            }
+            double turn = car.yaw();
+            assertTrue(turn > 7);
+            var idle = sport ? driftFrame(0, 0) : input(0, 0, false, false);
+            for (int i = 0; i < 20; i++) car.step(idle);
+            double settled = car.yaw();
+            assertTrue(settled - turn > 1 && settled - turn < 5);
+            for (int i = 0; i < 20; i++) car.step(idle);
+            assertEquals(settled, car.yaw(), .02);
+        }
+    }
+
+    @Test
     void parkingTurnsAndRearBrakeTraction() {
         for (var profile : GroundProfile.values()) {
             double previous = 0;
