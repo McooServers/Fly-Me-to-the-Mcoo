@@ -204,7 +204,15 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             if (sport) {
                 response = 1 - (1 - response) * (1 - response) * (1 - response);
             } else if (!input.wheelSteering()) {
-                response = steerInput == 0 ? .70f * response : 1 - (1 - response) * (1 - response);
+                if (steerInput == 0) {
+                    response *= .70f;
+                } else if (steerInput * smoothedSteer < 0) {
+                    // Unwind the previous turn before committing to opposite lock.
+                    // Limit only reversals, so small corrections still respond promptly.
+                    response = Math.min(response, .40f);
+                } else {
+                    response = 1 - (1 - response) * (1 - response);
+                }
             }
         }
         smoothedSteer += (steerInput - smoothedSteer) * response;
