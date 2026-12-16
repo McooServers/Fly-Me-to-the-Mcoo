@@ -136,6 +136,8 @@
   "flymetothemcoo.gui.settings.keybinds": "按键绑定",
   "flymetothemcoo.gui.settings.reset_keys": "恢复默认按键",
   "flymetothemcoo.gui.settings.mouse_control": "鼠标控制模式",
+  "flymetothemcoo.gui.settings.wheels": "轮式转向",
+  "flymetothemcoo.gui.settings.wheels_unavailable": "轮式转向需更新服务端",
   "flymetothemcoo.gui.settings.sensitivity": "鼠标飞行灵敏度",
   "flymetothemcoo.gui.settings.third_person": "第三人称距离倍率",
   "flymetothemcoo.gui.settings.lod": "LOD 切换距离",

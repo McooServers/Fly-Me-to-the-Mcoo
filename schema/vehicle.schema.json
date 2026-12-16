@@ -825,6 +825,7 @@
           "minimum": 0.1,
           "maximum": 2
         },
+        "tire_type": {"type":"string", "enum":["DEFAULT","ROAD","RACE","OFFROAD","SNOW"], "default":"DEFAULT"},
         "wheelbase": {
           "type": "number",
           "minimum": 0.5,

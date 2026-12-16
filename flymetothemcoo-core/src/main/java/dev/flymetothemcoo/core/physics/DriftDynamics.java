@@ -1,0 +1,103 @@
+package dev.flymetothemcoo.core.physics;
+
+/** Arcade axle model. Local +X is left, positive yaw turns right. Speeds in m/s. */
+final class DriftDynamics {
+    double blend;
+    double forward, side, rate;
+    private double release, reversal, previousSteer;
+    private final AxleGrip axles = new AxleGrip();
+
+    void reset() { rate = release = blend = reversal = previousSteer = 0; }
+
+    void step(GroundPhysicsConfig c, double speed, double lateral, double angle, double drive,
+              boolean handbrake, double frontSurface, double rearSurface, double speedFactor,
+              double footDecel, double handDecel) {
+        double limit = c.turnRateMax() * speedFactor;
+        double steer = angle / WheelMotion.FULL_LOCK;
+        double frontGrip = c.grip() * frontSurface;
+        double rearGrip = c.driftGrip() * rearSurface;
+        double axle = c.wheelbase() * .5;
+        double beta = Math.atan2(lateral, speed);
+        // Briefly resist a second slide on rapid steering reversal. Preserve the initial catch.
+        if (handbrake) reversal = 0;
+        else if (steer * previousSteer < 0) reversal = Math.min(1, Math.abs(steer - previousSteer) * 1.6);
+        else reversal *= .84;
+        previousSteer = steer;
+        // Cap the full-lock rate before scaling by steering input. Otherwise even a
+        // small stick movement reaches the yaw limit at highway speeds.
+        double fullLock = Math.tan(Math.toRadians(WheelMotion.FULL_LOCK));
+        double travel = Math.tan(Math.toRadians(angle)) / fullLock;
+        double lockRate = speed * fullLock / c.wheelbase();
+        double requestedYaw = -travel * Math.min(lockRate, Math.toRadians(limit));
+        double intent = Math.clamp((Math.abs(steer) - .28) / .48, 0, 1);
+        intent *= intent * (3 - 2 * intent);
+        double fullResponse = Math.clamp(-travel * lockRate, -Math.toRadians(limit), Math.toRadians(limit));
+        requestedYaw += (fullResponse - requestedYaw) * intent;
+        double demand = speed * Math.abs(requestedYaw);
+        axles.resolve(frontGrip, c.grip() * rearSurface, drive * c.acceleration(),
+                footDecel, handbrake ? handDecel : 0);
+        double frontResponse = axles.frontResponse(demand);
+        double rearSlip = axles.rearSlip(demand * frontResponse);
+        // The lateral demand is v² / radius. Scale the transition by available axle load.
+        double utilization = demand / (9.81 * Math.max(.05, c.grip() * rearSurface));
+        double weight = utilization * utilization;
+        double cornering = weight / (1 + weight);
+        double tractionUse = Math.min(1, drive * c.acceleration() / Math.max(.1, 4.905 * c.grip() * rearSurface));
+        double target = handbrake ? 1 : rearSlip * cornering * (.45 + .55 * tractionUse);
+        // A sliding rear axle cannot regain all its grip just because the rack is centered.
+        double slide = Math.clamp((Math.abs(beta) - .06) / .26, 0, 1);
+        if (!handbrake) {
+            target *= Math.max(slide, intent);
+        }
+        blend = handbrake ? 1 : Math.max(slide, Math.max(release, cornering));
+        // With the rear axle saturated, a small steering correction still has little
+        // lateral energy. Keep the car tracking until a sustained turn builds load.
+        double cornerLoad = Math.clamp(demand / (9.81 * Math.max(.15, frontGrip)), 0, 1);
+        double stability = handbrake ? 0 : (1 - slide) * (1 - cornerLoad
+                * Math.min(1, Math.abs(steer) * 2.5) * (.5 + .5 * tractionUse));
+        target *= 1 - stability;
+        boolean counter = steer * beta > .012;
+        double recovery = counter ? 3.5 : 2.5 / (1 + 2 * slide);
+        recovery *= Math.sqrt(rearSurface);
+        double dt = 1.0 / 80;
+        double omega = Math.toRadians(rate) * blend + requestedYaw * (1 - blend);
+        double sum = 0;
+        double magnitude = Math.min(c.maxForwardSpeed(), Math.hypot(speed, lateral));
+        for (int i = 0; i < 4; i++) {
+            release += (target - release) * dt * (handbrake ? 55 : target > release ? 18 : recovery);
+            double front = Math.atan2(lateral - omega * axle, speed) - Math.toRadians(angle);
+            double rear = Math.atan2(lateral + omega * axle, speed);
+            double grip = c.grip() * rearSurface * (1 - release) + rearGrip * release;
+            double frontForce = -frontGrip * Math.tanh(front * 3);
+            double rearForce = -grip * Math.tanh(rear * 3);
+            // Front saturation widens the turn. A sliding rear axle still lets the body yaw.
+            double yawTarget = requestedYaw * (frontResponse + (1 - frontResponse) * release * frontSurface);
+            // Axle torque sustains oversteer after the initiating input. Countersteer unloads it.
+            yawTarget += (rearForce - frontForce) * release * c.driftYawGain() * .65;
+            if (handbrake) yawTarget *= c.driftYawGain();
+            double cap = Math.toRadians(limit * (1 + (handbrake ? .65 : .32) * release));
+            double response = handbrake ? 20 : counter ? 13 : 13 - 10 * slide * (1 - Math.abs(steer));
+            if (steer * beta <= 0 && !handbrake) {
+                double buffer = reversal * (1 - slide);
+                response *= 1 - .35 * buffer;
+                yawTarget *= 1 - .65 * buffer;
+            }
+            omega += (Math.clamp(yawTarget, -cap, cap) - omega) * dt * response;
+            sum += omega;
+            double damping = .45 * frontGrip + 7 * grip * (1 - .86 * release);
+            damping += 6 * rearSurface * stability;
+            if (!counter) damping *= 1 - .42 * slide * (1 - Math.abs(steer));
+            beta += ((omega + (frontForce + rearForce) * .18) * blend - beta * damping) * dt;
+            beta = Math.clamp(beta, -1.12, 1.12);
+            magnitude *= Math.exp(-dt * Math.abs(beta) * (.32 + (handbrake ? .25 * rearSurface : 0)));
+            speed = magnitude * Math.cos(beta);
+            lateral = magnitude * Math.sin(beta);
+        }
+        forward = speed;
+        side = lateral;
+        rate = Math.toDegrees(sum / 4);
+        if (angle == 0 && Math.abs(side) < .015 && Math.abs(rate) < .15) {
+            side = rate = 0;
+        }
+    }
+}

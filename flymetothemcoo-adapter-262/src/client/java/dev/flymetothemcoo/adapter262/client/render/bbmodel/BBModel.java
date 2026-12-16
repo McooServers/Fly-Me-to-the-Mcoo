@@ -65,7 +65,10 @@ public final class BBModel {
     private final Set<String> buildingBones = new HashSet<>();
     private final Set<String> missingAnimationWarnings = ConcurrentHashMap.newKeySet();
 
+    public final java.util.List<ExhaustPort> exhausts;
+
     public BBModel(JsonObject model, Identifier identifier) {
+        this.exhausts = ExhaustPort.read(model);
         this.meta = new BBMeta(model.get("meta"));
         this.id = identifier;
 

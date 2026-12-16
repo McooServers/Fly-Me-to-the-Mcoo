@@ -23,6 +23,8 @@ import dev.flymetothemcoo.adapter262.client.net.ClientHandshake;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
 import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
+import dev.flymetothemcoo.adapter262.client.render.bbmodel.ExhaustPort;
+import dev.flymetothemcoo.api.EngineStatus;
 import dev.flymetothemcoo.adapter262.client.render.WingWake;
 import dev.flymetothemcoo.adapter262.proxy.EntityProxyAccess;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
@@ -435,6 +437,21 @@ public final class ClientProxyStateRegistry {
                 params.launchChargeSeconds(),
                 params.launchSpeedRatio(),
                 params.revSoundSupported()));
+    }
+
+    public static Optional<EngineStatus> engineStatus(String id) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null) return Optional.empty();
+        for (var entry : STATES.entrySet()) {
+            var s = entry.getValue();
+            if (s.config == null || !id.equals(s.config.instanceId()) || !s.hasLiveTelemetry()) continue;
+            var entity = client.level.getEntity(entry.getKey());
+            if (entity == null || entity.isRemoved()) return Optional.empty();
+            var model = resolveModelId(entity).map(BBModelLoader::get).orElse(null);
+            return Optional.of(ExhaustPort.snapshot(s, model == null ? java.util.List.of() : model.exhausts,
+                    partialTick(client)));
+        }
+        return Optional.empty();
     }
 
     private static VehicleAttitude attitudeOf(Minecraft client, Entity vehicle,

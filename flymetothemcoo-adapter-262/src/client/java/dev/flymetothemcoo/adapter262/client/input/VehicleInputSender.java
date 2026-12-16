@@ -8,6 +8,7 @@ import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
 import dev.flymetothemcoo.adapter262.client.compat.GroundControlProviderBridge;
 import dev.flymetothemcoo.adapter262.client.compat.GroundControlProviderBridge.GroundControlSample;
 import dev.flymetothemcoo.adapter262.client.compat.McooFlightSimCompat;
+import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
 import dev.flymetothemcoo.adapter262.client.net.ClientHandshake;
 import dev.flymetothemcoo.adapter262.client.net.T5TrafficProbe;
@@ -38,6 +39,7 @@ public final class VehicleInputSender {
     private static final SampleSink SAMPLE_SINK = new SampleSink();
     private static final VehicleInputSink SIMPLE_SINK = SAMPLE_SINK::set;
     private static int lastProxyId;
+    private static Boolean sentWheelSteering;
     private static int sequence;
 
     private VehicleInputSender() {
@@ -46,11 +48,18 @@ public final class VehicleInputSender {
     public static void tick(Minecraft minecraft) {
         Entity vehicle = pilotVehicle(minecraft);
         if (vehicle == null) {
+            sentWheelSteering = null;
             McooFlightSimCompat.reset();
             GroundControlProviderBridge.reset();
             VehicleHudState.clear();
             MouseFlight.syncCameraOverride(minecraft);
             return;
+        }
+        boolean wheels = ClientSettings.get().wheelSteering();
+        if ((sentWheelSteering == null || sentWheelSteering != wheels)
+                && ClientPlayNetworking.canSend(VehicleNetworking.WheelSteeringPayload.TYPE)) {
+            ClientPlayNetworking.send(new VehicleNetworking.WheelSteeringPayload(wheels));
+            sentWheelSteering = wheels;
         }
         if (lastProxyId != vehicle.getId()) {
             McooFlightSimCompat.reset();
@@ -150,7 +159,9 @@ public final class VehicleInputSender {
         GroundControlSample sample = GroundControlSample.none();
         if (!autoDrive && state.hasLiveTelemetry() && FlyMeApi.hasRegisteredGroundControlProvider()) {
             sample = GroundControlProviderBridge.sample(
-                    buildGroundContext(minecraft, vehicle, state));
+                    buildGroundContext(minecraft, vehicle, state), state.controlId != null
+                            && ClientPlayNetworking.canSend(VehicleNetworking.DriftPayload.TYPE),
+                    ClientPlayNetworking.canSend(VehicleNetworking.PedalPayload.TYPE));
         } else {
             GroundControlProviderBridge.reset();
         }
@@ -163,8 +174,15 @@ public final class VehicleInputSender {
         if (sample.horn() && ClientPlayNetworking.canSend(VehicleNetworking.HornPayload.TYPE)) {
             ClientPlayNetworking.send(new VehicleNetworking.HornPayload(sequence++));
         }
-        sendGroundControls(state, sample.throttle(), sample.steer(), sample.brake(),
-                sample.handbrake());
+        if (GroundControlProviderBridge.driftRequested()) {
+            var frame = new VehicleNetworking.ControlGroundPayload(sequence++, state.controlId,
+                    sample.throttle(), sample.steer(), sample.brake(), sample.handbrake());
+            float pressure = GroundControlProviderBridge.brakePressure();
+            if (pressure > 0) ClientPlayNetworking.send(new VehicleNetworking.PedalPayload(frame, pressure));
+            else ClientPlayNetworking.send(new VehicleNetworking.DriftPayload(frame));
+        } else {
+            sendGroundControls(state, sample.throttle(), sample.steer(), sample.brake(), sample.handbrake());
+        }
     }
 
     private static void sendGroundControls(ClientProxyState state, float throttle, float steer,

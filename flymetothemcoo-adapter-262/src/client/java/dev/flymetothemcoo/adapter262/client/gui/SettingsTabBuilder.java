@@ -1,6 +1,8 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
+import dev.flymetothemcoo.adapter262.VehicleNetworking;
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import dev.flymetothemcoo.adapter262.client.hud.VehicleHudState;
 import dev.flymetothemcoo.adapter262.client.input.VehicleKeyBindings;
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
@@ -55,8 +57,8 @@ final class SettingsTabBuilder {
     private static final float DIVIDER_TOP = 36f;
     private static final float DIVIDER_HEIGHT = 342f;
     /** Bottom of the last controls slider; the model block starts below it with a clear gap. */
-    private static final float CONTROLS_LAST_BOTTOM = 182f;
-    private static final float MODEL_HEADING_Y = 196f;
+    private static final float CONTROLS_LAST_BOTTOM = 206f;
+    private static final float MODEL_HEADING_Y = 220f;
     private static final String[] KEYBIND_FALLBACKS = {
             "Pitch Down / Forward", "Pitch Up / Backward", "Steer Left", "Steer Right",
             "Throttle Up", "Throttle Down / Brake", "Toggle Lights", "Toggle Landing Gear",
@@ -197,8 +199,13 @@ final class SettingsTabBuilder {
         toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.mouse_control",
                 "鼠标控制模式"), MID_X, 64f, ClientSettings.get().mouseFlightDefault(),
                 ClientSettings.get()::setMouseFlightDefault);
+        boolean supported = ClientPlayNetworking.canSend(VehicleNetworking.WheelSteeringPayload.TYPE);
+        String wheels = supported ? GarageTexts.tr("flymetothemcoo.gui.settings.wheels", "轮式转向")
+                : GarageTexts.tr("flymetothemcoo.gui.settings.wheels_unavailable", "轮式转向需更新服务端");
+        toggleRow(wheels, MID_X, 88f, supported && ClientSettings.get().wheelSteering(),
+                ClientSettings.get()::setWheelSteering).setEnabled(supported);
         sliderRow(GarageTexts.tr("flymetothemcoo.gui.settings.sensitivity", "鼠标飞行灵敏度"),
-                MID_X, 90f, 102f,
+                MID_X, 114f, 126f,
                 (ClientSettings.get().mouseFlightSensitivity() - ClientSettings.SENSITIVITY_MIN)
                         / (ClientSettings.SENSITIVITY_MAX - ClientSettings.SENSITIVITY_MIN),
                 value -> ClientSettings.get().setMouseFlightSensitivity(
@@ -207,7 +214,7 @@ final class SettingsTabBuilder {
                                 - ClientSettings.SENSITIVITY_MIN)),
                 () -> format(ClientSettings.get().mouseFlightSensitivity()));
         sliderRow(GarageTexts.tr("flymetothemcoo.gui.settings.third_person", "第三人称距离倍率"),
-                MID_X, 124f, 136f,
+                MID_X, 148f, 160f,
                 (ClientSettings.get().thirdPersonDistanceScale() - ClientSettings.SCALE_MIN)
                         / (ClientSettings.SCALE_MAX - ClientSettings.SCALE_MIN),
                 value -> ClientSettings.get().setThirdPersonDistanceScale(
@@ -215,7 +222,7 @@ final class SettingsTabBuilder {
                                 - ClientSettings.SCALE_MIN)),
                 () -> format(ClientSettings.get().thirdPersonDistanceScale()));
         sliderRow(GarageTexts.tr("flymetothemcoo.gui.settings.lod_rate", "LOD 距离倍率"),
-                MID_X, 158f, 170f,
+                MID_X, 182f, 194f,
                 (ClientSettings.get().lodDistanceScale() - ClientSettings.SCALE_MIN)
                         / (ClientSettings.SCALE_MAX - ClientSettings.SCALE_MIN),
                 value -> ClientSettings.get().setLodDistanceScale(
@@ -225,21 +232,21 @@ final class SettingsTabBuilder {
         heading(GarageTexts.tr("flymetothemcoo.gui.settings.group_e", "模型"),
                 MID_X, MODEL_HEADING_Y);
         toggleRow(GarageTexts.tr("flymetothemcoo.gui.settings.preview_rotate", "预览自动旋转"),
-                MID_X, 220f, ClientSettings.get().previewAutoRotate(),
+                MID_X, 244f, ClientSettings.get().previewAutoRotate(),
                 ClientSettings.get()::setPreviewAutoRotate);
         OreButton sync = new OreButton(context, ButtonVariant.SECONDARY, ControlSize.MD,
                 new LiteralText(GarageTexts.tr("flymetothemcoo.gui.settings.sync",
                         "同步服务端模型")), ClientModelCache::requestManualSync);
-        GaragePlacement.button(sync, MID_X, 246f, COL_W, 20f);
+        GaragePlacement.button(sync, MID_X, 270f, COL_W, 20f);
         page.addChild(sync);
         diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.version", "定义版本：%s",
-                ClientModelCache.version()), MID_X, 278f);
+                ClientModelCache.version()), MID_X, 302f);
         diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.definitions", "定义条目：%s",
-                ClientModelCache.size()), MID_X, 296f);
+                ClientModelCache.size()), MID_X, 320f);
         diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.models", "已缓存模型：%s",
-                ClientModelCache.modelCount()), MID_X, 314f);
+                ClientModelCache.modelCount()), MID_X, 338f);
         diagnostic(GarageTexts.tr("flymetothemcoo.gui.settings.textures", "已缓存纹理：%s",
-                ClientModelCache.textureCount()), MID_X, 332f);
+                ClientModelCache.textureCount()), MID_X, 356f);
 
         // Column C: the whole column is the 2×6 key-binding grid plus reset -----------------
         heading(GarageTexts.tr("flymetothemcoo.gui.settings.keybinds", "按键绑定"),
@@ -345,13 +352,14 @@ final class SettingsTabBuilder {
         page.addChild(label);
     }
 
-    private void toggleRow(String text, float x, float y, boolean on, Consumer<Boolean> onChanged) {
+    private OreToggle toggleRow(String text, float x, float y, boolean on, Consumer<Boolean> onChanged) {
         label(text, x, y + 1f, COL_W - 36f);
         OreToggle toggle = new OreToggle(context);
         toggle.setOn(on);
         toggle.setOnChanged(onChanged);
         GaragePlacement.place(toggle, x + COL_W - 28f, y, 28f, 15f);
         page.addChild(toggle);
+        return toggle;
     }
 
     private void sliderRow(String text, float x, float labelY, float sliderY, float initial,

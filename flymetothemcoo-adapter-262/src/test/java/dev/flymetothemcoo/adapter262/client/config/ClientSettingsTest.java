@@ -39,6 +39,7 @@ class ClientSettingsTest {
         assertTrue(decoded.alertSoundEnabled());
         assertTrue(decoded.firstPersonModelVisible());
         assertFalse(decoded.mouseFlightDefault());
+        assertFalse(decoded.wheelSteering());
         assertFalse(decoded.previewAutoRotate());
         assertEquals(1.0f, decoded.mouseFlightSensitivity(), 0.0001f);
         assertEquals(1.0f, decoded.thirdPersonDistanceScale(), 0.0001f);
@@ -64,6 +65,14 @@ class ClientSettingsTest {
                 .cameraAttitudeSync());
         assertTrue(ClientSettings.blankForTest().cameraAttitudeSync(),
                 "in-memory defaults must enable attitude sync");
+    }
+
+    @Test
+    void wheelSteeringDefaultsFalseAndRoundTrips() {
+        assertFalse(ClientSettings.fromJsonForTest("{}").wheelSteering());
+        ClientSettings enabled = ClientSettings.fromJsonForTest("{\"wheelSteering\":true}");
+        assertTrue(enabled.wheelSteering());
+        assertTrue(ClientSettings.fromJsonForTest(enabled.toJsonForTest()).wheelSteering());
     }
 
     @Test

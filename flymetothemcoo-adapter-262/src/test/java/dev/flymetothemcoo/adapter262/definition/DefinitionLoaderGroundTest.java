@@ -20,6 +20,31 @@ class DefinitionLoaderGroundTest {
     private static final Logger LOGGER = LoggerFactory.getLogger("DefinitionLoaderGroundTest");
 
     @Test
+    void optionalTiresPreserveExistingProfiles() {
+        for (var profile : GroundProfile.values()) {
+            String base = "{\"id\":\"test:car\",\"type\":\"GROUND\",\"ground\":{\"profile\":\"" + profile + "\"";
+            var original = parse(base + "}}").groundPhysics();
+            var explicit = parse(base + ",\"tire_type\":\"DEFAULT\"}}").groundPhysics();
+            assertEquals(original, explicit);
+            assertEquals(dev.flymetothemcoo.core.physics.TireType.DEFAULT, original.tireType());
+            var a = new dev.flymetothemcoo.core.physics.GroundPhysicsSolver(original,0,64,0,0);
+            var b = new dev.flymetothemcoo.core.physics.GroundPhysicsSolver(explicit,0,64,0,0);
+            for (int i = 0; i < 300; i++) {
+                var control = new dev.flymetothemcoo.core.VehicleInput(i,1,.6f,0,false,i % 100 > 90);
+                var frame = new dev.flymetothemcoo.core.physics.VehiclePhysicsInput(control,true,false,false,
+                        64,false,0,null,i >= 100,i >= 200);
+                a.step(frame);
+                b.step(frame);
+                assertEquals(a.state(), b.state());
+            }
+            for (var tire : dev.flymetothemcoo.core.physics.TireType.values()) {
+                assertEquals(tire, parse(base + ",\"tire_type\":\"" + tire + "\"}}").groundPhysics().tireType());
+            }
+            assertThrows(IllegalArgumentException.class, () -> parse(base + ",\"tire_type\":\"UNKNOWN\"}}"));
+        }
+    }
+
+    @Test
     void groundVehicleWithoutSectionFallsBackToStreetDefaults() {
         VehicleDefinition definition = parse("""
                 {"id":"test:legacy_ground","type":"GROUND"}

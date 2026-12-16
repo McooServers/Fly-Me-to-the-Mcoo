@@ -29,6 +29,24 @@ class GroundControlProviderBridgeTest {
     private static final CameraFollowOptions FULL = CameraFollowOptions.FULL;
     private static final float EPSILON = 1.0E-6f;
 
+    @Test
+    void groundLookInterpolatesBothAxesAndReleases() {
+        McooFlightSimCompat.beginGroundSample("car", false);
+        var camera = McooFlightSimCompat.requestGroundCameraOverride("road", "car", FULL).orElseThrow();
+        assertTrue(camera.setGroundLook(80, -20));
+        McooFlightSimCompat.endGroundSample(true);
+        for (int i = 0; i <= 4; i++) {
+            assertEquals(i * 20, McooFlightSimCompat.groundYawOffset(i / 4f), EPSILON);
+            assertEquals(-i * 5, McooFlightSimCompat.groundLookPitch(i / 4f), EPSILON);
+        }
+        McooFlightSimCompat.beginGroundSample("car", true);
+        assertTrue(camera.setGroundLook(0, 0));
+        McooFlightSimCompat.endGroundSample(true);
+        assertEquals(40, McooFlightSimCompat.groundYawOffset(.5f), EPSILON);
+        camera.close();
+        assertEquals(0, McooFlightSimCompat.groundYawOffset(.5f), EPSILON);
+    }
+
     @BeforeEach
     void bindCameraBackend() {
         FlyMeApi.bindClientQueryBackend(new CameraBackend());

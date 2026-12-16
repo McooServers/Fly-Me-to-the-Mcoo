@@ -19,7 +19,22 @@ public record VehiclePhysicsInput(
         double groundY,
         boolean afterburnerActive,
         float pilotHeadYaw,
-        GroundTerrainSample groundSample) {
+        GroundTerrainSample groundSample,
+        boolean wheelSteering, boolean drift, float brakePressure) {
+
+    public VehiclePhysicsInput(VehicleInput control, boolean hasControl, boolean inWater, boolean inLava,
+                               double groundY, boolean afterburnerActive, float pilotHeadYaw,
+                               GroundTerrainSample groundSample, boolean wheelSteering, boolean drift) {
+        this(control, hasControl, inWater, inLava, groundY, afterburnerActive, pilotHeadYaw,
+                groundSample, wheelSteering, drift, 0);
+    }
+
+    public VehiclePhysicsInput(VehicleInput control, boolean hasControl, boolean inWater, boolean inLava,
+                               double groundY, boolean afterburnerActive, float pilotHeadYaw,
+                               GroundTerrainSample groundSample, boolean wheelSteering) {
+        this(control, hasControl, inWater, inLava, groundY, afterburnerActive, pilotHeadYaw,
+                groundSample, wheelSteering, false);
+    }
 
     public VehiclePhysicsInput {
         if (control == null) {
@@ -28,6 +43,13 @@ public record VehiclePhysicsInput(
         if (groundSample == null) {
             groundSample = GroundTerrainSample.flat(groundY);
         }
+    }
+
+    public VehiclePhysicsInput(VehicleInput control, boolean hasControl, boolean inWater,
+                               boolean inLava, double groundY, boolean afterburnerActive,
+                               float pilotHeadYaw, GroundTerrainSample groundSample) {
+        this(control, hasControl, inWater, inLava, groundY, afterburnerActive, pilotHeadYaw,
+                groundSample, false);
     }
 
     /** Source-compatible constructor for the pre-terrain-sample 7-component input. */

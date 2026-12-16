@@ -15,13 +15,23 @@ public record GroundTerrainSample(
         float frHeight,
         float rlHeight,
         float rrHeight,
-        boolean inWater) {
+        boolean inWater, float frontGrip, float rearGrip) {
+
+    public GroundTerrainSample(float friction, boolean four, float fl, float fr, float rl, float rr, boolean water) {
+        this(friction, four, fl, fr, rl, rr, water, defaultGrip(friction), defaultGrip(friction));
+    }
+
+    public static float defaultGrip(float friction) {
+        return Float.isFinite(friction) ? Math.clamp(1 - 2 * (friction - .6f), .15f, 1f) : 1;
+    }
 
     public static final float DEFAULT_SURFACE_FRICTION = 0.6f;
     public static final float MIN_SURFACE_FRICTION = 0.4f;
     public static final float MAX_SURFACE_FRICTION = 1.0f;
 
     public GroundTerrainSample {
+        frontGrip = Float.isFinite(frontGrip) ? Math.clamp(frontGrip, .1f, 1.1f) : 1;
+        rearGrip = Float.isFinite(rearGrip) ? Math.clamp(rearGrip, .1f, 1.1f) : 1;
         surfaceFriction = Float.isFinite(surfaceFriction)
                 ? Math.max(MIN_SURFACE_FRICTION, Math.min(MAX_SURFACE_FRICTION, surfaceFriction))
                 : DEFAULT_SURFACE_FRICTION;

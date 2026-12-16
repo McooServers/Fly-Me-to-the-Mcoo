@@ -11,6 +11,10 @@ package dev.flymetothemcoo.api;
  * @since 1.3
  */
 public interface GroundInputSink {
+    /** Stage independent foot brake pressure alongside positive drift throttle. False on older hosts. */
+    default boolean setBrakePressure(float pressure) { return false; }
+    /** Request dynamic grip for this sample. Returns false on a legacy connection. */
+    default boolean requestDrift() { return false; }
     /**
      * Stages one normalized ground input for this tick.
      *

@@ -43,7 +43,43 @@ import java.util.Optional;
  */
 public final class FlyMeApi {
     /** Current API contract version. */
-    public static final String API_VERSION = "1.3";
+    public static final String API_VERSION = "1.5";
+
+    public static Optional<EngineStatus> currentEngineStatus() {
+        return currentVehicleAttitude().filter(VehicleAttitude::localPlayerPiloting)
+                .flatMap(pose -> engineStatus(pose.instanceId()));
+    }
+
+    public static Optional<EngineStatus> engineStatus(String instanceId) {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null || instanceId == null || instanceId.isBlank()) return Optional.empty();
+        try { return nonNull(backend.engineStatus(instanceId)); }
+        catch (RuntimeException ignored) { return Optional.empty(); }
+    }
+
+    public static List<EngineStatus.Nozzle> engineNozzles(String instanceId) {
+        return engineStatus(instanceId).map(EngineStatus::nozzles).orElse(List.of());
+    }
+
+    private static volatile java.util.function.Predicate<EngineStatus> exhaustRenderer;
+
+    /** Return true only after accepting the aircraft's entire plume pass. Close to release. */
+    public static synchronized AutoCloseable registerExhaustRenderer(java.util.function.Predicate<EngineStatus> renderer) {
+        if (exhaustRenderer != null) throw new IllegalStateException("Exhaust renderer already registered");
+        exhaustRenderer = java.util.Objects.requireNonNull(renderer);
+        return () -> {
+            synchronized (FlyMeApi.class) {
+                if (exhaustRenderer == renderer) exhaustRenderer = null;
+            }
+        };
+    }
+
+    public static boolean hasExhaustRenderer() { return exhaustRenderer != null; }
+    public static boolean submitExhaust(EngineStatus status) {
+        var renderer = exhaustRenderer;
+        try { return renderer != null && renderer.test(status); }
+        catch (RuntimeException | LinkageError ignored) { return false; }
+    }
 
     // Publish one immutable snapshot per registration change, shared by all sampling ticks.
     private static volatile List<ProviderEntry> providers = List.of();

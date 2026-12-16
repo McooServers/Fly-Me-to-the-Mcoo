@@ -136,6 +136,8 @@
   "flymetothemcoo.gui.settings.keybinds": "Key Bindings",
   "flymetothemcoo.gui.settings.reset_keys": "Reset Default Keys",
   "flymetothemcoo.gui.settings.mouse_control": "Mouse control mode",
+  "flymetothemcoo.gui.settings.wheels": "Wheel steering",
+  "flymetothemcoo.gui.settings.wheels_unavailable": "Wheel steering needs server update",
   "flymetothemcoo.gui.settings.sensitivity": "Mouse flight sensitivity",
   "flymetothemcoo.gui.settings.third_person": "Third-person distance scale",
   "flymetothemcoo.gui.settings.lod": "LOD switch distance",
