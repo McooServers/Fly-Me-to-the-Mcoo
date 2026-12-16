@@ -67,6 +67,11 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.tags.BlockTags;
+import dev.flymetothemcoo.core.physics.TireType;
+import dev.flymetothemcoo.core.physics.AxleGrip;
+import dev.flymetothemcoo.core.physics.TireType.Surface;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -650,7 +655,8 @@ public final class VehicleRuntime {
                 groundY,
                 instance.toggles().afterburner(),
                 pilot != null ? pilot.getYHeadRot() : solver.yaw(),
-                groundSample);
+                groundSample, pilot != null && VehicleRuntimeRegistry.wheelSteering(owner), pilot != null && controls.drift,
+                controls.pressure);
         double previousX = solver.x();
         double previousY = solver.y();
         double previousZ = solver.z();
@@ -851,14 +857,44 @@ public final class VehicleRuntime {
         // nose through it; +0.05 keeps 0.5 slabs (0.5 <= 0.55) and OFFROAD full blocks (1.0 <=
         // 1.05) climbable while 1.0 walls are invisible to a STREET wheel and every curb to a RACE.
         double maxRise = config.stepHeight() + 0.05;
+        float front = 0, rear = 0;
+        boolean sampleTires = controls.drift || config.tireType() != TireType.DEFAULT;
+        float rain = controls.drift && level.isRaining() ? level.getRainLevel(1f) : 0f;
         for (int index = 0; index < 4; index++) {
             GroundPhysicsConfig.WheelPosition wheel = wheels.get(index);
             double worldX = solver.x() + wheel.x() * cos - wheel.z() * sin;
             double worldZ = solver.z() + wheel.x() * sin + wheel.z() * cos;
             wheelSampleHeights[index] = sampleColumnTop(level, worldX, worldZ, maxRise);
+            if (sampleTires) {
+                float height = wheelSampleHeights[index];
+                float grip = .1f;
+                if (height > level.getMinY() && height >= solver.y() - config.suspensionTravel() - .1) {
+                    var block = level.getBlockState(terrainScanPos.set(Mth.floor(worldX), Mth.floor(height - .001), Mth.floor(worldZ)));
+                    grip = roadGrip(block, config.tireType());
+                    if (rain > 0 && level.isRainingAt(terrainScanPos.set(Mth.floor(worldX),
+                            Mth.floor(height - .001) + 1, Mth.floor(worldZ)))) {
+                        grip = AxleGrip.wetGrip(grip, rain);
+                    }
+                }
+                if (index < 2) front += grip * .5f;
+                else rear += grip * .5f;
+            }
         }
+        if (sampleTires) return new GroundTerrainSample(friction, true, wheelSampleHeights[0],
+                wheelSampleHeights[1], wheelSampleHeights[2], wheelSampleHeights[3], inWater, front, rear);
         return GroundTerrainSample.fourWheel(friction, wheelSampleHeights[0],
                 wheelSampleHeights[1], wheelSampleHeights[2], wheelSampleHeights[3], inWater);
+    }
+
+    static float roadGrip(BlockState state, TireType tire) {
+        if (state.is(Blocks.BLUE_ICE)) return tire.grip(Surface.BLUE_ICE);
+        if (state.is(BlockTags.ICE)) return tire.grip(Surface.ICE);
+        if (state.is(BlockTags.SNOW)) return tire.grip(Surface.SNOW);
+        if (state.is(BlockTags.MUD)) return tire.grip(Surface.MUD);
+        if (state.is(BlockTags.SAND)) return tire.grip(Surface.SAND);
+        if (state.is(Blocks.GRAVEL) || state.is(BlockTags.CONCRETE_POWDERS)) return tire.grip(Surface.GRAVEL);
+        if (state.is(Blocks.GRASS_BLOCK) || state.is(BlockTags.DIRT) || state.is(Blocks.DIRT_PATH)) return tire.grip(Surface.DIRT);
+        return tire.grip(Surface.HARD) * GroundTerrainSample.defaultGrip(state.getBlock().getFriction());
     }
 
     private float sampleColumnTop(ServerLevel level, double worldX, double worldZ, double maxRise) {

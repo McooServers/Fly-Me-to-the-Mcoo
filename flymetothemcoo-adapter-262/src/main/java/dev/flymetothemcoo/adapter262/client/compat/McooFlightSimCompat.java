@@ -228,6 +228,10 @@ public final class McooFlightSimCompat {
         groundInstance = instanceId;
         groundSamplingThread = Thread.currentThread();
         groundCandidate = continuingWinner ? groundCamera : null;
+        if (groundCandidate != null) {
+            groundCandidate.previousYaw = groundCandidate.viewYaw;
+            groundCandidate.previousPitch = groundCandidate.viewPitch;
+        }
     }
 
     /**
@@ -278,7 +282,18 @@ public final class McooFlightSimCompat {
 
     public static float viewPitchOffset() {
         CameraLease lease = activeCameraLease();
-        return lease == null || viewPitchLocked() ? 0f : lease.viewPitch;
+        return lease == null || lease.groundLook || viewPitchLocked() ? 0f : lease.viewPitch;
+    }
+
+    public static float groundYawOffset(float partialTick) {
+        var lease = groundCamera;
+        return lease == null ? 0 : lease.previousYaw + (lease.viewYaw - lease.previousYaw) * Math.clamp(partialTick, 0f, 1f);
+    }
+
+    public static boolean groundLook() { return groundCamera != null && groundCamera.groundLook; }
+    public static float groundLookPitch(float partialTick) {
+        var lease = groundCamera;
+        return !groundLook() ? 0 : lease.previousPitch + (lease.viewPitch - lease.previousPitch) * Math.clamp(partialTick, 0f, 1f);
     }
 
     public static boolean viewPitchLocked() {
@@ -310,6 +325,26 @@ public final class McooFlightSimCompat {
         private final CameraFollowOptions options;
         private ThirdPersonOffset offset = ThirdPersonOffset.ZERO;
         private float viewPitch;
+        private float viewYaw;
+        private float previousYaw, previousPitch;
+        private boolean groundLook;
+
+        @Override public boolean setGroundLook(float yaw, float pitch) {
+            if (groundCandidate != this || Thread.currentThread() != groundSamplingThread
+                    || !Float.isFinite(yaw) || !Float.isFinite(pitch)) return false;
+            groundLook = true;
+            viewYaw = Math.clamp(yaw, -180f, 180f);
+            viewPitch = Math.clamp(pitch, -80f, 80f);
+            return true;
+        }
+
+        @Override public boolean setThirdPersonYawOffset(float degrees) {
+            if (groundCandidate != this || Thread.currentThread() != groundSamplingThread || !Float.isFinite(degrees)) return false;
+            viewYaw = Math.clamp(degrees, -70f, 70f);
+            groundLook = false;
+            viewPitch = 0;
+            return true;
+        }
         private boolean lockViewPitch;
 
         private CameraLease(String ownerId, CameraFollowOptions options) {
@@ -333,7 +368,9 @@ public final class McooFlightSimCompat {
 
         @Override
         public boolean setThirdPersonOffset(float right, float up, float distance) {
-            if (Thread.currentThread() != samplingThread || candidate != this
+            boolean active = Thread.currentThread() == samplingThread && candidate == this
+                    || Thread.currentThread() == groundSamplingThread && groundCandidate == this;
+            if (!active
                     || !Float.isFinite(right) || !Float.isFinite(up) || !Float.isFinite(distance)) {
                 return false;
             }

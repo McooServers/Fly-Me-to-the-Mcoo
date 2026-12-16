@@ -60,6 +60,9 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     private static final float HAZARD_HEALTH_RATIO = 0.20f;
 
     private final GroundPhysicsConfig config;
+    private final WheelMotion wheels = new WheelMotion();
+    private final DriftDynamics drift = new DriftDynamics();
+    private final double frontX, frontZ, rearX, rearZ;
     private final VehicleProperties properties;
     private final GroundSuspensionDynamics suspension;
     private final float fuelCapacity;
@@ -137,6 +140,11 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             throw new IllegalArgumentException("GROUND_INVALID: config must not be null");
         }
         this.config = config;
+        var positions = config.wheelPositions();
+        frontX = (positions.get(0).x() + positions.get(1).x()) * .5;
+        frontZ = (positions.get(0).z() + positions.get(1).z()) * .5;
+        rearX = (positions.get(2).x() + positions.get(3).x()) * .5;
+        rearZ = (positions.get(2).z() + positions.get(3).z()) * .5;
         this.properties = properties == null ? new VehicleProperties(null) : properties;
         this.suspension = new GroundSuspensionDynamics(config);
         this.fuelCapacity = Math.max(1.0f, fuelCapacity);
@@ -183,11 +191,19 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         boolean inWater = input.inWater() || sample.inWater();
 
         boolean powered = isPowered();
-        updateEngine(hasControl, powered, throttle);
+        boolean linear = input.drift() && hasControl;
+        if (linear && Math.abs(throttle) <= .05f) throttle = 0;
+        updateEngine(hasControl, powered, throttle, linear);
         float effectivePower = powered ? enginePower.getSmooth() : 0f;
 
         float steerInput = applyDeadzone(rawSteer, config.steeringDeadzone());
-        smoothedSteer += (steerInput - smoothedSteer) * config.steeringSmoothing();
+        boolean sport = input.drift() && hasControl && onGround && !inWater && !input.inLava();
+        float response = config.steeringSmoothing();
+        if (sport && velocityX * velocityX + velocityZ * velocityZ > .04 && !reversing && throttle >= 0) {
+            response = 1 - (1 - response) * (1 - response);
+        }
+        smoothedSteer += (steerInput - smoothedSteer) * response;
+        if (sport && steerInput == 0 && Math.abs(smoothedSteer) < .0125f) smoothedSteer = 0;
         if (steeringClipped) {
             // The collision guard rejected last tick's rotation (the body was up against a wall).
             // Decay the accumulated wheel angle so holding A/D at a corner cannot build a larger
@@ -205,8 +221,14 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         double forwardSpeed = (velocityX * forwardX + velocityZ * forwardZ) * TICKS_PER_SECOND;
         double lateralSpeed = (velocityX * rightX + velocityZ * rightZ) * TICKS_PER_SECOND;
 
-        double surfaceGripMultiplier = surfaceGripMultiplier(surfaceFriction);
+        boolean customTires = config.tireType() != TireType.DEFAULT && onGround && !inWater && !input.inLava();
+        double frontSurface = clamp(1 - (1 - sample.frontGrip()) * config.surfaceFrictionSensitivity(), .12, 1.1);
+        double rearSurface = clamp(1 - (1 - sample.rearGrip()) * config.surfaceFrictionSensitivity(), .12, 1.1);
+        double surfaceGripMultiplier = sport || customTires ? (frontSurface + rearSurface) * .5 : surfaceGripMultiplier(surfaceFriction);
         double tractionScale = Math.max(0.35, surfaceGripMultiplier) * (inWater ? 0.6 : 1.0);
+        double pressure = linear && Float.isFinite(input.brakePressure()) ? clamp(input.brakePressure(), 0, 1) : 0;
+        // Estimate lock from the available adhesion. Wheel spin telemetry is cosmetic.
+        boolean locked = pressure >= clamp(.55 + .43 * surfaceGripMultiplier, .65, .98);
 
         braking = false;
         reversing = false;
@@ -216,10 +238,10 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         // the rear wheels, then release Shift while still on the throttle to launch. Every value
         // comes from the pack config; nothing branches on a vehicle id.
         boolean launchRequest = config.launchControlEnabled() && onGround && hasControl && powered
-                && handbrakePedal && throttle > 0.5f
+                && pressure == 0 && handbrakePedal && throttle > 0.5f
                 && Math.abs(forwardSpeed) < LAUNCH_MAX_ENTRY_SPEED_MPS;
         boolean launchRelease = launching && onGround && hasControl && powered
-                && !handbrakePedal && throttle > 0.1f
+                && pressure == 0 && !handbrakePedal && throttle > 0.1f
                 && launchCharge >= LAUNCH_MIN_RELEASE_CHARGE;
         if (launchRelease) {
             double launchSpeed = config.maxForwardSpeed() * config.launchSpeedRatio()
@@ -254,8 +276,11 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             }
         }
 
+        double footDecel = (brakePedal ? 1 : pressure) * config.braking() * tractionScale;
+        double handDecel = sport ? AxleGrip.handbrakeLimit(config.grip() * rearSurface, footDecel,
+                config.handbrakeDecel()) : config.handbrakeDecel();
         if (handbrakePedal) {
-            forwardSpeed = moveTowardZero(forwardSpeed, config.handbrakeDecel() * SECONDS_PER_TICK);
+            forwardSpeed = moveTowardZero(forwardSpeed, handDecel * SECONDS_PER_TICK);
             if (Math.abs(forwardSpeed) < HANDBRAKE_STOP_EPSILON_MPS) {
                 forwardSpeed = 0.0;
                 braking = true;
@@ -263,36 +288,41 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         }
 
         boolean forwardDrive = false;
-        if (hasControl && powered && !handbrakePedal && !brakePedal) {
+        if (hasControl && powered && !handbrakePedal && !brakePedal && !locked) {
+            double pedalBrake = config.braking() * SECONDS_PER_TICK * tractionScale * (linear ? Math.abs(throttle) : 1);
             if (throttle > 0.05f) {
                 if (forwardSpeed < -REVERSE_STOP_EPSILON_MPS) {
                     braking = true;
-                    forwardSpeed = moveTowardZero(forwardSpeed,
-                            config.braking() * SECONDS_PER_TICK * tractionScale);
+                    forwardSpeed = moveTowardZero(forwardSpeed, pedalBrake);
                 } else {
                     forwardDrive = true;
-                    double drive = Math.max(0.15, effectivePower);
-                    forwardSpeed += config.acceleration() * throttle * drive
-                            * SECONDS_PER_TICK * tractionScale;
+                    if (linear) {
+                        forwardSpeed = cruise(forwardSpeed, throttle, config.maxForwardSpeed(), tractionScale);
+                    } else {
+                        forwardSpeed += config.acceleration() * throttle * Math.max(0.15, effectivePower)
+                                * SECONDS_PER_TICK * tractionScale;
+                    }
                 }
             } else if (throttle < -0.05f) {
                 if (forwardSpeed > REVERSE_STOP_EPSILON_MPS) {
                     braking = true;
-                    forwardSpeed = moveTowardZero(forwardSpeed,
-                            config.braking() * SECONDS_PER_TICK * tractionScale);
+                    forwardSpeed = moveTowardZero(forwardSpeed, pedalBrake);
                 } else {
                     reversing = true;
-                    double drive = Math.max(0.15, effectivePower);
-                    forwardSpeed -= config.acceleration() * (-throttle) * 0.65 * drive
-                            * SECONDS_PER_TICK * tractionScale;
+                    if (linear) {
+                        forwardSpeed = -cruise(-forwardSpeed, -throttle, config.maxReverseSpeed(), .65 * tractionScale);
+                    } else {
+                        forwardSpeed -= config.acceleration() * (-throttle) * 0.65 * Math.max(0.15, effectivePower)
+                                * SECONDS_PER_TICK * tractionScale;
+                    }
                 }
             }
         }
 
-        if (hasControl && brakePedal) {
+        if (hasControl && (brakePedal || pressure > 0)) {
             braking = true;
             forwardSpeed = moveTowardZero(forwardSpeed,
-                    config.braking() * SECONDS_PER_TICK * tractionScale);
+                    config.braking() * SECONDS_PER_TICK * tractionScale * (brakePedal ? 1 : pressure));
         }
 
         boolean coasting = !hasControl || !powered || Math.abs(throttle) < 0.05f;
@@ -325,7 +355,11 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 && Math.abs(rawSteer) > config.steeringDeadzone();
         double lateralGrip = (handbrakePedal ? config.driftGrip() : config.grip())
                 * surfaceGripMultiplier;
-        lateralSpeed *= Math.exp(-lateralGrip * 12.0 * SECONDS_PER_TICK);
+        boolean dynamic = sport && forwardSpeed > 0 && !launchRequest;
+        if (!dynamic) {
+            drift.reset();
+            lateralSpeed *= Math.exp(-lateralGrip * 12.0 * SECONDS_PER_TICK);
+        }
         drifting = driftCondition;
 
         double speedRatio = clamp(Math.abs(forwardSpeed) / Math.max(1.0E-3,
@@ -336,20 +370,52 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         double directionSign = forwardSpeed < -REVERSE_STOP_EPSILON_MPS ? -1.0 : 1.0;
         double yawRateDeg = -smoothedSteer * config.turnRateMax() * lowSpeedFactor
                 * highSpeedFactor * (drifting ? config.driftYawGain() : 1.0) * directionSign;
-        yaw = wrapDegrees((float) (yaw + yawRateDeg * SECONDS_PER_TICK));
+        boolean wheelMode = sport || input.wheelSteering() && hasControl && onGround && !inWater && !input.inLava();
+        boolean rolling = wheelMode && !drifting && !dynamic;
+        wheelSteerDeg = smoothedSteer * (wheelMode ? WheelMotion.FULL_LOCK : MAX_WHEEL_STEER_DEG);
+        if (dynamic) {
+            drift.step(config, forwardSpeed, lateralSpeed, wheelSteerDeg, forwardDrive ? throttle : 0,
+                    handbrakePedal, frontSurface, rearSurface, highSpeedFactor,
+                    Math.max(footDecel, -throttle * config.braking() * tractionScale), handDecel);
+            yawRateDeg = drift.rate;
+            wheels.advance(yaw, drift.forward / TICKS_PER_SECOND, rearX, rearZ, yawRateDeg);
+            yaw = wrapDegrees((float)(yaw + yawRateDeg / 20));
+            double end = Math.toRadians(yaw);
+            forwardX = -Math.sin(end);
+            forwardZ = Math.cos(end);
+            rightX = forwardZ;
+            rightZ = -forwardX;
+            forwardSpeed = drift.forward;
+            lateralSpeed = drift.side;
+            drifting = Math.abs(lateralSpeed) > forwardSpeed * .14;
+        } else if (rolling) {
+            if (launchRequest) {
+                yawRateDeg = -smoothedSteer * Math.min(120, config.turnRateMax() * config.driftYawGain())
+                        * (.35 + .65 * launchCharge);
+                wheels.advance(yaw, 0, frontX, frontZ, yawRateDeg);
+            } else {
+                double maxRate = config.turnRateMax() * highSpeedFactor * Math.min(1, surfaceGripMultiplier);
+                yawRateDeg = wheels.roll(yaw, forwardSpeed / 20, -wheelSteerDeg, config.wheelbase(),
+                        rearX, rearZ, maxRate);
+            }
+            yaw = wheels.yaw;
+            lateralSpeed = 0;
+        } else {
+            yaw = wrapDegrees((float) (yaw + yawRateDeg * SECONDS_PER_TICK));
+        }
 
         updateWheelAndBodyDynamics(forwardSpeed, lateralSpeed, yawRateDeg, surfaceGripMultiplier);
 
-        velocityX = (forwardX * forwardSpeed + rightX * lateralSpeed) / TICKS_PER_SECOND;
-        velocityZ = (forwardZ * forwardSpeed + rightZ * lateralSpeed) / TICKS_PER_SECOND;
+        velocityX = rolling ? wheels.vx : (forwardX * forwardSpeed + rightX * lateralSpeed) / TICKS_PER_SECOND;
+        velocityZ = rolling ? wheels.vz : (forwardZ * forwardSpeed + rightZ * lateralSpeed) / TICKS_PER_SECOND;
 
         double previousContactY = y;
         updateGroundContact(sample);
         suspension.applyVerticalImpulse(y - previousContactY);
         double previousX = x;
         double previousZ = z;
-        x += velocityX;
-        z += velocityZ;
+        x += rolling ? wheels.dx : dynamic ? wheels.dx + (velocityX - wheels.dx) * drift.blend : velocityX;
+        z += rolling ? wheels.dz : dynamic ? wheels.dz + (velocityZ - wheels.dz) * drift.blend : velocityZ;
         lastTickDistanceMoved = Math.hypot(x - previousX, z - previousZ);
 
         updateAttitude(sample);
@@ -384,11 +450,21 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         }
     }
 
-    private void updateEngine(boolean hasControl, boolean powered, float throttle) {
+    private double cruise(double speed, double pedal, double maximum, double traction) {
+        double target = maximum * pedal * (1.5 - .5 * pedal);
+        if (speed <= target) {
+            return Math.min(target, speed + config.acceleration() * pedal * traction * SECONDS_PER_TICK);
+        }
+        double resistance = config.engineBraking() + config.rollingResistance() * 9.81
+                + config.dragCoefficient() * speed * speed * .0022;
+        return Math.max(target, speed - Math.max(.1, resistance) * SECONDS_PER_TICK);
+    }
+
+    private void updateEngine(boolean hasControl, boolean powered, float throttle, boolean linear) {
         if (!hasControl || !powered) {
             engineTarget = Math.max(0f, engineTarget - 0.08f);
         } else if (Math.abs(throttle) > 0.01f) {
-            engineTarget = clamp(engineTarget + 0.1f * Math.abs(throttle), 0f, 1f);
+            engineTarget = linear ? Math.abs(throttle) : clamp(engineTarget + 0.1f * Math.abs(throttle), 0f, 1f);
             float burnPerTick = engineTarget * (fuelConsumptionPerSecond / TICKS_PER_SECOND)
                     * properties.get(VehicleStat.FUEL);
             if (fuelEnabled && burnPerTick > 0f) {
@@ -397,7 +473,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
                 lastTickFuelConsumed = before - fuel;
             }
         } else {
-            engineTarget = Math.max(0f, engineTarget - 0.05f);
+            engineTarget = linear ? 0 : Math.max(0f, engineTarget - 0.05f);
         }
         enginePower.update(engineTarget);
         engineRotation = (engineRotation + enginePower.getSmooth() * 10f) % 1000f;
@@ -418,7 +494,6 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
             wheelSpinDeg += (float) (Math.signum(forwardSpeed)
                     * (1.0 - surfaceGripMultiplier) * 120.0 * SECONDS_PER_TICK);
         }
-        wheelSteerDeg = smoothedSteer * MAX_WHEEL_STEER_DEG;
 
         double longitudinalAcceleration = (forwardSpeed - lastForwardSpeedMps) / SECONDS_PER_TICK;
         lastForwardSpeedMps = forwardSpeed;
@@ -680,6 +755,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         if (Math.abs(wrapped - this.yaw) > 1.0E-4f) {
             this.yaw = wrapped;
             steeringClipped = true;
+            drift.reset();
         }
     }
 

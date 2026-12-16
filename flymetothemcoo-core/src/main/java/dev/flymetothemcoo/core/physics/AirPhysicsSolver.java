@@ -89,6 +89,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private static final float ROTATION_PITCH = -6f;
 
     private final VehicleProperties properties;
+    private final WheelMotion wheels = new WheelMotion();
     private final String flightProfile;
     private final boolean supportsAdvanced;
     private final float fuelCapacity;
@@ -331,6 +332,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             engineTarget = clamp(engineTarget + 0.1f * throttle, 0f, 1f);
         }
         boolean onRunway = onGround && !inWater && !inLava && Double.isFinite(input.groundY());
+        boolean taxi = onRunway && isAirplane() && input.wheelSteering() && hasControl;
         double brakeStrength = 0.0;
         boolean takeoffRoll = false;
         if (onRunway && (takeoffAcceleration > 0.0 || landingDeceleration > 0.0)) {
@@ -387,7 +389,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                 updateAssistedHelicopter(control, throttle, pitchInput, effectivePower, speedMultiplier);
             } else {
                 updateController(control, throttle, pitchInput, powered, effectivePower,
-                        speedMultiplier, input.pilotHeadYaw(), calibratedRoll);
+                        speedMultiplier, input.pilotHeadYaw(), calibratedRoll, taxi);
             }
         }
         if (takeoffRoll) {
@@ -417,9 +419,21 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             velocityY *= capScale;
             velocityZ *= capScale;
         }
-        x += velocityX;
+        if (taxi) {
+            double heading = Math.toRadians(yaw);
+            double travel = -Math.sin(heading) * velocityX + Math.cos(heading) * velocityZ;
+            if ((control.brake() || throttle < 0) && Math.abs(travel) < .005) travel = 0;
+            float steer = advanced ? control.yaw() : -pressingX.getSmooth();
+            double rate = Math.max(0, properties.get(VehicleStat.YAW_SPEED));
+            wheels.roll(yaw, travel, WheelMotion.FULL_LOCK * clamp(steer, -1f, 1f),
+                    4, 0, -1, rate * TICKS_PER_SECOND);
+            yaw = wheels.yaw;
+            velocityX = wheels.vx;
+            velocityZ = wheels.vz;
+        }
+        x += taxi ? wheels.dx : velocityX;
         y += velocityY;
-        z += velocityZ;
+        z += taxi ? wheels.dz : velocityZ;
 
         if (y >= maxAltitudeY) {
             y = maxAltitudeY;
@@ -631,7 +645,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 
     private void updateController(VehicleInput control, float throttleInput, float pitchInput,
                                   boolean powered, float effectivePower, float speedMultiplier,
-                                  float pilotHeadYaw, boolean calibratedRoll) {
+                                  float pilotHeadYaw, boolean calibratedRoll, boolean taxi) {
         if (isQuadcopter()) {
             updateQuadcopterController(powered, effectivePower, speedMultiplier, pilotHeadYaw);
             return;
@@ -643,8 +657,10 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                     AdvancedControls.rollRate(properties.get(VehicleStat.ROLL_FACTOR))
                             * clamp(control.roll(), -1f, 1f));
         } else if (advanced) {
-            yaw = wrapDegrees(yaw + properties.get(VehicleStat.YAW_SPEED)
-                    * clamp(control.yaw(), -1f, 1f));
+            if (!taxi) {
+                yaw = wrapDegrees(yaw + properties.get(VehicleStat.YAW_SPEED)
+                        * clamp(control.yaw(), -1f, 1f));
+            }
             if (!onGround) {
                 float limit = AdvancedControls.pitchLimit(flightProfile);
                 pitch = clamp(pitch + properties.get(VehicleStat.PITCH_SPEED) * pitchInput,
@@ -654,7 +670,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                 computeForwardDirection();
             }
         } else {
-            updateSimpleAttitude();
+            updateSimpleAttitude(taxi);
         }
 
         if (isAirplane()) {
@@ -730,8 +746,10 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         velocityZ += dz * scale;
     }
 
-    private void updateSimpleAttitude() {
-        yaw = wrapDegrees(yaw - properties.get(VehicleStat.YAW_SPEED) * pressingX.getSmooth());
+    private void updateSimpleAttitude(boolean taxi) {
+        if (!taxi) {
+            yaw = wrapDegrees(yaw - properties.get(VehicleStat.YAW_SPEED) * pressingX.getSmooth());
+        }
         if (isHelicopter()) {
             // Helicopters own their pitch response: the stabilizer must not pin the nose at the
             // old ~10 degree plateau, and the target itself grows with horizontal speed.
@@ -992,7 +1010,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                                           float effectivePower, float speedMultiplier) {
         updateHelicopterPower();
         if (onGround) {
-            updateSimpleAttitude();
+            updateSimpleAttitude(false);
             if (groundTaxiSpeedMps >= 0f) {
                 applyGroundTaxi(pitchInput);
             } else {

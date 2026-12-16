@@ -27,7 +27,7 @@ class GroundApiTest {
 
     @Test
     void apiVersionIs13() {
-        assertEquals("1.3", FlyMeApi.API_VERSION);
+        assertEquals("1.5", FlyMeApi.API_VERSION);
         assertEquals(FlyMeApi.API_VERSION, FlyMeApi.apiVersion());
     }
 

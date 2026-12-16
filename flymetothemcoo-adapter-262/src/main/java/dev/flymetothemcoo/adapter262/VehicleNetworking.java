@@ -48,6 +48,9 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.serverboundPlay().register(ControlGroundPayload.TYPE,
                 ControlGroundPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(HornPayload.TYPE, HornPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(WheelSteeringPayload.TYPE, WheelSteeringPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(DriftPayload.TYPE, DriftPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(PedalPayload.TYPE, PedalPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyGroundTelemetryPayload.TYPE,
                 ProxyGroundTelemetryPayload.CODEC);
@@ -273,6 +276,32 @@ public final class VehicleNetworking {
         public Type<? extends CustomPacketPayload> type() {
             return TYPE;
         }
+    }
+
+    public record PedalPayload(ControlGroundPayload frame, float pressure) implements CustomPacketPayload {
+        public static final Type<PedalPayload> TYPE = new Type<>(VehicleProtocol.v4("control_drift_pedals"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PedalPayload> CODEC = StreamCodec.of(
+                (buf, p) -> {
+                    ControlGroundPayload.CODEC.encode(buf, p.frame);
+                    buf.writeFloat(p.pressure);
+                }, buf -> new PedalPayload(ControlGroundPayload.CODEC.decode(buf), buf.readFloat()));
+        @Override public Type<PedalPayload> type() { return TYPE; }
+    }
+
+    public record DriftPayload(ControlGroundPayload frame) implements CustomPacketPayload {
+        public static final Type<DriftPayload> TYPE = new Type<>(VehicleProtocol.v4("control_drift"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, DriftPayload> CODEC =
+                ControlGroundPayload.CODEC.map(DriftPayload::new, DriftPayload::frame);
+        @Override public Type<DriftPayload> type() { return TYPE; }
+    }
+
+    public record WheelSteeringPayload(boolean enabled) implements CustomPacketPayload {
+        public static final Type<WheelSteeringPayload> TYPE = new Type<>(VehicleProtocol.v4("wheel_steering"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, WheelSteeringPayload> CODEC = StreamCodec.of(
+                (buffer, value) -> buffer.writeBoolean(value.enabled()),
+                buffer -> new WheelSteeringPayload(buffer.readBoolean()));
+
+        @Override public Type<WheelSteeringPayload> type() { return TYPE; }
     }
 
     /** Ground horn request; the server validates the pilot and applies an 8-tick cooldown. */

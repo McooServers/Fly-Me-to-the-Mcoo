@@ -6,6 +6,8 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBAnimationVariables;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModel;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelLoader;
+import dev.flymetothemcoo.adapter262.client.render.bbmodel.ExhaustPort;
+import dev.flymetothemcoo.api.FlyMeApi;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.BBModelRenderer;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.LodSelection;
 import dev.flymetothemcoo.adapter262.client.render.bbmodel.ModelPartContext;
@@ -214,6 +216,16 @@ public final class ProxyModelRenderer<T extends Entity>
         BBAnimationVariables.resetReserved();
         writeActuatorVariables(state, state.proxyState, state.partialTick);
         writeGroundVariables(state.proxyState, state.partialTick);
+        var engine = state.proxyState;
+        if (!model.exhausts.isEmpty() && engine != null && engine.config != null && engine.hasLiveTelemetry()) {
+            boolean claimed = FlyMeApi.hasExhaustRenderer() && FlyMeApi.submitExhaust(
+                    ExhaustPort.snapshot(engine, model.exhausts, state.partialTick));
+            float reheat = 0;
+            if (!claimed) {
+                for (var p : model.exhausts) reheat = Math.max(reheat, p.intensity(engine));
+            }
+            BBAnimationVariables.set("fly_reheat", reheat);
+        }
         PARTS.setTranslucentParts(state.proxyState == null
                 ? List.of() : state.proxyState.renderConfig.translucentParts());
         PARTS.setPropellerBlurs(state.proxyState == null

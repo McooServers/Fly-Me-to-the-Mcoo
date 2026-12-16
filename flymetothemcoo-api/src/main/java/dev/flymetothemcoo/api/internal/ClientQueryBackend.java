@@ -18,6 +18,9 @@ import java.util.Optional;
  * dedicated server JVM, before client initialization, or in plain unit tests.</p>
  */
 public interface ClientQueryBackend {
+    default Optional<dev.flymetothemcoo.api.EngineStatus> engineStatus(String instanceId) {
+        return Optional.empty();
+    }
     /** {@return the local client player's current vehicle attitude, if available} */
     Optional<VehicleAttitude> currentVehicleAttitude();
 

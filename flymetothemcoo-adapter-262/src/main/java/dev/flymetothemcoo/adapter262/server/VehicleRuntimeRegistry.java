@@ -49,6 +49,7 @@ public final class VehicleRuntimeRegistry {
     private static final int SCAN_INTERVAL = 20;
     private static final int SAVE_INTERVAL = 100;
     private static final Map<UUID, VehicleRuntime> RUNTIMES = new HashMap<>();
+    private static final Set<UUID> WHEEL_STEERING = new HashSet<>();
     private static final FailureLogGate FAILURE_LOG_GATE = new FailureLogGate();
     private static final RuntimeTickIsolation<VehicleRuntime, VehicleStore> TICK_ISOLATION =
             new RuntimeTickIsolation<>(
@@ -61,7 +62,23 @@ public final class VehicleRuntimeRegistry {
     private VehicleRuntimeRegistry() {
     }
 
+    static boolean wheelSteering(UUID owner) {
+        return WHEEL_STEERING.contains(owner);
+    }
+
     public static void register() {
+        ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.DriftPayload.TYPE,
+                (payload, context) -> handleInput(context.player(), payload.frame().instanceId(),
+                        payload.frame().toInput(), true, 0));
+        ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.PedalPayload.TYPE,
+                (payload, context) -> handleInput(context.player(), payload.frame().instanceId(),
+                        payload.frame().toInput(), true, payload.pressure()));
+        ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.WheelSteeringPayload.TYPE,
+                (payload, context) -> {
+                    UUID sender = context.player().getUUID();
+                    if (payload.enabled()) WHEEL_STEERING.add(sender);
+                    else WHEEL_STEERING.remove(sender);
+                });
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ControlPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleInput(context.player(), null, payload.toInput())));
@@ -81,6 +98,7 @@ public final class VehicleRuntimeRegistry {
                 (payload, context) -> context.server().execute(() ->
                         handleHorn(context.player())));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            WHEEL_STEERING.remove(handler.getPlayer().getUUID());
             VehicleRuntime runtime = current(handler.getPlayer());
             if (runtime != null) {
                 runtime.controls().reset();
@@ -494,6 +512,10 @@ public final class VehicleRuntimeRegistry {
     }
 
     private static void handleInput(ServerPlayer player, UUID instanceId, VehicleInput input) {
+        handleInput(player, instanceId, input, false, 0);
+    }
+
+    private static void handleInput(ServerPlayer player, UUID instanceId, VehicleInput input, boolean drift, float pressure) {
         VehicleRequestGate gate = VehicleService.requestGate();
         UUID sender = player.getUUID();
         if (!gate.allowControlPacket(sender)) {
@@ -506,9 +528,15 @@ public final class VehicleRuntimeRegistry {
         Entity vehicle = player.getVehicle();
         VehicleRuntime runtime = vehicle != null && ProxyTags.isProxy(vehicle.entityTags())
                 ? find(vehicle) : null;
+        if (drift && (runtime == null || !runtime.definition().isGround())) return;
+        if (!(pressure >= 0 && pressure <= 1) || pressure > 0 && input.throttle() < 0) return;
         VehicleControlBuffer.Result result = runtime == null ? VehicleControlBuffer.Result.NOT_PILOT
                 : runtime.controls().submit(sender, runtime.isRidingPilot(player),
                         PackSyncManager.sessionFeatures(sender), instanceId, input);
+        if (result == VehicleControlBuffer.Result.ACCEPTED) {
+            runtime.controls().drift = drift;
+            runtime.controls().pressure = pressure;
+        }
         if (result != VehicleControlBuffer.Result.ACCEPTED && gate.shouldLogControlRateLimit(sender)) {
             LOGGER.warn("event=net.reject_control player={} advanced={} reason={}",
                     player.getScoreboardName(), input.advanced(), result);

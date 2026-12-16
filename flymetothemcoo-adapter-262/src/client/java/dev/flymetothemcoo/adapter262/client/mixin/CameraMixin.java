@@ -96,6 +96,9 @@ public abstract class CameraMixin implements CameraFovAccess {
     @Shadow
     protected abstract void setRotation(float yaw, float pitch);
 
+    @Shadow protected abstract void setPosition(double x, double y, double z);
+    @Unique private static final float GROUND_DOWN = 10f;
+
     @Shadow
     protected abstract void move(float x, float y, float z);
 
@@ -134,6 +137,15 @@ public abstract class CameraMixin implements CameraFovAccess {
         ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
         if (state == null || state.config == null) {
             return;
+        }
+        if (!state.config.airplane() && state.hasLiveTelemetry() && entity instanceof Player driver && driver.isLocalPlayer()) {
+            var center = vehicle.getBoundingBox().getCenter().subtract(vehicle.position());
+            var rotated = new Vector3f((float)center.x, (float)center.y, (float)center.z)
+                    .rotateZ((float)Math.toRadians(state.roll(tickDelta)))
+                    .rotateX((float)Math.toRadians(state.pitch(tickDelta)))
+                    .rotateY((float)Math.toRadians(-state.yaw(tickDelta)));
+            setPosition(state.posX(tickDelta) + rotated.x, state.posY(tickDelta) + rotated.y, state.posZ(tickDelta) + rotated.z);
+            setRotation(yRot(), xRot() + GROUND_DOWN);
         }
         if (flyme$lockViewPitch(vehicle, state)) {
             boolean front = Minecraft.getInstance().options.getCameraType().isMirrored();
@@ -182,7 +194,7 @@ public abstract class CameraMixin implements CameraFovAccess {
                 + Math.max(0.0f, state.config.thirdPersonDistance())
                 * ClientSettings.get().thirdPersonDistanceScale();
         var offset = McooFlightSimCompat.thirdPersonOffset();
-        if (!offset.isZero()) {
+        if (!offset.isZero() || !state.config.airplane()) {
             float back = Math.max(0.25f, distance + offset.distance());
             float height = state.config.thirdPersonYOffset() + offset.up();
             float right = offset.right();
@@ -271,6 +283,10 @@ public abstract class CameraMixin implements CameraFovAccess {
         Entity rootVehicle = entity.getRootVehicle();
         ClientProxyState state = ClientProxyStateRegistry.get(rootVehicle);
         CameraAxesPolicy policy = flyme$resolvePolicy(rootVehicle, state);
+        if (state != null && policy.followYaw() && McooFlightSimCompat.groundLook()) {
+            setRotation(state.yaw(partialTick) + McooFlightSimCompat.groundYawOffset(partialTick),
+                    McooFlightSimCompat.groundLookPitch(partialTick));
+        }
         if (!policy.syncCameraRotation() || state == null) {
             if (flyme$attitudeApplied) {
                 flyme$attitudeApplied = false;
@@ -299,7 +315,8 @@ public abstract class CameraMixin implements CameraFovAccess {
         // Vanilla already mirrors xRot/yRot. Apply that convention only to replacement axes.
         boolean front = Minecraft.getInstance().options.getCameraType().isMirrored();
         float direction = front ? -1f : 1f;
-        float baseYaw = policy.followYaw() ? state.yaw(partialTick) + (front ? 180f : 0f) : yRot();
+        float baseYaw = policy.followYaw() ? state.yaw(partialTick) + (front ? 180f : 0f)
+                + McooFlightSimCompat.groundYawOffset(partialTick) : yRot();
         // The before-hook already added thirdPersonPitchOffset to xRot; using the raw state pitch
         // here avoids adding that offset twice while still keeping it for the non-following axis.
         float basePitch = flyme$lockViewPitch(entity.getVehicle(), state) ? direction * state.pitch(partialTick)
@@ -307,6 +324,11 @@ public abstract class CameraMixin implements CameraFovAccess {
                 ? direction * state.pitch(partialTick) + state.config.thirdPersonPitchOffset()
                         + McooFlightSimCompat.viewPitchOffset()
                 : xRot();
+        if (policy.followYaw() && McooFlightSimCompat.groundLook()) {
+            basePitch = direction * McooFlightSimCompat.groundLookPitch(partialTick) + state.config.thirdPersonPitchOffset() + GROUND_DOWN;
+        } else if (!state.config.airplane() && policy.followPitch()) {
+            basePitch += GROUND_DOWN;
+        }
         float appliedRoll = policy.followRoll() ? direction * state.roll(partialTick) : 0.0f;
         Quaternionf thirdPersonRotation = CameraAttitudeMath.thirdPersonCameraRotation(
                 basePitch, baseYaw, appliedRoll);

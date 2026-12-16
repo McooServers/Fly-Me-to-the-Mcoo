@@ -25,6 +25,8 @@ final class VehicleControlBuffer {
     private final boolean spaceship;
     private VehicleInput latest = EMPTY;
     private int remaining;
+    boolean drift;
+    float pressure;
 
     VehicleControlBuffer(VehicleInstance instance, VehicleDefinition definition) {
         this.instance = instance;
@@ -84,6 +86,8 @@ final class VehicleControlBuffer {
                 || (latest.advanced() && (pilotFeatures & VehicleProtocol.FEATURE_CONTROL_AXES) == 0)
                 || ((latest.bodyAxes() || latest.spaceshipAxes()) && (pilotFeatures & bodyFeature(latest)) == 0)) {
             // Expiry and renegotiation neutralize the controls but keep the replay boundary.
+            drift = false;
+            pressure = 0;
             if (latest.advanced() || !latest.isIdle()) {
                 latest = VehicleInput.idle(latest.seq());
             }
@@ -100,6 +104,8 @@ final class VehicleControlBuffer {
     }
 
     void reset() {
+        drift = false;
+        pressure = 0;
         latest = EMPTY;
         remaining = 0;
     }

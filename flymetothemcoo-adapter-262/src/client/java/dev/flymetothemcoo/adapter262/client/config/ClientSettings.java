@@ -41,6 +41,7 @@ public final class ClientSettings {
     private boolean followRoll = true;
     private boolean thirdPersonRollSync = false;
     private boolean mouseFlightDefault = false;
+    private boolean wheelSteering;
     private boolean previewAutoRotate = false;
     private float mouseFlightSensitivity = 1.0f;
     private float thirdPersonDistanceScale = 1.0f;
@@ -108,6 +109,7 @@ public final class ClientSettings {
         json.addProperty("followRoll", followRoll);
         json.addProperty("thirdPersonRollSync", thirdPersonRollSync);
         json.addProperty("mouseFlightDefault", mouseFlightDefault);
+        json.addProperty("wheelSteering", wheelSteering);
         json.addProperty("previewAutoRotate", previewAutoRotate);
         json.addProperty("mouseFlightSensitivity", mouseFlightSensitivity);
         json.addProperty("thirdPersonDistanceScale", thirdPersonDistanceScale);
@@ -156,6 +158,7 @@ public final class ClientSettings {
         followRoll = optBoolean(json, "followRoll", followRoll);
         thirdPersonRollSync = optBoolean(json, "thirdPersonRollSync", thirdPersonRollSync);
         mouseFlightDefault = optBoolean(json, "mouseFlightDefault", mouseFlightDefault);
+        wheelSteering = optBoolean(json, "wheelSteering", wheelSteering);
         previewAutoRotate = optBoolean(json, "previewAutoRotate", previewAutoRotate);
         mouseFlightSensitivity = clamp(optFloat(json, "mouseFlightSensitivity",
                 mouseFlightSensitivity), SENSITIVITY_MIN, SENSITIVITY_MAX);
@@ -328,6 +331,15 @@ public final class ClientSettings {
 
     public void setMouseFlightDefault(boolean value) {
         mouseFlightDefault = value;
+        save();
+    }
+
+    public boolean wheelSteering() {
+        return wheelSteering;
+    }
+
+    public void setWheelSteering(boolean value) {
+        wheelSteering = value;
         save();
     }
 

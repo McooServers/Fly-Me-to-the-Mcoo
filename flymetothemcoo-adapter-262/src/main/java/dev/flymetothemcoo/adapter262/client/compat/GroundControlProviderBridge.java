@@ -31,6 +31,10 @@ public final class GroundControlProviderBridge {
     private static GroundProviderEntry winner;
     private static String instance;
     private static boolean sampling;
+    private static boolean drift;
+    private static float pressure;
+    public static float brakePressure() { return pressure; }
+    public static boolean driftRequested() { return drift; }
     private static volatile long lastErrorNanos;
     private static int providerErrorLogs;
 
@@ -75,6 +79,16 @@ public final class GroundControlProviderBridge {
      * @return the first successfully committed sample, or {@link GroundControlSample#none()}
      */
     public static GroundControlSample sample(GroundControlContext context) {
+        return sample(context, false);
+    }
+
+    public static GroundControlSample sample(GroundControlContext context, boolean canDrift) {
+        return sample(context, canDrift, false);
+    }
+
+    public static GroundControlSample sample(GroundControlContext context, boolean canDrift, boolean pedals) {
+        pressure = 0;
+        drift = false;
         if (context == null) {
             reset();
             return GroundControlSample.none();
@@ -95,6 +109,8 @@ public final class GroundControlProviderBridge {
             for (GroundProviderEntry entry : providers) {
                 GroundControlProvider provider = entry.provider();
                 Sink sink = new Sink();
+                sink.canDrift = canDrift;
+                sink.pedals = pedals;
                 boolean accepted = false;
                 McooFlightSimCompat.beginGroundSample(context.instanceId(), winner == entry);
                 try {
@@ -113,6 +129,8 @@ public final class GroundControlProviderBridge {
                     releaseWinner();
                 }
                 winner = entry;
+                drift = sink.drift;
+                pressure = sink.pressure;
                 return new GroundControlSample(true, sink.throttle, sink.steer, sink.brake,
                         sink.handbrake, sink.horn, sink.revving, priorityKeyMappings(entry));
             }
@@ -128,6 +146,8 @@ public final class GroundControlProviderBridge {
      * dismounts, disconnects or switches vehicles.
      */
     public static void reset() {
+        pressure = 0;
+        drift = false;
         instance = null;
         releaseWinnerAndCamera();
     }
@@ -221,6 +241,19 @@ public final class GroundControlProviderBridge {
     private static final class Sink implements GroundInputSink {
         private final Thread owner = Thread.currentThread();
         private boolean setCalled;
+        private boolean canDrift, drift;
+        private boolean pedals;
+        private float pressure;
+        @Override public boolean setBrakePressure(float value) {
+            if (!pedals || !drift || owner != Thread.currentThread() || !Float.isFinite(value)) return false;
+            pressure = Math.clamp(value, 0f, 1f);
+            return true;
+        }
+
+        @Override public boolean requestDrift() {
+            drift = canDrift && owner == Thread.currentThread();
+            return drift;
+        }
         private float throttle;
         private float steer;
         private boolean brake;

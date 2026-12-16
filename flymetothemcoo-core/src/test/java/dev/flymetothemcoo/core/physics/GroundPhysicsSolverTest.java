@@ -12,6 +12,192 @@ class GroundPhysicsSolverTest {
     private static final double GROUND_Y = 64.0;
 
     @Test
+    void parkingTurnsAndRearBrakeTraction() {
+        for (var profile : GroundProfile.values()) {
+            double previous = 0;
+            for (float grip : new float[]{1f,.82f,.75f,.24f}) {
+                var car = solver(GroundPhysicsConfig.defaultsFor(profile),0);
+                var surface = new GroundTerrainSample(.6f,true,64,64,64,64,false,1,grip);
+                for (int i=0;i<150;i++) {
+                    car.step(new VehiclePhysicsInput(new VehicleInput(i,.14f,1,0,false),true,false,false,
+                            64,false,0,surface,false,true));
+                    if (grip == 1) assertFalse(car.groundState().drifting());
+                }
+                assertTrue(Math.abs(car.yaw())>1);
+                car = solver(GroundPhysicsConfig.defaultsFor(profile),0);
+                for (int i=0;i<50;i++) car.step(driftFrame(1,0));
+                for (int i=0;i<10;i++) car.step(new VehiclePhysicsInput(new VehicleInput(i,0,0,0,false,true),
+                        true,false,false,64,false,0,surface,false,true));
+                assertTrue(car.vz()>previous);
+                previous=car.vz();
+            }
+        }
+    }
+
+    @Test
+    void cornerResponseIsContinuousAndDependsOnGrip() {
+        for (double speed : new double[]{8,13}) {
+            double low = cornerSlip(speed - .01, 1);
+            double high = cornerSlip(speed + .01, 1);
+            assertEquals(low, high, .3);
+        }
+        assertTrue(cornerSlip(6, .24) > cornerSlip(6, 1));
+    }
+
+    private static double cornerSlip(double speed, double rearGrip) {
+        var dynamics = new DriftDynamics();
+        var config = GroundPhysicsConfig.defaultsFor(GroundProfile.RACE);
+        for (int i=0; i<10; i++) dynamics.step(config,speed,dynamics.side,-25,.5,false,
+                1,rearGrip,1-config.turnRateHighSpeedFactor()*speed/config.maxForwardSpeed(),0,0);
+        double angle = Math.toDegrees(Math.atan2(dynamics.side,dynamics.forward));
+        System.out.println("speed="+speed+" rear="+rearGrip+" side="+angle);
+        return angle;
+    }
+
+    @Test
+    void overlappingPedalsAndRecovery() {
+        var config = GroundPhysicsConfig.defaultsFor(GroundProfile.STREET);
+        for (float pressure : new float[]{.25f, .5f, .75f, 1f}) {
+            var car = solver(config, 0);
+            for (int i=0;i<30;i++) car.step(driftFrame(1,0));
+            double before = car.vz()*20;
+            car.step(new VehiclePhysicsInput(new VehicleInput(31,1,0,0,false),true,false,false,
+                    64,false,0,null,false,true,pressure));
+            assertTrue(car.groundState().braking());
+            assertEquals(1,car.engineTarget());
+            assertEquals(before + ((pressure == 1 ? 0 : config.acceleration()) - pressure*config.braking())/20,
+                    car.vz()*20,1e-5);
+        }
+        for (boolean counter : new boolean[]{false,true}) {
+            var car = solver(config,0);
+            for (int i=0;i<80;i++) car.step(driftFrame(1,i<45?0:-.8f));
+            assertTrue(car.groundState().drifting());
+            for (int i=0;i<10;i++) car.step(driftFrame(0,counter?.65f:0));
+            double slip = car.groundState().driftAngleDeg();
+            System.out.println("counter="+counter+" half-second slip="+slip);
+            if (!counter) assertTrue(slip > 8);
+            else assertTrue(slip < 8);
+            for (int i=0;i<60;i++) car.step(driftFrame(0,0));
+            assertTrue(Math.abs(car.groundState().driftAngleDeg()) < 1);
+        }
+    }
+
+    private static VehiclePhysicsInput driftFrame(float gas, float steer) {
+        return new VehiclePhysicsInput(new VehicleInput(0,gas,steer,0,false),true,false,false,
+                GROUND_Y,false,0,null,false,true);
+    }
+
+    @Test
+    void onlyDriftFramesCruiseAtPartialPedal() {
+        var config = GroundPhysicsConfig.defaultsFor(GroundProfile.RACE);
+        for (int direction : new int[]{1,-1}) {
+            var car = solver(config,0);
+            double max = direction > 0 ? config.maxForwardSpeed() : config.maxReverseSpeed();
+            for (float pedal : new float[]{1,.5f,.25f,.75f}) {
+                var frame = new VehiclePhysicsInput(new VehicleInput(0,direction*pedal,0,0,false),
+                        true,false,false,GROUND_Y,false,0,null,false,true);
+                car.step(frame);
+                if (pedal == .5f) {
+                    assertTrue(direction * car.groundState().forwardSpeedMps() > max - .3);
+                    assertFalse(car.groundState().braking());
+                }
+                for (int n=0;n<600;n++) car.step(frame);
+                assertEquals(max * direction * switch ((int)(4*pedal)) {
+                    case 1 -> .34375; case 2 -> .625; case 3 -> .84375; default -> 1;
+                }, car.groundState().forwardSpeedMps(), 1e-4);
+            }
+            for (int n=0;n<600;n++) car.step(input(.5f*direction,0,false,false));
+            assertEquals(max*direction, car.groundState().forwardSpeedMps(), 1e-4);
+        }
+    }
+
+    @Test
+    void driftPedalIsProportionalFromRestAndDoesNotAccumulate() {
+        var config = GroundPhysicsConfig.defaultsFor(GroundProfile.STREET);
+        for (float pedal : new float[]{.25f, .5f, .75f, 1f, -.5f}) {
+            var car = solver(config, 0);
+            for (int i = 1; i <= 30; i++) {
+                car.step(new VehiclePhysicsInput(new VehicleInput(i, pedal, 0, 0, false),
+                        true, false, false, GROUND_Y, false, 0, null, false, true));
+                assertEquals(Math.abs(pedal), car.engineTarget(), 1e-6);
+                assertEquals(config.acceleration() * pedal * (pedal < 0 ? .65 : 1) * i / 20,
+                        car.groundState().forwardSpeedMps(), 1e-4);
+            }
+            car.step(new VehiclePhysicsInput(VehicleInput.idle(31), true, false, false,
+                    GROUND_Y, false, 0, null, false, true));
+            assertEquals(0f, car.engineTarget());
+        }
+    }
+
+    @Test
+    void mixedSurfacesAffectAxlesIndependently() {
+        var config = GroundPhysicsConfig.defaultsFor(GroundProfile.RACE);
+        double[] turn = new double[3], slip = new double[3];
+        for (int i = 0; i < 3; i++) {
+            var car = solver(config, 0);
+            for (int n = 0; n < 60; n++) car.step(input(1, 0, false, false));
+            var surface = new GroundTerrainSample(.6f, true, 64,64,64,64,false,
+                    i == 1 ? .24f : 1, i == 2 ? .24f : 1);
+            for (int n = 0; n < 20; n++) car.step(new VehiclePhysicsInput(
+                    new VehicleInput(n, 1, -.65f, 0, false), true, false,false,64,false,0,surface,false,true));
+            turn[i] = car.yaw();
+            slip[i] = car.groundState().driftAngleDeg();
+            System.out.println("surface=" + i + " yaw=" + turn[i] + " slip=" + slip[i]);
+        }
+        assertTrue(turn[1] < turn[0] * .6);
+        assertTrue(slip[2] > slip[0]);
+    }
+
+    private static VehiclePhysicsInput wheels(float throttle, float steer, boolean handbrake) {
+        return new VehiclePhysicsInput(new VehicleInput(0, throttle, steer, 0f, false, handbrake),
+                true, false, false, GROUND_Y, false, 0f, null, true);
+    }
+
+    @Test
+    void fullLockTurnsOnlyWhenRollingAndReversesWithTravel() {
+        for (GroundProfile profile : GroundProfile.values()) {
+            var config = GroundPhysicsConfig.defaultsFor(profile);
+            for (int direction : new int[] {-1, 1}) {
+                var car = solver(config, 0);
+                for (int i = 0; i < 40; i++) car.step(wheels(0, -1, false));
+                assertEquals(0, car.yaw());
+                assertEquals(-40, car.groundState().wheelSteerDeg(), .01);
+                for (int i = 0; i < 24; i++) car.step(wheels(direction, -1, false));
+                assertTrue(car.yaw() * direction > 8);
+                double radius = config.wheelbase() / Math.tan(Math.toRadians(40));
+                double heading = Math.toRadians(car.yaw());
+                double rearX = car.x() + config.wheelbase() * .5 * Math.sin(heading);
+                double rearZ = car.z() - config.wheelbase() * .5 * Math.cos(heading);
+                assertEquals(radius, Math.hypot(rearX + radius, rearZ + config.wheelbase() * .5), .02);
+            }
+        }
+    }
+
+    @Test
+    void burnoutKeepsFrontAxlePinnedAcrossHeadingWrapAndLaunchesStraight() {
+        for (GroundProfile profile : GroundProfile.values()) {
+            var config = GroundPhysicsConfig.defaultsFor(profile);
+            var car = solver(config, 165);
+            double offset = config.wheelPositions().getFirst().z();
+            double frontX = -Math.sin(Math.toRadians(165)) * offset;
+            double frontZ = Math.cos(Math.toRadians(165)) * offset;
+            for (int i = 0; i < 120; i++) {
+                car.step(wheels(1, i < 15 ? 0 : -1, true));
+                double heading = Math.toRadians(car.yaw());
+                assertEquals(frontX, car.x() - offset * Math.sin(heading), 1e-6);
+                assertEquals(frontZ, car.z() + offset * Math.cos(heading), 1e-6);
+                assertEquals(0, Math.hypot(car.vx(), car.vz()), 1e-9);
+                if (i < 15) assertEquals(165, car.yaw());
+                if (i == 45) assertTrue(car.yaw() < 0);
+            }
+            car.step(wheels(1, 0, false));
+            double heading = Math.toRadians(car.yaw());
+            assertEquals(0, car.vx() * Math.cos(heading) + car.vz() * Math.sin(heading), 1e-6);
+            assertTrue(car.groundState().forwardSpeedMps() > 5);
+        }
+    }
+
+    @Test
     void eachProfileReachesItsConfiguredTopSpeed() {
         for (GroundProfile profile : GroundProfile.values()) {
             GroundPhysicsConfig config = GroundPhysicsConfig.defaultsFor(profile);

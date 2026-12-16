@@ -7,6 +7,10 @@ package dev.flymetothemcoo.api;
  * @since 1.1
  */
 public interface CameraOverrideHandle extends AutoCloseable {
+    /** Absolute look relative to vehicle heading for a ground camera. Positive right and down. */
+    default boolean setGroundLook(float yaw, float pitch) { return false; }
+    /** Ground follow camera offset in degrees, positive towards increasing Minecraft yaw. */
+    default boolean setThirdPersonYawOffset(float degrees) { return false; }
     /**
      * Stages an additive third-person offset in blocks for the current provider sample.
      * Positive values move right, up and farther from the seat in the active camera basis.
