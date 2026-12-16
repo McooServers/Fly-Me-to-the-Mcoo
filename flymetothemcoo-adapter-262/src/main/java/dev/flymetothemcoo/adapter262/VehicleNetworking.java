@@ -42,6 +42,7 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.serverboundPlay().register(ControlAxesPayload.TYPE, ControlAxesPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ControlRotorAxesPayload.TYPE, ControlRotorAxesPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ControlSpaceshipAxesPayload.TYPE, ControlSpaceshipAxesPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ShipBoostPayload.TYPE, ShipBoostPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(DismountPayload.TYPE, DismountPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ActuatorActionPayload.TYPE,
                 ActuatorActionPayload.CODEC);
@@ -366,6 +367,13 @@ public final class VehicleNetworking {
         public Type<? extends CustomPacketPayload> type() {
             return TYPE;
         }
+    }
+
+    public record ShipBoostPayload(ControlSpaceshipAxesPayload frame) implements CustomPacketPayload {
+        public static final Type<ShipBoostPayload> TYPE = new Type<>(VehicleProtocol.v4("control_spaceship_boost"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ShipBoostPayload> CODEC =
+                ControlSpaceshipAxesPayload.CODEC.map(ShipBoostPayload::new, ShipBoostPayload::frame);
+        @Override public Type<ShipBoostPayload> type() { return TYPE; }
     }
 
     public record ControlSpaceshipAxesPayload(ControlAxesPayload axes, float longitudinal, float strafe, boolean bodyAxes)

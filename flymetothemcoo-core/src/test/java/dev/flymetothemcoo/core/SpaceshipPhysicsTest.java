@@ -15,6 +15,27 @@ class SpaceshipPhysicsTest {
     private static final double GROUND = 64;
 
     @Test
+    void touchdownStopsBothAxesWithDriveHeld() {
+        for (boolean collision : new boolean[]{false,true}) for (boolean body : new boolean[]{false,true}) {
+            var ship = solver(false,100);
+            step(ship,50,nativeInput(1,0,0),false);
+            var drive = VehicleInput.spaceship(0,0,0,0,0,1,1,body);
+            step(ship,55,drive,true);
+            assertTrue(Math.abs(ship.vx()) > .1 && ship.vz() > 1);
+            if (collision) ship.resolveCollision(ship.x(), GROUND, ship.z(),1,0,1,true);
+            else for (int i=0;i<150 && !ship.onGround();i++) {
+                step(ship,1,VehicleInput.spaceship(0,-1,0,0,0,1,1,body),true);
+            }
+            assertTrue(ship.onGround());
+            double x=ship.x(), z=ship.z();
+            assertEquals(0, Math.hypot(ship.vx(), ship.vz()));
+            step(ship,40,drive,false);
+            assertEquals(x, ship.x());
+            assertEquals(z, ship.z());
+        }
+    }
+
+    @Test
     void groundDriveDoesNotLaunchAndVerticalInputCanReturnToTheSameSurface() {
         var ship = solver(true, 100);
         step(ship, 80, nativeInput(0, 0, 1), false);
@@ -45,7 +66,11 @@ class SpaceshipPhysicsTest {
         assertEquals(55, ship.speedMetersPerSecond(), .02);
         step(ship, 30, nativeInput(0, 1, 0), false);
         assertTrue(ship.yaw() < -20);
-        assertEquals(0, ship.roll(), 1e-6);
+        assertEquals(-12, ship.roll(), .02);
+        double y = ship.y();
+        step(ship,35,nativeInput(0,0,1),false);
+        assertEquals(0, ship.roll(), .01);
+        assertEquals(y, ship.y(), 1e-6);
     }
 
     @Test

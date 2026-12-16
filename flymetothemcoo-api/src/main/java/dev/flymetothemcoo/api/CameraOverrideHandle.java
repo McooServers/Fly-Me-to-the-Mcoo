@@ -11,6 +11,8 @@ package dev.flymetothemcoo.api;
  * @since 1.1
  */
 public interface CameraOverrideHandle extends AutoCloseable {
+    /** View-only offsets in degrees, positive right and down. */
+    default boolean setShipLook(float yaw, float pitch) { return false; }
     /**
      * Absolute look relative to vehicle heading for a ground camera. Positive right and down.
      * Interpolated across the winning sample.

@@ -49,4 +49,7 @@ public interface AdvancedVehicleInputSink extends VehicleInputSink {
     default void setSpaceshipAxes(float vertical, float yaw, float pitch, float roll, float longitudinal, float strafe) {
         setAxes(vertical, yaw, pitch, roll, false);
     }
+
+    /** Request temporary boost after staging spaceship axes. */
+    default void boostSpaceship() {}
 }

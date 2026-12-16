@@ -11,7 +11,8 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-17
-- **当前版本**：`26.57.113+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **当前版本**：`26.58.114+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- 航天器接地制动、按住加力及镜头跟随，见 [航天器测试](docs/evidence/starship-handling.md)。
 - 轮式转向与普通驾驶统一采用限速反打过渡与按舵量比例缩放的高速转向，改善入弯响应并消除反打突变；见 [转向惯性](docs/evidence/steering-inertia.md)。
 - 地面驾驶入弯和回中响应调校，见 [转向惯性](docs/evidence/steering-inertia.md)。
 - **P6-15**：原生轮式转向（40° 前轮角、轴距弧线与高速渐进回中）、地面漂移物理/轮胎预设、API 1.4 固定喷口与 API 1.5 漂移/跟随镜头。见 [P6-15 验收记录](docs/evidence/P6-15-wheel-steering.md)、[漂移验证](docs/evidence/drift.md)、[轮胎验证](docs/evidence/tires.md)、[喷口联调](docs/evidence/engine-nozzles.md)。

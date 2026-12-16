@@ -291,6 +291,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                 && (isAirplane() || (isHelicopter() && control.rotorAxes())
                     || (isSpaceship() && control.spaceshipAxes()));
         if (bodyAxes && bodyAttitude == null) {
+            if (spaceshipLimits != null) pitch = roll = 0;
             bodyAttitude = AircraftAttitude.from(yaw, pitch, roll);
         } else if (!bodyAxes) {
             bodyAttitude = null;
@@ -431,6 +432,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             velocityX = wheels.vx;
             velocityZ = wheels.vz;
         }
+        if (spaceshipLimits != null && onGround) velocityX = velocityZ = 0;
         x += taxi ? wheels.dx : velocityX;
         y += velocityY;
         z += taxi ? wheels.dz : velocityZ;
@@ -452,6 +454,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                 velocityY = 0.0;
             }
             onGround = true;
+            if (spaceshipLimits != null) velocityX = velocityZ = 0;
         } else {
             onGround = false;
         }
@@ -710,9 +713,15 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             stepBodyAttitude(yawRate * control.yaw(), properties.get(VehicleStat.PITCH_SPEED) * control.pitch(),
                     AdvancedControls.rollRate(properties.get(VehicleStat.ROLL_FACTOR)) * control.roll());
         } else {
-            yaw = wrapDegrees(yaw + yawRate * (advanced ? control.yaw() : -control.steer()));
-            pitch *= .8f;
-            roll *= .8f;
+            float turn = advanced ? control.yaw() : -control.steer();
+            yaw = wrapDegrees(yaw + yawRate * turn);
+            // Attitude cues are independent of the horizontal travel basis below.
+            float nose = onGround ? 0 : -6 * vertical;
+            float bankTarget = onGround ? 0 : clamp(12 * turn + 6 * control.lateral(), -12f, 12f);
+            pitch += (nose - pitch) * .28f;
+            roll += (bankTarget - roll) * .28f;
+            if (Math.abs(pitch) < .005f) pitch = 0;
+            if (Math.abs(roll) < .005f) roll = 0;
         }
 
         float drive = onGround ? 0f : control.spaceshipAxes() ? control.longitudinal() : control.pitch();
@@ -739,6 +748,11 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         boolean braking = velocityX * dx + velocityY * dy + velocityZ * dz < 0;
         double change = (braking ? spaceshipLimits.braking() : spaceshipLimits.acceleration()) * power
                 / (TICKS_PER_SECOND * TICKS_PER_SECOND);
+        if (bodyAttitude != null && drive > .1f && !onGround) {
+            double speed = Math.hypot(velocityX, velocityZ) * TICKS_PER_SECOND;
+            double turn = Math.min(1, Math.hypot(control.yaw(), control.pitch()));
+            change *= 1 - .18 * turn * Math.min(1, speed / forwardLimit);
+        }
         double difference = Math.sqrt(dx * dx + dy * dy + dz * dz);
         double scale = difference > change ? change / difference : 1.0;
         velocityX += dx * scale;
@@ -1398,6 +1412,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         velocityZ *= clamp(dampVz, 0.0, 1.0);
         if (grounded) {
             onGround = true;
+            if (spaceshipLimits != null) velocityX = velocityZ = 0;
         }
         lastY = y;
         lastYInitialized = true;

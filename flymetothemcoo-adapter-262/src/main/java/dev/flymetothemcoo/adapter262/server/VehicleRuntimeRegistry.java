@@ -90,6 +90,9 @@ public final class VehicleRuntimeRegistry {
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ControlSpaceshipAxesPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleInput(context.player(), payload.axes().instanceId(), payload.toInput())));
+        ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ShipBoostPayload.TYPE,
+                (payload, context) -> context.server().execute(() ->
+                        handleInput(context.player(), payload.frame().axes().instanceId(), payload.frame().toInput(), false, 0, true)));
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ControlGroundPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleInput(context.player(), payload.instanceId(), payload.toInput())));
@@ -549,6 +552,10 @@ public final class VehicleRuntimeRegistry {
     }
 
     private static void handleInput(ServerPlayer player, UUID instanceId, VehicleInput input, boolean drift, float pressure) {
+        handleInput(player, instanceId, input, drift, pressure, false);
+    }
+
+    private static void handleInput(ServerPlayer player, UUID instanceId, VehicleInput input, boolean drift, float pressure, boolean boost) {
         VehicleRequestGate gate = VehicleService.requestGate();
         UUID sender = player.getUUID();
         if (!gate.allowControlPacket(sender)) {
@@ -569,6 +576,7 @@ public final class VehicleRuntimeRegistry {
         if (result == VehicleControlBuffer.Result.ACCEPTED) {
             runtime.controls().drift = drift;
             runtime.controls().pressure = pressure;
+            runtime.controls().shipBoost = boost && input.spaceshipAxes() && input.longitudinal() > 0;
         }
         if (result != VehicleControlBuffer.Result.ACCEPTED && gate.shouldLogControlRateLimit(sender)) {
             LOGGER.warn("event=net.reject_control player={} advanced={} reason={}",

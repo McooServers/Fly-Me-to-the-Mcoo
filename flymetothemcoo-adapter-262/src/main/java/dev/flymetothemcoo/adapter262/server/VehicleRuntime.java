@@ -653,7 +653,7 @@ public final class VehicleRuntime {
                 proxy.isInWater(),
                 proxy.isInLava(),
                 groundY,
-                instance.toggles().afterburner(),
+                instance.toggles().afterburner() || (pilot != null && controls.shipBoost && !solver.onGround()),
                 pilot != null ? pilot.getYHeadRot() : solver.yaw(),
                 groundSample, pilot != null && VehicleRuntimeRegistry.wheelSteering(owner), pilot != null && controls.drift,
                 controls.pressure);

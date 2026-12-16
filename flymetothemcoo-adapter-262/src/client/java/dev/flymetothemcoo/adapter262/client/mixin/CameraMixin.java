@@ -302,10 +302,17 @@ public abstract class CameraMixin implements CameraFovAccess {
         Quaternionf baseRotation = CameraAttitudeMath.baseCameraRotation(xRot(), yRot());
         Quaternionf syncedRotation = CameraAttitudeMath.syncedCameraRotation(
                 baseRotation, appliedPitch, appliedRoll);
+        flyme$shipLook(syncedRotation, partialTick);
         rotation.set(syncedRotation);
         CameraAttitudeMath.updateDirections(rotation, forwards, up, left);
         matrixPropertiesDirty |= 3;
         flyme$attitudeApplied = true;
+    }
+
+    @Unique
+    private void flyme$shipLook(Quaternionf view, float tick) {
+        float yaw = McooFlightSimCompat.shipYaw(tick), pitch = McooFlightSimCompat.shipPitch(tick);
+        if (yaw != 0 || pitch != 0) view.rotateY((float)Math.toRadians(-yaw)).rotateX((float)Math.toRadians(pitch));
     }
 
     /** Rebuilds the third-person camera rotation from the enabled vehicle axes. */
@@ -332,6 +339,7 @@ public abstract class CameraMixin implements CameraFovAccess {
         float appliedRoll = policy.followRoll() ? direction * state.roll(partialTick) : 0.0f;
         Quaternionf thirdPersonRotation = CameraAttitudeMath.thirdPersonCameraRotation(
                 basePitch, baseYaw, appliedRoll);
+        flyme$shipLook(thirdPersonRotation, partialTick);
         rotation.set(thirdPersonRotation);
         CameraAttitudeMath.updateDirections(rotation, forwards, up, left);
         matrixPropertiesDirty |= 3;
