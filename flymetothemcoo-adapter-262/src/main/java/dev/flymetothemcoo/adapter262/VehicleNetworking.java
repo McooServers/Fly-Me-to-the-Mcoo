@@ -3,6 +3,7 @@ package dev.flymetothemcoo.adapter262;
 import dev.flymetothemcoo.adapter262.net.ProtocolStrings;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.api.ShipProgram;
 import dev.flymetothemcoo.core.VehicleInput;
 import dev.flymetothemcoo.core.actuator.ActuatorConfig;
 import dev.flymetothemcoo.core.actuator.DoorConfig;
@@ -42,6 +43,9 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.serverboundPlay().register(ControlAxesPayload.TYPE, ControlAxesPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ControlRotorAxesPayload.TYPE, ControlRotorAxesPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ControlSpaceshipAxesPayload.TYPE, ControlSpaceshipAxesPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ShipBoostPayload.TYPE, ShipBoostPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ProgramControl.TYPE, ProgramControl.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ProgramState.TYPE, ProgramState.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(DismountPayload.TYPE, DismountPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ActuatorActionPayload.TYPE,
                 ActuatorActionPayload.CODEC);
@@ -52,6 +56,7 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.serverboundPlay().register(DriftPayload.TYPE, DriftPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PedalPayload.TYPE, PedalPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ShipThrottleCut.TYPE, ShipThrottleCut.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyGroundTelemetryPayload.TYPE,
                 ProxyGroundTelemetryPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyGroundConfigPayload.TYPE,
@@ -368,6 +373,52 @@ public final class VehicleNetworking {
         }
     }
 
+    private static void writeProgram(RegistryFriendlyByteBuf buf, ShipProgram program) {
+        buf.writeByte(program.phase().ordinal());
+        buf.writeByte(Math.round(program.progress()*100));
+    }
+
+    private static ShipProgram readProgram(RegistryFriendlyByteBuf buf) {
+        return ShipProgram.decode(buf.readUnsignedByte(),buf.readUnsignedByte());
+    }
+
+    public record ProgramControl(ControlSpaceshipAxesPayload frame, boolean boost, ShipProgram program) implements CustomPacketPayload {
+        public static final Type<ProgramControl> TYPE = new Type<>(VehicleProtocol.v4("control_ship_program"));
+        public static final StreamCodec<RegistryFriendlyByteBuf,ProgramControl> CODEC = StreamCodec.of(
+                (buf,p) -> {
+                    ControlSpaceshipAxesPayload.CODEC.encode(buf,p.frame);
+                    buf.writeBoolean(p.boost);
+                    writeProgram(buf,p.program);
+                },buf -> new ProgramControl(ControlSpaceshipAxesPayload.CODEC.decode(buf),buf.readBoolean(),readProgram(buf)));
+        @Override public Type<ProgramControl> type() { return TYPE; }
+    }
+
+    public record ProgramState(int entityId, UUID instanceId, ShipProgram program) implements CustomPacketPayload {
+        public static final Type<ProgramState> TYPE = new Type<>(VehicleProtocol.v4("ship_program"));
+        public static final StreamCodec<RegistryFriendlyByteBuf,ProgramState> CODEC = StreamCodec.of(
+                (buf,p) -> {
+                    buf.writeVarInt(p.entityId);
+                    buf.writeUUID(p.instanceId);
+                    writeProgram(buf,p.program);
+                },buf -> new ProgramState(buf.readVarInt(),buf.readUUID(),readProgram(buf)));
+        @Override public Type<ProgramState> type() { return TYPE; }
+    }
+
+    public record ShipThrottleCut(UUID instanceId, boolean forward) implements CustomPacketPayload {
+        public static final Type<ShipThrottleCut> TYPE = new Type<>(VehicleProtocol.v4("ship_throttle_cut"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ShipThrottleCut> CODEC = StreamCodec.of(
+                (buf,p) -> { buf.writeUUID(p.instanceId); buf.writeBoolean(p.forward); },
+                buf -> new ShipThrottleCut(buf.readUUID(),buf.readBoolean()));
+        @Override public Type<ShipThrottleCut> type() { return TYPE; }
+    }
+
+    public record ShipBoostPayload(ControlSpaceshipAxesPayload frame) implements CustomPacketPayload {
+        public static final Type<ShipBoostPayload> TYPE = new Type<>(VehicleProtocol.v4("control_spaceship_boost"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ShipBoostPayload> CODEC =
+                ControlSpaceshipAxesPayload.CODEC.map(ShipBoostPayload::new, ShipBoostPayload::frame);
+        @Override public Type<ShipBoostPayload> type() { return TYPE; }
+    }
+
     public record ControlSpaceshipAxesPayload(ControlAxesPayload axes, float longitudinal, float strafe, boolean bodyAxes)
             implements CustomPacketPayload {
         public static final Type<ControlSpaceshipAxesPayload> TYPE =
@@ -382,8 +433,9 @@ public final class VehicleNetworking {
                         buffer.readFloat(), buffer.readFloat(), buffer.readBoolean()));
 
         public VehicleInput toInput() {
-            return VehicleInput.spaceship(axes.seq(), axes.throttle(), axes.yaw(), axes.pitch(), axes.roll(),
+            var input = VehicleInput.spaceship(axes.seq(), axes.throttle(), axes.yaw(), axes.pitch(), axes.roll(),
                     longitudinal, strafe, bodyAxes);
+            return bodyAxes && axes.brake() ? input.retainShipFlight() : input;
         }
 
         @Override

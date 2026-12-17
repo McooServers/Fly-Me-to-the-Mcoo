@@ -9,7 +9,12 @@ final class WheelMotion {
     /** Integrate the rolling axle, then transform back to the vehicle origin. */
     double roll(float heading, double travel, double steer, double base, double axleX,
                 double axleZ, double maxRate) {
-        double rate = Math.toDegrees(travel * Math.tan(Math.toRadians(steer)) / base) * 20;
+        double fullLockTan = Math.tan(Math.toRadians(FULL_LOCK));
+        double physicalFull = Math.toDegrees(Math.abs(travel) * fullLockTan / base) * 20;
+        // At low speed physicalFull <= maxRate so fullLockTan cancels to exact Ackermann geometry.
+        // At highway speed scaling by tan(steer)/tan(FULL_LOCK) avoids a bang-bang snap across zero.
+        double rate = Math.copySign(Math.min(physicalFull, maxRate), travel)
+                * (Math.tan(Math.toRadians(steer)) / fullLockTan);
         rate = Math.clamp(rate, -maxRate, maxRate);
         advance(heading, travel, axleX, axleZ, rate);
         return rate;

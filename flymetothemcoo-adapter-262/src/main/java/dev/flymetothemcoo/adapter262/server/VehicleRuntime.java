@@ -114,6 +114,7 @@ public final class VehicleRuntime {
     private final VehiclePhysicsSolver solver;
     private final VehicleControlBuffer controls;
     private int telemetryTicker;
+    private boolean programSent;
     private int persistTicker;
     private VehicleInput debugInput;
     private int debugTicks;
@@ -653,7 +654,7 @@ public final class VehicleRuntime {
                 proxy.isInWater(),
                 proxy.isInLava(),
                 groundY,
-                instance.toggles().afterburner(),
+                instance.toggles().afterburner() || (pilot != null && controls.shipBoost && !solver.onGround()),
                 pilot != null ? pilot.getYHeadRot() : solver.yaw(),
                 groundSample, pilot != null && VehicleRuntimeRegistry.wheelSteering(owner), pilot != null && controls.drift,
                 controls.pressure);
@@ -671,6 +672,12 @@ public final class VehicleRuntime {
         double fallHeight = updateGroundFallHeight(previousY, wasOnGround);
         resolveBlockCollision(level, previousX, previousY, previousZ, previousYaw, previousVy,
                 wasOnGround, fallHeight);
+        if (solver instanceof AirPhysicsSolver air) {
+            int cut = air.consumeShipThrottleCut();
+            if (cut != 0 && pilot != null && ServerPlayNetworking.canSend(pilot, VehicleNetworking.ShipThrottleCut.TYPE)) {
+                ServerPlayNetworking.send(pilot, new VehicleNetworking.ShipThrottleCut(instance.instanceId(), cut > 0));
+            }
+        }
         // P6-13: probe only after the collision clamp has produced the real authoritative pose.
         // A high-speed hit against a bank/parapet can project the raw solver position into the
         // water column behind the wall; testing before the clamp would flood a vehicle that never
@@ -1436,17 +1443,32 @@ public final class VehicleRuntime {
         }
         ProxyTelemetryPayload telemetry = buildTelemetryPayload();
         ProxyGroundTelemetryPayload groundTelemetry = buildGroundTelemetryPayload();
+        var program = pilot == null ? dev.flymetothemcoo.api.ShipProgram.IDLE : controls.program;
+        boolean activeProgram = program.phase() != dev.flymetothemcoo.api.ShipProgram.Phase.IDLE;
+        if (activeProgram || programSent) {
+            var packet = new VehicleNetworking.ProgramState(proxy.getId(),instance.instanceId(),program);
+            for (ServerPlayer viewer : tracking) {
+                if (viewer != pilot && ServerPlayNetworking.canSend(viewer,packet.type())) ServerPlayNetworking.send(viewer,packet);
+            }
+            if (pilot != null && ServerPlayNetworking.canSend(pilot,packet.type())) ServerPlayNetworking.send(pilot,packet);
+            programSent = activeProgram;
+        }
         boolean combined = pilot != null && ServerPlayNetworking.canSend(pilot, PilotTelemetryPayload.TYPE);
         if (combined || (pilot != null && ServerPlayNetworking.canSend(pilot, HudPayload.TYPE))) {
             VehicleState state = solver.snapshot();
             // The solver keeps a nonzero dummy capacity even without a fuel system.
             // A zero capacity marks unavailable fuel to API 1.2. Preserve the old HUD contract.
             boolean showFuel = !combined || definition.fuelEnabled();
+            float throttle = telemetry.engineTarget();
+            if (VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(definition.flightProfile())) {
+                float drive = telemetry.pressingZ();
+                throttle = solver.onGround() || !state.powered() || throttle <= 0 ? 0f : Math.abs(drive);
+            }
             HudPayload hud = new HudPayload(
                     (float) state.speed(), showFuel ? state.fuel() : 0f, showFuel ? state.maxFuel() : 0f,
                     state.health(),
                     state.maxHealth(), state.powered(), telemetry.afterburner(), telemetry.lowFuelAlert(),
-                    telemetry.lowHealthAlert(), telemetry.flightSimulator(), telemetry.engineTarget(),
+                    telemetry.lowHealthAlert(), telemetry.flightSimulator(), throttle,
                     (float) state.y());
             if (combined) {
                 ServerPlayNetworking.send(pilot, new PilotTelemetryPayload(instance.instanceId(), telemetry, hud));

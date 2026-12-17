@@ -54,7 +54,7 @@ public final class BBAnimationVariables {
             "lever_stick_z",
             "stick",
             "stick_animation",
-            "fly_reheat", "throttle");
+            "fly_reheat", "throttle", "flight_phase", "is_taking_off", "is_landing", "takeoff_progress", "landing_progress");
 
     /**
      * Ground physics variables (P6-2). Written from the smoothed ground telemetry before every

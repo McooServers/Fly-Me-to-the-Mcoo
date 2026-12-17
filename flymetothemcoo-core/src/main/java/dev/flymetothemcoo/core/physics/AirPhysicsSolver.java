@@ -131,6 +131,15 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private double lastY;
     private boolean lastYInitialized;
     private boolean onGround = true;
+    private boolean retainShipFlight;
+    private float shipDrive;
+    private int blockedDrive, pendingCut;
+
+    public int consumeShipThrottleCut() {
+        int direction = pendingCut;
+        pendingCut = 0;
+        return direction;
+    }
     private float inWaterLevel;
 
     private float engineTarget;
@@ -291,6 +300,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
                 && (isAirplane() || (isHelicopter() && control.rotorAxes())
                     || (isSpaceship() && control.spaceshipAxes()));
         if (bodyAxes && bodyAttitude == null) {
+            if (spaceshipLimits != null) pitch = roll = 0;
             bodyAttitude = AircraftAttitude.from(yaw, pitch, roll);
         } else if (!bodyAxes) {
             bodyAttitude = null;
@@ -316,6 +326,9 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         // 1. Engine power, rotation and fuel burn (EngineVehicle.tick).
         boolean powered = isPowered();
         boolean spaceshipFlight = spaceshipLimits != null && hasControl && powered && !inWater && !inLava;
+        float requestedDrive = control.spaceshipAxes() ? control.longitudinal() : control.pitch();
+        if (!spaceshipFlight || requestedDrive * blockedDrive <= 0) blockedDrive = 0;
+        retainShipFlight = spaceshipFlight && bodyAxes && control.brake();
         if (!hasControl || !powered) {
             engineTarget = 0f;
         }
@@ -367,7 +380,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         }
 
         // 3. Afterburner state (FR-02 / §4.5.2). Fuel is burned after the distance is known.
-        afterburnerActive = !takeoffRoll && afterburner.enabled() && input.afterburnerActive() && powered
+        afterburnerActive = blockedDrive == 0 && !takeoffRoll && afterburner.enabled() && input.afterburnerActive() && powered
                 && effectivePower > 0f;
         float speedMultiplier = afterburnerActive ? afterburner.speedMultiplier() : 1f;
         float fuelMultiplier = afterburnerActive ? afterburner.fuelMultiplier() : 1f;
@@ -379,6 +392,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         if (spaceshipFlight && effectivePower > 0f) {
             updateSpaceship(control, throttle, effectivePower, speedMultiplier);
         } else {
+            shipDrive = 0f;
             updateVelocity(inWater, inLava, spaceshipLimits == null ? effectivePower : 0f,
                     assist, lateralManeuver, calibratedRoll);
         }
@@ -431,6 +445,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             velocityX = wheels.vx;
             velocityZ = wheels.vz;
         }
+        if (spaceshipLimits != null && onGround) velocityX = velocityZ = 0;
         x += taxi ? wheels.dx : velocityX;
         y += velocityY;
         z += taxi ? wheels.dz : velocityZ;
@@ -451,7 +466,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             if (velocityY < 0.0) {
                 velocityY = 0.0;
             }
-            onGround = true;
+            contactGround();
         } else {
             onGround = false;
         }
@@ -710,12 +725,19 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             stepBodyAttitude(yawRate * control.yaw(), properties.get(VehicleStat.PITCH_SPEED) * control.pitch(),
                     AdvancedControls.rollRate(properties.get(VehicleStat.ROLL_FACTOR)) * control.roll());
         } else {
-            yaw = wrapDegrees(yaw + yawRate * (advanced ? control.yaw() : -control.steer()));
-            pitch *= .8f;
-            roll *= .8f;
+            float turn = advanced ? control.yaw() : -control.steer();
+            yaw = wrapDegrees(yaw + yawRate * turn);
+            // Attitude cues are independent of the horizontal travel basis below.
+            float nose = onGround ? 0 : -6 * vertical;
+            float bankTarget = onGround ? 0 : clamp(12 * turn + 6 * control.lateral(), -12f, 12f);
+            pitch += (nose - pitch) * .28f;
+            roll += (bankTarget - roll) * .28f;
+            if (Math.abs(pitch) < .005f) pitch = 0;
+            if (Math.abs(roll) < .005f) roll = 0;
         }
 
-        float drive = onGround ? 0f : control.spaceshipAxes() ? control.longitudinal() : control.pitch();
+        float drive = onGround || blockedDrive != 0 ? 0f : control.spaceshipAxes() ? control.longitudinal() : control.pitch();
+        shipDrive = drive;
         double forwardLimit = Math.min(MAX_AIR_SPEED_MPS, spaceshipLimits.forward() * boost);
         double longitudinal = drive * (drive >= 0f ? forwardLimit : spaceshipLimits.reverse()) / TICKS_PER_SECOND;
         double bearing = Math.toRadians(yaw);
@@ -725,11 +747,15 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         double sinHeading = Math.sin(bearing), cosHeading = Math.cos(bearing);
         double sinPitch = Math.sin(elevation), cosPitch = Math.cos(elevation);
         double sinRoll = Math.sin(bank), cosRoll = Math.cos(bank);
-        double horizontal = longitudinal * Math.cos(elevation);
-        double targetX = -sinHeading * horizontal - lateral * (cosHeading * cosRoll - sinHeading * sinPitch * sinRoll);
-        double targetZ = cosHeading * horizontal - lateral * (sinHeading * cosRoll + cosHeading * sinPitch * sinRoll);
-        double targetY = vertical * spaceshipLimits.vertical() / TICKS_PER_SECOND
-                - longitudinal * sinPitch - lateral * cosPitch * sinRoll;
+        // Rotate local (-right, up, forward) by RY(-yaw) RX(pitch) RZ(roll).
+        // Ordinary flight and grounded launch use zero bank and elevation above.
+        double lift = vertical * spaceshipLimits.vertical() / TICKS_PER_SECOND;
+        double localX = -lateral * cosRoll - lift * sinRoll;
+        double localY = lift * cosRoll - lateral * sinRoll;
+        double horizontal = longitudinal * cosPitch + localY * sinPitch;
+        double targetX = cosHeading * localX - sinHeading * horizontal;
+        double targetZ = sinHeading * localX + cosHeading * horizontal;
+        double targetY = localY * cosPitch - longitudinal * sinPitch;
         double requestedSpeed = Math.sqrt(targetX * targetX + targetY * targetY + targetZ * targetZ);
         double cap = MAX_AIR_SPEED_BLOCKS_PER_TICK;
         double authority = (requestedSpeed > cap ? cap / requestedSpeed : 1.0) * power;
@@ -739,6 +765,11 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         boolean braking = velocityX * dx + velocityY * dy + velocityZ * dz < 0;
         double change = (braking ? spaceshipLimits.braking() : spaceshipLimits.acceleration()) * power
                 / (TICKS_PER_SECOND * TICKS_PER_SECOND);
+        if (bodyAttitude != null && drive > .1f && !onGround) {
+            double speed = Math.hypot(velocityX, velocityZ) * TICKS_PER_SECOND;
+            double turn = Math.min(1, Math.hypot(control.yaw(), control.pitch()));
+            change *= 1 - .18 * turn * Math.min(1, speed / forwardLimit);
+        }
         double difference = Math.sqrt(dx * dx + dy * dy + dz * dz);
         double scale = difference > change ? change / difference : 1.0;
         velocityX += dx * scale;
@@ -1349,6 +1380,9 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             helicopterAssist.reset();
         }
         onGround = saved.onGround();
+        retainShipFlight = false;
+        blockedDrive = pendingCut = 0;
+        shipDrive = 0f;
         fuel = clamp(saved.fuel(), 0f, fuelCapacity);
         health = clamp(saved.health(), 0f, maxHealth);
         engineTarget = clamp(saved.engineTarget(), 0f, 1f);
@@ -1393,14 +1427,23 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         x = resolvedX;
         y = resolvedY;
         z = resolvedZ;
+        if (spaceshipLimits != null && shipDrive != 0 && (dampVx == 0 || dampVz == 0)) {
+            blockedDrive = pendingCut = shipDrive > 0 ? 1 : -1;
+            shipDrive = 0;
+            afterburnerActive = false;
+        }
         velocityX *= clamp(dampVx, 0.0, 1.0);
         velocityY *= clamp(dampVy, 0.0, 1.0);
         velocityZ *= clamp(dampVz, 0.0, 1.0);
-        if (grounded) {
-            onGround = true;
-        }
+        if (grounded) contactGround();
         lastY = y;
         lastYInitialized = true;
+    }
+
+    private void contactGround() {
+        onGround = !retainShipFlight;
+        if (retainShipFlight) velocityY = Math.max(0, velocityY);
+        else if (spaceshipLimits != null) velocityX = velocityZ = 0;
     }
 
     @Override
@@ -1523,7 +1566,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 
     @Override
     public float pressingZ() {
-        return pressingZ.getSmooth();
+        return spaceshipLimits != null ? (onGround ? 0f : shipDrive) : pressingZ.getSmooth();
     }
 
     @Override

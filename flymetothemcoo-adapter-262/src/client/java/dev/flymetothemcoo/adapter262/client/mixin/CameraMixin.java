@@ -302,10 +302,17 @@ public abstract class CameraMixin implements CameraFovAccess {
         Quaternionf baseRotation = CameraAttitudeMath.baseCameraRotation(xRot(), yRot());
         Quaternionf syncedRotation = CameraAttitudeMath.syncedCameraRotation(
                 baseRotation, appliedPitch, appliedRoll);
+        flyme$shipLook(syncedRotation, partialTick);
         rotation.set(syncedRotation);
         CameraAttitudeMath.updateDirections(rotation, forwards, up, left);
         matrixPropertiesDirty |= 3;
         flyme$attitudeApplied = true;
+    }
+
+    @Unique
+    private void flyme$shipLook(Quaternionf view, float tick) {
+        float yaw = McooFlightSimCompat.shipYaw(tick), pitch = McooFlightSimCompat.shipPitch(tick);
+        if (yaw != 0 || pitch != 0) view.rotateY((float)Math.toRadians(-yaw)).rotateX((float)Math.toRadians(pitch));
     }
 
     /** Rebuilds the third-person camera rotation from the enabled vehicle axes. */
@@ -332,6 +339,7 @@ public abstract class CameraMixin implements CameraFovAccess {
         float appliedRoll = policy.followRoll() ? direction * state.roll(partialTick) : 0.0f;
         Quaternionf thirdPersonRotation = CameraAttitudeMath.thirdPersonCameraRotation(
                 basePitch, baseYaw, appliedRoll);
+        flyme$shipLook(thirdPersonRotation, partialTick);
         rotation.set(thirdPersonRotation);
         CameraAttitudeMath.updateDirections(rotation, forwards, up, left);
         matrixPropertiesDirty |= 3;
@@ -349,8 +357,16 @@ public abstract class CameraMixin implements CameraFovAccess {
         boolean managed = ClientProxyStateRegistry.isManagedProxy(rootVehicle);
         boolean hasTelemetry = state != null && state.hasTelemetry;
         boolean mouseFlight = MouseFlight.isEnabledFor(rootVehicle);
-        return CameraPolicyResolver.resolve(isDetached(), localPlayer, managed, hasTelemetry,
-                mouseFlight);
+        CameraAxesPolicy policy = CameraPolicyResolver.resolve(isDetached(), localPlayer, managed,
+                hasTelemetry, mouseFlight);
+        if (localPlayer && managed && hasTelemetry && McooFlightSimCompat.viewPitchLocked()
+                && state.flightParams != null
+                && "SPACESHIP".equals(state.flightParams.flightProfile())
+                && MouseFlight.FREE_LOOK_KEY.isDown()) {
+            // Ship look is composed after the full body rotation, including during Alt orbit.
+            return new CameraAxesPolicy(true, true, true, true, isDetached());
+        }
+        return policy;
     }
 
     /**

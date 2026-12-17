@@ -15,6 +15,105 @@ class SpaceshipPhysicsTest {
     private static final double GROUND = 64;
 
     @Test
+    void liftFollowsRoofAndDescentFollowsBelly() {
+        for (int sign : new int[]{1,-1}) {
+            var ship = solver(false,100,Map.of("rollFactor",30f));
+            step(ship,160,nativeInput(1,0,0),false);
+            var bank = VehicleInput.spaceship(0,0,0,0,1,0);
+            var lift = VehicleInput.spaceship(0,sign,0,0,0,0);
+            step(ship,30,bank,false);
+            step(ship,30,lift,false);
+            assertEquals(-8*sign,ship.vx()*20,.02);
+            assertEquals(0,ship.vy(),1e-5);
+            step(ship,30,bank,false);
+            step(ship,30,lift,false);
+            assertEquals(-8*sign,ship.vy()*20,.02);
+            assertEquals(0,ship.vx(),1e-5);
+            var nose = solver(false,100);
+            step(nose,80,nativeInput(1,0,0),false);
+            step(nose,45,VehicleInput.spaceship(0,0,0,-1,0,0),false);
+            step(nose,30,lift,false);
+            assertEquals(-8*sign,nose.vz()*20,.02);
+            assertEquals(0,nose.vy(),1e-5);
+        }
+    }
+
+    @Test
+    void wallCutsDriveWithoutLanding() {
+        for (int sign : new int[]{1,-1}) {
+            var ship = solver(false,100);
+            step(ship,40,nativeInput(1,0,0),false);
+            var drive = VehicleInput.spaceship(0,0,0,0,0,sign).retainShipFlight();
+            step(ship,30,drive,true);
+            ship.resolveCollision(ship.x(),ship.y(),ship.z(),1,0,1,false);
+            assertEquals(0,ship.consumeShipThrottleCut());
+            ship.resolveCollision(ship.x(),ship.y(),ship.z(),1,1,0,false);
+            assertEquals(sign,ship.consumeShipThrottleCut());
+            assertEquals(0,ship.consumeShipThrottleCut());
+            step(ship,10,drive,true);
+            assertFalse(ship.onGround());
+            assertFalse(ship.afterburnerActive());
+            assertEquals(0f,ship.pressingZ());
+            assertEquals(0,ship.vz(),.001);
+            step(ship,5,VehicleInput.spaceship(0,0,0,0,0,-sign),false);
+            assertTrue(ship.vz()*sign < 0);
+        }
+    }
+
+    @Test
+    void throttleTelemetryIgnoresLiftAndCoasting() {
+        var ship = solver(false,100);
+        step(ship,50,nativeInput(1,0,0),false);
+        assertEquals(0f,ship.pressingZ());
+        step(ship,40,VehicleInput.spaceship(0,0,0,0,0,.5f),false);
+        assertEquals(.5f,ship.pressingZ());
+        step(ship,1,VehicleInput.spaceship(0,0,0,0,0,0),false);
+        assertTrue(ship.vz()>0);
+        assertEquals(0f,ship.pressingZ());
+    }
+
+    @Test
+    void noseDownContactRetainsFlightUntilLanding() {
+        var ship = solver(false,100);
+        step(ship,40,nativeInput(1,0,0),false);
+        step(ship,15,VehicleInput.spaceship(0,0,0,1,0,1).retainShipFlight(),false);
+        var skim = VehicleInput.spaceship(0,0,0,0,0,1).retainShipFlight();
+        step(ship,80,skim,false);
+        assertEquals(GROUND,ship.y(),.001);
+        assertFalse(ship.onGround());
+        assertTrue(ship.pitch()>20 && ship.vz()>.1);
+        ship.resolveCollision(ship.x(),GROUND,ship.z(),1,0,1,true);
+        assertFalse(ship.onGround());
+        assertTrue(ship.vz()>.1);
+        step(ship,15,VehicleInput.spaceship(0,0,0,-1,0,0).retainShipFlight(),false);
+        assertEquals(0,ship.pitch(),.1);
+        step(ship,30,VehicleInput.spaceship(0,-.2f,0,0,0,0),false);
+        assertTrue(ship.onGround());
+        assertEquals(0,ship.vz());
+    }
+
+    @Test
+    void touchdownStopsBothAxesWithDriveHeld() {
+        for (boolean collision : new boolean[]{false,true}) for (boolean body : new boolean[]{false,true}) {
+            var ship = solver(false,100);
+            step(ship,50,nativeInput(1,0,0),false);
+            var drive = VehicleInput.spaceship(0,0,0,0,0,1,1,body);
+            step(ship,55,drive,true);
+            assertTrue(Math.abs(ship.vx()) > .1 && ship.vz() > 1);
+            if (collision) ship.resolveCollision(ship.x(), GROUND, ship.z(),1,0,1,true);
+            else for (int i=0;i<150 && !ship.onGround();i++) {
+                step(ship,1,VehicleInput.spaceship(0,-1,0,0,0,1,1,body),true);
+            }
+            assertTrue(ship.onGround());
+            double x=ship.x(), z=ship.z();
+            assertEquals(0, Math.hypot(ship.vx(), ship.vz()));
+            step(ship,40,drive,false);
+            assertEquals(x, ship.x());
+            assertEquals(z, ship.z());
+        }
+    }
+
+    @Test
     void groundDriveDoesNotLaunchAndVerticalInputCanReturnToTheSameSurface() {
         var ship = solver(true, 100);
         step(ship, 80, nativeInput(0, 0, 1), false);
@@ -45,7 +144,11 @@ class SpaceshipPhysicsTest {
         assertEquals(55, ship.speedMetersPerSecond(), .02);
         step(ship, 30, nativeInput(0, 1, 0), false);
         assertTrue(ship.yaw() < -20);
-        assertEquals(0, ship.roll(), 1e-6);
+        assertEquals(-12, ship.roll(), .02);
+        double y = ship.y();
+        step(ship,35,nativeInput(0,0,1),false);
+        assertEquals(0, ship.roll(), .01);
+        assertEquals(y, ship.y(), 1e-6);
     }
 
     @Test

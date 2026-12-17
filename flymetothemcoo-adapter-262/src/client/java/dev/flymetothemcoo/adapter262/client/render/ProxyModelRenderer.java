@@ -217,6 +217,15 @@ public final class ProxyModelRenderer<T extends Entity>
         writeActuatorVariables(state, state.proxyState, state.partialTick);
         writeGroundVariables(state.proxyState, state.partialTick);
         var engine = state.proxyState;
+        if (engine != null && engine.hasLiveTelemetry()) {
+            var program = engine.shipProgram();
+            BBAnimationVariables.set("flight_phase",program.phase().ordinal());
+            BBAnimationVariables.set("is_taking_off",program.isTakingOff() ? 1f : 0f);
+            BBAnimationVariables.set("is_landing",program.isLanding() ? 1f : 0f);
+            float progress = engine.programProgress(state.partialTick);
+            BBAnimationVariables.set("takeoff_progress",program.isTakingOff() ? progress : 0f);
+            BBAnimationVariables.set("landing_progress",program.isLanding() ? progress : 0f);
+        }
         if (!model.exhausts.isEmpty() && engine != null && engine.config != null && engine.hasLiveTelemetry()) {
             boolean claimed = FlyMeApi.hasExhaustRenderer() && FlyMeApi.submitExhaust(
                     ExhaustPort.snapshot(engine, model.exhausts, state.partialTick));
@@ -258,6 +267,10 @@ public final class ProxyModelRenderer<T extends Entity>
             matrixStack.translate(modelRender.originX(), modelRender.originY(), modelRender.originZ());
             matrixStack.mulPose(Axis.YP.rotationDegrees(modelRender.yawOffset()));
             matrixStack.scale(scale, scale, scale);
+            if (!state.onGround && state.enginePower > .01f && !model.exhausts.isEmpty()
+                    && engine != null && engine.hasLiveTelemetry()) {
+                ShipPlumeRenderer.submit(matrixStack, collector, model.exhausts, state, engine.afterburner);
+            }
             BBModelRenderer.renderWorldModel(model, matrixStack, buffer, state.light, state.time, lod,
                     state.context, PARTS,
                     VehicleLightRenderer.begin(state.proxyState, matrixStack, buffer, cameraState,

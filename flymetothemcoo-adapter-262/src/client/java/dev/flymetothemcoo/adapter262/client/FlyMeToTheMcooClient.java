@@ -97,6 +97,10 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
 
         ClientProxyStateRegistry.register();
         FlyMeApi.bindClientQueryBackend(new ClientQueryBridge());
+        ClientPlayNetworking.registerGlobalReceiver(VehicleNetworking.ShipThrottleCut.TYPE,
+                (payload, context) -> context.client().execute(() ->
+                        dev.flymetothemcoo.adapter262.client.compat.McooFlightSimCompat.cutShipThrottle(
+                                payload.instanceId().toString(),payload.forward())));
         ClientPlayNetworking.registerGlobalReceiver(VehicleNetworking.HudPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> {
                     T5TrafficProbe.onHudReceived();
@@ -188,6 +192,9 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
      * The registry clears its tracked states on disconnect, so queries naturally become empty.
      */
     private static final class ClientQueryBridge implements ClientQueryBackend {
+        @Override public Optional<dev.flymetothemcoo.api.ShipProgram> shipProgram(String id) {
+            return ClientProxyStateRegistry.shipProgram(id);
+        }
         @Override public Optional<dev.flymetothemcoo.api.EngineStatus> engineStatus(String id) {
             return ClientProxyStateRegistry.engineStatus(id);
         }

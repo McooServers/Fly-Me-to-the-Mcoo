@@ -160,6 +160,11 @@ public final class McooFlightSimCompat {
                 input = liveProfile && sink instanceof AdvancedVehicleInputSink
                         ? new AxesInput() : new StagedInput();
                 candidate = winner == entry && liveProfile ? camera : null;
+                if (candidate != null) {
+                    candidate.prevShipYaw = candidate.shipYaw;
+                    candidate.prevShipPitch = candidate.shipPitch;
+                    candidate.shipYaw = candidate.shipPitch = 0;
+                }
                 samplingThread = liveProfile ? Thread.currentThread() : null;
                 if (!provider.sample(context, input) || !input.valid
                         || (input.advanced && input.spaceship != spaceshipAxes)
@@ -285,6 +290,14 @@ public final class McooFlightSimCompat {
         return lease == null || lease.groundLook || viewPitchLocked() ? 0f : lease.viewPitch;
     }
 
+    public static float shipYaw(float tick) {
+        return camera == null ? 0 : camera.prevShipYaw + (camera.shipYaw - camera.prevShipYaw) * Math.clamp(tick, 0f, 1f);
+    }
+
+    public static float shipPitch(float tick) {
+        return camera == null ? 0 : camera.prevShipPitch + (camera.shipPitch - camera.prevShipPitch) * Math.clamp(tick, 0f, 1f);
+    }
+
     public static float groundYawOffset(float partialTick) {
         var lease = groundCamera;
         return lease == null ? 0 : lease.previousYaw + (lease.viewYaw - lease.previousYaw) * Math.clamp(partialTick, 0f, 1f);
@@ -307,6 +320,14 @@ public final class McooFlightSimCompat {
         releaseWinner();
     }
 
+    public static void cutShipThrottle(String id, boolean forward) {
+        ProviderEntry current = winner;
+        if (id.equals(instance) && current != null && current.provider() instanceof IndependentFlightSimControlProvider own) {
+            try { own.onShipThrottleCut(forward); }
+            catch (RuntimeException | LinkageError exception) { logProviderError(current, exception); }
+        }
+    }
+
     private static void releaseWinner() {
         ProviderEntry previous = winner;
         winner = null;
@@ -327,6 +348,15 @@ public final class McooFlightSimCompat {
         private float viewPitch;
         private float viewYaw;
         private float previousYaw, previousPitch;
+        private float shipYaw, shipPitch, prevShipYaw, prevShipPitch;
+
+        @Override public boolean setShipLook(float yaw, float pitch) {
+            if (candidate != this || Thread.currentThread() != samplingThread
+                    || !Float.isFinite(yaw) || !Float.isFinite(pitch)) return false;
+            shipYaw = Math.clamp(yaw, -160f, 160f);
+            shipPitch = Math.clamp(pitch, -75f, 75f);
+            return true;
+        }
         private boolean groundLook;
 
         @Override public boolean setGroundLook(float yaw, float pitch) {
@@ -473,7 +503,9 @@ public final class McooFlightSimCompat {
         private float longitudinal;
         private boolean rotor;
         private boolean spaceship;
-        private boolean brake;
+        boolean boost;
+        dev.flymetothemcoo.api.ShipProgram program;
+        boolean brake;
 
         @Override
         public void set(float throttle, float steer, float pitch, boolean brake) {
@@ -491,6 +523,8 @@ public final class McooFlightSimCompat {
             advanced = axes;
             rotor = rotorAxes;
             spaceship = spaceshipAxes;
+            boost = false;
+            program = null;
             lateral = clamp(sideways);
             longitudinal = clamp(forward);
             throttle = clamp(power);
@@ -504,6 +538,9 @@ public final class McooFlightSimCompat {
             if (spaceship) {
                 ((AdvancedVehicleInputSink) target).setSpaceshipAxes(throttle, horizontal, pitch, roll,
                         longitudinal, lateral);
+                if (boost) ((AdvancedVehicleInputSink) target).boostSpaceship();
+                if (brake) ((AdvancedVehicleInputSink) target).retainShipFlight();
+                if (program != null) ((AdvancedVehicleInputSink) target).setShipProgram(program);
             } else if (rotor) {
                 ((AdvancedVehicleInputSink) target).setRotorAxes(throttle, horizontal, pitch, roll, lateral);
             } else if (advanced) {
@@ -522,6 +559,9 @@ public final class McooFlightSimCompat {
     }
 
     private static final class AxesInput extends StagedInput implements AdvancedVehicleInputSink {
+        @Override public void boostSpaceship() { boost = true; }
+        @Override public void retainShipFlight() { brake = true; }
+        @Override public void setShipProgram(dev.flymetothemcoo.api.ShipProgram value) { program = value; }
         @Override
         public void setAxes(float throttle, float yaw, float pitch, float roll, boolean brake) {
             stage(throttle, yaw, pitch, roll, brake, true, false, false, 0f, 0f);

@@ -53,12 +53,41 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import org.junit.jupiter.api.Test;
+import dev.flymetothemcoo.adapter262.VehicleNetworking;
+import dev.flymetothemcoo.api.ShipProgram;
 
 /**
  * Protocol v4 wire-contract tests: versioned identifiers, hello/ack negotiation, content-addressed
  * manifest/asset payloads, sync request, and safety caps.
  */
 class ProtocolV3CodecTest {
+    @Test void shipCruiseUsesTelemetryBetweenProcedures() {
+        var cruise = ShipProgram.IDLE.resolved(false);
+        assertEquals(7,cruise.phase().ordinal());
+        assertEquals(ShipProgram.IDLE,cruise.resolved(true));
+        assertEquals(false,cruise.isLanding());
+        assertEquals(false,cruise.isTakingOff());
+        assertEquals(0f,cruise.progress());
+        for (int i=1;i<=6;i++) {
+            var active = ShipProgram.decode(i,50);
+            assertEquals(active,active.resolved(false));
+            assertEquals(active,active.resolved(true));
+        }
+    }
+    @Test void shipProgramRoundTrip() {
+        var id = java.util.UUID.randomUUID();
+        var axes = new VehicleNetworking.ControlAxesPayload(123,id,.5f,0,0,0,true);
+        var frame = new VehicleNetworking.ControlSpaceshipAxesPayload(axes,.7f,.3f,true);
+        for (var stage : ShipProgram.Phase.values()) {
+            var program = new ShipProgram(stage,.37f);
+            var input = new VehicleNetworking.ProgramControl(frame,true,program);
+            assertEquals(input,roundTrip(VehicleNetworking.ProgramControl.CODEC,input));
+            var state = new VehicleNetworking.ProgramState(22,id,program);
+            assertEquals(state,roundTrip(VehicleNetworking.ProgramState.CODEC,state));
+        }
+        assertEquals(ShipProgram.IDLE, ShipProgram.decode(255,20));
+        assertEquals(ShipProgram.IDLE, ShipProgram.decode(2,101));
+    }
     private static final String CACHE_KEY = "0123456789abcdef";
 
     @Test

@@ -58,6 +58,21 @@ public final class FlyMeApi {
                 .flatMap(pose -> engineStatus(pose.instanceId()));
     }
 
+    /** @return local pilot's tracked ship procedure, if available */
+    public static Optional<ShipProgram> currentShipProgram() {
+        return currentVehicleAttitude().filter(VehicleAttitude::localPlayerPiloting)
+                .flatMap(pose -> shipProgram(pose.instanceId()));
+    }
+
+    /** @param instanceId server-issued instance UUID
+     * @return tracked ship procedure, empty for unavailable instances */
+    public static Optional<ShipProgram> shipProgram(String instanceId) {
+        ClientQueryBackend backend = clientQueryBackend;
+        if (backend == null || instanceId == null || instanceId.isBlank()) return Optional.empty();
+        try { return nonNull(backend.shipProgram(instanceId)); }
+        catch (RuntimeException ignored) { return Optional.empty(); }
+    }
+
     /**
      * Returns the tracked engine visual telemetry of any nearby tracked instance.
      *

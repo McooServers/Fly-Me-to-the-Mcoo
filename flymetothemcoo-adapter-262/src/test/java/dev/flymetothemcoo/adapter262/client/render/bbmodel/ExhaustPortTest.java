@@ -34,6 +34,24 @@ class ExhaustPortTest {
     }
 
     @Test
+    void shipColorsSurviveSnapshotWithoutClaimingJetReheat() {
+        var model = modelWithPorts(5);
+        var ports = model.getAsJsonObject("meta").getAsJsonArray("fly_exhausts");
+        for (int i=0;i<4;i++) ports.get(i).getAsJsonObject().addProperty("type","SPACESHIP");
+        ports.get(0).getAsJsonObject().addProperty("color","#00aaFE");
+        ports.get(1).getAsJsonObject().addProperty("color","fe4501");
+        ports.get(2).getAsJsonObject().addProperty("color","invalid");
+        var s = state();
+        s.afterburner = true;
+        s.enginePower = 1;
+        var status = ExhaustPort.snapshot(s,ExhaustPort.read(model),1f);
+        assertEquals(List.of(0x00aafe,0xfe4501,0x68dfff,0x68dfff,0xffffff),
+                status.nozzles().stream().map(EngineStatus.Nozzle::colorRgb).toList());
+        assertEquals(EngineStatus.Type.SPACESHIP,status.nozzles().getFirst().type());
+        assertFalse(status.afterburnerActive());
+    }
+
+    @Test
     void afterburnerActiveMatchesPositiveIntensity() {
         ClientProxyState state = state();
         state.afterburner = true;

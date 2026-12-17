@@ -37,9 +37,9 @@ public interface AdvancedVehicleInputSink extends VehicleInputSink {
     }
 
     /**
-     * Stages independent spaceship rotation, world-Y lift and signed fore-aft/rightward thrust.
+     * Stages independent spaceship rotation and body-relative thrust on all three axes.
      *
-     * @param vertical normalized world-Y lift input
+     * @param vertical normalized lift towards the ship roof when airborne, world up for takeoff
      * @param yaw normalized body yaw input, positive to the right
      * @param pitch normalized body pitch input, positive nose down
      * @param roll normalized body roll input, positive right-wing down
@@ -49,4 +49,14 @@ public interface AdvancedVehicleInputSink extends VehicleInputSink {
     default void setSpaceshipAxes(float vertical, float yaw, float pitch, float roll, float longitudinal, float strafe) {
         setAxes(vertical, yaw, pitch, roll, false);
     }
+
+    /** Request temporary boost after staging spaceship axes. */
+    default void boostSpaceship() {}
+
+    /** After setSpaceshipAxes, request continued flight on surface contact for this frame. */
+    default void retainShipFlight() {}
+
+    /** Report visual procedure state after setting ship axes for this tick.
+     * @param program current procedure snapshot */
+    default void setShipProgram(ShipProgram program) {}
 }

@@ -11,8 +11,22 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-17
-- **当前版本**：`26.57.112+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
-- 普通驾驶快速反打先卸掉原舵量，见 [转向惯性](docs/evidence/steering-inertia.md)。
+- **当前版本**：`26.62.123+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- 自由视角允许鼠标垂向环顾，航天器横滚继续跟随机身。
+- 航天器起降动画按渲染帧插值，见 [航天器验证](docs/evidence/starship-handling.md)。
+- 航天器停机与空中巡航按接地遥测区分。
+- 公开起降程序阶段与进度，见 [载具包规格](VEHICLE_PACK_SPEC.md)。
+- 航天器撞墙解除巡航，保持飞行。
+- 航天器喷口离地发光，尾焰随纵向油门缩放。
+- 主世界按包配置显示翼尖扰流，水滴仅保留推进流光与尾环。
+- 原生尾焰与翼尖扰流补齐顶点属性，见 [航天器验证](docs/evidence/starship-handling.md)。
+- 航天器喷口默认绘制沿尾焰流动的高光，沿用喷口颜色。
+- 航天器彩色喷口支持载具包独立配色、原生尾焰和 API 查询，见 [航天器验证](docs/evidence/starship-handling.md)。
+- 支持飞控在擦地时保持机身控制，见 [航天器验证](docs/evidence/starship-handling.md)。
+- 特技航天器三轴平移统一沿机身方向，见 [航天器验证](docs/evidence/starship-handling.md)。
+- 航天器驾驶仪表显示纵向推进量，见 [航天器测试](docs/evidence/starship-handling.md)。
+- 航天器接地制动、按住加力及镜头跟随，见 [航天器测试](docs/evidence/starship-handling.md)。
+- 轮式转向与普通驾驶统一采用限速反打过渡与按舵量比例缩放的高速转向，改善入弯响应并消除反打突变；见 [转向惯性](docs/evidence/steering-inertia.md)。
 - 地面驾驶入弯和回中响应调校，见 [转向惯性](docs/evidence/steering-inertia.md)。
 - **P6-15**：原生轮式转向（40° 前轮角、轴距弧线与高速渐进回中）、地面漂移物理/轮胎预设、API 1.4 固定喷口与 API 1.5 漂移/跟随镜头。见 [P6-15 验收记录](docs/evidence/P6-15-wheel-steering.md)、[漂移验证](docs/evidence/drift.md)、[轮胎验证](docs/evidence/tires.md)、[喷口联调](docs/evidence/engine-nozzles.md)。
 - **当前阶段**：**Phase 6 — 地面载具（已完成）**；P6-0 平台模型/动画底座、P6-1 三剖面地面物理与台阶/地形贴合、P6-2 地面驾驶反馈闭环、P6-3 三款地面载具包/schema/示例与版本收口、P6-4 实机 10 项问题修复、P6-5 实机 6 项问题修复、P6-6 实机 4 项问题修复、P6-7 实机 4 项问题修复与弹射/长按轰鸣体验、P6-8 列表平滑滚动与自动转向/双闪、P6-9 列表弹窗裁剪修复与地面燃料定义、P6-10 地面载具客户端 API 1.3、P6-11 无越障车撞墙穿模与 0.5 越障上限修复、P6-12 高速/转向卡方块边缘自动脱困、P6-13 地面夹角倒车转向穿模与入水即损修复、P6-14 吉普 2 格墙越障上限与柔和长行程悬挂、P6-15 原生轮式转向/漂移物理/轮胎预设/API 1.4/1.5 全部完成。

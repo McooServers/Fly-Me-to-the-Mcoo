@@ -199,23 +199,29 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         float steerInput = applyDeadzone(rawSteer, config.steeringDeadzone());
         boolean sport = input.drift() && hasControl && onGround && !inWater && !input.inLava();
         float response = config.steeringSmoothing();
+        boolean linearUnwind = false;
         if (hasControl && onGround && !inWater && !input.inLava() && !reversing && throttle >= 0
                 && velocityX * velocityX + velocityZ * velocityZ > .04) {
             if (sport) {
                 response = 1 - (1 - response) * (1 - response) * (1 - response);
-            } else if (!input.wheelSteering()) {
+            } else {
                 if (steerInput == 0) {
                     response *= .70f;
                 } else if (steerInput * smoothedSteer < 0) {
-                    // Unwind the previous turn before committing to opposite lock.
-                    // Limit only reversals, so small corrections still respond promptly.
-                    response = Math.min(response, .40f);
+                    // Unwind the rack at a bounded speed instead of jumping 2*response in one tick.
+                    linearUnwind = true;
                 } else {
-                    response = 1 - (1 - response) * (1 - response);
+                    response = 1 - (1 - response) * (1 - response) * (1 - response);
                 }
             }
         }
-        smoothedSteer += (steerInput - smoothedSteer) * response;
+        if (linearUnwind) {
+            float maxStep = clamp(config.steeringSmoothing() * 1.15f, .38f, .48f);
+            float delta = steerInput - smoothedSteer;
+            smoothedSteer += Math.copySign(Math.min(Math.abs(delta), maxStep), delta);
+        } else {
+            smoothedSteer += (steerInput - smoothedSteer) * response;
+        }
         if (steerInput == 0 && Math.abs(smoothedSteer) < (sport ? .0125f : .001f)) smoothedSteer = 0;
         if (steeringClipped) {
             // The collision guard rejected last tick's rotation (the body was up against a wall).

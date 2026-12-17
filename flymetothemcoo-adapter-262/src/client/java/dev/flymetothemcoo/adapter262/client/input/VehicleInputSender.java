@@ -100,8 +100,14 @@ public final class VehicleInputSender {
                     state.controlId, SAMPLE_SINK.throttle, SAMPLE_SINK.horizontal,
                     SAMPLE_SINK.pitch, SAMPLE_SINK.roll, SAMPLE_SINK.brake);
             if (SAMPLE_SINK.spaceship) {
-                ClientPlayNetworking.send(new VehicleNetworking.ControlSpaceshipAxesPayload(axes,
-                        SAMPLE_SINK.longitudinal, SAMPLE_SINK.lateral, SAMPLE_SINK.spaceshipBody));
+                var frame = new VehicleNetworking.ControlSpaceshipAxesPayload(axes,
+                        SAMPLE_SINK.longitudinal, SAMPLE_SINK.lateral, SAMPLE_SINK.spaceshipBody);
+                if (SAMPLE_SINK.program != null && SAMPLE_SINK.program.phase() != dev.flymetothemcoo.api.ShipProgram.Phase.IDLE
+                        && ClientPlayNetworking.canSend(VehicleNetworking.ProgramControl.TYPE)) {
+                    ClientPlayNetworking.send(new VehicleNetworking.ProgramControl(frame,SAMPLE_SINK.boost,SAMPLE_SINK.program));
+                } else if (SAMPLE_SINK.boost && ClientPlayNetworking.canSend(VehicleNetworking.ShipBoostPayload.TYPE)) {
+                    ClientPlayNetworking.send(new VehicleNetworking.ShipBoostPayload(frame));
+                } else ClientPlayNetworking.send(frame);
             } else if (SAMPLE_SINK.rotor && rotorChannel()
                     && VehicleDefinition.FLIGHT_PROFILE_HELICOPTER.equals(state.flightParams.flightProfile())) {
                 ClientPlayNetworking.send(new VehicleNetworking.ControlRotorAxesPayload(axes, SAMPLE_SINK.lateral));
@@ -370,6 +376,12 @@ public final class VehicleInputSender {
         private boolean rotor;
         private boolean spaceship;
         private boolean spaceshipBody;
+        private boolean boost;
+        private dev.flymetothemcoo.api.ShipProgram program;
+        @Override public void setShipProgram(dev.flymetothemcoo.api.ShipProgram value) { program = value; }
+
+        @Override public void boostSpaceship() { boost = spaceship; }
+        @Override public void retainShipFlight() { brake = spaceship; }
         private float longitudinal;
         private float lateral;
 
@@ -389,6 +401,8 @@ public final class VehicleInputSender {
             advanced = true;
             rotor = false;
             spaceship = false;
+            program = null;
+            boost = false;
             lateral = 0f;
         }
 

@@ -15,7 +15,21 @@ import org.slf4j.LoggerFactory;
 
 /** Fixed outlets in model space. Never inherit animated flame length or LOD mesh scaling. */
 public record ExhaustPort(String id, EngineStatus.Type type, Vector position, Vector axis,
-                          float rx, float ry, float threshold) {
+                          float rx, float ry, float threshold, int colorRgb) {
+    public ExhaustPort(String id, EngineStatus.Type type, Vector position, Vector axis,
+                       float rx, float ry, float threshold) {
+        this(id,type,position,axis,rx,ry,threshold,0xffffff);
+    }
+
+    private static int tint(JsonObject port, EngineStatus.Type type) {
+        if (type != EngineStatus.Type.SPACESHIP) return 0xffffff;
+        var color = port.get("color");
+        if (color != null && color.isJsonPrimitive() && color.getAsJsonPrimitive().isString()) {
+            String value = color.getAsString();
+            if (value.matches("#?[A-Fa-f0-9]{6}")) return Integer.parseInt(value.substring(value.length()-6),16);
+        }
+        return 0x68dfff;
+    }
     static final int MAX_PORTS = 16;
     private static final Logger LOGGER = LoggerFactory.getLogger(
             FlyMeToTheMcoo.MOD_ID + "/bbmodel");
@@ -55,7 +69,7 @@ public record ExhaustPort(String id, EngineStatus.Type type, Vector position, Ve
                 float t = o.has("threshold") ? o.get("threshold").getAsFloat() : .55f;
                 if (radii.size() != 2 || !(x > 0 && x <= 16 && y > 0 && y <= 16 && t >= 0 && t < 1)
                         || local(axis).lengthSquared() < 1e-8f || id.isBlank() || id.length() > 64 || !ids.add(id)) continue;
-                ports.add(new ExhaustPort(id, type, pos, axis, x, y, t));
+                ports.add(new ExhaustPort(id, type, pos, axis, x, y, t, tint(o,type)));
             } catch (RuntimeException ignored) {
                 // Malformed optional outlets must not invalidate the entire model.
             }
@@ -91,7 +105,7 @@ public record ExhaustPort(String id, EngineStatus.Type type, Vector position, Ve
             result.add(new EngineStatus.Nozzle(p.id, p.type, p.position,
                     new Vector(x + center.x, y + center.y, z + center.z), vector(pose.transform(direction)),
                     vector(pose.transform(right)), vector(pose.transform(up)), p.rx * scale, p.ry * scale,
-                    intensity > 0f, intensity));
+                    intensity > 0f, intensity, p.colorRgb));
         }
         return new EngineStatus(s.config.instanceId(), s.config.definitionId(), s.enginePower,
                 s.engineTarget, s.afterburner, result);

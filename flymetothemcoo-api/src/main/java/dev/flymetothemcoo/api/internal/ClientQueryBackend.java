@@ -18,6 +18,8 @@ import java.util.Optional;
  * dedicated server JVM, before client initialization, or in plain unit tests.</p>
  */
 public interface ClientQueryBackend {
+    default Optional<dev.flymetothemcoo.api.ShipProgram> shipProgram(String id) { return Optional.empty(); }
+
     default Optional<dev.flymetothemcoo.api.EngineStatus> engineStatus(String instanceId) {
         return Optional.empty();
     }

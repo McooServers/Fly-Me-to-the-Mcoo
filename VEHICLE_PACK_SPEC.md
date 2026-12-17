@@ -699,7 +699,7 @@ unifiedH   = top - bottom
 
 `afterburner.speed_multiplier` 只提高正向推进目标。倒车、横移和升降分别采用各自的速度配置。组合输入先合成速度向量，再按平台 55 m/s 上限等比缩放。水平方向的余速纳入加减速，转头时速度不会瞬间改变。
 
-协议 v4 增加可选 `CAPABILITY_SPACESHIP_AXES` 位 7 和 `FEATURE_SPACESHIP_AXES` 位 9。协商后使用 `control_spaceship_axes`，帧沿用三轴载荷字段并追加纵向、横向两个 `[-1,1]` float 与一个机身轴布尔标记。普通和特技模式均可通过 Z/C 横移。特技推进与横移沿机身轴，垂直输入沿世界 Y 轴。旧客户端沿用基础帧。该通道与其他飞控共用序号、驾驶身份和限频校验。
+协议 v4 增加可选 `CAPABILITY_SPACESHIP_AXES` 位 7 和 `FEATURE_SPACESHIP_AXES` 位 9。协商后使用 `control_spaceship_axes`，帧沿用三轴载荷字段并追加纵向、横向两个 `[-1,1]` float 与一个机身轴布尔标记。普通和特技模式均可通过 Z/C 横移。自 26.58.116 起，机身轴标记开启且离地后，推进、横移和升降全部沿机身轴。普通模式及接地起飞沿世界 Y 升降。旧客户端沿用基础帧。该通道与其他飞控共用序号、驾驶身份和限频校验。
 
 普通操控在 `flight_simulator.supported: false` 时仍可使用协商后的航天器通道，包括横移。机身轴帧和 `spaceshipTravelInput()` 均要求包允许飞行附属。
 
@@ -1070,11 +1070,21 @@ Fly 客户端在驾驶位且游戏接受飞行输入时优先分发载具按键�
 
 ---
 
-#### 固定喷口（API 1.4）
+#### 固定喷口（API 1.4 起）
+
+飞机和航天器的 `vehicle.json` 中，`trails` 表示主世界的翼尖扰流。仅有翼模型需要在左右翼尖各配置发射点。水滴等无翼模型省略 `trails`。喷口流光独立于翼尖扰流，在末地仍可见。
+
+`SPACESHIP` 每个喷口可在 `meta.fly_exhausts` 指定 `color`，支持 `#RRGGBB` 或 `RRGGBB`，省略或格式错误时使用 `#68DFFF`。`EngineStatus.Nozzle.colorRgb()` 返回 `0xRRGGBB`。26.61.119 起，航天器遥测 `pressingZ` 为有符号纵向推进指令。喷口在有动力的飞行中发光，焰长按该值绝对值从零到五倍喷口大半径变化，加力提升流光速度与亮度，停靠时关闭。由 FlyMe 内置绘制，独立于喷气加力接管和 `fly_reheat`。
+
+```json
+{"id":"main","type":"SPACESHIP","position":[0,1.125,-2.235],"direction":[0,0,-1],"radii":[0.49,0.49],"color":"#68DFFF"}
+```
 
 未声明 `meta.fly_exhausts` 时返回空喷口列表，视觉加力默认关闭。有喷口但省略 `type` 时按 `JET` 处理。只有显式声明 `AFTERBURNING_JET` 才能触发加力视觉，动力加速本身不触发尾焰。
 
-可选 `.bbmodel` 的 `meta.fly_exhausts` 数组最多 16 项。每项包含唯一 `id`、`type`（JET 或 AFTERBURNING_JET）、模型局部格单位的 `position`、向外的 `direction`、`radii` 两个正半径。`threshold` 默认 0.55，范围 [0,1)。方向基准上方为 +Y。视觉强度为实际加力时功率超过阈值的归一化比例，仅加力型喷口生效。`variable.fly_reheat` 为整机最大强度，外部渲染接管后置零。复用原模型同步和遥测。
+可选 `.bbmodel` 的 `meta.fly_exhausts` 数组最多 16 项。每项包含唯一 `id`、`type`（JET、AFTERBURNING_JET 或 SPACESHIP）、模型局部格单位的 `position`、向外的 `direction`、`radii` 两个正半径。`threshold` 默认 0.55，范围 [0,1)。方向基准上方为 +Y。视觉强度为实际加力时功率超过阈值的归一化比例，仅加力型喷口生效。`variable.fly_reheat` 为整机最大强度，外部渲染接管后置零。复用原模型同步和遥测。
+
+可选 `v4/control_spaceship_boost` 沿用 `control_spaceship_axes` 布局，仅按住加力时替代常规帧，共用驾驶权、序号、超时和限频。触地清空水平余速。观察偏角范围为水平 ±160°、俯仰 ±75°，按部分 tick 插值。
 
 ### 4.10 GROUND 地面物理（`ground`）
 
@@ -1772,3 +1782,16 @@ public interface VehiclePhysicsSolverFactory {
 | 统一碰撞箱（Unified Hitbox） | 由 `boundingBoxes`/`hitbox` 推导并映射到代理实体的服务端权威 AABB |
 | 未装客户端（Vanilla Client） | 未安装本 mod 的原版 26.2 客户端；仅观察代理实体 |
 | 包格式（pack_format） | 载具包目录/清单布局版本，独立于 schema/协议/模型格式 |
+v4 可选客户端接收 `ship_throttle_cut`（实例 UUID、正向布尔值）。服务器水平碰撞切断推进后仅通知支持此通道的驾驶员，飞控清除对应方向的巡航。原轴帧不变。
+
+## 航天器起降程序
+
+`variable.flight_phase` 为 0 停机、1 起飞确认、2 自动升空、3 降落确认、4 减速调平、5 稳定悬停、6 缓降、7 巡航。起降程序优先。其余时间按接地遥测区分停机和巡航，空中悬停及擦地飞行属于巡航。`variable.is_taking_off` 在 1–2 为 1，`variable.is_landing` 在 3–6 为 1。需要等待确认的动画请使用阶段 2 或 4–6。
+
+`variable.takeoff_progress` 和 `variable.landing_progress` 为各自程序的 0–1 动画进度。Aerobatics 起飞确认占前 40%，自动升空占余下 60%。降落确认占前 20%，调平等待时维持 20%，稳定悬停推进到 40%，缓降按相对高度完成余下 60%。进度用于动画，非剩余时间。取消、结束或未启用时恢复 0。
+
+`FlyMeApi.currentShipProgram()` 查询当前驾驶实例，`FlyMeApi.shipProgram(instanceId)` 查询跟踪实例。可选 v4 `control_ship_program` 以原航天器轴帧、加力布尔、阶段和百分比各一字节替代活跃期控制帧，共用身份、限频和序号校验。`ship_program` 下行含实体 VarInt、实例 UUID、阶段和百分比，按遥测频率同步，退出时发送空闲帧。旧端继续使用普通轴帧。
+
+## 特技航天器擦地控制（26.59.116）
+
+v4 航天器帧的 `axes.brake` 位在 `bodyAxes` 开启时表示仅制动穿地分量、保持飞行。默认 false 兼容原接地行为。服务端仅在已离地、驾驶有效且有动力时应用。地面高度与碰撞修正均保留实体阻挡，`onGround` 表示正式停靠。降落缓降期间清除此位。
