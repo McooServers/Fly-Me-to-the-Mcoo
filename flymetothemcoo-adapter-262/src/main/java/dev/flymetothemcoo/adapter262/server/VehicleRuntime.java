@@ -693,7 +693,7 @@ public final class VehicleRuntime {
             dirty = true;
         }
         long telemetryStart = profiled ? System.nanoTime() : 0L;
-        tickTelemetryAndHud(pilot);
+        tickTelemetryAndHud(pilot, input);
         if (profiled) {
             long end = System.nanoTime();
             profileTicks++;
@@ -1426,7 +1426,7 @@ public final class VehicleRuntime {
                 solver.vx(), solver.vy(), solver.vz(), solver.onGround());
     }
 
-    private void tickTelemetryAndHud(ServerPlayer pilot) {
+    private void tickTelemetryAndHud(ServerPlayer pilot, VehicleInput input) {
         if (++telemetryTicker % HUD_INTERVAL != 0) {
             return;
         }
@@ -1442,11 +1442,16 @@ public final class VehicleRuntime {
             // The solver keeps a nonzero dummy capacity even without a fuel system.
             // A zero capacity marks unavailable fuel to API 1.2. Preserve the old HUD contract.
             boolean showFuel = !combined || definition.fuelEnabled();
+            float throttle = telemetry.engineTarget();
+            if (VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(definition.flightProfile())) {
+                float drive = input.spaceshipAxes() ? input.longitudinal() : input.pitch();
+                throttle = solver.onGround() || !state.powered() || throttle <= 0 ? 0f : Math.abs(drive);
+            }
             HudPayload hud = new HudPayload(
                     (float) state.speed(), showFuel ? state.fuel() : 0f, showFuel ? state.maxFuel() : 0f,
                     state.health(),
                     state.maxHealth(), state.powered(), telemetry.afterburner(), telemetry.lowFuelAlert(),
-                    telemetry.lowHealthAlert(), telemetry.flightSimulator(), telemetry.engineTarget(),
+                    telemetry.lowHealthAlert(), telemetry.flightSimulator(), throttle,
                     (float) state.y());
             if (combined) {
                 ServerPlayNetworking.send(pilot, new PilotTelemetryPayload(instance.instanceId(), telemetry, hud));
