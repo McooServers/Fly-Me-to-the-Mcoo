@@ -195,7 +195,7 @@ public abstract class CameraMixin implements CameraFovAccess {
                 * ClientSettings.get().thirdPersonDistanceScale();
         var offset = McooFlightSimCompat.thirdPersonOffset();
         if (!offset.isZero() || !state.config.airplane()) {
-            float back = Math.max(0.25f, distance + offset.distance());
+            float back = Math.max(0.25f, distance + McooFlightSimCompat.cameraDistance(flyme$partialTick));
             float height = state.config.thirdPersonYOffset() + offset.up();
             float right = offset.right();
             Vec3 delta = new Vec3(forwards).scale(-back)

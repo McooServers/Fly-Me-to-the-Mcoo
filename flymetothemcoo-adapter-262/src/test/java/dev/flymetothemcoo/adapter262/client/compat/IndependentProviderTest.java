@@ -203,6 +203,28 @@ class IndependentProviderTest {
         assertEquals(2, commits.size());
     }
 
+    @Test
+    void shipCameraRetainsDynamicTravelAboveMaxBaseDistance() {
+        float[] distance = {16f};
+        FlyMeApi.registerFlightSimProvider(new FlightSimControlProvider() {
+            @Override public boolean sample(FlightSimContext ctx, VehicleInputSink sink) {
+                var camera = McooFlightSimCompat.requestCameraOverride("demo",ctx.instanceId(),FULL).orElseThrow();
+                camera.setThirdPersonOffset(0,2,16);
+                camera.setThirdPersonOffset(0,2,distance[0]);
+                ((AdvancedVehicleInputSink)sink).setSpaceshipAxes(0,0,0,0,1,0);
+                return true;
+            }
+        });
+        assertTrue(McooFlightSimCompat.sampleForControlChannel(context("a"),output,true,true));
+        distance[0] = 20.5f;
+        assertTrue(McooFlightSimCompat.sampleForControlChannel(context("a"),output,true,true));
+        assertEquals(18.25f,McooFlightSimCompat.cameraDistance(.5f));
+        assertEquals(20.5f,McooFlightSimCompat.cameraDistance(1));
+        distance[0] = 25;
+        assertTrue(McooFlightSimCompat.sampleForControlChannel(context("a"),output,true,true));
+        assertEquals(21f,McooFlightSimCompat.cameraDistance(1));
+    }
+
     private boolean tick(String instance, boolean toggle, boolean live) {
         return McooFlightSimCompat.sampleIfActive(context(instance), output, toggle, live);
     }
