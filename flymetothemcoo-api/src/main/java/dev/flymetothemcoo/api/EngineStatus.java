@@ -21,12 +21,14 @@ import java.util.List;
 public record EngineStatus(String instanceId, String definitionId, float enginePower,
                            float engineTarget, boolean boostActive, List<Nozzle> nozzles) {
     public EngineStatus { nozzles = List.copyOf(nozzles); }
-    /** Nozzle kind. Only {@link Type#AFTERBURNING_JET} can show a plume. */
+    /** Nozzle kind. Only {@link Type#AFTERBURNING_JET} reports jet reheat. */
     public enum Type {
         /** Plain jet outlet: never renders an afterburner plume. */
         JET,
         /** Afterburning jet outlet: renders when power exceeds its threshold. */
-        AFTERBURNING_JET
+        AFTERBURNING_JET,
+        /** Ship thruster with a pack-colored plume, independent of jet reheat. */
+        SPACESHIP
     }
     /**
      * World-space coordinate triple in blocks.
@@ -53,11 +55,17 @@ public record EngineStatus(String instanceId, String definitionId, float engineP
      * @param radiusY              plume radius along {@code up}, in blocks
      * @param afterburnerActive    true exactly when {@code afterburnerIntensity > 0}
      * @param afterburnerIntensity normalized plume intensity in {@code [0, 1]}
+     * @param colorRgb             spaceship plume tint in 0xRRGGBB, white for jet outlets
      * @since 1.4
      */
     public record Nozzle(String id, Type type, Vector position, Vector worldPosition,
                          Vector direction, Vector right, Vector up, float radiusX, float radiusY,
-                         boolean afterburnerActive, float afterburnerIntensity) {
+                         boolean afterburnerActive, float afterburnerIntensity, int colorRgb) {
+        /** Compatibility constructor for pre-color integrations. */
+        public Nozzle(String id, Type type, Vector position, Vector worldPosition, Vector direction,
+                      Vector right, Vector up, float radiusX, float radiusY, boolean active, float intensity) {
+            this(id,type,position,worldPosition,direction,right,up,radiusX,radiusY,active,intensity,0xffffff);
+        }
         /** {@return true when this outlet type can ever render an afterburner plume} */
         public boolean supportsAfterburner() { return type == Type.AFTERBURNING_JET; }
     }

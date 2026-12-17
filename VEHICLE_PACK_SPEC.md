@@ -1070,11 +1070,17 @@ Fly 客户端在驾驶位且游戏接受飞行输入时优先分发载具按键�
 
 ---
 
-#### 固定喷口（API 1.4）
+#### 固定喷口（API 1.4 起）
+
+26.60.116 新增 `SPACESHIP`。每个喷口可在 `meta.fly_exhausts` 指定 `color`，支持 `#RRGGBB` 或 `RRGGBB`，省略或格式错误时使用 `#68DFFF`。`EngineStatus.Nozzle.colorRgb()` 返回 `0xRRGGBB`。飞行时按发动机功率和速度绘制，推进加力时延长，停靠时关闭。此类型由 FlyMe 内置绘制，独立于原有喷气加力接管和 `fly_reheat`。不改变推进物理。
+
+```json
+{"id":"main","type":"SPACESHIP","position":[0,1.125,-2.235],"direction":[0,0,-1],"radii":[0.49,0.49],"color":"#68DFFF"}
+```
 
 未声明 `meta.fly_exhausts` 时返回空喷口列表，视觉加力默认关闭。有喷口但省略 `type` 时按 `JET` 处理。只有显式声明 `AFTERBURNING_JET` 才能触发加力视觉，动力加速本身不触发尾焰。
 
-可选 `.bbmodel` 的 `meta.fly_exhausts` 数组最多 16 项。每项包含唯一 `id`、`type`（JET 或 AFTERBURNING_JET）、模型局部格单位的 `position`、向外的 `direction`、`radii` 两个正半径。`threshold` 默认 0.55，范围 [0,1)。方向基准上方为 +Y。视觉强度为实际加力时功率超过阈值的归一化比例，仅加力型喷口生效。`variable.fly_reheat` 为整机最大强度，外部渲染接管后置零。复用原模型同步和遥测。
+可选 `.bbmodel` 的 `meta.fly_exhausts` 数组最多 16 项。每项包含唯一 `id`、`type`（JET、AFTERBURNING_JET 或 SPACESHIP）、模型局部格单位的 `position`、向外的 `direction`、`radii` 两个正半径。`threshold` 默认 0.55，范围 [0,1)。方向基准上方为 +Y。视觉强度为实际加力时功率超过阈值的归一化比例，仅加力型喷口生效。`variable.fly_reheat` 为整机最大强度，外部渲染接管后置零。复用原模型同步和遥测。
 
 可选 `v4/control_spaceship_boost` 沿用 `control_spaceship_axes` 布局，仅按住加力时替代常规帧，共用驾驶权、序号、超时和限频。触地清空水平余速。观察偏角范围为水平 ±160°、俯仰 ±75°，按部分 tick 插值。
 

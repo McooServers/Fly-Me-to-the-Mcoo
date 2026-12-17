@@ -258,6 +258,10 @@ public final class ProxyModelRenderer<T extends Entity>
             matrixStack.translate(modelRender.originX(), modelRender.originY(), modelRender.originZ());
             matrixStack.mulPose(Axis.YP.rotationDegrees(modelRender.yawOffset()));
             matrixStack.scale(scale, scale, scale);
+            if (!state.onGround && state.enginePower > .01f && !model.exhausts.isEmpty()
+                    && engine != null && engine.hasLiveTelemetry()) {
+                ShipPlumeRenderer.submit(matrixStack, collector, model.exhausts, state, engine.afterburner);
+            }
             BBModelRenderer.renderWorldModel(model, matrixStack, buffer, state.light, state.time, lod,
                     state.context, PARTS,
                     VehicleLightRenderer.begin(state.proxyState, matrixStack, buffer, cameraState,

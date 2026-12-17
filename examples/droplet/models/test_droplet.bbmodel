@@ -3,7 +3,10 @@
     "format_version": "4.10",
     "model_format": "free",
     "box_uv": false,
-    "fly_hide_in_first_person": true
+    "fly_hide_in_first_person": true,
+    "fly_exhausts": [
+      {"id":"main","type":"SPACESHIP","position":[0,1.125,-2.235],"direction":[0,0,-1],"radii":[0.49,0.49],"color":"#68DFFF"}
+    ]
   },
   "resolution": {
     "width": 5,
