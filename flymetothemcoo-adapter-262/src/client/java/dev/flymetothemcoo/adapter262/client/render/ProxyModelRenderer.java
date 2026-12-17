@@ -222,8 +222,9 @@ public final class ProxyModelRenderer<T extends Entity>
             BBAnimationVariables.set("flight_phase",program.phase().ordinal());
             BBAnimationVariables.set("is_taking_off",program.isTakingOff() ? 1f : 0f);
             BBAnimationVariables.set("is_landing",program.isLanding() ? 1f : 0f);
-            BBAnimationVariables.set("takeoff_progress",program.takeoffProgress());
-            BBAnimationVariables.set("landing_progress",program.landingProgress());
+            float progress = engine.programProgress(state.partialTick);
+            BBAnimationVariables.set("takeoff_progress",program.isTakingOff() ? progress : 0f);
+            BBAnimationVariables.set("landing_progress",program.isLanding() ? progress : 0f);
         }
         if (!model.exhausts.isEmpty() && engine != null && engine.config != null && engine.hasLiveTelemetry()) {
             boolean claimed = FlyMeApi.hasExhaustRenderer() && FlyMeApi.submitExhaust(

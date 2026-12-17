@@ -98,6 +98,7 @@ public final class ClientProxyStateRegistry {
                     var s = STATES.get(p.entityId());
                     if (s != null && s.config != null && p.instanceId().toString().equals(s.config.instanceId())) {
                         s.program = p.program();
+                        s.programAnimation.accept(s.program,clientTick+(double)partialTick(context.client()));
                     }
                 }));
         ClientPlayNetworking.registerGlobalReceiver(ProxyTelemetryPayload.TYPE,
@@ -1035,6 +1036,10 @@ public final class ClientProxyStateRegistry {
         public float targetPressingY;
         public float targetPressingZ;
         public dev.flymetothemcoo.api.ShipProgram program = dev.flymetothemcoo.api.ShipProgram.IDLE;
+        private final ShipProgramAnimation programAnimation = new ShipProgramAnimation();
+        public float programProgress(float partialTick) {
+            return programAnimation.sample(clientTick+(double)partialTick);
+        }
         public dev.flymetothemcoo.api.ShipProgram shipProgram() {
             return "SPACESHIP".equals(flightProfileOf(this)) ? program.resolved(onGround)
                     : dev.flymetothemcoo.api.ShipProgram.IDLE;
