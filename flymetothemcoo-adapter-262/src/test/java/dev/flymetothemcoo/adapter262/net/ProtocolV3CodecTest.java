@@ -61,6 +61,19 @@ import dev.flymetothemcoo.api.ShipProgram;
  * manifest/asset payloads, sync request, and safety caps.
  */
 class ProtocolV3CodecTest {
+    @Test void shipCruiseUsesTelemetryBetweenProcedures() {
+        var cruise = ShipProgram.IDLE.resolved(false);
+        assertEquals(7,cruise.phase().ordinal());
+        assertEquals(ShipProgram.IDLE,cruise.resolved(true));
+        assertEquals(false,cruise.isLanding());
+        assertEquals(false,cruise.isTakingOff());
+        assertEquals(0f,cruise.progress());
+        for (int i=1;i<=6;i++) {
+            var active = ShipProgram.decode(i,50);
+            assertEquals(active,active.resolved(false));
+            assertEquals(active,active.resolved(true));
+        }
+    }
     @Test void shipProgramRoundTrip() {
         var id = java.util.UUID.randomUUID();
         var axes = new VehicleNetworking.ControlAxesPayload(123,id,.5f,0,0,0,true);

@@ -218,7 +218,7 @@ public final class ProxyModelRenderer<T extends Entity>
         writeGroundVariables(state.proxyState, state.partialTick);
         var engine = state.proxyState;
         if (engine != null && engine.hasLiveTelemetry()) {
-            var program = engine.program;
+            var program = engine.shipProgram();
             BBAnimationVariables.set("flight_phase",program.phase().ordinal());
             BBAnimationVariables.set("is_taking_off",program.isTakingOff() ? 1f : 0f);
             BBAnimationVariables.set("is_landing",program.isLanding() ? 1f : 0f);

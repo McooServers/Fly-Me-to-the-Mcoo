@@ -1786,7 +1786,7 @@ v4 可选客户端接收 `ship_throttle_cut`（实例 UUID、正向布尔值）�
 
 ## 航天器起降程序
 
-`variable.flight_phase` 为 0 空闲、1 起飞确认、2 自动升空、3 降落确认、4 减速调平、5 稳定悬停、6 缓降。`variable.is_taking_off` 在 1–2 为 1，`variable.is_landing` 在 3–6 为 1。需要等待确认的动画请使用阶段 2 或 4–6。
+`variable.flight_phase` 为 0 停机、1 起飞确认、2 自动升空、3 降落确认、4 减速调平、5 稳定悬停、6 缓降、7 巡航。起降程序优先。其余时间按接地遥测区分停机和巡航，空中悬停及擦地飞行属于巡航。`variable.is_taking_off` 在 1–2 为 1，`variable.is_landing` 在 3–6 为 1。需要等待确认的动画请使用阶段 2 或 4–6。
 
 `variable.takeoff_progress` 和 `variable.landing_progress` 为各自程序的 0–1 动画进度。Aerobatics 起飞确认占前 40%，自动升空占余下 60%。降落确认占前 20%，调平等待时维持 20%，稳定悬停推进到 40%，缓降按相对高度完成余下 60%。进度用于动画，非剩余时间。取消、结束或未启用时恢复 0。
 

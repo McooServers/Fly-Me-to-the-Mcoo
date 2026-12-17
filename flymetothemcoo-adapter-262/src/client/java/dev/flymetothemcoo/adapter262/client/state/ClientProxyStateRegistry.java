@@ -454,7 +454,7 @@ public final class ClientProxyStateRegistry {
             if (s.config == null || !id.equals(s.config.instanceId()) || !s.hasLiveTelemetry()
                     || !"SPACESHIP".equals(flightProfileOf(s))) continue;
             var entity = level.getEntity(entry.getKey());
-            if (entity != null && !entity.isRemoved()) return Optional.of(s.program);
+            if (entity != null && !entity.isRemoved()) return Optional.of(s.shipProgram());
         }
         return Optional.empty();
     }
@@ -1035,6 +1035,10 @@ public final class ClientProxyStateRegistry {
         public float targetPressingY;
         public float targetPressingZ;
         public dev.flymetothemcoo.api.ShipProgram program = dev.flymetothemcoo.api.ShipProgram.IDLE;
+        public dev.flymetothemcoo.api.ShipProgram shipProgram() {
+            return "SPACESHIP".equals(flightProfileOf(this)) ? program.resolved(onGround)
+                    : dev.flymetothemcoo.api.ShipProgram.IDLE;
+        }
         public float vx;
         public float vy;
         public float vz;
