@@ -54,6 +54,10 @@ final class VehicleTrailController {
             boolean spaceship = VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(profile);
             if (state.config.airplane()
                     && (spaceship || VehicleDefinition.FLIGHT_PROFILE_AIRPLANE.equals(profile))) {
+                if (level.dimension() != net.minecraft.world.level.Level.OVERWORLD) {
+                    state.wingWake = null;
+                    continue;
+                }
                 if (state.wingWake == null && state.hasLiveTelemetry() && !state.onGround) {
                     state.wingWake = new WingWake(state.config.trails(), spaceship);
                 }

@@ -1,5 +1,9 @@
 # 26.58.114 航天器验收
 
+## 26.61.118 原生翼尖扰流
+
+水滴 1.0.4 的尾部扰流与发动机流光重叠，原因是载具包仍声明了中心尾迹点。1.0.5 移除该点，保留喷口与灯光。客户端在主世界以外清除飞机和航天器的翼尖扰流。完整测试、构件检查与载具包逐项比对通过，未启动游戏复测。
+
 ## 26.61.117 尾焰顶点兼容
 
 开启 Iris 时，`ShipPlumeRenderer.vertex` 触发 `Missing elements in vertex`。原生尾焰只提供普通信标光束属性，Radiance 2.3.12 的翼尖补齐逻辑只覆盖 `WingWakeRenderer`。FlyMe 在两处主动写入 Overlay 和 Normal。修复前 `ShipPlumeRendererTest` 在普通格式通过、ENTITY 格式复现异常。修复后两种格式均通过，完整 Gradle 测试及构件校验通过。未启动光影客户端复测。
