@@ -131,6 +131,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private double lastY;
     private boolean lastYInitialized;
     private boolean onGround = true;
+    private boolean retainShipFlight;
     private float inWaterLevel;
 
     private float engineTarget;
@@ -317,6 +318,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         // 1. Engine power, rotation and fuel burn (EngineVehicle.tick).
         boolean powered = isPowered();
         boolean spaceshipFlight = spaceshipLimits != null && hasControl && powered && !inWater && !inLava;
+        retainShipFlight = spaceshipFlight && bodyAxes && control.brake();
         if (!hasControl || !powered) {
             engineTarget = 0f;
         }
@@ -453,8 +455,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             if (velocityY < 0.0) {
                 velocityY = 0.0;
             }
-            onGround = true;
-            if (spaceshipLimits != null) velocityX = velocityZ = 0;
+            contactGround();
         } else {
             onGround = false;
         }
@@ -1367,6 +1368,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             helicopterAssist.reset();
         }
         onGround = saved.onGround();
+        retainShipFlight = false;
         fuel = clamp(saved.fuel(), 0f, fuelCapacity);
         health = clamp(saved.health(), 0f, maxHealth);
         engineTarget = clamp(saved.engineTarget(), 0f, 1f);
@@ -1414,12 +1416,15 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         velocityX *= clamp(dampVx, 0.0, 1.0);
         velocityY *= clamp(dampVy, 0.0, 1.0);
         velocityZ *= clamp(dampVz, 0.0, 1.0);
-        if (grounded) {
-            onGround = true;
-            if (spaceshipLimits != null) velocityX = velocityZ = 0;
-        }
+        if (grounded) contactGround();
         lastY = y;
         lastYInitialized = true;
+    }
+
+    private void contactGround() {
+        onGround = !retainShipFlight;
+        if (retainShipFlight) velocityY = Math.max(0, velocityY);
+        else if (spaceshipLimits != null) velocityX = velocityZ = 0;
     }
 
     @Override

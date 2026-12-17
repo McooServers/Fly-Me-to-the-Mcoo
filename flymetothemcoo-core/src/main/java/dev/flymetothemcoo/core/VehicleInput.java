@@ -55,6 +55,13 @@ public record VehicleInput(int seq, float throttle, float steer, float pitch, bo
                 lateral, true, longitudinal, false);
     }
 
+    /** Body-axis ship frames use the brake bit to brake only the ground-normal component. */
+    public VehicleInput retainShipFlight() {
+        if (!spaceshipAxes || !bodyAxes) return this;
+        return new VehicleInput(seq, throttle, steer, pitch, true, yaw, roll, advanced, bodyAxes,
+                rotorAxes, lateral, spaceshipAxes, longitudinal, handbrake);
+    }
+
     /** Apply the per-session interpretation after server validation of the existing axes payload. */
     public VehicleInput withBodyAxes() {
         return advanced && !bodyAxes && !spaceshipAxes

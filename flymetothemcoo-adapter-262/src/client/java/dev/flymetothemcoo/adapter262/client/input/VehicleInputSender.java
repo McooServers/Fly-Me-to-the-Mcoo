@@ -376,6 +376,7 @@ public final class VehicleInputSender {
         private boolean boost;
 
         @Override public void boostSpaceship() { boost = spaceship; }
+        @Override public void retainShipFlight() { brake = spaceship; }
         private float longitudinal;
         private float lateral;
 

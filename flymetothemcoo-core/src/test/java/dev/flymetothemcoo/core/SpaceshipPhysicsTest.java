@@ -39,6 +39,26 @@ class SpaceshipPhysicsTest {
     }
 
     @Test
+    void noseDownContactRetainsFlightUntilLanding() {
+        var ship = solver(false,100);
+        step(ship,40,nativeInput(1,0,0),false);
+        step(ship,15,VehicleInput.spaceship(0,0,0,1,0,1).retainShipFlight(),false);
+        var skim = VehicleInput.spaceship(0,0,0,0,0,1).retainShipFlight();
+        step(ship,80,skim,false);
+        assertEquals(GROUND,ship.y(),.001);
+        assertFalse(ship.onGround());
+        assertTrue(ship.pitch()>20 && ship.vz()>.1);
+        ship.resolveCollision(ship.x(),GROUND,ship.z(),1,0,1,true);
+        assertFalse(ship.onGround());
+        assertTrue(ship.vz()>.1);
+        step(ship,15,VehicleInput.spaceship(0,0,0,-1,0,0).retainShipFlight(),false);
+        assertEquals(0,ship.pitch(),.1);
+        step(ship,30,VehicleInput.spaceship(0,-.2f,0,0,0,0),false);
+        assertTrue(ship.onGround());
+        assertEquals(0,ship.vz());
+    }
+
+    @Test
     void touchdownStopsBothAxesWithDriveHeld() {
         for (boolean collision : new boolean[]{false,true}) for (boolean body : new boolean[]{false,true}) {
             var ship = solver(false,100);

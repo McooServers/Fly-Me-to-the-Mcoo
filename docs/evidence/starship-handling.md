@@ -1,5 +1,9 @@
 # 26.58.114 航天器验收
 
+## 26.59.116 擦地飞行
+
+机头触地时飞船突然停下。地面高度检测和碰撞修正都把接触判为停靠，并清空水平速度。现在飞控通过 `retainShipFlight()` 逐帧请求保留飞行，缓降时撤销。`noseDownContactRetainsFlightUntilLanding` 覆盖俯冲触地、碰撞修正、抬头和停稳。8 项航天器物理测试、完整 Gradle 测试、文档及安装包检查通过。本轮未运行游戏。
+
 ## 26.58.116 机身相对升降
 
 侧飞时升降仍沿世界 Y，原因是仅横移和前进参加旋转。改用同一个机身旋转变换处理三轴，普通驾驶和接地起飞继续使用水平基准。`SpaceshipPhysicsTest.liftFollowsRoofAndDescentFollowsBelly` 验证双向输入在右滚 90°、倒飞和抬头 90° 时分别沿 ∓X、∓Y 和 ∓Z，速度 8 m/s。未启动游戏沙箱。

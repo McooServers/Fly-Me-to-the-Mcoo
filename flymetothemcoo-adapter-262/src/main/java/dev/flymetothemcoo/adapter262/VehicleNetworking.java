@@ -390,8 +390,9 @@ public final class VehicleNetworking {
                         buffer.readFloat(), buffer.readFloat(), buffer.readBoolean()));
 
         public VehicleInput toInput() {
-            return VehicleInput.spaceship(axes.seq(), axes.throttle(), axes.yaw(), axes.pitch(), axes.roll(),
+            var input = VehicleInput.spaceship(axes.seq(), axes.throttle(), axes.yaw(), axes.pitch(), axes.roll(),
                     longitudinal, strafe, bodyAxes);
+            return bodyAxes && axes.brake() ? input.retainShipFlight() : input;
         }
 
         @Override

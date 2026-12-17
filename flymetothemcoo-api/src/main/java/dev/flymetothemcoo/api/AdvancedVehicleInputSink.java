@@ -52,4 +52,7 @@ public interface AdvancedVehicleInputSink extends VehicleInputSink {
 
     /** Request temporary boost after staging spaceship axes. */
     default void boostSpaceship() {}
+
+    /** After setSpaceshipAxes, request continued flight on surface contact for this frame. */
+    default void retainShipFlight() {}
 }
