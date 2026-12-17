@@ -4,9 +4,9 @@
 维修、燃料、召唤与收纳全部由服务端裁决；装备客户端的玩家可以驾驶带 3D 模型、动画、相机与
 HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进服游玩。
 
-- [GitHub Releases](https://github.com/McooServers/Fly-Me-to-the-Mcoo/releases)
-- [GitHub Wiki](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki)
-- [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)
+- [GitHub Releases](https://github.com/McooServers/FlyMetotheMcoo/releases)
+- [GitHub Wiki](https://github.com/McooServers/FlyMetotheMcoo/wiki)
+- [载具包制作教程](https://github.com/McooServers/FlyMetotheMcoo/wiki/Vehicle-Pack-Quickstart)
 
 当前版本 **26.62.125+26.2**
 
@@ -144,7 +144,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 把 `.zip` **原样**放入 `config/flymetothemcoo/packs/`，执行 `/flymetothemcoo reload`。不要解压，
 也不要多套一层文件夹。完整的从零制作教程（目录结构、字段字典、Blockbench、物理调校与排错）
-见 [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)。
+见 [载具包制作教程](https://github.com/McooServers/FlyMetotheMcoo/wiki/Vehicle-Pack-Quickstart)。
 
 从 `26.44.83+26.2` 起，服务端也接受 `水滴.zip` 这样的中文 ZIP 文件名。同一载具更名后，将原文件移出 `packs/`，再执行一次 reload。
 
