@@ -357,8 +357,16 @@ public abstract class CameraMixin implements CameraFovAccess {
         boolean managed = ClientProxyStateRegistry.isManagedProxy(rootVehicle);
         boolean hasTelemetry = state != null && state.hasTelemetry;
         boolean mouseFlight = MouseFlight.isEnabledFor(rootVehicle);
-        return CameraPolicyResolver.resolve(isDetached(), localPlayer, managed, hasTelemetry,
-                mouseFlight);
+        CameraAxesPolicy policy = CameraPolicyResolver.resolve(isDetached(), localPlayer, managed,
+                hasTelemetry, mouseFlight);
+        if (localPlayer && managed && hasTelemetry && McooFlightSimCompat.viewPitchLocked()
+                && state.flightParams != null
+                && "SPACESHIP".equals(state.flightParams.flightProfile())
+                && MouseFlight.FREE_LOOK_KEY.isDown()) {
+            // Ship look is composed after the full body rotation, including during Alt orbit.
+            return new CameraAxesPolicy(true, true, true, true, isDetached());
+        }
+        return policy;
     }
 
     /**
