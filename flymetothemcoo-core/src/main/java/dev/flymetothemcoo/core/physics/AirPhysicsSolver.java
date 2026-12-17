@@ -734,11 +734,15 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         double sinHeading = Math.sin(bearing), cosHeading = Math.cos(bearing);
         double sinPitch = Math.sin(elevation), cosPitch = Math.cos(elevation);
         double sinRoll = Math.sin(bank), cosRoll = Math.cos(bank);
-        double horizontal = longitudinal * Math.cos(elevation);
-        double targetX = -sinHeading * horizontal - lateral * (cosHeading * cosRoll - sinHeading * sinPitch * sinRoll);
-        double targetZ = cosHeading * horizontal - lateral * (sinHeading * cosRoll + cosHeading * sinPitch * sinRoll);
-        double targetY = vertical * spaceshipLimits.vertical() / TICKS_PER_SECOND
-                - longitudinal * sinPitch - lateral * cosPitch * sinRoll;
+        // Rotate local (-right, up, forward) by RY(-yaw) RX(pitch) RZ(roll).
+        // Ordinary flight and grounded launch use zero bank and elevation above.
+        double lift = vertical * spaceshipLimits.vertical() / TICKS_PER_SECOND;
+        double localX = -lateral * cosRoll - lift * sinRoll;
+        double localY = lift * cosRoll - lateral * sinRoll;
+        double horizontal = longitudinal * cosPitch + localY * sinPitch;
+        double targetX = cosHeading * localX - sinHeading * horizontal;
+        double targetZ = sinHeading * localX + cosHeading * horizontal;
+        double targetY = localY * cosPitch - longitudinal * sinPitch;
         double requestedSpeed = Math.sqrt(targetX * targetX + targetY * targetY + targetZ * targetZ);
         double cap = MAX_AIR_SPEED_BLOCKS_PER_TICK;
         double authority = (requestedSpeed > cap ? cap / requestedSpeed : 1.0) * power;

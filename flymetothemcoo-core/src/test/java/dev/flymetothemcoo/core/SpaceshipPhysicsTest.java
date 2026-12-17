@@ -15,6 +15,30 @@ class SpaceshipPhysicsTest {
     private static final double GROUND = 64;
 
     @Test
+    void liftFollowsRoofAndDescentFollowsBelly() {
+        for (int sign : new int[]{1,-1}) {
+            var ship = solver(false,100,Map.of("rollFactor",30f));
+            step(ship,160,nativeInput(1,0,0),false);
+            var bank = VehicleInput.spaceship(0,0,0,0,1,0);
+            var lift = VehicleInput.spaceship(0,sign,0,0,0,0);
+            step(ship,30,bank,false);
+            step(ship,30,lift,false);
+            assertEquals(-8*sign,ship.vx()*20,.02);
+            assertEquals(0,ship.vy(),1e-5);
+            step(ship,30,bank,false);
+            step(ship,30,lift,false);
+            assertEquals(-8*sign,ship.vy()*20,.02);
+            assertEquals(0,ship.vx(),1e-5);
+            var nose = solver(false,100);
+            step(nose,80,nativeInput(1,0,0),false);
+            step(nose,45,VehicleInput.spaceship(0,0,0,-1,0,0),false);
+            step(nose,30,lift,false);
+            assertEquals(-8*sign,nose.vz()*20,.02);
+            assertEquals(0,nose.vy(),1e-5);
+        }
+    }
+
+    @Test
     void touchdownStopsBothAxesWithDriveHeld() {
         for (boolean collision : new boolean[]{false,true}) for (boolean body : new boolean[]{false,true}) {
             var ship = solver(false,100);

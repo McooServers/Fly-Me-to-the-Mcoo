@@ -37,9 +37,9 @@ public interface AdvancedVehicleInputSink extends VehicleInputSink {
     }
 
     /**
-     * Stages independent spaceship rotation, world-Y lift and signed fore-aft/rightward thrust.
+     * Stages independent spaceship rotation and body-relative thrust on all three axes.
      *
-     * @param vertical normalized world-Y lift input
+     * @param vertical normalized lift towards the ship roof when airborne, world up for takeoff
      * @param yaw normalized body yaw input, positive to the right
      * @param pitch normalized body pitch input, positive nose down
      * @param roll normalized body roll input, positive right-wing down

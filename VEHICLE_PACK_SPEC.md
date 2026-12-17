@@ -699,7 +699,7 @@ unifiedH   = top - bottom
 
 `afterburner.speed_multiplier` 只提高正向推进目标。倒车、横移和升降分别采用各自的速度配置。组合输入先合成速度向量，再按平台 55 m/s 上限等比缩放。水平方向的余速纳入加减速，转头时速度不会瞬间改变。
 
-协议 v4 增加可选 `CAPABILITY_SPACESHIP_AXES` 位 7 和 `FEATURE_SPACESHIP_AXES` 位 9。协商后使用 `control_spaceship_axes`，帧沿用三轴载荷字段并追加纵向、横向两个 `[-1,1]` float 与一个机身轴布尔标记。普通和特技模式均可通过 Z/C 横移。特技推进与横移沿机身轴，垂直输入沿世界 Y 轴。旧客户端沿用基础帧。该通道与其他飞控共用序号、驾驶身份和限频校验。
+协议 v4 增加可选 `CAPABILITY_SPACESHIP_AXES` 位 7 和 `FEATURE_SPACESHIP_AXES` 位 9。协商后使用 `control_spaceship_axes`，帧沿用三轴载荷字段并追加纵向、横向两个 `[-1,1]` float 与一个机身轴布尔标记。普通和特技模式均可通过 Z/C 横移。自 26.58.116 起，机身轴标记开启且离地后，推进、横移和升降全部沿机身轴。普通模式及接地起飞沿世界 Y 升降。旧客户端沿用基础帧。该通道与其他飞控共用序号、驾驶身份和限频校验。
 
 普通操控在 `flight_simulator.supported: false` 时仍可使用协商后的航天器通道，包括横移。机身轴帧和 `spaceshipTravelInput()` 均要求包允许飞行附属。
 

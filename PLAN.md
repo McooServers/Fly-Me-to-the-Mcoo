@@ -11,7 +11,8 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-17
-- **当前版本**：`26.58.115+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **当前版本**：`26.58.116+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- 特技航天器三轴平移统一沿机身方向，见 [航天器验证](docs/evidence/starship-handling.md)。
 - 航天器驾驶仪表显示纵向推进量，见 [航天器测试](docs/evidence/starship-handling.md)。
 - 航天器接地制动、按住加力及镜头跟随，见 [航天器测试](docs/evidence/starship-handling.md)。
 - 轮式转向与普通驾驶统一采用限速反打过渡与按舵量比例缩放的高速转向，改善入弯响应并消除反打突变；见 [转向惯性](docs/evidence/steering-inertia.md)。
