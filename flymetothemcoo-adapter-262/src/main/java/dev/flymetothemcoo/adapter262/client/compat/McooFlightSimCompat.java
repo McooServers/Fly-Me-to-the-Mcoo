@@ -320,6 +320,14 @@ public final class McooFlightSimCompat {
         releaseWinner();
     }
 
+    public static void cutShipThrottle(String id, boolean forward) {
+        ProviderEntry current = winner;
+        if (id.equals(instance) && current != null && current.provider() instanceof IndependentFlightSimControlProvider own) {
+            try { own.onShipThrottleCut(forward); }
+            catch (RuntimeException | LinkageError exception) { logProviderError(current, exception); }
+        }
+    }
+
     private static void releaseWinner() {
         ProviderEntry previous = winner;
         winner = null;

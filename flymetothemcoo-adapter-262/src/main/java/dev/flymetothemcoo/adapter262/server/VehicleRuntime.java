@@ -671,6 +671,12 @@ public final class VehicleRuntime {
         double fallHeight = updateGroundFallHeight(previousY, wasOnGround);
         resolveBlockCollision(level, previousX, previousY, previousZ, previousYaw, previousVy,
                 wasOnGround, fallHeight);
+        if (solver instanceof AirPhysicsSolver air) {
+            int cut = air.consumeShipThrottleCut();
+            if (cut != 0 && pilot != null && ServerPlayNetworking.canSend(pilot, VehicleNetworking.ShipThrottleCut.TYPE)) {
+                ServerPlayNetworking.send(pilot, new VehicleNetworking.ShipThrottleCut(instance.instanceId(), cut > 0));
+            }
+        }
         // P6-13: probe only after the collision clamp has produced the real authoritative pose.
         // A high-speed hit against a bank/parapet can project the raw solver position into the
         // water column behind the wall; testing before the clamp would flood a vehicle that never

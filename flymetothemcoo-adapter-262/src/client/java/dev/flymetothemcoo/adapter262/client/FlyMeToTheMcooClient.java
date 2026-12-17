@@ -97,6 +97,10 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
 
         ClientProxyStateRegistry.register();
         FlyMeApi.bindClientQueryBackend(new ClientQueryBridge());
+        ClientPlayNetworking.registerGlobalReceiver(VehicleNetworking.ShipThrottleCut.TYPE,
+                (payload, context) -> context.client().execute(() ->
+                        dev.flymetothemcoo.adapter262.client.compat.McooFlightSimCompat.cutShipThrottle(
+                                payload.instanceId().toString(),payload.forward())));
         ClientPlayNetworking.registerGlobalReceiver(VehicleNetworking.HudPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> {
                     T5TrafficProbe.onHudReceived();

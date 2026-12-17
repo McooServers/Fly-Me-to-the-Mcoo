@@ -133,6 +133,13 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private boolean onGround = true;
     private boolean retainShipFlight;
     private float shipDrive;
+    private int blockedDrive, pendingCut;
+
+    public int consumeShipThrottleCut() {
+        int direction = pendingCut;
+        pendingCut = 0;
+        return direction;
+    }
     private float inWaterLevel;
 
     private float engineTarget;
@@ -319,6 +326,8 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         // 1. Engine power, rotation and fuel burn (EngineVehicle.tick).
         boolean powered = isPowered();
         boolean spaceshipFlight = spaceshipLimits != null && hasControl && powered && !inWater && !inLava;
+        float requestedDrive = control.spaceshipAxes() ? control.longitudinal() : control.pitch();
+        if (!spaceshipFlight || requestedDrive * blockedDrive <= 0) blockedDrive = 0;
         retainShipFlight = spaceshipFlight && bodyAxes && control.brake();
         if (!hasControl || !powered) {
             engineTarget = 0f;
@@ -371,7 +380,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         }
 
         // 3. Afterburner state (FR-02 / §4.5.2). Fuel is burned after the distance is known.
-        afterburnerActive = !takeoffRoll && afterburner.enabled() && input.afterburnerActive() && powered
+        afterburnerActive = blockedDrive == 0 && !takeoffRoll && afterburner.enabled() && input.afterburnerActive() && powered
                 && effectivePower > 0f;
         float speedMultiplier = afterburnerActive ? afterburner.speedMultiplier() : 1f;
         float fuelMultiplier = afterburnerActive ? afterburner.fuelMultiplier() : 1f;
@@ -727,7 +736,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
             if (Math.abs(roll) < .005f) roll = 0;
         }
 
-        float drive = onGround ? 0f : control.spaceshipAxes() ? control.longitudinal() : control.pitch();
+        float drive = onGround || blockedDrive != 0 ? 0f : control.spaceshipAxes() ? control.longitudinal() : control.pitch();
         shipDrive = drive;
         double forwardLimit = Math.min(MAX_AIR_SPEED_MPS, spaceshipLimits.forward() * boost);
         double longitudinal = drive * (drive >= 0f ? forwardLimit : spaceshipLimits.reverse()) / TICKS_PER_SECOND;
@@ -1372,6 +1381,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         }
         onGround = saved.onGround();
         retainShipFlight = false;
+        blockedDrive = pendingCut = 0;
         shipDrive = 0f;
         fuel = clamp(saved.fuel(), 0f, fuelCapacity);
         health = clamp(saved.health(), 0f, maxHealth);
@@ -1417,6 +1427,11 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         x = resolvedX;
         y = resolvedY;
         z = resolvedZ;
+        if (spaceshipLimits != null && shipDrive != 0 && (dampVx == 0 || dampVz == 0)) {
+            blockedDrive = pendingCut = shipDrive > 0 ? 1 : -1;
+            shipDrive = 0;
+            afterburnerActive = false;
+        }
         velocityX *= clamp(dampVx, 0.0, 1.0);
         velocityY *= clamp(dampVy, 0.0, 1.0);
         velocityZ *= clamp(dampVz, 0.0, 1.0);

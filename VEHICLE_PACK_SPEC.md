@@ -1782,6 +1782,8 @@ public interface VehiclePhysicsSolverFactory {
 | 统一碰撞箱（Unified Hitbox） | 由 `boundingBoxes`/`hitbox` 推导并映射到代理实体的服务端权威 AABB |
 | 未装客户端（Vanilla Client） | 未安装本 mod 的原版 26.2 客户端；仅观察代理实体 |
 | 包格式（pack_format） | 载具包目录/清单布局版本，独立于 schema/协议/模型格式 |
+v4 可选客户端接收 `ship_throttle_cut`（实例 UUID、正向布尔值）。服务器水平碰撞切断推进后仅通知支持此通道的驾驶员，飞控清除对应方向的巡航。原轴帧不变。
+
 ## 特技航天器擦地控制（26.59.116）
 
 v4 航天器帧的 `axes.brake` 位在 `bodyAxes` 开启时表示仅制动穿地分量、保持飞行。默认 false 兼容原接地行为。服务端仅在已离地、驾驶有效且有动力时应用。地面高度与碰撞修正均保留实体阻挡，`onGround` 表示正式停靠。降落缓降期间清除此位。

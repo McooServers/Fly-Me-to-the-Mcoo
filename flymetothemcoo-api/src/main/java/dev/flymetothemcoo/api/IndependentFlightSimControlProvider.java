@@ -18,6 +18,12 @@ public interface IndependentFlightSimControlProvider extends FlightSimControlPro
     boolean isActive(FlightSimContext context);
 
     /**
+     * Release latched thrust after a server-confirmed wall impact.
+     * @param forward true for forward thrust, false for reverse
+     */
+    default void onShipThrottleCut(boolean forward) {}
+
+    /**
      * Called once on the client thread when a previously successful provider loses the controls,
      * including dismount, disconnection and vehicle changes. Discard any cached controller state.
      * Camera requests are released by the platform before this callback.

@@ -39,6 +39,28 @@ class SpaceshipPhysicsTest {
     }
 
     @Test
+    void wallCutsDriveWithoutLanding() {
+        for (int sign : new int[]{1,-1}) {
+            var ship = solver(false,100);
+            step(ship,40,nativeInput(1,0,0),false);
+            var drive = VehicleInput.spaceship(0,0,0,0,0,sign).retainShipFlight();
+            step(ship,30,drive,true);
+            ship.resolveCollision(ship.x(),ship.y(),ship.z(),1,0,1,false);
+            assertEquals(0,ship.consumeShipThrottleCut());
+            ship.resolveCollision(ship.x(),ship.y(),ship.z(),1,1,0,false);
+            assertEquals(sign,ship.consumeShipThrottleCut());
+            assertEquals(0,ship.consumeShipThrottleCut());
+            step(ship,10,drive,true);
+            assertFalse(ship.onGround());
+            assertFalse(ship.afterburnerActive());
+            assertEquals(0f,ship.pressingZ());
+            assertEquals(0,ship.vz(),.001);
+            step(ship,5,VehicleInput.spaceship(0,0,0,0,0,-sign),false);
+            assertTrue(ship.vz()*sign < 0);
+        }
+    }
+
+    @Test
     void throttleTelemetryIgnoresLiftAndCoasting() {
         var ship = solver(false,100);
         step(ship,50,nativeInput(1,0,0),false);

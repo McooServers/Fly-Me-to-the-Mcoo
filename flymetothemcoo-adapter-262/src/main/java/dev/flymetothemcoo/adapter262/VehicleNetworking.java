@@ -53,6 +53,7 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.serverboundPlay().register(DriftPayload.TYPE, DriftPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PedalPayload.TYPE, PedalPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ShipThrottleCut.TYPE, ShipThrottleCut.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyGroundTelemetryPayload.TYPE,
                 ProxyGroundTelemetryPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyGroundConfigPayload.TYPE,
@@ -367,6 +368,14 @@ public final class VehicleNetworking {
         public Type<? extends CustomPacketPayload> type() {
             return TYPE;
         }
+    }
+
+    public record ShipThrottleCut(UUID instanceId, boolean forward) implements CustomPacketPayload {
+        public static final Type<ShipThrottleCut> TYPE = new Type<>(VehicleProtocol.v4("ship_throttle_cut"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ShipThrottleCut> CODEC = StreamCodec.of(
+                (buf,p) -> { buf.writeUUID(p.instanceId); buf.writeBoolean(p.forward); },
+                buf -> new ShipThrottleCut(buf.readUUID(),buf.readBoolean()));
+        @Override public Type<ShipThrottleCut> type() { return TYPE; }
     }
 
     public record ShipBoostPayload(ControlSpaceshipAxesPayload frame) implements CustomPacketPayload {
