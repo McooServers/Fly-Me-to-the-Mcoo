@@ -162,10 +162,12 @@ public final class McooFlightSimCompat {
                 candidate = winner == entry && liveProfile ? camera : null;
                 if (candidate != null) {
                     candidate.prevShipYaw = candidate.shipYaw;
+                    candidate.previousDistance = candidate.offset.distance();
                     candidate.prevShipPitch = candidate.shipPitch;
                     candidate.shipYaw = candidate.shipPitch = 0;
                 }
                 samplingThread = liveProfile ? Thread.currentThread() : null;
+                samplingShip = spaceshipAxes;
                 if (!provider.sample(context, input) || !input.valid
                         || (input.advanced && input.spaceship != spaceshipAxes)
                         || !FlyMeApi.flightSimProviderSnapshot().contains(entry)) {
@@ -176,6 +178,7 @@ public final class McooFlightSimCompat {
                 continue;
             } finally {
                 samplingThread = null;
+                samplingShip = false;
             }
             input.commit(sink);
             if (winner != entry) {
@@ -280,6 +283,16 @@ public final class McooFlightSimCompat {
         }
     }
 
+    private static boolean samplingShip;
+
+    public static float cameraDistance(float partialTick) {
+        CameraLease lease = activeCameraLease();
+        if (lease == null) return 0;
+        float distance = lease.offset.distance();
+        if (!lease.shipOffset || !Float.isFinite(lease.previousDistance)) return distance;
+        return lease.previousDistance + (distance - lease.previousDistance) * Math.clamp(partialTick,0f,1f);
+    }
+
     public static ThirdPersonOffset thirdPersonOffset() {
         CameraLease lease = activeCameraLease();
         return lease == null ? ThirdPersonOffset.ZERO : lease.offset;
@@ -345,6 +358,8 @@ public final class McooFlightSimCompat {
         private final String ownerId;
         private final CameraFollowOptions options;
         private ThirdPersonOffset offset = ThirdPersonOffset.ZERO;
+        private float previousDistance = Float.NaN;
+        private boolean shipOffset;
         private float viewPitch;
         private float viewYaw;
         private float previousYaw, previousPitch;
@@ -406,7 +421,8 @@ public final class McooFlightSimCompat {
             }
             right = Math.clamp(right, -8f, 8f);
             up = Math.clamp(up, -8f, 8f);
-            distance = Math.clamp(distance, -16f, 16f);
+            shipOffset = samplingShip && candidate == this;
+            distance = Math.clamp(distance, -16f, shipOffset ? 21f : 16f);
             if (offset.right() != right || offset.up() != up || offset.distance() != distance) {
                 offset = new ThirdPersonOffset(right, up, distance);
             }
