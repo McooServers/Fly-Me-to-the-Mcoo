@@ -8,7 +8,9 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本 **26.61.120+26.2**
+当前版本 **26.62.120+26.2**
+
+配合 Aerobatics 1.5.3，载具模型可读取起降状态与动画进度。
 
 航天器撞墙后自动收油，松开推进再按可恢复，反向输入可直接退离。配合 Aerobatics 1.5.2 清除巡航。
 
@@ -93,7 +95,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 安装
 
-发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.61.120+26.2.jar`。请以 Releases 页面
+发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.62.120+26.2.jar`。请以 Releases 页面
 实际提供的文件名为准。
 
 ### 服务端

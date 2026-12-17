@@ -3,6 +3,7 @@ package dev.flymetothemcoo.adapter262;
 import dev.flymetothemcoo.adapter262.net.ProtocolStrings;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
+import dev.flymetothemcoo.api.ShipProgram;
 import dev.flymetothemcoo.core.VehicleInput;
 import dev.flymetothemcoo.core.actuator.ActuatorConfig;
 import dev.flymetothemcoo.core.actuator.DoorConfig;
@@ -43,6 +44,8 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.serverboundPlay().register(ControlRotorAxesPayload.TYPE, ControlRotorAxesPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ControlSpaceshipAxesPayload.TYPE, ControlSpaceshipAxesPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ShipBoostPayload.TYPE, ShipBoostPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ProgramControl.TYPE, ProgramControl.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ProgramState.TYPE, ProgramState.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(DismountPayload.TYPE, DismountPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ActuatorActionPayload.TYPE,
                 ActuatorActionPayload.CODEC);
@@ -368,6 +371,37 @@ public final class VehicleNetworking {
         public Type<? extends CustomPacketPayload> type() {
             return TYPE;
         }
+    }
+
+    private static void writeProgram(RegistryFriendlyByteBuf buf, ShipProgram program) {
+        buf.writeByte(program.phase().ordinal());
+        buf.writeByte(Math.round(program.progress()*100));
+    }
+
+    private static ShipProgram readProgram(RegistryFriendlyByteBuf buf) {
+        return ShipProgram.decode(buf.readUnsignedByte(),buf.readUnsignedByte());
+    }
+
+    public record ProgramControl(ControlSpaceshipAxesPayload frame, boolean boost, ShipProgram program) implements CustomPacketPayload {
+        public static final Type<ProgramControl> TYPE = new Type<>(VehicleProtocol.v4("control_ship_program"));
+        public static final StreamCodec<RegistryFriendlyByteBuf,ProgramControl> CODEC = StreamCodec.of(
+                (buf,p) -> {
+                    ControlSpaceshipAxesPayload.CODEC.encode(buf,p.frame);
+                    buf.writeBoolean(p.boost);
+                    writeProgram(buf,p.program);
+                },buf -> new ProgramControl(ControlSpaceshipAxesPayload.CODEC.decode(buf),buf.readBoolean(),readProgram(buf)));
+        @Override public Type<ProgramControl> type() { return TYPE; }
+    }
+
+    public record ProgramState(int entityId, UUID instanceId, ShipProgram program) implements CustomPacketPayload {
+        public static final Type<ProgramState> TYPE = new Type<>(VehicleProtocol.v4("ship_program"));
+        public static final StreamCodec<RegistryFriendlyByteBuf,ProgramState> CODEC = StreamCodec.of(
+                (buf,p) -> {
+                    buf.writeVarInt(p.entityId);
+                    buf.writeUUID(p.instanceId);
+                    writeProgram(buf,p.program);
+                },buf -> new ProgramState(buf.readVarInt(),buf.readUUID(),readProgram(buf)));
+        @Override public Type<ProgramState> type() { return TYPE; }
     }
 
     public record ShipThrottleCut(UUID instanceId, boolean forward) implements CustomPacketPayload {

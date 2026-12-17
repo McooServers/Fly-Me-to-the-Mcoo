@@ -93,6 +93,13 @@ public final class ClientProxyStateRegistry {
     public static void register() {
         ClientPlayNetworking.registerGlobalReceiver(ProxyConfigPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onConfig(context.client(), payload)));
+        ClientPlayNetworking.registerGlobalReceiver(dev.flymetothemcoo.adapter262.VehicleNetworking.ProgramState.TYPE,
+                (p,context) -> context.client().execute(() -> {
+                    var s = STATES.get(p.entityId());
+                    if (s != null && s.config != null && p.instanceId().toString().equals(s.config.instanceId())) {
+                        s.program = p.program();
+                    }
+                }));
         ClientPlayNetworking.registerGlobalReceiver(ProxyTelemetryPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onTelemetry(context.client(), payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyGroundTelemetryPayload.TYPE,
@@ -437,6 +444,19 @@ public final class ClientProxyStateRegistry {
                 params.launchChargeSeconds(),
                 params.launchSpeedRatio(),
                 params.revSoundSupported()));
+    }
+
+    public static Optional<dev.flymetothemcoo.api.ShipProgram> shipProgram(String id) {
+        var level = Minecraft.getInstance().level;
+        if (level == null) return Optional.empty();
+        for (var entry : STATES.entrySet()) {
+            var s = entry.getValue();
+            if (s.config == null || !id.equals(s.config.instanceId()) || !s.hasLiveTelemetry()
+                    || !"SPACESHIP".equals(flightProfileOf(s))) continue;
+            var entity = level.getEntity(entry.getKey());
+            if (entity != null && !entity.isRemoved()) return Optional.of(s.program);
+        }
+        return Optional.empty();
     }
 
     public static Optional<EngineStatus> engineStatus(String id) {
@@ -1014,6 +1034,7 @@ public final class ClientProxyStateRegistry {
         public float targetPressingX;
         public float targetPressingY;
         public float targetPressingZ;
+        public dev.flymetothemcoo.api.ShipProgram program = dev.flymetothemcoo.api.ShipProgram.IDLE;
         public float vx;
         public float vy;
         public float vz;

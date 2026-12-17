@@ -55,4 +55,8 @@ public interface AdvancedVehicleInputSink extends VehicleInputSink {
 
     /** After setSpaceshipAxes, request continued flight on surface contact for this frame. */
     default void retainShipFlight() {}
+
+    /** Report visual procedure state after setting ship axes for this tick.
+     * @param program current procedure snapshot */
+    default void setShipProgram(ShipProgram program) {}
 }

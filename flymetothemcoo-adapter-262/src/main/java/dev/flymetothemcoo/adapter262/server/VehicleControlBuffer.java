@@ -27,6 +27,7 @@ final class VehicleControlBuffer {
     private int remaining;
     boolean drift;
     boolean shipBoost;
+    dev.flymetothemcoo.api.ShipProgram program = dev.flymetothemcoo.api.ShipProgram.IDLE;
     float pressure;
 
     VehicleControlBuffer(VehicleInstance instance, VehicleDefinition definition) {
@@ -89,6 +90,7 @@ final class VehicleControlBuffer {
             // Expiry and renegotiation neutralize the controls but keep the replay boundary.
             drift = false;
             shipBoost = false;
+            program = dev.flymetothemcoo.api.ShipProgram.IDLE;
             pressure = 0;
             if (latest.advanced() || !latest.isIdle()) {
                 latest = VehicleInput.idle(latest.seq());
@@ -107,6 +109,7 @@ final class VehicleControlBuffer {
 
     void reset() {
         shipBoost = false;
+        program = dev.flymetothemcoo.api.ShipProgram.IDLE;
         drift = false;
         pressure = 0;
         latest = EMPTY;

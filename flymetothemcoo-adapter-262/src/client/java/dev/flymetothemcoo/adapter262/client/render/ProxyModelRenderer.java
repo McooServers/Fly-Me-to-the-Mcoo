@@ -217,6 +217,14 @@ public final class ProxyModelRenderer<T extends Entity>
         writeActuatorVariables(state, state.proxyState, state.partialTick);
         writeGroundVariables(state.proxyState, state.partialTick);
         var engine = state.proxyState;
+        if (engine != null && engine.hasLiveTelemetry()) {
+            var program = engine.program;
+            BBAnimationVariables.set("flight_phase",program.phase().ordinal());
+            BBAnimationVariables.set("is_taking_off",program.isTakingOff() ? 1f : 0f);
+            BBAnimationVariables.set("is_landing",program.isLanding() ? 1f : 0f);
+            BBAnimationVariables.set("takeoff_progress",program.takeoffProgress());
+            BBAnimationVariables.set("landing_progress",program.landingProgress());
+        }
         if (!model.exhausts.isEmpty() && engine != null && engine.config != null && engine.hasLiveTelemetry()) {
             boolean claimed = FlyMeApi.hasExhaustRenderer() && FlyMeApi.submitExhaust(
                     ExhaustPort.snapshot(engine, model.exhausts, state.partialTick));

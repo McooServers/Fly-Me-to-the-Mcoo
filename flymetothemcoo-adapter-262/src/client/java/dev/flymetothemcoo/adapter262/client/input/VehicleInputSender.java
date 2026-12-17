@@ -102,7 +102,10 @@ public final class VehicleInputSender {
             if (SAMPLE_SINK.spaceship) {
                 var frame = new VehicleNetworking.ControlSpaceshipAxesPayload(axes,
                         SAMPLE_SINK.longitudinal, SAMPLE_SINK.lateral, SAMPLE_SINK.spaceshipBody);
-                if (SAMPLE_SINK.boost && ClientPlayNetworking.canSend(VehicleNetworking.ShipBoostPayload.TYPE)) {
+                if (SAMPLE_SINK.program != null && SAMPLE_SINK.program.phase() != dev.flymetothemcoo.api.ShipProgram.Phase.IDLE
+                        && ClientPlayNetworking.canSend(VehicleNetworking.ProgramControl.TYPE)) {
+                    ClientPlayNetworking.send(new VehicleNetworking.ProgramControl(frame,SAMPLE_SINK.boost,SAMPLE_SINK.program));
+                } else if (SAMPLE_SINK.boost && ClientPlayNetworking.canSend(VehicleNetworking.ShipBoostPayload.TYPE)) {
                     ClientPlayNetworking.send(new VehicleNetworking.ShipBoostPayload(frame));
                 } else ClientPlayNetworking.send(frame);
             } else if (SAMPLE_SINK.rotor && rotorChannel()
@@ -374,6 +377,8 @@ public final class VehicleInputSender {
         private boolean spaceship;
         private boolean spaceshipBody;
         private boolean boost;
+        private dev.flymetothemcoo.api.ShipProgram program;
+        @Override public void setShipProgram(dev.flymetothemcoo.api.ShipProgram value) { program = value; }
 
         @Override public void boostSpaceship() { boost = spaceship; }
         @Override public void retainShipFlight() { brake = spaceship; }
@@ -396,6 +401,7 @@ public final class VehicleInputSender {
             advanced = true;
             rotor = false;
             spaceship = false;
+            program = null;
             boost = false;
             lateral = 0f;
         }

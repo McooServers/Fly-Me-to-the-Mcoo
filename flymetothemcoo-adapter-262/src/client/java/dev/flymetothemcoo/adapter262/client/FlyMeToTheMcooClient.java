@@ -192,6 +192,9 @@ public final class FlyMeToTheMcooClient implements ClientModInitializer {
      * The registry clears its tracked states on disconnect, so queries naturally become empty.
      */
     private static final class ClientQueryBridge implements ClientQueryBackend {
+        @Override public Optional<dev.flymetothemcoo.api.ShipProgram> shipProgram(String id) {
+            return ClientProxyStateRegistry.shipProgram(id);
+        }
         @Override public Optional<dev.flymetothemcoo.api.EngineStatus> engineStatus(String id) {
             return ClientProxyStateRegistry.engineStatus(id);
         }

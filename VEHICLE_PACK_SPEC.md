@@ -1784,6 +1784,14 @@ public interface VehiclePhysicsSolverFactory {
 | 包格式（pack_format） | 载具包目录/清单布局版本，独立于 schema/协议/模型格式 |
 v4 可选客户端接收 `ship_throttle_cut`（实例 UUID、正向布尔值）。服务器水平碰撞切断推进后仅通知支持此通道的驾驶员，飞控清除对应方向的巡航。原轴帧不变。
 
+## 航天器起降程序
+
+`variable.flight_phase` 为 0 空闲、1 起飞确认、2 自动升空、3 降落确认、4 减速调平、5 稳定悬停、6 缓降。`variable.is_taking_off` 在 1–2 为 1，`variable.is_landing` 在 3–6 为 1。需要等待确认的动画请使用阶段 2 或 4–6。
+
+`variable.takeoff_progress` 和 `variable.landing_progress` 为各自程序的 0–1 动画进度。Aerobatics 起飞确认占前 40%，自动升空占余下 60%。降落确认占前 20%，调平等待时维持 20%，稳定悬停推进到 40%，缓降按相对高度完成余下 60%。进度用于动画，非剩余时间。取消、结束或未启用时恢复 0。
+
+`FlyMeApi.currentShipProgram()` 查询当前驾驶实例，`FlyMeApi.shipProgram(instanceId)` 查询跟踪实例。可选 v4 `control_ship_program` 以原航天器轴帧、加力布尔、阶段和百分比各一字节替代活跃期控制帧，共用身份、限频和序号校验。`ship_program` 下行含实体 VarInt、实例 UUID、阶段和百分比，按遥测频率同步，退出时发送空闲帧。旧端继续使用普通轴帧。
+
 ## 特技航天器擦地控制（26.59.116）
 
 v4 航天器帧的 `axes.brake` 位在 `bodyAxes` 开启时表示仅制动穿地分量、保持飞行。默认 false 兼容原接地行为。服务端仅在已离地、驾驶有效且有动力时应用。地面高度与碰撞修正均保留实体阻挡，`onGround` 表示正式停靠。降落缓降期间清除此位。

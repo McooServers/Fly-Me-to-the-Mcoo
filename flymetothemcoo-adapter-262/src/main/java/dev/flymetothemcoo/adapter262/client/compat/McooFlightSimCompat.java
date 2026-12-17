@@ -504,6 +504,7 @@ public final class McooFlightSimCompat {
         private boolean rotor;
         private boolean spaceship;
         boolean boost;
+        dev.flymetothemcoo.api.ShipProgram program;
         boolean brake;
 
         @Override
@@ -523,6 +524,7 @@ public final class McooFlightSimCompat {
             rotor = rotorAxes;
             spaceship = spaceshipAxes;
             boost = false;
+            program = null;
             lateral = clamp(sideways);
             longitudinal = clamp(forward);
             throttle = clamp(power);
@@ -538,6 +540,7 @@ public final class McooFlightSimCompat {
                         longitudinal, lateral);
                 if (boost) ((AdvancedVehicleInputSink) target).boostSpaceship();
                 if (brake) ((AdvancedVehicleInputSink) target).retainShipFlight();
+                if (program != null) ((AdvancedVehicleInputSink) target).setShipProgram(program);
             } else if (rotor) {
                 ((AdvancedVehicleInputSink) target).setRotorAxes(throttle, horizontal, pitch, roll, lateral);
             } else if (advanced) {
@@ -558,6 +561,7 @@ public final class McooFlightSimCompat {
     private static final class AxesInput extends StagedInput implements AdvancedVehicleInputSink {
         @Override public void boostSpaceship() { boost = true; }
         @Override public void retainShipFlight() { brake = true; }
+        @Override public void setShipProgram(dev.flymetothemcoo.api.ShipProgram value) { program = value; }
         @Override
         public void setAxes(float throttle, float yaw, float pitch, float roll, boolean brake) {
             stage(throttle, yaw, pitch, roll, brake, true, false, false, 0f, 0f);

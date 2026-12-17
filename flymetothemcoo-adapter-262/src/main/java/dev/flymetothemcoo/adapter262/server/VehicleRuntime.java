@@ -114,6 +114,7 @@ public final class VehicleRuntime {
     private final VehiclePhysicsSolver solver;
     private final VehicleControlBuffer controls;
     private int telemetryTicker;
+    private boolean programSent;
     private int persistTicker;
     private VehicleInput debugInput;
     private int debugTicks;
@@ -1442,6 +1443,16 @@ public final class VehicleRuntime {
         }
         ProxyTelemetryPayload telemetry = buildTelemetryPayload();
         ProxyGroundTelemetryPayload groundTelemetry = buildGroundTelemetryPayload();
+        var program = pilot == null ? dev.flymetothemcoo.api.ShipProgram.IDLE : controls.program;
+        boolean activeProgram = program.phase() != dev.flymetothemcoo.api.ShipProgram.Phase.IDLE;
+        if (activeProgram || programSent) {
+            var packet = new VehicleNetworking.ProgramState(proxy.getId(),instance.instanceId(),program);
+            for (ServerPlayer viewer : tracking) {
+                if (viewer != pilot && ServerPlayNetworking.canSend(viewer,packet.type())) ServerPlayNetworking.send(viewer,packet);
+            }
+            if (pilot != null && ServerPlayNetworking.canSend(pilot,packet.type())) ServerPlayNetworking.send(pilot,packet);
+            programSent = activeProgram;
+        }
         boolean combined = pilot != null && ServerPlayNetworking.canSend(pilot, PilotTelemetryPayload.TYPE);
         if (combined || (pilot != null && ServerPlayNetworking.canSend(pilot, HudPayload.TYPE))) {
             VehicleState state = solver.snapshot();

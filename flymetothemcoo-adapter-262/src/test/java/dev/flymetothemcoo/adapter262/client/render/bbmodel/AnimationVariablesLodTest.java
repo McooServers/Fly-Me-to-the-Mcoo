@@ -19,26 +19,27 @@ import org.mariuszgromada.math.mxparser.Expression;
 class AnimationVariablesLodTest {
     @Test
     void registersAllAnimationVariables() {
-        assertEquals(50, BBAnimationVariables.ACTIVE_VARIABLES.size()
+        assertEquals(55, BBAnimationVariables.ACTIVE_VARIABLES.size()
                 + BBAnimationVariables.RESERVED_VARIABLES.size()
                 + BBAnimationVariables.DYNAMIC_VARIABLES.size()
                 + BBAnimationVariables.GROUND_VARIABLES.size());
         assertEquals(11, BBAnimationVariables.ACTIVE_VARIABLES.size());
         assertEquals(6, BBAnimationVariables.RESERVED_VARIABLES.size());
-        assertEquals(13, BBAnimationVariables.DYNAMIC_VARIABLES.size());
+        assertEquals(18, BBAnimationVariables.DYNAMIC_VARIABLES.size());
         assertEquals(20, BBAnimationVariables.GROUND_VARIABLES.size());
 
         Set<String> all = new HashSet<>(BBAnimationVariables.ACTIVE_VARIABLES);
         all.addAll(BBAnimationVariables.RESERVED_VARIABLES);
         all.addAll(BBAnimationVariables.DYNAMIC_VARIABLES);
         all.addAll(BBAnimationVariables.GROUND_VARIABLES);
-        assertEquals(50, all.size(), "variable names must be unique");
+        assertEquals(55, all.size(), "variable names must be unique");
         for (String name : all) {
             assertTrue(BBAnimationVariables.isRegistered(name), "missing variable " + name);
         }
         assertEquals(List.of("door_l", "door_r", "sidedoor_l", "sidedoor_r", "landing_gear",
                 "gear_hatch", "gear_state", "lever_stick", "lever_stick_z", "stick",
-                "stick_animation", "fly_reheat", "throttle"), BBAnimationVariables.DYNAMIC_VARIABLES);
+                "stick_animation", "fly_reheat", "throttle", "flight_phase", "is_taking_off", "is_landing",
+                "takeoff_progress", "landing_progress"), BBAnimationVariables.DYNAMIC_VARIABLES);
         assertEquals(List.of("turret_yaw", "turret_pitch", "turret_cooldown",
                 "balloon_pitch", "balloon_roll", "chest"),
                 BBAnimationVariables.RESERVED_VARIABLES);
