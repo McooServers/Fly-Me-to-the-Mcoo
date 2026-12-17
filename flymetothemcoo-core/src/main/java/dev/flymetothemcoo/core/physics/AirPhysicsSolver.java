@@ -132,6 +132,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private boolean lastYInitialized;
     private boolean onGround = true;
     private boolean retainShipFlight;
+    private float shipDrive;
     private float inWaterLevel;
 
     private float engineTarget;
@@ -382,6 +383,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         if (spaceshipFlight && effectivePower > 0f) {
             updateSpaceship(control, throttle, effectivePower, speedMultiplier);
         } else {
+            shipDrive = 0f;
             updateVelocity(inWater, inLava, spaceshipLimits == null ? effectivePower : 0f,
                     assist, lateralManeuver, calibratedRoll);
         }
@@ -726,6 +728,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         }
 
         float drive = onGround ? 0f : control.spaceshipAxes() ? control.longitudinal() : control.pitch();
+        shipDrive = drive;
         double forwardLimit = Math.min(MAX_AIR_SPEED_MPS, spaceshipLimits.forward() * boost);
         double longitudinal = drive * (drive >= 0f ? forwardLimit : spaceshipLimits.reverse()) / TICKS_PER_SECOND;
         double bearing = Math.toRadians(yaw);
@@ -1369,6 +1372,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         }
         onGround = saved.onGround();
         retainShipFlight = false;
+        shipDrive = 0f;
         fuel = clamp(saved.fuel(), 0f, fuelCapacity);
         health = clamp(saved.health(), 0f, maxHealth);
         engineTarget = clamp(saved.engineTarget(), 0f, 1f);
@@ -1547,7 +1551,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
 
     @Override
     public float pressingZ() {
-        return pressingZ.getSmooth();
+        return spaceshipLimits != null ? (onGround ? 0f : shipDrive) : pressingZ.getSmooth();
     }
 
     @Override

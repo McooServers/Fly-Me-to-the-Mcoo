@@ -693,7 +693,7 @@ public final class VehicleRuntime {
             dirty = true;
         }
         long telemetryStart = profiled ? System.nanoTime() : 0L;
-        tickTelemetryAndHud(pilot, input);
+        tickTelemetryAndHud(pilot);
         if (profiled) {
             long end = System.nanoTime();
             profileTicks++;
@@ -1426,7 +1426,7 @@ public final class VehicleRuntime {
                 solver.vx(), solver.vy(), solver.vz(), solver.onGround());
     }
 
-    private void tickTelemetryAndHud(ServerPlayer pilot, VehicleInput input) {
+    private void tickTelemetryAndHud(ServerPlayer pilot) {
         if (++telemetryTicker % HUD_INTERVAL != 0) {
             return;
         }
@@ -1444,7 +1444,7 @@ public final class VehicleRuntime {
             boolean showFuel = !combined || definition.fuelEnabled();
             float throttle = telemetry.engineTarget();
             if (VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(definition.flightProfile())) {
-                float drive = input.spaceshipAxes() ? input.longitudinal() : input.pitch();
+                float drive = telemetry.pressingZ();
                 throttle = solver.onGround() || !state.powered() || throttle <= 0 ? 0f : Math.abs(drive);
             }
             HudPayload hud = new HudPayload(

@@ -39,6 +39,18 @@ class SpaceshipPhysicsTest {
     }
 
     @Test
+    void throttleTelemetryIgnoresLiftAndCoasting() {
+        var ship = solver(false,100);
+        step(ship,50,nativeInput(1,0,0),false);
+        assertEquals(0f,ship.pressingZ());
+        step(ship,40,VehicleInput.spaceship(0,0,0,0,0,.5f),false);
+        assertEquals(.5f,ship.pressingZ());
+        step(ship,1,VehicleInput.spaceship(0,0,0,0,0,0),false);
+        assertTrue(ship.vz()>0);
+        assertEquals(0f,ship.pressingZ());
+    }
+
+    @Test
     void noseDownContactRetainsFlightUntilLanding() {
         var ship = solver(false,100);
         step(ship,40,nativeInput(1,0,0),false);

@@ -1074,7 +1074,7 @@ Fly 客户端在驾驶位且游戏接受飞行输入时优先分发载具按键�
 
 飞机和航天器的 `vehicle.json` 中，`trails` 表示主世界的翼尖扰流。仅有翼模型需要在左右翼尖各配置发射点。水滴等无翼模型省略 `trails`。喷口流光独立于翼尖扰流，在末地仍可见。
 
-26.60.116 新增 `SPACESHIP`。每个喷口可在 `meta.fly_exhausts` 指定 `color`，支持 `#RRGGBB` 或 `RRGGBB`，省略或格式错误时使用 `#68DFFF`。`EngineStatus.Nozzle.colorRgb()` 返回 `0xRRGGBB`。飞行时按发动机功率和速度绘制，推进加力时延长，停靠时关闭。此类型由 FlyMe 内置绘制，独立于原有喷气加力接管和 `fly_reheat`。不改变推进物理。
+`SPACESHIP` 每个喷口可在 `meta.fly_exhausts` 指定 `color`，支持 `#RRGGBB` 或 `RRGGBB`，省略或格式错误时使用 `#68DFFF`。`EngineStatus.Nozzle.colorRgb()` 返回 `0xRRGGBB`。26.61.119 起，航天器遥测 `pressingZ` 为有符号纵向推进指令。喷口在有动力的飞行中发光，焰长按该值绝对值从零到五倍喷口大半径变化，加力提升流光速度与亮度，停靠时关闭。由 FlyMe 内置绘制，独立于喷气加力接管和 `fly_reheat`。
 
 ```json
 {"id":"main","type":"SPACESHIP","position":[0,1.125,-2.235],"direction":[0,0,-1],"radii":[0.49,0.49],"color":"#68DFFF"}
