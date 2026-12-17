@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262.client.camera;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mojang.math.Axis;
@@ -50,6 +51,38 @@ class CameraAttitudeMathTest {
                         "pitch=" + pitch + " roll=" + roll);
             }
         }
+    }
+
+    @Test
+    void shipLookViewMatchesCameraRotationComposition() {
+        for (float yaw : new float[] {0f, 37f, -120f}) {
+            for (float pitch : new float[] {0f, 12f, -31f}) {
+                for (float shipYaw : new float[] {0f, 45f, -90f}) {
+                    for (float shipPitch : new float[] {0f, 20f, -35f}) {
+                        Quaternionf baseView = CameraAttitudeMath.baseViewRotation(pitch, yaw);
+                        Quaternionf syncedView = CameraAttitudeMath.syncedViewRotation(
+                                baseView, 18f, -12f);
+                        Quaternionf expected = syncedView;
+                        if (shipYaw != 0f || shipPitch != 0f) {
+                            // Camera.rotation = C * R^-1 * Ry(-shipYaw) * Rx(shipPitch); the view
+                            // is its conjugate, i.e. Rx(-shipPitch) * Ry(shipYaw) * syncedView.
+                            Quaternionf camera = CameraAttitudeMath.syncedCameraRotation(
+                                    CameraAttitudeMath.baseCameraRotation(pitch, yaw), 18f, -12f);
+                            Quaternionf rotated = new Quaternionf(camera)
+                                    .rotateY((float) Math.toRadians(-shipYaw))
+                                    .rotateX((float) Math.toRadians(shipPitch));
+                            expected = rotated.conjugate(new Quaternionf());
+                        }
+                        Quaternionf actual = CameraAttitudeMath.withShipLook(
+                                new Quaternionf(syncedView), shipYaw, shipPitch);
+                        assertQuaternionEquals(expected, actual,
+                                "shipYaw=" + shipYaw + " shipPitch=" + shipPitch);
+                    }
+                }
+            }
+        }
+        Quaternionf untouched = CameraAttitudeMath.baseViewRotation(0f, 0f);
+        assertSame(untouched, CameraAttitudeMath.withShipLook(untouched, 0f, 0f));
     }
 
     @Test

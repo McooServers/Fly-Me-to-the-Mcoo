@@ -66,7 +66,9 @@ public abstract class GameRendererMixin {
                         ? proxyState.roll(partialTicks) : 0.0f;
                 VehicleCameraTransform.apply(poseStack, partialTicks, entity, rootVehicle,
                         mainCamera.xRot(), mainCamera.yRot(), appliedPitch, appliedRoll,
-                        policy.syncCameraRotation());
+                        policy.syncCameraRotation(),
+                        McooFlightSimCompat.shipYaw(partialTicks),
+                        McooFlightSimCompat.shipPitch(partialTicks));
             }
         }
     }

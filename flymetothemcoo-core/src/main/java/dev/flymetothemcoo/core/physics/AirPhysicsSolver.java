@@ -140,6 +140,16 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         pendingCut = 0;
         return direction;
     }
+
+    /**
+     * Clears the one-shot wall-impact throttle cut and every derived drive latch. Called when a
+     * ship session ends without a valid pilot, so a later rider never inherits a stale cut.
+     */
+    public void clearShipDriveCut() {
+        blockedDrive = 0;
+        pendingCut = 0;
+        shipDrive = 0f;
+    }
     private float inWaterLevel;
 
     private float engineTarget;
@@ -1471,6 +1481,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         velocityX = 0.0;
         velocityY = 0.0;
         velocityZ = 0.0;
+        clearShipDriveCut();
     }
 
     @Override

@@ -50,13 +50,29 @@ public interface AdvancedVehicleInputSink extends VehicleInputSink {
         setAxes(vertical, yaw, pitch, roll, false);
     }
 
-    /** Request temporary boost after staging spaceship axes. */
+    /**
+     * Requests temporary spaceship boost after staging spaceship axes for this tick. The server
+     * still applies pack limits and fuel checks.
+     *
+     * @since 1.6
+     */
     default void boostSpaceship() {}
 
-    /** After setSpaceshipAxes, request continued flight on surface contact for this frame. */
+    /**
+     * After {@link #setSpaceshipAxes}, requests continued flight when the hull contacts a surface
+     * for this frame. The request only brakes the penetrating velocity component; normal landing
+     * behaviour resumes when it is omitted.
+     *
+     * @since 1.6
+     */
     default void retainShipFlight() {}
 
-    /** Report visual procedure state after setting ship axes for this tick.
-     * @param program current procedure snapshot */
+    /**
+     * Reports the visual procedure state after setting ship axes for this tick. The snapshot is
+     * telemetry only and never grants control.
+     *
+     * @param program current procedure snapshot, or {@code null} to report no procedure
+     * @since 1.6
+     */
     default void setShipProgram(ShipProgram program) {}
 }

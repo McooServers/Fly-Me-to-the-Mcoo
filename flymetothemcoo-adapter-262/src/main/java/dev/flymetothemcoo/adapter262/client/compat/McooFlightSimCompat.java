@@ -366,7 +366,10 @@ public final class McooFlightSimCompat {
         private float shipYaw, shipPitch, prevShipYaw, prevShipPitch;
 
         @Override public boolean setShipLook(float yaw, float pitch) {
-            if (candidate != this || Thread.currentThread() != samplingThread
+            // Only the active spaceship provider sample may steer the ship free look. The same
+            // samplingShip gate as setThirdPersonOffset keeps ground/aircraft providers from
+            // rotating another vehicle's camera lease.
+            if (!samplingShip || candidate != this || Thread.currentThread() != samplingThread
                     || !Float.isFinite(yaw) || !Float.isFinite(pitch)) return false;
             shipYaw = Math.clamp(yaw, -160f, 160f);
             shipPitch = Math.clamp(pitch, -75f, 75f);

@@ -43,6 +43,7 @@ class IndependentProviderTest {
     @AfterEach
     void cleanup() {
         McooFlightSimCompat.clearProviders();
+        McooFlightSimCompat.resetGroundCamera();
     }
 
     @Test
@@ -223,6 +224,60 @@ class IndependentProviderTest {
         distance[0] = 25;
         assertTrue(McooFlightSimCompat.sampleForControlChannel(context("a"),output,true,true));
         assertEquals(21f,McooFlightSimCompat.cameraDistance(1));
+    }
+
+    @Test
+    void shipLookRequiresSpaceshipSamplingAndInterpolates() {
+        boolean[] accepted = {true};
+        boolean[] spaceship = {false};
+        float[] look = {40f, -20f};
+        FlyMeApi.registerFlightSimProvider(new FlightSimControlProvider() {
+            @Override
+            public boolean sample(FlightSimContext context, VehicleInputSink sink) {
+                var camera = McooFlightSimCompat.requestCameraOverride("demo",
+                        context.instanceId(), FULL).orElseThrow();
+                accepted[0] = camera.setShipLook(look[0], look[1]);
+                if (spaceship[0]) {
+                    ((AdvancedVehicleInputSink) sink).setSpaceshipAxes(0, 0, 0, 0, 0, 0);
+                } else {
+                    ((AdvancedVehicleInputSink) sink).setAxes(0, 0, 0, 0, false);
+                }
+                return true;
+            }
+        });
+
+        // A non-spaceship provider sample may keep its lease but cannot rotate the ship look.
+        assertTrue(McooFlightSimCompat.sampleForControlChannel(context("a"), output, true, false));
+        assertFalse(accepted[0]);
+        assertEquals(0f, McooFlightSimCompat.shipYaw(1f));
+        assertEquals(0f, McooFlightSimCompat.shipPitch(1f));
+
+        // The same provider on a spaceship channel is accepted and interpolates across ticks.
+        spaceship[0] = true;
+        assertTrue(McooFlightSimCompat.sampleForControlChannel(context("a"), output, true, true));
+        assertTrue(accepted[0]);
+        assertEquals(20f, McooFlightSimCompat.shipYaw(0.5f), 0.001f);
+        assertEquals(-10f, McooFlightSimCompat.shipPitch(0.5f), 0.001f);
+        look[0] = 80f;
+        look[1] = 10f;
+        assertTrue(McooFlightSimCompat.sampleForControlChannel(context("a"), output, true, true));
+        assertEquals(60f, McooFlightSimCompat.shipYaw(0.5f), 0.001f);
+        assertEquals(-5f, McooFlightSimCompat.shipPitch(0.5f), 0.001f);
+        assertEquals(40f, McooFlightSimCompat.shipYaw(0f), 0.001f);
+        assertEquals(80f, McooFlightSimCompat.shipYaw(1f), 0.001f);
+
+        // Non-finite look angles are ignored even on an active spaceship sample.
+        look[0] = Float.NaN;
+        look[1] = 0f;
+        assertTrue(McooFlightSimCompat.sampleForControlChannel(context("a"), output, true, true));
+        assertFalse(accepted[0]);
+
+        // Ground camera leases never pass the flight-look gate either.
+        McooFlightSimCompat.beginGroundSample("a", false);
+        CameraOverrideHandle ground = McooFlightSimCompat.requestGroundCameraOverride("demo",
+                "a", FULL).orElseThrow();
+        assertFalse(ground.setShipLook(10f, 10f));
+        McooFlightSimCompat.endGroundSample(false);
     }
 
     private boolean tick(String instance, boolean toggle, boolean live) {

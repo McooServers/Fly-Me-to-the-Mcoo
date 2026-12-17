@@ -20,14 +20,23 @@ import java.util.List;
  */
 public record EngineStatus(String instanceId, String definitionId, float enginePower,
                            float engineTarget, boolean boostActive, List<Nozzle> nozzles) {
+    /** Copies the nozzle list so every snapshot stays immutable even for a mutable source list. */
     public EngineStatus { nozzles = List.copyOf(nozzles); }
-    /** Nozzle kind. Only {@link Type#AFTERBURNING_JET} reports jet reheat. */
+    /**
+     * Nozzle kind. Only {@link Type#AFTERBURNING_JET} reports jet reheat.
+     *
+     * @since 1.4
+     */
     public enum Type {
         /** Plain jet outlet: never renders an afterburner plume. */
         JET,
         /** Afterburning jet outlet: renders when power exceeds its threshold. */
         AFTERBURNING_JET,
-        /** Ship thruster with a pack-colored plume, independent of jet reheat. */
+        /**
+         * Ship thruster with a pack-colored plume, independent of jet reheat.
+         *
+         * @since 1.6
+         */
         SPACESHIP
     }
     /**
@@ -43,6 +52,10 @@ public record EngineStatus(String instanceId, String definitionId, float engineP
      * Positions and radii in blocks. Direction points outwards. Basis vectors are world-space.
      * {@code afterburnerActive} is true exactly when {@code afterburnerIntensity > 0}, so a
      * nozzle never reports an active plume with zero visual intensity.
+     *
+     * <p>Since API 1.6 the snapshot carries {@code colorRgb} for spaceship plumes. The
+     * eleven-argument constructor below keeps pre-1.6 integrations source and binary compatible
+     * and reports white for the tint.</p>
      *
      * @param id                   pack-declared unique outlet id
      * @param type                 outlet kind
@@ -61,7 +74,55 @@ public record EngineStatus(String instanceId, String definitionId, float engineP
     public record Nozzle(String id, Type type, Vector position, Vector worldPosition,
                          Vector direction, Vector right, Vector up, float radiusX, float radiusY,
                          boolean afterburnerActive, float afterburnerIntensity, int colorRgb) {
-        /** Compatibility constructor for pre-color integrations. */
+        /**
+         * Creates a nozzle snapshot.
+         *
+         * <p>Since API 1.6 the canonical constructor accepts a spaceship plume tint. The
+         * eleven-argument constructor below keeps pre-1.6 integrations source and binary
+         * compatible.</p>
+         *
+         * @param id pack-declared unique outlet id
+         * @param type outlet kind
+         * @param position model-local position in blocks
+         * @param worldPosition interpolated world-space position in blocks
+         * @param direction outward plume direction, world-space
+         * @param right right basis vector, world-space
+         * @param up up basis vector, world-space
+         * @param radiusX plume radius along {@code right}, in blocks
+         * @param radiusY plume radius along {@code up}, in blocks
+         * @param afterburnerActive true exactly when {@code afterburnerIntensity > 0}
+         * @param afterburnerIntensity normalized plume intensity in {@code [0, 1]}
+         * @param colorRgb spaceship plume tint in 0xRRGGBB, white for jet outlets
+         * @since 1.6
+         */
+        public Nozzle {
+        }
+
+        /**
+         * {@return the spaceship plume tint in 0xRRGGBB, white for jet outlets}
+         *
+         * @since 1.6
+         */
+        public int colorRgb() {
+            return colorRgb;
+        }
+
+        /**
+         * Compatibility constructor for pre-color integrations. The resulting nozzle reports a
+         * white plume tint.
+         *
+         * @param id pack-declared unique outlet id
+         * @param type outlet kind
+         * @param position model-local position in blocks
+         * @param worldPosition interpolated world-space position in blocks
+         * @param direction outward plume direction, world-space
+         * @param right right basis vector, world-space
+         * @param up up basis vector, world-space
+         * @param radiusX plume radius along {@code right}, in blocks
+         * @param radiusY plume radius along {@code up}, in blocks
+         * @param active true exactly when {@code intensity > 0}
+         * @param intensity normalized plume intensity in {@code [0, 1]}
+         */
         public Nozzle(String id, Type type, Vector position, Vector worldPosition, Vector direction,
                       Vector right, Vector up, float radiusX, float radiusY, boolean active, float intensity) {
             this(id,type,position,worldPosition,direction,right,up,radiusX,radiusY,active,intensity,0xffffff);

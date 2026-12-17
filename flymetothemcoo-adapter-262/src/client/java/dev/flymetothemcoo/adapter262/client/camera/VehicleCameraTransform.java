@@ -50,6 +50,30 @@ public final class VehicleCameraTransform {
             float appliedPitch,
             float appliedRoll,
             boolean attitudeSynced) {
+        apply(poseStack, partialTicks, entity, proxy, cameraXRot, cameraYRot, appliedPitch,
+                appliedRoll, attitudeSynced, 0f, 0f);
+    }
+
+    /**
+     * Applies the cockpit offset while matching the camera rotation exactly. When ship free look
+     * is active, the camera rotation carries the same {@code Ry(-shipYaw) * Rx(shipPitch)}
+     * composition, so the offset basis must include it as well.
+     *
+     * @param shipYaw   ship free-look yaw applied to the camera rotation, or 0
+     * @param shipPitch ship free-look pitch applied to the camera rotation, or 0
+     */
+    public static void apply(
+            PoseStack poseStack,
+            float partialTicks,
+            Entity entity,
+            Entity proxy,
+            float cameraXRot,
+            float cameraYRot,
+            float appliedPitch,
+            float appliedRoll,
+            boolean attitudeSynced,
+            float shipYaw,
+            float shipPitch) {
         ClientProxyState state = ClientProxyStateRegistry.get(proxy);
         float yaw = state != null ? state.yaw(partialTicks) : proxy.getViewYRot(partialTicks);
         float pitch = state != null ? state.pitch(partialTicks) : proxy.getViewXRot(partialTicks);
@@ -59,6 +83,9 @@ public final class VehicleCameraTransform {
         Quaternionf view = attitudeSynced
                 ? CameraAttitudeMath.syncedViewRotation(baseView, appliedPitch, appliedRoll)
                 : baseView;
+        if (attitudeSynced) {
+            view = CameraAttitudeMath.withShipLook(view, shipYaw, shipPitch);
+        }
 
         float eye = entity.getEyeHeight();
         Vector3f offset = new Vector3f(0.0f, eye, 0.0f);

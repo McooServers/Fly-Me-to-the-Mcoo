@@ -43,7 +43,7 @@ import java.util.Optional;
  */
 public final class FlyMeApi {
     /** Current API contract version. */
-    public static final String API_VERSION = "1.5";
+    public static final String API_VERSION = "1.6";
 
     /**
      * Read on the client thread. Returns the engine visual telemetry of the local pilot's tracked
@@ -58,14 +58,28 @@ public final class FlyMeApi {
                 .flatMap(pose -> engineStatus(pose.instanceId()));
     }
 
-    /** @return local pilot's tracked ship procedure, if available */
+    /**
+     * Read on the client thread. Returns the visual flight procedure of the local pilot's tracked
+     * spaceship. The snapshot follows the same 10 Hz replay clock as attitude and does not grant
+     * any control authority.
+     *
+     * @return local pilot's tracked ship procedure, or empty without a local pilot, on non-ship
+     *         vehicles or when the optional channel is unavailable
+     * @since 1.6
+     */
     public static Optional<ShipProgram> currentShipProgram() {
         return currentVehicleAttitude().filter(VehicleAttitude::localPlayerPiloting)
                 .flatMap(pose -> shipProgram(pose.instanceId()));
     }
 
-    /** @param instanceId server-issued instance UUID
-     * @return tracked ship procedure, empty for unavailable instances */
+    /**
+     * Returns the tracked ship procedure of any nearby tracked instance that received the optional
+     * ship program channel. The query does not require the local player to be the pilot.
+     *
+     * @param instanceId server-issued vehicle instance UUID string
+     * @return the tracked ship procedure, or empty for unknown, untracked or non-spaceship instances
+     * @since 1.6
+     */
     public static Optional<ShipProgram> shipProgram(String instanceId) {
         ClientQueryBackend backend = clientQueryBackend;
         if (backend == null || instanceId == null || instanceId.isBlank()) return Optional.empty();

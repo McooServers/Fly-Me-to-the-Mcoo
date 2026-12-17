@@ -2,9 +2,11 @@ package dev.flymetothemcoo.api.internal;
 
 import dev.flymetothemcoo.api.CameraFollowOptions;
 import dev.flymetothemcoo.api.CameraOverrideHandle;
+import dev.flymetothemcoo.api.EngineStatus;
 import dev.flymetothemcoo.api.FlightControlCapabilities;
 import dev.flymetothemcoo.api.GroundVehicleParams;
 import dev.flymetothemcoo.api.GroundVehicleStatus;
+import dev.flymetothemcoo.api.ShipProgram;
 import dev.flymetothemcoo.api.VehicleAttitude;
 import dev.flymetothemcoo.api.VehicleFlightParams;
 import dev.flymetothemcoo.api.VehicleStatus;
@@ -18,9 +20,21 @@ import java.util.Optional;
  * dedicated server JVM, before client initialization, or in plain unit tests.</p>
  */
 public interface ClientQueryBackend {
-    default Optional<dev.flymetothemcoo.api.ShipProgram> shipProgram(String id) { return Optional.empty(); }
+    /**
+     * {@return the tracked ship procedure, if available}
+     *
+     * @param id server-issued vehicle instance UUID string
+     * @since 1.6
+     */
+    default Optional<ShipProgram> shipProgram(String id) { return Optional.empty(); }
 
-    default Optional<dev.flymetothemcoo.api.EngineStatus> engineStatus(String instanceId) {
+    /**
+     * {@return the tracked engine visual telemetry, if available}
+     *
+     * @param instanceId server-issued vehicle instance UUID string
+     * @since 1.4
+     */
+    default Optional<EngineStatus> engineStatus(String instanceId) {
         return Optional.empty();
     }
     /** {@return the local client player's current vehicle attitude, if available} */

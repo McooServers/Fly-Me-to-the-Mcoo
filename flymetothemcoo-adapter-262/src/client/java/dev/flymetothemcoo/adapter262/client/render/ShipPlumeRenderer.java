@@ -14,6 +14,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.LightCoordsUtil;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Local +Z points out of the nozzle. Use the white center of the existing soft wake texture. */
 final class ShipPlumeRenderer {
@@ -23,6 +25,16 @@ final class ShipPlumeRenderer {
     }
     private static final int SIDES = 16;
     private static final float[] X = new float[SIDES], Y = new float[SIDES];
+    private static final Logger LOGGER = LoggerFactory.getLogger(
+            FlyMeToTheMcoo.MOD_ID + "/ship_plume");
+    private static final long ERROR_LOG_INTERVAL_NANOS = 5_000_000_000L;
+    // submit only runs on the client render thread. These scratch instances remove the per-port
+    // vector/quaternion allocations from the hot path and are never shared across threads.
+    private static final Vector3f SCRATCH_BACK = new Vector3f();
+    private static final Vector3f SCRATCH_UP = new Vector3f();
+    private static final Quaternionf SCRATCH_ROTATION = new Quaternionf();
+    private static long lastErrorNanos;
+
     static {
         for (int i=0; i<SIDES; i++) {
             X[i] = (float)Math.cos(2*Math.PI*i/SIDES);
@@ -32,22 +44,53 @@ final class ShipPlumeRenderer {
 
     static void submit(PoseStack stack, SubmitNodeCollector collector, List<ExhaustPort> ports,
                        ProxyModelRenderer.ProxyRenderState<?> state, boolean boost) {
-        float power = Math.clamp(state.enginePower, 0f, 1f);
-        float throttle = Math.clamp(Math.abs(state.proxyState.targetPressingZ),0f,1f);
+        if (state == null || state.proxyState == null) {
+            return;
+        }
+        try {
+            submitPorts(stack, collector, ports, state, boost);
+        } catch (RuntimeException | LinkageError exception) {
+            // A single plume failure must never make the whole proxy fall back to the vanilla
+            // entity renderer. Skip only this frame's plume pass and keep the structured log
+            // throttled so a broken pack cannot flood the client log every frame.
+            logFailure(exception);
+        }
+    }
+
+    private static void submitPorts(PoseStack stack, SubmitNodeCollector collector,
+                                    List<ExhaustPort> ports,
+                                    ProxyModelRenderer.ProxyRenderState<?> state, boolean boost) {
+        float power = Float.isFinite(state.enginePower)
+                ? Math.clamp(state.enginePower, 0f, 1f) : 0f;
+        float rawThrottle = state.proxyState.targetPressingZ;
+        float throttle = Float.isFinite(rawThrottle)
+                ? Math.clamp(Math.abs(rawThrottle), 0f, 1f) : 0f;
         for (int i=0; i<ports.size(); i++) {
             var port = ports.get(i);
             if (port.type() != EngineStatus.Type.SPACESHIP) continue;
             var p = port.position();
             var a = port.axis();
-            var back = new Vector3f((float)-a.x(), (float)-a.y(), (float)-a.z()).normalize();
-            var up = Math.abs(back.y) > .999f ? new Vector3f(0,0,1) : new Vector3f(0,1,0);
+            if (!Double.isFinite(a.x()) || !Double.isFinite(a.y()) || !Double.isFinite(a.z())) {
+                continue;
+            }
+            SCRATCH_BACK.set((float)-a.x(), (float)-a.y(), (float)-a.z());
+            if (SCRATCH_BACK.lengthSquared() < 1.0E-12f) {
+                continue;
+            }
+            SCRATCH_BACK.normalize();
+            if (Math.abs(SCRATCH_BACK.y) > .999f) {
+                SCRATCH_UP.set(0,0,1);
+            } else {
+                SCRATCH_UP.set(0,1,0);
+            }
             stack.pushPose();
             try {
                 stack.translate(p.x(),p.y(),p.z());
-                stack.mulPose(new Quaternionf().lookAlong(back,up).conjugate());
+                stack.mulPose(SCRATCH_ROTATION.lookAlong(SCRATCH_BACK, SCRATCH_UP).conjugate());
                 stack.scale(port.rx(), port.ry(), Math.max(port.rx(),port.ry()));
                 float phase = state.time * (boost ? 2.5f : 1.25f) + i * .381966f;
-                collector.submitCustomGeometry(stack,Layer.PLUME,(pose,out) -> draw(pose,out,port.colorRgb(),power,phase,throttle,boost));
+                collector.submitCustomGeometry(stack,Layer.PLUME,(pose,out) ->
+                        draw(pose,out,port.colorRgb(),power,phase,throttle,boost));
             } finally {
                 stack.popPose();
             }
@@ -56,6 +99,11 @@ final class ShipPlumeRenderer {
 
     static void draw(PoseStack.Pose pose, VertexConsumer out, int rgb, float power,
                      float phase, float throttle, boolean boost) {
+        // Numeric telemetry can briefly contain NaN while a pack or telemetry frame is rebuilt.
+        // Sanitize here as well so no NaN ever reaches a vertex.
+        power = Float.isFinite(power) ? Math.clamp(power, 0f, 1f) : 0f;
+        throttle = Float.isFinite(throttle) ? Math.clamp(throttle, 0f, 1f) : 0f;
+        phase = Float.isFinite(phase) ? phase : 0f;
         // Concentric tapered shells and a luminous aperture visible directly from behind.
         int core = 0x808080 | ((rgb & 0xfefefe) >>> 1);
         float length = 5*throttle;
@@ -97,5 +145,14 @@ final class ShipPlumeRenderer {
         out.addVertex(pose,X[i]*r,Y[i]*r,z).setColor(rgb>>16,(rgb>>8)&255,rgb&255,alpha)
                 .setUv(.5f,.5f).setOverlay(OverlayTexture.NO_OVERLAY)
                 .setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose,0f,0f,1f);
+    }
+
+    private static synchronized void logFailure(Throwable exception) {
+        long now = System.nanoTime();
+        if (lastErrorNanos == 0L || now - lastErrorNanos >= ERROR_LOG_INTERVAL_NANOS) {
+            lastErrorNanos = now;
+            LOGGER.warn("event=ship_plume.render_error error={} action=skip_plume",
+                    exception.toString());
+        }
     }
 }

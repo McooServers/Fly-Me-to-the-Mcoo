@@ -32,7 +32,8 @@ public final class VehicleStatus {
      * @param definitionId pack definition ID
      * @param serverTick tick of the selected server sample
      * @param partialTick client render fraction
-     * @param throttle HUD throttle, absolute longitudinal command on spaceships
+     * @param throttle HUD throttle in {@code [0, 1]}; spaceships report the absolute value of the
+     *                 signed longitudinal thrust command
      * @param enginePower smoothed engine power
      * @param fuel remaining fuel
      * @param maxFuel tank capacity
@@ -90,9 +91,15 @@ public final class VehicleStatus {
     public int serverTick() { return serverTick; }
     /** {@return the render fraction used to select this sample} */
     public float partialTick() { return partialTick; }
-    /** {@return HUD throttle in [0, 1], absolute longitudinal command on spaceships} */
+    /**
+     * {@return HUD throttle in {@code [0, 1]}; spaceships report the absolute value of the signed
+     * longitudinal thrust command}
+     */
     public float throttle() { return throttle; }
-    /** {@return the same value as {@link #throttle()}} */
+    /**
+     * {@return the same value as {@link #throttle()}; spaceships return the absolute longitudinal
+     * thrust command}
+     */
     public float engineTarget() { return throttle; }
     /** {@return smoothed engine power in [0, 1], which can lag the target} */
     public float enginePower() { return enginePower; }

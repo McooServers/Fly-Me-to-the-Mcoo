@@ -364,7 +364,11 @@ public abstract class CameraMixin implements CameraFovAccess {
                 && "SPACESHIP".equals(state.flightParams.flightProfile())
                 && MouseFlight.FREE_LOOK_KEY.isDown()) {
             // Ship look is composed after the full body rotation, including during Alt orbit.
-            return new CameraAxesPolicy(true, true, true, true, isDetached());
+            // Keep the third-person anchor decision configuration-driven instead of forcing it
+            // on: forcing it bypasses the player's three-axis/follow settings for non-spaceship
+            // camera layouts while adding nothing to the rotation itself.
+            return new CameraAxesPolicy(true, true, true, true,
+                    isDetached() && policy.thirdPersonBodyOffset());
         }
         return policy;
     }
@@ -394,7 +398,9 @@ public abstract class CameraMixin implements CameraFovAccess {
                 ? state.roll(partialTicks) : 0.0f;
         PoseStack poseStack = new PoseStack();
         VehicleCameraTransform.apply(poseStack, partialTicks, entity, rootVehicle, xRot(), yRot(),
-                appliedPitch, appliedRoll, policy.syncCameraRotation());
+                appliedPitch, appliedRoll, policy.syncCameraRotation(),
+                McooFlightSimCompat.shipYaw(partialTicks),
+                McooFlightSimCompat.shipPitch(partialTicks));
 
         Matrix4f projection = createProjectionMatrixForCulling().mul(poseStack.last().pose());
         cullFrustum = new Frustum(getViewRotationMatrix(new Matrix4f()), projection);

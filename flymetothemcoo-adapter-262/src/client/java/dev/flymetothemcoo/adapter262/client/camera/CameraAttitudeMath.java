@@ -90,6 +90,29 @@ public final class CameraAttitudeMath {
     }
 
     /**
+     * Returns the view-space counterpart of {@code CameraMixin.flyme$shipLook}. The camera
+     * rotation is post-multiplied by {@code Ry(-shipYaw) * Rx(shipPitch)}, so the corresponding
+     * view is left-multiplied by {@code Rx(-shipPitch) * Ry(shipYaw)}.
+     *
+     * <p>Returns the input instance untouched when both angles are zero, keeping the common
+     * no-look path allocation-free.</p>
+     *
+     * @param view view rotation to extend
+     * @param shipYawDegrees ship look yaw in degrees, positive right
+     * @param shipPitchDegrees ship look pitch in degrees, positive down
+     * @return the extended view rotation
+     */
+    public static Quaternionf withShipLook(Quaternionf view, float shipYawDegrees,
+                                           float shipPitchDegrees) {
+        if (shipYawDegrees == 0f && shipPitchDegrees == 0f) {
+            return view;
+        }
+        return new Quaternionf().rotationX(-shipPitchDegrees * DEG_TO_RAD)
+                .mul(new Quaternionf().rotationY(shipYawDegrees * DEG_TO_RAD))
+                .mul(view);
+    }
+
+    /**
      * Returns the {@code Camera.rotation} quaternion whose inverse is the synced view:
      * {@code rotation_new = rotation_old * R_vehicle^-1}.
      */

@@ -193,6 +193,26 @@ class SpaceshipPhysicsTest {
         }
     }
 
+    @Test
+    void stopClearsWallCutAndDriveLatches() {
+        var ship = solver(false, 100);
+        step(ship, 40, nativeInput(1, 0, 0), false);
+        var drive = VehicleInput.spaceship(0, 0, 0, 0, 0, 1).retainShipFlight();
+        step(ship, 30, drive, true);
+        assertEquals(1f, ship.pressingZ(), .001f);
+        ship.stop();
+        assertEquals(0f, ship.pressingZ(), 1e-6f, "stop must clear shipDrive");
+
+        step(ship, 30, drive, true);
+        ship.resolveCollision(ship.x(), ship.y(), ship.z(), 1, 1, 0, false);
+        ship.stop();
+        assertEquals(0, ship.consumeShipThrottleCut(), "stop must clear pendingCut");
+        step(ship, 30, drive, true);
+        assertFalse(ship.onGround());
+        assertTrue(ship.afterburnerActive(),
+                "a cleared blockedDrive must let boost resume for the next session");
+    }
+
     private static AirPhysicsSolver solver(boolean fuelEnabled, float fuel) {
         return solver(fuelEnabled, fuel, Map.of());
     }

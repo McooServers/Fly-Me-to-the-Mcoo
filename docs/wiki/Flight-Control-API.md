@@ -1,8 +1,8 @@
-# 飞行附属开发指南 · API 1.2–1.4
+# 飞行附属开发指南 · API 1.6
 
-适用于 Fly Me to the Mcoo `26.37.68+26.2` 起的 Minecraft Java 26.2 客户端，使用 Java 25。
+适用于 Fly Me to the Mcoo `26.62.125+26.2` 起的 Minecraft Java 26.2 客户端，使用 Java 25。
 
-> API 1.3 起新增地面载具契约（状态/包线查询与 `GroundControlProvider` 输入接管），见[地面载具附属开发指南](Ground-Vehicle-API.md)。飞行契约保持 1.2 行为不变，飞行与地面 Provider 列表相互独立。API 1.4 新增只读引擎喷口遥测与尾焰渲染接管（见下文），API 1.5 的地面漂移驾驶与跟随镜头同样记录在地面指南。
+> API 1.3 起新增地面载具契约（状态/包线查询与 `GroundControlProvider` 输入接管），见[地面载具附属开发指南](Ground-Vehicle-API.md)。飞行契约保持 1.2 行为不变，飞行与地面 Provider 列表相互独立。API 1.4 新增只读引擎喷口遥测与尾焰渲染接管（见下文），API 1.5 的地面漂移驾驶与跟随镜头记录在地面指南，API 1.6 补齐航天器飞控程序、喷口颜色、特技输入与自由视角镜头能力（见下文）。
 
 **从 1.0 或 1.1 迁移时先检查普通飞控的启停逻辑。** API 1.2 取消机库的逐实例「模拟飞行」开关。只要驾驶允许飞控的载具，普通 `FlightSimControlProvider` 就能收到采样。自动驾驶断开时请返回 `false`。若以前依靠机库开关来避免接管，现在需要由附属自行判断。旧接口签名和控制帧保持兼容。
 
@@ -14,13 +14,13 @@
 
 ```groovy
 dependencies {
-    compileOnly files('libs/flymetothemcoo-api-26.57.112+26.2.jar')
+    compileOnly files('libs/flymetothemcoo-api-26.62.125+26.2.jar')
 }
 ```
 
 主模组运行时已提供 API。不要把 API 再打进附属，无需引用 `adapter262` 或 `core`。源码和 Javadoc 构件分别带 `-sources` 和 `-javadoc` 后缀。许可为 GPL-3.0-only。
 
-必需依赖可在 `fabric.mod.json` 约束主模组版本。软依赖应先检查平台是否安装，再调用 `FlyMeApi.apiVersion()` 判断运行时版本，最后加载引用 1.2 类型的适配类。避免在通用入口的静态字段、父类或方法签名里直接引用可选类型。
+必需依赖可在 `fabric.mod.json` 约束主模组版本。软依赖应先检查平台是否安装，再调用 `FlyMeApi.apiVersion()` 判断运行时版本，最后加载引用 1.6 类型的适配类。避免在通用入口的静态字段、父类或方法签名里直接引用可选类型。
 
 ## 驾驶状态与 HUD
 
@@ -29,7 +29,7 @@ dependencies {
 | 方法 | 读数 |
 | --- | --- |
 | `instanceId()`、`definitionId()` | 实例 UUID 字符串与载具包定义 ID |
-| `throttle()`、`engineTarget()` | 同一个服务端目标功率，范围 0–1。与内置 HUD 一致，显示百分比时乘 100 |
+| `throttle()`、`engineTarget()` | 同一个服务端目标功率，范围 0–1。航天器返回有符号纵向推进指令的绝对值（前推/反推都取正），纯升降与悬停显示 0；显示百分比时乘 100 |
 | `enginePower()` | 平滑后的引擎功率，范围 0 到 1，可能滞后于油门，也可能在断油后短暂残留 |
 | `powered()`、`powerAvailable()` | `powered()` 表示引擎正在出力，要求动力可用且同帧引擎功率大于零。`powerAvailable()` 只看服务端燃料和耐久许可，停机待命时也可能为真 |
 | `fuel()`、`maxFuel()`、`fuelRatio()` | 燃料、容量和限制在 0–1 的比例。无有效容量时为 `NaN` |
@@ -70,7 +70,7 @@ public final class PilotOverlay {
 
 `FlyMeApi.currentEngineStatus()` 返回本机驾驶载具的引擎视觉遥测；`FlyMeApi.engineStatus(instanceId)` 查询任意已追踪实例；`FlyMeApi.engineNozzles(instanceId)` 只取喷口列表。没有有效驾驶员、旧服或未收到配置时返回空。
 
-`EngineStatus` 提供 `enginePower()`/`engineTarget()`/`boostActive()` 与 `nozzles()`。每个 `Nozzle` 含模型局部 `position()`、世界 `worldPosition()`、向外 `direction()`、正交 `right()`/`up()`、`radiusX()`/`radiusY()`、`afterburnerActive()` 与 `afterburnerIntensity()`。只有 `AFTERBURNING_JET` 喷口可能产生正强度；`afterburnerActive()` 与 `afterburnerIntensity() > 0` 严格一致。
+`EngineStatus` 提供 `enginePower()`/`engineTarget()`/`boostActive()` 与 `nozzles()`。每个 `Nozzle` 含模型局部 `position()`、世界 `worldPosition()`、向外 `direction()`、正交 `right()`/`up()`、`radiusX()`/`radiusY()`、`afterburnerActive()` 与 `afterburnerIntensity()`。只有 `AFTERBURNING_JET` 喷口可能产生正强度；`afterburnerActive()` 与 `afterburnerIntensity() > 0` 严格一致。API 1.6 起新增 `EngineStatus.Type.SPACESHIP`：它表示独立配色的飞船推进喷口，始终可渲染、不受喷气加力阈值限制；`Nozzle.colorRgb()` 返回 `0xRRGGBB` 配色，旧的 11 参 `Nozzle` 构造器继续兼容并报告白色。
 
 尾焰渲染接管在客户端初始化时注册一次：
 
@@ -180,11 +180,32 @@ public final class DemoControls implements IndependentFlightSimControlProvider {
 
 ### 航天器
 
-使用航天器接口的附属应在 Fabric 依赖中声明 FlyMe `26.43.83+26.2` 或更新版本。软依赖需先检查运行时模组版本，因为 API 1.2 的早期版本缺少这些方法。
+使用航天器 API 1.6 能力的附属应在 Fabric 依赖中声明 FlyMe `26.62.125+26.2` 或更新版本。软依赖需先检查运行时模组版本，因为较旧的 API 缺少这些方法。
 
 协商扩展通道后，`currentControlCapabilities()` 返回 `flightProfile()` 为 `SPACESHIP` 且 `independentAxes()` 为 true。调用 `setSpaceshipAxes(vertical, yaw, pitch, roll, longitudinal, strafe)` 提交机身轴输入，六轴范围均为 `[-1, 1]`。正升降沿世界 Y 轴向上，正推进向机头，正横移向机身右侧。基础 Sink 仍可用 `set` 请求升降、偏航和前后推进。
 
+`setSpaceshipAxes` 之后还可调用三个 API 1.6 默认方法：`boostSpaceship()` 请求本帧临时加力（仍受载具包与燃料限制）；`retainShipFlight()` 请求擦地时仅制动穿地分量并保持飞行；`setShipProgram(ShipProgram)` 上报本帧视觉起降程序，服务端随遥测下发给其他客户端。它们都是可选的默认方法，不实现时行为与旧版一致。
+
+`IndependentFlightSimControlProvider.onShipThrottleCut(boolean forward)` 会在服务端确认航天器水平撞墙并切断推进时回调，`forward` 表示被切断的是前推还是反推。附属应清除对应方向的锁存输入；该回调只对已接管的自主 Provider 触发。
+
 附属可通过 `priorityKeyMappings()` 声明注册键位 ID，接管后这些键位会优先分发。允许飞行附属时，普通驾驶也可通过可选的 `spaceshipTravelInput()` 读取控制器升降、偏航和前后推进。该方法按此顺序返回三个归一化轴，无有效输入时返回 `null`。
+
+### 航天器飞控程序（API 1.6）
+
+`FlyMeApi.currentShipProgram()` 返回本机驾驶航天器的视觉飞控程序；`FlyMeApi.shipProgram(instanceId)` 查询任意已追踪实例。两者返回 `Optional<ShipProgram>`，在没有本机驾驶、非航天器、旧服或未收到可选下行时为空。状态只用于动画和仪表，不授予控制权。
+
+| `ShipProgram.Phase` | 序号 | 含义 |
+| --- | --- | --- |
+| `IDLE` | 0 | 停机，进度恒为 0 |
+| `TAKEOFF_CONFIRM` | 1 | 起飞确认 |
+| `LIFT_OFF` | 2 | 自动升空 |
+| `LANDING_CONFIRM` | 3 | 降落确认 |
+| `LEVELING` | 4 | 减速调平 |
+| `HOLDING` | 5 | 稳定悬停 |
+| `DESCENDING` | 6 | 缓降 |
+| `CRUISE` | 7 | 巡航/空中悬停 |
+
+`ShipProgram.phase()` 返回当前阶段，`progress()` 为整段程序的 0–1 进度；`isTakingOff()`、`isLanding()`、`takeoffProgress()`/`landingProgress()` 与 `resolved(onGround)` 提供便捷分类。`ShipProgram.decode(phase, percent)` 解码服务端的阶段序号和百分比，非法值返回 `ShipProgram.IDLE`。普通飞控可通过 `AdvancedVehicleInputSink.setShipProgram(...)` 上报自己的程序快照。
 
 ## 临时 Camera
 
@@ -193,5 +214,7 @@ public final class DemoControls implements IndependentFlightSimControlProvider {
 `CameraFollowOptions.FULL` 打开全部八项。也可依次指定 `threeAxisFreeCamera`、`firstPersonAttitudeFollow`、`thirdPersonAttitudeFollow`、`followYaw`、`followPitch`、`followRoll`、`cameraAttitudeSync`、`thirdPersonRollSync`。后两项沿用第一、第三人称的 FA 同步规则，需要彻底禁用 Roll 时也应关闭对应同步项。
 
 `CameraOverrideHandle` 可以暂存三种调整，随胜出的输入生效：`setThirdPersonOffset(right, up, distance)` 以格为单位偏移第三人称位置，合成位移参与碰撞检测。`setViewPitchOffset(down)` 以度为单位改变视线，正值低头。启用 `followPitch` 后可用 `setViewPitchLocked(true)` 将相对机身俯仰锁为 0°，水平环顾仍可用。调用返回 `true` 表示客户端接受了该项暂存请求。
+
+API 1.6 起航天器还可调用 `setShipLook(yaw, pitch)`：以度为单位设置相对机身的自由观察偏移，正值向右/向下，在完整机身姿态之后合成，因此第三人称 Alt 环顾仍保持机身横滚语义。非航天器 Provider 或非当前抽样窗口的调用会被忽略。航天器 `setThirdPersonOffset` 的距离上限提高至 21 格（基础 16 格之外额外 5 格），用于速度/加力动态后拉；距离按渲染帧插值，避免遥测跳变。
 
 生效期间平台暂停 MouseFlight，保留自由观察语义。释放时采用玩家最新的基础偏好和鼠标开关，不写 `client.json`。镜头和 HUD 共用原有 Camera 旋转、方向向量、碰撞与视锥路径。已经读取 `Camera.getViewRotationMatrix()` 的水平仪无需再次叠加横滚。

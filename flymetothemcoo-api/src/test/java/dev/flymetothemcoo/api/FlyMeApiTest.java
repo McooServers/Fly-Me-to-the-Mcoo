@@ -27,7 +27,7 @@ class FlyMeApiTest {
 
     @Test
     void versionIsStableAndFrozen() {
-        assertEquals("1.5", FlyMeApi.API_VERSION);
+        assertEquals("1.6", FlyMeApi.API_VERSION);
         assertEquals(FlyMeApi.API_VERSION, FlyMeApi.apiVersion());
     }
 
@@ -265,6 +265,136 @@ class FlyMeApiTest {
         assertTrue(Float.isNaN(legacy.maxRoll()));
         assertTrue(Float.isNaN(legacy.collisionSafeSpeed()));
         assertTrue(Float.isNaN(legacy.groundTaxiSpeed()));
+    }
+
+    @Test
+    void shipProgramDecodingNormalizesAndClassifiesStages() {
+        ShipProgram missing = new ShipProgram(null, 0.5f);
+        assertEquals(ShipProgram.Phase.IDLE, missing.phase());
+        assertEquals(0f, missing.progress());
+        assertEquals(0f, new ShipProgram(ShipProgram.Phase.TAKEOFF_CONFIRM, Float.NaN).progress());
+        assertEquals(1f, new ShipProgram(ShipProgram.Phase.LANDING_CONFIRM, 2f).progress());
+        assertEquals(0f, new ShipProgram(ShipProgram.Phase.CRUISE, 0.8f).progress());
+
+        assertEquals(ShipProgram.Phase.TAKEOFF_CONFIRM, ShipProgram.decode(1, 25).phase());
+        assertEquals(0.25f, ShipProgram.decode(1, 25).progress());
+        assertEquals(ShipProgram.Phase.LIFT_OFF, ShipProgram.decode(2, 50).phase());
+        assertEquals(ShipProgram.IDLE, ShipProgram.decode(0, 50));
+        assertEquals(ShipProgram.IDLE, ShipProgram.decode(8, 50));
+        assertEquals(ShipProgram.IDLE, ShipProgram.decode(1, -1));
+        assertEquals(ShipProgram.IDLE, ShipProgram.decode(1, 101));
+
+        assertTrue(new ShipProgram(ShipProgram.Phase.TAKEOFF_CONFIRM, 0.2f).isTakingOff());
+        assertFalse(new ShipProgram(ShipProgram.Phase.TAKEOFF_CONFIRM, 0.2f).isLanding());
+        assertTrue(new ShipProgram(ShipProgram.Phase.DESCENDING, 0.2f).isLanding());
+        assertFalse(ShipProgram.CRUISE.isTakingOff());
+        assertFalse(ShipProgram.CRUISE.isLanding());
+        assertEquals(ShipProgram.IDLE,
+                new ShipProgram(ShipProgram.Phase.IDLE, 0.6f).resolved(true));
+        assertEquals(ShipProgram.CRUISE,
+                new ShipProgram(ShipProgram.Phase.CRUISE, 0.6f).resolved(false));
+        assertEquals(0.2f, new ShipProgram(ShipProgram.Phase.TAKEOFF_CONFIRM, 0.2f)
+                .takeoffProgress());
+        assertEquals(0f, new ShipProgram(ShipProgram.Phase.TAKEOFF_CONFIRM, 0.2f)
+                .landingProgress());
+        assertEquals(0.2f, new ShipProgram(ShipProgram.Phase.HOLDING, 0.2f).landingProgress());
+    }
+
+    @Test
+    void shipProgramQueriesFailClosedAndDelegate() {
+        assertTrue(FlyMeApi.currentShipProgram().isEmpty());
+        assertTrue(FlyMeApi.shipProgram(null).isEmpty());
+        assertTrue(FlyMeApi.shipProgram(" ").isEmpty());
+        assertTrue(FlyMeApi.shipProgram("instance-a").isEmpty());
+
+        VehicleAttitude attitude = attitude("instance-a", 0f);
+        VehicleFlightParams params = params("instance-a", 64.0, 4.0);
+        ShipProgram program = new ShipProgram(ShipProgram.Phase.LIFT_OFF, 0.5f);
+        FlyMeApi.bindClientQueryBackend(new ClientQueryBackend() {
+            @Override
+            public Optional<VehicleAttitude> currentVehicleAttitude() {
+                return Optional.of(attitude);
+            }
+
+            @Override
+            public Optional<VehicleAttitude> vehicleAttitude(String instanceId) {
+                return Optional.of(attitude);
+            }
+
+            @Override
+            public Optional<VehicleFlightParams> currentVehicleFlightParams() {
+                return Optional.of(params);
+            }
+
+            @Override
+            public Optional<VehicleFlightParams> vehicleFlightParams(String instanceId) {
+                return Optional.of(params);
+            }
+
+            @Override
+            public Optional<ShipProgram> shipProgram(String id) {
+                return "instance-a".equals(id) ? Optional.of(program) : Optional.empty();
+            }
+        });
+        assertEquals(Optional.of(program), FlyMeApi.currentShipProgram());
+        assertEquals(Optional.of(program), FlyMeApi.shipProgram("instance-a"));
+        assertTrue(FlyMeApi.shipProgram("other").isEmpty());
+
+        FlyMeApi.bindClientQueryBackend(new ThrowingBackend() {
+            @Override
+            public Optional<VehicleAttitude> currentVehicleAttitude() {
+                return Optional.of(attitude);
+            }
+
+            @Override
+            public Optional<ShipProgram> shipProgram(String id) {
+                return null;
+            }
+        });
+        assertTrue(FlyMeApi.currentShipProgram().isEmpty());
+        assertTrue(FlyMeApi.shipProgram("instance-a").isEmpty());
+
+        FlyMeApi.bindClientQueryBackend(new ThrowingBackend() {
+            @Override
+            public Optional<ShipProgram> shipProgram(String id) {
+                throw new IllegalStateException("boom");
+            }
+        });
+        assertTrue(FlyMeApi.shipProgram("instance-a").isEmpty());
+    }
+
+    @Test
+    void engineStatusDistinguishesSpaceshipNozzlesAndColorConstructors() {
+        EngineStatus.Vector zero = new EngineStatus.Vector(0, 0, 0);
+        EngineStatus.Vector direction = new EngineStatus.Vector(0, 0, 1);
+        EngineStatus.Vector right = new EngineStatus.Vector(1, 0, 0);
+        EngineStatus.Vector up = new EngineStatus.Vector(0, 1, 0);
+        EngineStatus.Nozzle legacy = new EngineStatus.Nozzle("legacy",
+                EngineStatus.Type.SPACESHIP, zero, zero, direction, right, up,
+                0.4f, 0.5f, false, 0f);
+        assertEquals(0xffffff, legacy.colorRgb());
+        assertEquals(EngineStatus.Type.SPACESHIP, legacy.type());
+        assertFalse(legacy.supportsAfterburner());
+        assertEquals(0.4f, legacy.radiusX());
+        assertEquals(0.5f, legacy.radiusY());
+
+        EngineStatus.Nozzle colored = new EngineStatus.Nozzle("colored",
+                EngineStatus.Type.SPACESHIP, zero, zero, direction, right, up,
+                0.4f, 0.5f, true, 0.75f, 0x68dfff);
+        assertEquals(0x68dfff, colored.colorRgb());
+        assertTrue(colored.afterburnerActive());
+        assertFalse(colored.supportsAfterburner());
+        assertTrue(new EngineStatus.Nozzle("jet", EngineStatus.Type.AFTERBURNING_JET,
+                zero, zero, direction, right, up, 0.1f, 0.1f, true, 0.5f, 0xffffff)
+                .supportsAfterburner());
+        assertEquals(EngineStatus.Type.SPACESHIP,
+                EngineStatus.Type.valueOf("SPACESHIP"));
+
+        EngineStatus status = new EngineStatus("i", "p:ship", 0.5f, 0.5f, true,
+                List.of(legacy, colored));
+        assertEquals(2, status.nozzles().size());
+        assertTrue(status.afterburnerActive());
+        assertEquals(0.75f, status.afterburnerIntensity());
     }
 
     private record FakeBackend(VehicleAttitude attitude, VehicleFlightParams params)

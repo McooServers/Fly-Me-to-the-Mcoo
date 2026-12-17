@@ -11,7 +11,7 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-17
-- **当前版本**：`26.62.124+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **当前版本**：`26.62.125+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
 - 航天器镜头为速度和加力保留额外 5 格后拉空间，逐帧插值。
 - 自由视角允许鼠标垂向环顾，航天器横滚继续跟随机身。
 - 航天器起降动画按渲染帧插值，见 [航天器验证](docs/evidence/starship-handling.md)。
@@ -50,7 +50,7 @@
   - P6-13 已闭环地面载具夹角倒车反复 A/D 挤入地下与入水不损坏 2 项实机问题：`GroundMoveResolver` 新增旋转护栏（应用新 `yaw` 前检查多子盒足迹，自由起点二分裁剪到最大安全转角，已贴墙起点只接受严格更浅的逃逸，并把实际 `yaw` 写回 `GroundPhysicsSolver` 做转向收敛）；已重叠起点只能移动到完全自由或 `escapeDepth` 严格更小的位姿，彻底移除“重叠子盒数不变即可推进”的棘轮；最小平移推离新增 last-known-safe 方向偏好、路径“离开又进入”穿墙检测与脚下支撑校验，无合法自由位姿时冻结整 tick（位置/转向/y 均不写）；`GroundWaterProbe` + `VehicleRuntime` 对 GROUND 载具用真实 `FluidTags.WATER` 方块与水面高度判定底盘浸水（雨天/干燥岸边不误判），入水即把耐久归零、状态持久化为 `ACTIVE_DISABLED`、切断水平速度与动力，仅触发一次本地化提示 + 原版水花/烟雾/熄火音效；AIR 浮力逻辑零改动；证据见 [P6-13 夹角防穿模与入水即损](docs/evidence/P6-13-ground-corner-anti-clip-and-water-damage.md)。
   - P6-14 已闭环吉普越过 2 格墙与越野悬挂偏硬 2 项实机问题：`VehicleRuntime.probeStepSurface` 与 `GroundScan` 不再把“最高实心方块柱体内被覆盖的下层顶面”当成台阶面，2.0/1.5 格墙、墙脚雪片/地毯/半砖在低/中/满速与 30° 斜撞下 100% 阻挡，真正的 1.0 台阶与 1.0→2.0 水平阶梯仍可通行；新增 `ground.suspension_stiffness`/`suspension_damping` 与 `GroundSuspensionDynamics` 弹簧-阻尼，OFFROAD 改为 0.36 长行程 + 0.28/0.66 软阻尼，降低地形姿态跟随与动态载荷幅度并单独柔化 10 Hz 悬挂遥测，STREET 适中、RACE 紧致；另加纯视觉垂向吸震（`GroundVisualSuspension`：跨 1.0 台阶首帧仅 0.35 格视觉跳变，模型与第一/第三人称相机同步回到权威位置，平地/AIR/步行玩家恒为 0）；证据见 [P6-14 吉普越障与软悬挂](docs/evidence/P6-14-offroad-wall-limit-and-soft-suspension.md)。
   - P6-15 已交付原生轮式转向、地面漂移物理与轮胎预设：`GROUND` 开启轮式转向后按 `wheelbase` 与后轮中点积分弧线，前轮角上限 28°→40°、高速渐进回中与烧胎前轴支点；漂移分支接入摩擦圆/轴荷/逐轮降雨/独立踏板与比例巡航；`ground.tire_type` 可选 `ROAD`/`RACE`/`OFFROAD`/`SNOW`（`DEFAULT` 普通驾驶保持传统中心摩擦、漂移驾驶使用 `ROAD` 四轮路面表）；API 1.4 固定喷口/加力尾焰与 API 1.5 漂移/跟随镜头；机库「设置 → 操作」提供轮式转向开关；证据见 [P6-15 验收记录](docs/evidence/P6-15-wheel-steering.md)、[漂移验证](docs/evidence/drift.md)、[轮胎验证](docs/evidence/tires.md)、[喷口联调](docs/evidence/engine-nozzles.md)。
-  - API 1.0–1.5 已发布（`flymetothemcoo-api`，协议 v4 兼容）；飞行附属接入见 [Flight Control API](docs/wiki/Flight-Control-API.md)，地面附属接入见 [Ground Vehicle API](docs/wiki/Ground-Vehicle-API.md)。
+  - API 1.0–1.6 已发布（`flymetothemcoo-api`，协议 v4 兼容）；飞行附属接入见 [Flight Control API](docs/wiki/Flight-Control-API.md)，地面附属接入见 [Ground Vehicle API](docs/wiki/Ground-Vehicle-API.md)。
   - 11 个本地载具包（8 架飞行器：天鹰、弗尔甘、日蚀、科曼奇、游侠、水滴、双翼机、竹跃机；3 辆地面车：福特野马 65、福特野马 65 赛道版、侏罗纪公园吉普）与 `载具包/` 本地副本保持可用；中文 ZIP 文件名已支持。
 - **性能**：R-03 修复后 50/50 两轮 Avg **0.890 / 0.679**、100 全 AIR 两轮 **0.966 / 0.602 ms/tick**，满足 <1.0 ms/tick；证据见 [R03 性能修复](docs/evidence/R03-perf-fix-26.44.86.md)，修复前基线见 [R03 性能复测](docs/evidence/R03-perf-recheck-26.44.85.md)。
 - **下一阶段**：根据实体手柄、公网联机与玩家实测反馈继续优化地面驾驶手感与生态扩展。
@@ -73,6 +73,8 @@
 
 | 日期 | 里程碑 |
 | :--- | :--- |
+| 2026-12-17 | **26.62.125+26.2 / PR #6 合并后加固与 API 1.6 收口**：航天器 `setShipLook` 增加 Provider 门禁、第一人称裁剪同步 ship look、尾焰 NaN 防护与单帧故障隔离、停船/无驾驶员清理撞墙切油锁存、`WheelMotion` 直接边界单测；公开 API 1.6（`ShipProgram`、`EngineStatus.Type.SPACESHIP`/`Nozzle.colorRgb()`、航天器输入与镜头扩展）Javadoc/契约测试与 README/规格/Wiki 同步；全量单测、`docsCheck` 与构件校验通过，证据见 [航天器验证](docs/evidence/starship-handling.md)。 |
+| 2026-12-17 | **26.62.124+26.2 / PR #6 航天器飞控**：航天器自由视角环顾与机身姿态组合、起降动画逐帧插值、速度/加力动态镜头后拉、撞墙切油通知、喷口彩色尾焰与轮式转向联动收口；合并 PR #6，见 [航天器验证](docs/evidence/starship-handling.md)。 |
 | 2026-12-17 | **26.57.112+26.2 / 普通地面驾驶反打过渡（PR #4）**：普通地面前进驾驶反向输入（`steerInput * smoothedSteer < 0`）采用包内平滑系数并设上限 `0.40`，先卸掉原有转势再建立反向转向（避免赛道/街道车首拍直接越过中线），直行入弯、松舵回中、特技漂移与轮式转向保持不变；三剖面双向单测（795 tests）、`docsCheck` 与发布构件校验通过并正式发布，见 [转向惯性](docs/evidence/steering-inertia.md)。 |
 | 2026-12-17 | **26.57.111+26.2 / 地面转向响应与回中惯性（PR #3）**：修正高速小幅转向偏软与松舵立即停转问题——普通地面驾驶前进分离入弯（`1-(1-r)^2`）与回中（`0.70r`）响应；漂移/特技模式平顺过弯两轴基础侧向附着提升 18%、中小舵量响应曲线增强、松舵保留逐 tick 渐进衰减的偏航惯性（主动反打与手刹优先，低速平滑退化）；恢复存档与水平碰撞清除残余旋转记忆；全量单测、`docsCheck` 与发布构件校验通过并正式发布，见 [转向惯性](docs/evidence/steering-inertia.md)。 |
 | 2026-12-16 | **26.57.110+26.2 / 合并后加固**：PR #2 审计收口——三条新输入通道统一回主线程、轮式偏好纳入控制限频、服务器停止清理运行时与偏好；静止无人载具跳过逐轮轮胎方块查询（滑行/有人/漂移不受影响）；`fly_exhausts` >16 项确定性保留前 16 项并输出结构化告警、喷口 `afterburnerActive` 与强度严格一致；地面 Provider 刹车压力与 `requestDrift()` 顺序无关；API 1.4/1.5 Javadoc、README/规格/Wiki 与证据同步；全量单测、`docsCheck` 与构件校验通过。 |

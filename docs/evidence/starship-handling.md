@@ -1,5 +1,15 @@
 # 26.58.114 航天器验收
 
+## 26.62.125 合并后加固
+
+**现象**：PR #6 合并后审计发现航天器自由视角缺少 `samplingShip` 门禁、第一人称裁剪与 `bobHurt` 的机身偏移未同步 ship look、`ShipPlumeRenderer` 对 NaN 功率/油门没有防护且单个尾焰异常会让整架载具降级为原版代理实体；`AirPhysicsSolver.stop()` 与无人载具路径会残留撞墙切油锁存；API 1.6 新增符号的 Javadoc 与契约测试也有缺口。
+
+**根因**：`CameraLease.setShipLook` 只校验 `candidate`/线程，未校验当前抽样是否为航天器；`VehicleCameraTransform.apply` 只用基础 `xRot/yRot` 构建视图，未复制 `Camera.rotation` 上的 `Ry(-shipYaw) * Rx(shipPitch)`；`submit` 直接使用 `enginePower` 与 `targetPressingZ`，`Math.clamp(NaN)` 仍为 NaN，且没有局部异常边界；`stop()` 只清速度，未清 `blockedDrive`/`pendingCut`/`shipDrive`，`consumeShipThrottleCut()` 又在无有效驾驶员时被无条件消费，导致锁存取用语义不清晰。
+
+**修复**：`setShipLook` 增加 `!samplingShip || candidate != this` 门禁并继续过滤非有限角度；`CameraMixin` 的航天器 Alt 分支保留 policy 的 `thirdPersonBodyOffset` 配置，`VehicleCameraTransform` 新增与 `flyme$shipLook` 同序同号的 `withShipLook` 合成，第一人称裁剪与 `GameRendererMixin.bobHurt` 都传入 ship look（零角度时直接复用输入，无额外分配）。`ShipPlumeRenderer` 对 `state.proxyState` 判空、`enginePower`/`targetPressingZ` 非有限值回退 0，并用局部 `try/catch (RuntimeException | LinkageError)` 加 5 秒节流日志隔离尾焰异常，热路径复用渲染线程 scratch 向量/四元数。`AirPhysicsSolver` 新增 `clearShipDriveCut()`，`stop()` 清理三项状态；`VehicleRuntime` 仅在有效 pilot 时消费并下发 `ShipThrottleCut`，无 pilot 时清理残留。API 1.6 升级版本号并补齐 `ShipProgram`、`EngineStatus.Type.SPACESHIP`/`Nozzle.colorRgb()`、`CameraOverrideHandle.setShipLook`、`AdvancedVehicleInputSink` 新方法、`IndependentFlightSimControlProvider.onShipThrottleCut` 与 `VehicleStatus` 语义的 Javadoc/契约测试；新增 `WheelMotionTest` 并统一 `ProtocolV3CodecTest` 行尾为 CRLF。
+
+**验证**：`.\gradlew.bat check :flymetothemcoo-api:javadocJar --console=plain` 全部通过（各模块单测 0 failures / 0 errors，`:flymetothemcoo-api:javadoc` 0 警告，`:flymetothemcoo-api:verifyApiJar`、`:flymetothemcoo-adapter-262:verifyReleaseJar`、`:docsCheck` PASS）。本轮为单测与静态校验，未在游戏内实机复测；航天器自由视角手感、尾焰观感与撞墙切油仍需后续实机补齐。
+
 ## 26.62.124 加力镜头
 
 基础距离偏移已为 16 格时，原上限会截掉动态后拉。航天器额外预留 5 格并按渲染帧插值。`shipCameraRetainsDynamicTravelAboveMaxBaseDistance` 验证从 16 到 20.5 格时中间帧为 18.25 格，超限时限制到 21 格。构建和单测通过，未在游戏内复测。

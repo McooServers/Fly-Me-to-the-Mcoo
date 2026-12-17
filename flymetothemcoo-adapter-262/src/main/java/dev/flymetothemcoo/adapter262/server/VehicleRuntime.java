@@ -673,9 +673,16 @@ public final class VehicleRuntime {
         resolveBlockCollision(level, previousX, previousY, previousZ, previousYaw, previousVy,
                 wasOnGround, fallHeight);
         if (solver instanceof AirPhysicsSolver air) {
-            int cut = air.consumeShipThrottleCut();
-            if (cut != 0 && pilot != null && ServerPlayNetworking.canSend(pilot, VehicleNetworking.ShipThrottleCut.TYPE)) {
-                ServerPlayNetworking.send(pilot, new VehicleNetworking.ShipThrottleCut(instance.instanceId(), cut > 0));
+            if (pilot != null) {
+                int cut = air.consumeShipThrottleCut();
+                if (cut != 0 && ServerPlayNetworking.canSend(pilot, VehicleNetworking.ShipThrottleCut.TYPE)) {
+                    ServerPlayNetworking.send(pilot,
+                            new VehicleNetworking.ShipThrottleCut(instance.instanceId(), cut > 0));
+                }
+            } else {
+                // No controllable pilot means nobody can receive the cut. Drop any residual wall
+                // impact latch so the next rider does not start with a stale throttle cut.
+                air.clearShipDriveCut();
             }
         }
         // P6-13: probe only after the collision clamp has produced the real authoritative pose.

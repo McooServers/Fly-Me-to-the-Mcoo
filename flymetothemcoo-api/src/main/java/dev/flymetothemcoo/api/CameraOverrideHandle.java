@@ -11,7 +11,16 @@ package dev.flymetothemcoo.api;
  * @since 1.1
  */
 public interface CameraOverrideHandle extends AutoCloseable {
-    /** View-only offsets in degrees, positive right and down. */
+    /**
+     * Stages a view-only look offset for a spaceship camera. Positive yaw looks right and positive
+     * pitch looks down. The client clamps the offsets, ignores non-finite values and applies the
+     * rotation after the full body attitude, so it also works during an Alt third-person orbit.
+     *
+     * @param yaw look yaw in degrees, positive right
+     * @param pitch look pitch in degrees, positive down
+     * @return true if accepted for the current provider sample
+     * @since 1.6
+     */
     default boolean setShipLook(float yaw, float pitch) { return false; }
     /**
      * Absolute look relative to vehicle heading for a ground camera. Positive right and down.

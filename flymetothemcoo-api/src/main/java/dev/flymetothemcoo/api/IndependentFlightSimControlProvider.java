@@ -18,8 +18,11 @@ public interface IndependentFlightSimControlProvider extends FlightSimControlPro
     boolean isActive(FlightSimContext context);
 
     /**
-     * Release latched thrust after a server-confirmed wall impact.
+     * Called on the client thread when a server-confirmed horizontal wall impact releases a
+     * latched spaceship thrust axis. The provider should clear its own held input direction.
+     *
      * @param forward true for forward thrust, false for reverse
+     * @since 1.6
      */
     default void onShipThrottleCut(boolean forward) {}
 
