@@ -8,7 +8,9 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/Fly-Me-to-the-Mcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本 **26.60.116+26.2**
+当前版本 **26.61.116+26.2**
+
+航天器尾焰默认带有向外流动的亮纹，加力时流动加快。现有 `SPACESHIP` 喷口自动生效。
 
 水滴模型使用 `SPACESHIP` 喷口。修改 `.bbmodel` 的 `meta.fly_exhausts` 各项 `color` 可独立设置尾焰颜色，例如 `#68DFFF`。无需安装光影。
 
@@ -85,7 +87,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 安装
 
-发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.60.116+26.2.jar`。请以 Releases 页面
+发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.61.116+26.2.jar`。请以 Releases 页面
 实际提供的文件名为准。
 
 ### 服务端
