@@ -9,6 +9,7 @@ import java.util.List;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.LightCoordsUtil;
 import org.joml.Quaternionf;
@@ -16,8 +17,10 @@ import org.joml.Vector3f;
 
 /** Local +Z points out of the nozzle. Use the white center of the existing soft wake texture. */
 final class ShipPlumeRenderer {
-    private static final RenderType LAYER = RenderTypes.beaconBeam(
+    private static final class Layer {
+        static final RenderType PLUME = RenderTypes.beaconBeam(
             Identifier.fromNamespaceAndPath(FlyMeToTheMcoo.MOD_ID, "textures/effects/wing_wake.png"), true);
+    }
     private static final int SIDES = 16;
     private static final float[] X = new float[SIDES], Y = new float[SIDES];
     static {
@@ -47,14 +50,14 @@ final class ShipPlumeRenderer {
                 stack.scale(port.rx(), port.ry(), Math.max(port.rx(),port.ry())*extent);
                 float phase = state.time * (boost ? 2.5f : 1.25f) + i * .381966f;
                 float glow = power * (boost ? 215 : 65 + 85*speed);
-                collector.submitCustomGeometry(stack,LAYER,(pose,out) -> draw(pose,out,port.colorRgb(),power,phase,glow));
+                collector.submitCustomGeometry(stack,Layer.PLUME,(pose,out) -> draw(pose,out,port.colorRgb(),power,phase,glow));
             } finally {
                 stack.popPose();
             }
         }
     }
 
-    private static void draw(PoseStack.Pose pose, VertexConsumer out, int rgb, float power,
+    static void draw(PoseStack.Pose pose, VertexConsumer out, int rgb, float power,
                              float phase, float glow) {
         // Concentric tapered shells and a luminous aperture visible directly from behind.
         int core = 0x808080 | ((rgb & 0xfefefe) >>> 1);
@@ -88,6 +91,7 @@ final class ShipPlumeRenderer {
 
     private static void vertex(PoseStack.Pose pose, VertexConsumer out, int i, float r, float z, int rgb, int alpha) {
         out.addVertex(pose,X[i]*r,Y[i]*r,z).setColor(rgb>>16,(rgb>>8)&255,rgb&255,alpha)
-                .setUv(.5f,.5f).setLight(LightCoordsUtil.FULL_BRIGHT);
+                .setUv(.5f,.5f).setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose,0f,0f,1f);
     }
 }

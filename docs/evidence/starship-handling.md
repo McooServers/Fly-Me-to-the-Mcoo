@@ -1,5 +1,9 @@
 # 26.58.114 航天器验收
 
+## 26.61.117 尾焰顶点兼容
+
+开启 Iris 时，`ShipPlumeRenderer.vertex` 触发 `Missing elements in vertex`。原生尾焰只提供普通信标光束属性，Radiance 2.3.12 的翼尖补齐逻辑只覆盖 `WingWakeRenderer`。FlyMe 在两处主动写入 Overlay 和 Normal。修复前 `ShipPlumeRendererTest` 在普通格式通过、ENTITY 格式复现异常。修复后两种格式均通过，完整 Gradle 测试及构件校验通过。未启动光影客户端复测。
+
 ## 26.60.116 航天器喷口
 
 水滴原有尾环随速度变亮，缺少可独立配色的推进尾焰。原喷口只区分普通和加力喷气。新增 `SPACESHIP` 与 `colorRgb()`，客户端随模型提交全亮渐变尾焰，复用现有贴图。`ExhaustPortTest` 四项通过，涵盖多喷口颜色、回退和加力隔离。完整 Gradle 测试、文档、API 和安装包检查通过。未在游戏中检查光影开关下的视觉效果。

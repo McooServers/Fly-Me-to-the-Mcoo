@@ -11,7 +11,8 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-17
-- **当前版本**：`26.61.116+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **当前版本**：`26.61.117+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- 原生尾焰与翼尖扰流补齐顶点属性，见 [航天器验证](docs/evidence/starship-handling.md)。
 - 航天器喷口默认绘制沿尾焰流动的高光，沿用喷口颜色。
 - 航天器彩色喷口支持载具包独立配色、原生尾焰和 API 查询，见 [航天器验证](docs/evidence/starship-handling.md)。
 - 支持飞控在擦地时保持机身控制，见 [航天器验证](docs/evidence/starship-handling.md)。

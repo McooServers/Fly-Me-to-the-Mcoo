@@ -10,6 +10,7 @@ import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.phys.Vec3;
@@ -135,7 +136,8 @@ final class WingWakeRenderer {
         vertices.addVertex(pose, x + point.edgeX * width, y + point.edgeY * width, z + point.edgeZ * width)
                 .setColor(250, 253, 255, curl ? point.curlAlpha : point.alpha)
                 .setUv(edge < 0f ? 0f : 1f, curl ? point.curlV : point.textureV)
-                .setLight(LightCoordsUtil.FULL_BRIGHT);
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose,0f,1f,0f);
     }
 
     static float smooth(double start, double end, double value) {
