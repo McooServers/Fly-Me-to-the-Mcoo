@@ -1,10 +1,10 @@
-# 地面载具附属开发指南 · API 1.6
+# 地面载具附属开发指南 · API 1.7
 
-适用于 Fly Me to the Mcoo `26.62.125+26.2` 起的 Minecraft Java 26.2 客户端，使用 Java 25。
+适用于 Fly Me to the Mcoo `26.64.126+26.2` 起的 Minecraft Java 26.2 客户端，使用 Java 25。
 
-**从 API 1.2 或更早版本迁移时**：已有的飞行附属接口、类型和方法签名保持源码与二进制兼容；`FlyMeApi.API_VERSION` 现为 `"1.6"`。地面 API 是新增的可选能力，驾驶 AIR 载具时不会触发任何地面 Provider 采样。只读地面查询在旧服、AIR 载具或未收到地面遥测时返回空，附属可继续使用原有飞行接口。
+**从 API 1.2 或更早版本迁移时**：已有的飞行附属接口、类型和方法签名保持源码与二进制兼容；`FlyMeApi.API_VERSION` 现为 `"1.7"`。地面 API 是新增的可选能力，驾驶 AIR 载具时不会触发任何地面 Provider 采样。只读地面查询在旧服、AIR 载具或未收到地面遥测时返回空，附属可继续使用原有飞行接口。
 
-只读仪表不必注册地面 Provider。需要读取驾驶员状态和地面包线时，请将服务端也更新到 `26.62.125+26.2` 或更高版本。
+只读仪表不必注册地面 Provider。需要读取驾驶员状态和地面包线时，请将服务端也更新到 `26.64.126+26.2` 或更高版本。
 
 ## 接入
 
@@ -12,13 +12,13 @@
 
 ```groovy
 dependencies {
-    compileOnly files('libs/flymetothemcoo-api-26.62.125+26.2.jar')
+    compileOnly files('libs/flymetothemcoo-api-26.64.126+26.2.jar')
 }
 ```
 
 主模组运行时已提供 API。不要把 API 再打进附属，无需引用 `adapter262` 或 `core`。源码和 Javadoc 构件分别带 `-sources` 和 `-javadoc` 后缀。许可为 GPL-3.0-only。
 
-必需依赖可在 `fabric.mod.json` 约束主模组版本。软依赖应先检查平台是否安装，再调用 `FlyMeApi.apiVersion()` 判断运行时版本，最后加载引用 1.6 类型的适配类。避免在通用入口的静态字段、父类或方法签名里直接引用可选类型。
+必需依赖可在 `fabric.mod.json` 约束主模组版本。软依赖应先检查平台是否安装，再调用 `FlyMeApi.apiVersion()` 判断运行时版本，最后加载引用 1.7 类型的适配类。避免在通用入口的静态字段、父类或方法签名里直接引用可选类型。
 
 ## 只读地面状态
 
