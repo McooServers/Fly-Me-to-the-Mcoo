@@ -4,6 +4,7 @@ import dev.flymetothemcoo.adapter262.net.ProtocolStrings;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.api.ShipProgram;
+import dev.flymetothemcoo.api.RotorStatus;
 import dev.flymetothemcoo.core.VehicleInput;
 import dev.flymetothemcoo.core.actuator.ActuatorConfig;
 import dev.flymetothemcoo.core.actuator.DoorConfig;
@@ -42,6 +43,8 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.serverboundPlay().register(ControlPayload.TYPE, ControlPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ControlAxesPayload.TYPE, ControlAxesPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ControlRotorAxesPayload.TYPE, ControlRotorAxesPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(CollectiveControl.TYPE, CollectiveControl.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(RotorTelemetry.TYPE, RotorTelemetry.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ControlSpaceshipAxesPayload.TYPE, ControlSpaceshipAxesPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ShipBoostPayload.TYPE, ShipBoostPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ProgramControl.TYPE, ProgramControl.CODEC);
@@ -355,6 +358,30 @@ public final class VehicleNetworking {
     }
 
     /** The helicopter uses the same sequence stream, with one additional signed command. */
+    public record CollectiveControl(ControlAxesPayload axes) implements CustomPacketPayload {
+        public static final Type<CollectiveControl> TYPE = new Type<>(VehicleProtocol.v4("control_rotor_collective"));
+        public static final StreamCodec<RegistryFriendlyByteBuf,CollectiveControl> CODEC =
+                ControlAxesPayload.CODEC.map(CollectiveControl::new,CollectiveControl::axes);
+        @Override public Type<CollectiveControl> type() { return TYPE; }
+    }
+
+    public record RotorTelemetry(int entityId, UUID instanceId, RotorStatus status) implements CustomPacketPayload {
+        public static final Type<RotorTelemetry> TYPE = new Type<>(VehicleProtocol.v4("rotor_status"));
+        public static final StreamCodec<RegistryFriendlyByteBuf,RotorTelemetry> CODEC = StreamCodec.of((buf,p) -> {
+            buf.writeVarInt(p.entityId);
+            buf.writeUUID(p.instanceId);
+            RotorStatus s = p.status;
+            buf.writeBoolean(s != null);
+            if (s == null) return;
+            buf.writeFloat(s.rotorRpm()).writeFloat(s.collective()).writeFloat(s.engineLoad()).writeFloat(s.torque());
+            buf.writeFloat(s.hoverCollective()).writeFloat(s.translationalLift()).writeFloat(s.groundEffect()).writeFloat(s.vortexRing());
+            buf.writeBoolean(s.governorActive()).writeBoolean(s.autorotation());
+        },buf -> new RotorTelemetry(buf.readVarInt(),buf.readUUID(),buf.readBoolean() ? new RotorStatus(
+                buf.readFloat(),buf.readFloat(),buf.readFloat(),buf.readFloat(),buf.readFloat(),buf.readFloat(),
+                buf.readFloat(),buf.readFloat(),buf.readBoolean(),buf.readBoolean()) : null));
+        @Override public Type<RotorTelemetry> type() { return TYPE; }
+    }
+
     public record ControlRotorAxesPayload(ControlAxesPayload axes, float lateral) implements CustomPacketPayload {
         public static final Type<ControlRotorAxesPayload> TYPE = new Type<>(VehicleProtocol.v4("control_rotor_axes"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ControlRotorAxesPayload> CODEC =

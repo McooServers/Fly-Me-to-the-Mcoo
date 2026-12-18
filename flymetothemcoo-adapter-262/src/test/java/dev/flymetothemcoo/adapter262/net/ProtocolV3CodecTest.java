@@ -74,6 +74,18 @@ class ProtocolV3CodecTest {
             assertEquals(active,active.resolved(true));
         }
     }
+    @Test void collectiveAndRotorTelemetryRoundTrip() {
+        var id = java.util.UUID.randomUUID();
+        var axes = new VehicleNetworking.ControlAxesPayload(17,id,.75f,-.3f,.2f,.1f,false);
+        var input = new VehicleNetworking.CollectiveControl(axes);
+        assertEquals(input,roundTrip(VehicleNetworking.CollectiveControl.CODEC,input));
+        var status = new dev.flymetothemcoo.api.RotorStatus(.88f,.24f,.4f,0,.95f,.2f,0,.1f,false,true);
+        var packet = new VehicleNetworking.RotorTelemetry(12,id,status);
+        assertEquals(packet,roundTrip(VehicleNetworking.RotorTelemetry.CODEC,packet));
+        var clear = new VehicleNetworking.RotorTelemetry(12,id,null);
+        assertEquals(clear,roundTrip(VehicleNetworking.RotorTelemetry.CODEC,clear));
+    }
+
     @Test void shipProgramRoundTrip() {
         var id = java.util.UUID.randomUUID();
         var axes = new VehicleNetworking.ControlAxesPayload(123,id,.5f,0,0,0,true);

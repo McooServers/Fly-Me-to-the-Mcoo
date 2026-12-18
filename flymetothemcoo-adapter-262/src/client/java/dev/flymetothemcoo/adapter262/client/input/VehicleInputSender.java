@@ -110,7 +110,9 @@ public final class VehicleInputSender {
                 } else ClientPlayNetworking.send(frame);
             } else if (SAMPLE_SINK.rotor && rotorChannel()
                     && VehicleDefinition.FLIGHT_PROFILE_HELICOPTER.equals(state.flightParams.flightProfile())) {
-                ClientPlayNetworking.send(new VehicleNetworking.ControlRotorAxesPayload(axes, SAMPLE_SINK.lateral));
+                if (SAMPLE_SINK.absolute && ClientPlayNetworking.canSend(VehicleNetworking.CollectiveControl.TYPE))
+                    ClientPlayNetworking.send(new VehicleNetworking.CollectiveControl(axes));
+                else ClientPlayNetworking.send(new VehicleNetworking.ControlRotorAxesPayload(axes, SAMPLE_SINK.lateral));
             } else {
                 ClientPlayNetworking.send(axes);
             }
@@ -374,6 +376,11 @@ public final class VehicleInputSender {
         private boolean brake;
         private boolean advanced;
         private boolean rotor;
+        private boolean absolute;
+        @Override public void setCollectiveAxes(float collective,float yaw,float pitch,float roll) {
+            setRotorAxes(collective,yaw,pitch,roll,0);
+            absolute = true;
+        }
         private boolean spaceship;
         private boolean spaceshipBody;
         private boolean boost;
@@ -400,6 +407,7 @@ public final class VehicleInputSender {
             this.brake = brake;
             advanced = true;
             rotor = false;
+            absolute = false;
             spaceship = false;
             program = null;
             boost = false;

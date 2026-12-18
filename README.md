@@ -8,7 +8,9 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/FlyMetotheMcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/FlyMetotheMcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本 **26.62.125+26.2**
+当前版本 **26.63.125+26.2**
+
+配合 Aerobatics 1.6.0，特技直升机支持独立总距、旋翼转速和悬停辅助。两端均需更新 FlyMe。
 
 航天器按住 Alt 自由视角时，鼠标上下可垂向环顾，镜头横滚仍跟随船身。
 
@@ -99,7 +101,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 安装
 
-发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.62.125+26.2.jar`。请以 Releases 页面
+发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.63.125+26.2.jar`。请以 Releases 页面
 实际提供的文件名为准。
 
 ### 服务端

@@ -42,6 +42,20 @@ import java.util.Optional;
  * platform clears its tracked vehicles, so queries naturally become empty.</p>
  */
 public final class FlyMeApi {
+    public static boolean collectiveAvailable() {
+        var backend = clientQueryBackend;
+        return backend != null && backend.collectiveAvailable();
+    }
+    public static Optional<RotorStatus> currentRotorStatus() {
+        return currentVehicleAttitude().filter(VehicleAttitude::localPlayerPiloting)
+                .flatMap(pose -> rotorStatus(pose.instanceId()));
+    }
+    public static Optional<RotorStatus> rotorStatus(String id) {
+        var backend = clientQueryBackend;
+        if (backend == null || id == null || id.isBlank()) return Optional.empty();
+        try { return nonNull(backend.rotorStatus(id)); }
+        catch (RuntimeException ignored) { return Optional.empty(); }
+    }
     /** Current API contract version. */
     public static final String API_VERSION = "1.6";
 

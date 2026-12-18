@@ -89,6 +89,8 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     private static final float ROTATION_PITCH = -6f;
 
     private final VehicleProperties properties;
+    private RotorDrive rotorDrive;
+    public RotorDrive rotorDrive() { return rotorDrive; }
     private final WheelMotion wheels = new WheelMotion();
     private final String flightProfile;
     private final boolean supportsAdvanced;
@@ -335,6 +337,13 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         }
         // 1. Engine power, rotation and fuel burn (EngineVehicle.tick).
         boolean powered = isPowered();
+        boolean governed = isHelicopter() && nextAdvanced && control.rotorAxes() && control.brake() && !inWater && !inLava;
+        if (governed) {
+            if (rotorDrive == null) rotorDrive = new RotorDrive(enginePower.getSmooth());
+            throttle = Math.max(0f,throttle);
+            rotorDrive.tick(powered,throttle,Math.hypot(velocityX,velocityZ)*20,velocityY*20,y-input.groundY(),onGround);
+            engineTarget = powered ? 1 : 0;
+        } else rotorDrive = null;
         boolean spaceshipFlight = spaceshipLimits != null && hasControl && powered && !inWater && !inLava;
         float requestedDrive = control.spaceshipAxes() ? control.longitudinal() : control.pitch();
         if (!spaceshipFlight || requestedDrive * blockedDrive <= 0) blockedDrive = 0;
@@ -347,9 +356,10 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         }
         float acceleration = Math.max(MIN_ACCELERATION, properties.get(VehicleStat.ACCELERATION));
         enginePower.setSteps(engineReactionSpeed() / acceleration);
-        enginePower.update(engineTarget * (inWater ? WATER_ENGINE_DERATE : 1.0f));
+        if (governed) enginePower.reset(rotorDrive.rpm);
+        else enginePower.update(engineTarget * (inWater ? WATER_ENGINE_DERATE : 1.0f));
         float effectivePower = powered ? enginePower.getSmooth() : 0f;
-        engineRotation.update((engineRotation.getValue() + effectivePower) % 1000.0f);
+        engineRotation.update((engineRotation.getValue() + (governed ? rotorDrive.rpm : effectivePower)) % 1000.0f);
 
         if (isAirplane() && hasControl && powered && throttle != 0f) {
             engineTarget = clamp(engineTarget + 0.1f * throttle, 0f, 1f);
@@ -399,7 +409,9 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         boolean lateralManeuver = bodyAxes && control.rotorAxes()
                 && effectivePower >= HELICOPTER_HORIZONTAL_POWER_THRESHOLD
                 && (control.lateral() != 0 || lateralBrakeTicks > 0);
-        if (spaceshipFlight && effectivePower > 0f) {
+        if (governed) {
+            updateGovernedRotor(control);
+        } else if (spaceshipFlight && effectivePower > 0f) {
             updateSpaceship(control, throttle, effectivePower, speedMultiplier);
         } else {
             shipDrive = 0f;
@@ -408,7 +420,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         }
 
         // 5. Pilot controller.
-        if (hasControl && spaceshipLimits == null) {
+        if (hasControl && spaceshipLimits == null && !governed) {
             if (assist) {
                 updateAssistedHelicopter(control, throttle, pitchInput, effectivePower, speedMultiplier);
             } else {
@@ -892,6 +904,28 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     }
 
     /** Use the raw collective in advanced mode so releasing it immediately removes the input. */
+    private void updateGovernedRotor(VehicleInput input) {
+        RotorDrive r = rotorDrive;
+        float authority = Math.min(1f,r.rpm*r.rpm*1.15f);
+        if (bodyAttitude != null) {
+            stepBodyAttitude(properties.get(VehicleStat.YAW_SPEED)*authority*clamp(input.yaw()+r.reaction,-1f,1f),
+                    properties.get(VehicleStat.PITCH_SPEED)*authority*input.pitch(),
+                    AdvancedControls.rollRate(properties.get(VehicleStat.ROLL_FACTOR))*authority*input.roll());
+        } else pitch *= HELICOPTER_GROUND_PITCH_RECOVERY;
+        computeTopDirection();
+        double thrust = -BASE_GRAVITY * r.liftRatio();
+        double retention = onGround ? .65 : Math.clamp(1-properties.get(VehicleStat.FRICTION),.94,.99);
+        velocityX = velocityX*retention + (onGround ? 0 : topX*thrust);
+        velocityZ = velocityZ*retention + (onGround ? 0 : topZ*thrust);
+        double climb = clamp(properties.get(VehicleStat.HELICOPTER_CLIMB_SPEED),.5,16)/20;
+        double descent = clamp(properties.get(VehicleStat.HELICOPTER_DESCENT_SPEED),.5,16)/20;
+        double drag = velocityY > 0 ? .008/climb : .04/descent;
+        if (topY < 0 || r.autorotation || r.vortex > 0) drag = .06;
+        velocityY = Math.min(climb,velocityY*(1-drag)+BASE_GRAVITY+topY*thrust);
+        lastY = y;
+        lastYInitialized = true;
+    }
+
     private void applyRotorLift(float throttleInput, float effectivePower, float speedMultiplier) {
         float collective = advanced ? throttleInput : pressingY.getSmooth();
         float liftPower = effectivePower * properties.get(VehicleStat.VERTICAL_SPEED)
@@ -1397,6 +1431,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         health = clamp(saved.health(), 0f, maxHealth);
         engineTarget = clamp(saved.engineTarget(), 0f, 1f);
         enginePower.reset(saved.enginePower());
+        rotorDrive = null;
         engineRotation.reset(saved.engineRotation());
         pressingX.reset(saved.pressingX());
         pressingY.reset(saved.pressingY());
@@ -1475,6 +1510,7 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     }
 
     public void stop() {
+        rotorDrive = null;
         if (helicopterAssist != null) {
             helicopterAssist.reset();
         }

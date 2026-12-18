@@ -91,6 +91,14 @@ public final class ClientProxyStateRegistry {
     }
 
     public static void register() {
+        ClientPlayNetworking.registerGlobalReceiver(dev.flymetothemcoo.adapter262.VehicleNetworking.RotorTelemetry.TYPE,
+                (p,context) -> context.client().execute(() -> {
+                    var s = STATES.get(p.entityId());
+                    if (s != null && s.config != null && p.instanceId().toString().equals(s.config.instanceId())) {
+                        s.rotor = p.status();
+                        s.rotorTick = clientTick;
+                    }
+                }));
         ClientPlayNetworking.registerGlobalReceiver(ProxyConfigPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onConfig(context.client(), payload)));
         ClientPlayNetworking.registerGlobalReceiver(dev.flymetothemcoo.adapter262.VehicleNetworking.ProgramState.TYPE,
@@ -445,6 +453,19 @@ public final class ClientProxyStateRegistry {
                 params.launchChargeSeconds(),
                 params.launchSpeedRatio(),
                 params.revSoundSupported()));
+    }
+
+    public static Optional<dev.flymetothemcoo.api.RotorStatus> rotorStatus(String id) {
+        var level = Minecraft.getInstance().level;
+        if (level == null) return Optional.empty();
+        for (var entry : STATES.entrySet()) {
+            var s = entry.getValue();
+            if (s.config == null || !id.equals(s.config.instanceId()) || !s.hasLiveTelemetry()
+                    || clientTick-s.rotorTick > 10 || !"HELICOPTER".equals(flightProfileOf(s))) continue;
+            var entity = level.getEntity(entry.getKey());
+            if (entity != null && !entity.isRemoved()) return Optional.ofNullable(s.rotor);
+        }
+        return Optional.empty();
     }
 
     public static Optional<dev.flymetothemcoo.api.ShipProgram> shipProgram(String id) {
@@ -1035,6 +1056,8 @@ public final class ClientProxyStateRegistry {
         public float targetPressingX;
         public float targetPressingY;
         public float targetPressingZ;
+        private dev.flymetothemcoo.api.RotorStatus rotor;
+        private int rotorTick;
         public dev.flymetothemcoo.api.ShipProgram program = dev.flymetothemcoo.api.ShipProgram.IDLE;
         private final ShipProgramAnimation programAnimation = new ShipProgramAnimation();
         public float programProgress(float partialTick) {

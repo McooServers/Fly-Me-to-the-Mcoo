@@ -36,6 +36,11 @@ public interface AdvancedVehicleInputSink extends VehicleInputSink {
         setAxes(throttle, yaw, pitch, roll, false);
     }
 
+    /** Absolute helicopter collective in [0,1] with body yaw, pitch and roll rates in [-1,1]. */
+    default void setCollectiveAxes(float collective, float yaw, float pitch, float roll) {
+        setRotorAxes(collective,yaw,pitch,roll,0);
+    }
+
     /**
      * Stages independent spaceship rotation and body-relative thrust on all three axes.
      *

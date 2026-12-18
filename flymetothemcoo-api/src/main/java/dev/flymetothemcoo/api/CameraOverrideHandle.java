@@ -22,6 +22,7 @@ public interface CameraOverrideHandle extends AutoCloseable {
      * @since 1.6
      */
     default boolean setShipLook(float yaw, float pitch) { return false; }
+    default boolean setRotorLook(float yaw, float pitch) { return false; }
     /**
      * Absolute look relative to vehicle heading for a ground camera. Positive right and down.
      * Interpolated across the winning sample.
