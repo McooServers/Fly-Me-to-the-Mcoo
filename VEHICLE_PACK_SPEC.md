@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 载具包与平台规格（VEHICLE_PACK_SPEC）
 
-> 状态：**v1.22（2026-12-15，P6-8 自动转向/双闪与列表滚动）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
+> 状态：**v1.23（2026-12-18，API 1.7 绝对总距与旋翼遥测加固）**。本文件是**载具包、schema v4、协议 v4、SavedData v3（新增 `actuatorFlags`）与 Immersive Aircraft 26.2 移植边界的唯一技术事实源**。
 > 不复制决策表：产品决策与 D1–D17 见 `REQUIREMENTS.md` §9；GUI 8 屏坐标与组件映射见 `GUI_DESIGN_MAPPING.md`；HiOre 3D 预览跨仓契约见 `HIORE_MODEL_PREVIEW.md`；阶段进度见 `PLAN.md`。
 > 所有 IA 26.2 类名、字段名、默认值与模型统计均来自仓库内 `.research/ia-262-src/ImmersiveAircraft-26.2/` 真实源码与官方 `data/immersive_aircraft/aircraft/*.json`、`assets/immersive_aircraft/objects/*.bbmodel`，不凭记忆臆造。
 > 本规格冻结现行契约；Phase 2/3/4/6 按 §10 验收映射逐项落地。
@@ -661,6 +661,7 @@ unifiedH   = top - bottom
 - 启用侧移的包在低速保留 22% 的偏航响应。根据机身前后速度，从 4 m/s 到 18 m/s 平滑过渡至全偏航并逐步减弱侧移。偏航速率连续变化。未配置侧移时维持完整偏航权限。
 - 升降输入按比例设置目标垂直速度，松键时目标回到零。普通模式的垂直速度由辅助控制，垂直加速度上限为 12 m/s²，倾斜时按旋翼的垂直分量降低响应。正常重力、高度限制及平台总速上限继续生效。地面起飞同样可使用升降辅助；地面水平滑行仍由 `ground_taxi_speed` 控制。
 - 旋翼方向在 `HELICOPTER` 上采用随航向旋转的局部轴，竖直分量只取决于俯仰和侧倾。低动力、液体中和高级三轴路径沿用原有输入与动力计算。驾驶权失效时清理辅助状态。
+- **绝对总距/调速旋翼（API 1.7）**：`v4/control_rotor_collective` 首轴为 `0..1` 绝对总距，不再是旧 `setRotorAxes` 的有符号油门。调速模型读取包内 `helicopterClimbSpeed`、`helicopterDescentSpeed`、`FRICTION`、`YAW_SPEED` 等基础参数；额定转速下 75% 悬停基准、离地 3 格内最高 8% 地效、8–12 m/s 平移升力最高 15%、低速带功率急降涡环最多损失 30% 升力均为平台统一近似常量，不由包覆盖。地面绝对总距同样按 `YAW_SPEED` 与调速权限积分偏航，不再静默丢弃偏航轴。
 
 - 油门目标由服务端权威计算并随 `ProxyTelemetryPayload.enginePower/engineTarget` 下发；客户端 HUD、旋翼动画与引擎音效只消费该值。
 - 无人/熄火时客户端在 enginePower 回到 `< 0.02` 后立即停止循环音层，避免低转速层在 throttle=0 时仍满音量播放。
@@ -1274,6 +1275,8 @@ reload 请求
 | S2C | `v4/proxy_ground_telemetry` | `ProxyGroundTelemetryPayload` | ≤ 10 Hz；仅 `VehicleType.GROUND` | `entityId`、wheelSpin/Steer、steeringWheel、forwardSpeed、driftAngle、bodyPitch/Roll、4 × suspension、`flags`（低 5 位 braking/reversing/handbraking/drifting/onGround；bit 5..12 为量化 `launchCharge`） | 每次发送前 `canSend`；只发已安装客户端的 tracking viewer 与 pilot；连续量由客户端平滑，`wheelSpin` 按角速度外推 |
 | C2S | `v4/control_axes` | `ControlAxesPayload` | 与其他输入帧共享频率和序号，每 tick 至多一帧 | seq (VarInt)、instanceId (UUID)、throttle/yaw/pitch/roll (4 × float)、brake (boolean) | §9.2；双端协商，服务端校验有限值、范围、实例、驾驶权和剖面 |
 | C2S | `v4/control_rotor_axes` | `ControlRotorAxesPayload` | 三种输入帧共享频率与序号，每 tick 至多一帧 | `ControlAxesPayload` 原布局后接 lateral (float) | §9.2；仅协商后用于 `HELICOPTER`，横移输入须有限且在 [-1,1] |
+| C2S | `v4/control_rotor_collective` | `CollectiveControl` | 与旋翼输入共享频率与序号，每 tick 至多一帧 | `ControlAxesPayload`（首轴 `0..1` 绝对总距，yaw/pitch/roll `[-1,1]`） | API 1.7 可选；通道边界校验实例非空、全部轴有限且非越界，非法帧直接丢弃 |
+| S2C | `v4/rotor_status` | `RotorTelemetry` | ≤ 10 Hz；仅旋翼载具的 tracking viewer 与 pilot | `entityId`、`instanceId`、8 × 归一化 float、2 × boolean；`status=null` 为清除帧 | API 1.7 可选；tracking 首帧立即补发当前快照，消除 100 ms 空白 |
 | C2S | `v4/actuator_action` | `ActuatorActionPayload` | 事件驱动；每玩家 ≤ 4 次/s | `entityId`、`action`、`targetIndex`、`requestId` | action ∈ 开门/全关/灯光/起落架；服务端校验归属、射线距离、requestId 去重 |
 | S2C | `v4/hud` | `HudPayload` | ≤ 10 Hz（旧客户端驾驶员） | 速度、油量、耐久、动力、加力、告警、旧模拟飞行位、目标功率、高度 | 与旧遥测配对发送 |
 | S2C | `v4/pilot_telemetry` | `PilotTelemetryPayload` | ≤ 10 Hz（支持该通道的驾驶员） | 实例 UUID、代理遥测、HUD | 替代两条旧帧，详见 §9.2 |
@@ -1670,6 +1673,7 @@ public interface VehiclePhysicsSolverFactory {
 9. 在高级轴能力上另行协商 Hello bit5 与 Ack bit7 后，空中的 `AIRPLANE` 对 `v4/control_axes` 使用机身局部轴角速度，支持连续俯仰与横滚。服务端仍以已验证输入驱动四元数姿态，按原遥测格式同步角度。缺少机身轴能力时，姿态限幅按上文第 4 条执行。
 10. 在高级轴能力上另行协商 Hello bit6 与 Ack bit8 并可发送 `v4/control_rotor_axes` 后，`HELICOPTER` 可使用 `setRotorAxes`。空中机身轴支持连续俯仰与横滚。横移正值向航向右侧，工作转速下满输入目标为 6 m/s，单 tick 横向速度改变量上限为 0.045 blocks/tick。接近水平而松开横移后短暂减速。旧高级 Sink 的默认方法退回 `setAxes`，沿用对应剖面限幅。
 11. Camera 句柄支持 `setThirdPersonOffset`、`setViewPitchOffset` 与 `setViewPitchLocked`。临时位置偏移按当前镜头基底处理，横向和高度限 ±8 格、距离限 ±16 格，合成位移沿视觉碰撞路径裁剪。视线俯仰限 ±80°。锁定相对机身俯仰需请求跟随俯仰，前视取镜像，水平环顾仍可用。调用、仲裁与释放范围同第 5 条。
+12. API 1.7 新增绝对总距通道与旋翼遥测：`setCollectiveAxes(collective, yaw, pitch, roll)` 仅在 `FlyMeApi.collectiveAvailable()` 为 true 且当前载具能力匹配时使用，首轴为 `0..1` 绝对总距；`currentRotorStatus()` / `rotorStatus(instanceId)` 和 `setRotorLook(yaw, pitch)` 只读或只影响镜头，不授予控制权。所有数值在 `RotorStatus` 构造器归一化到 `[0,1]`，非有限值归零。新增能力全部为 additive（默认方法或新增静态查询），1.6 附属无需改动。
 
 ### 9.3 GROUND 地面物理与驾驶反馈（P6-1 / P6-2）
 

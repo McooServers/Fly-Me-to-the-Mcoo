@@ -357,14 +357,41 @@ public final class VehicleNetworking {
         }
     }
 
-    /** The helicopter uses the same sequence stream, with one additional signed command. */
+    /**
+     * Absolute-collective helicopter frame. It reuses the regular axes wire layout: the first
+     * float is an unsigned {@code 0..1} collective (not the legacy signed throttle), followed by
+     * normalized yaw, pitch and roll in {@code [-1, 1]}. The server validates every field at the
+     * channel boundary before it reaches the control buffer.
+     */
     public record CollectiveControl(ControlAxesPayload axes) implements CustomPacketPayload {
         public static final Type<CollectiveControl> TYPE = new Type<>(VehicleProtocol.v4("control_rotor_collective"));
         public static final StreamCodec<RegistryFriendlyByteBuf,CollectiveControl> CODEC =
                 ControlAxesPayload.CODEC.map(CollectiveControl::new,CollectiveControl::axes);
+
+        /**
+         * {@return whether this frame carries a usable instance id and in-range finite axes}
+         */
+        public boolean hasValidAxes() {
+            if (axes == null || axes.instanceId() == null) return false;
+            return unit(axes.throttle()) && signedUnit(axes.yaw())
+                    && signedUnit(axes.pitch()) && signedUnit(axes.roll());
+        }
+
+        private static boolean unit(float value) {
+            return Float.isFinite(value) && value >= 0f && value <= 1f;
+        }
+
+        private static boolean signedUnit(float value) {
+            return Float.isFinite(value) && value >= -1f && value <= 1f;
+        }
+
         @Override public Type<CollectiveControl> type() { return TYPE; }
     }
 
+    /**
+     * Optional downlink carrying the normalized rotor snapshot for one nearby instance. A
+     * {@code null} status is the explicit clear frame sent when the rotor stops.
+     */
     public record RotorTelemetry(int entityId, UUID instanceId, RotorStatus status) implements CustomPacketPayload {
         public static final Type<RotorTelemetry> TYPE = new Type<>(VehicleProtocol.v4("rotor_status"));
         public static final StreamCodec<RegistryFriendlyByteBuf,RotorTelemetry> CODEC = StreamCodec.of((buf,p) -> {

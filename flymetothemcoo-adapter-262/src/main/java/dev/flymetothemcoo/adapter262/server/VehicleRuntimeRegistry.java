@@ -87,7 +87,9 @@ public final class VehicleRuntimeRegistry {
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.CollectiveControl.TYPE,
                 (payload, context) -> context.server().execute(() -> {
                     var a = payload.axes();
-                    if (a.throttle() >= 0 && a.throttle() <= 1) handleInput(context.player(),a.instanceId(),
+                    // Channel-boundary validation: never rely on downstream clamping for a
+                    // privileged absolute collective frame.
+                    if (payload.hasValidAxes()) handleInput(context.player(),a.instanceId(),
                             VehicleInput.collective(a.seq(),a.throttle(),a.yaw(),a.pitch(),a.roll()));
                 }));
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ControlRotorAxesPayload.TYPE,
@@ -262,6 +264,18 @@ public final class VehicleRuntimeRegistry {
                 throw error;
             } catch (Throwable failure) {
                 logTransportFailure(player, runtime, "flight_limits", failure);
+            }
+        }
+        if (ServerPlayNetworking.canSend(player, VehicleNetworking.RotorTelemetry.TYPE)) {
+            try {
+                var rotor = runtime.buildTrackingRotorTelemetryPayload();
+                if (rotor != null) {
+                    ServerPlayNetworking.send(player, rotor);
+                }
+            } catch (VirtualMachineError error) {
+                throw error;
+            } catch (Throwable failure) {
+                logTransportFailure(player, runtime, "rotor_telemetry", failure);
             }
         }
         if (ServerPlayNetworking.canSend(player, ProxyTelemetryPayload.TYPE)) {

@@ -1,5 +1,6 @@
 package dev.flymetothemcoo.api;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -27,7 +28,7 @@ class FlyMeApiTest {
 
     @Test
     void versionIsStableAndFrozen() {
-        assertEquals("1.6", FlyMeApi.API_VERSION);
+        assertEquals("1.7", FlyMeApi.API_VERSION);
         assertEquals(FlyMeApi.API_VERSION, FlyMeApi.apiVersion());
     }
 
@@ -79,6 +80,11 @@ class FlyMeApiTest {
         assertTrue(FlyMeApi.vehicleFlightParams("instance").isEmpty());
         assertTrue(FlyMeApi.vehicleAttitude(null).isEmpty());
         assertTrue(FlyMeApi.vehicleFlightParams("  ").isEmpty());
+        assertFalse(FlyMeApi.collectiveAvailable());
+        assertTrue(FlyMeApi.currentRotorStatus().isEmpty());
+        assertTrue(FlyMeApi.rotorStatus(null).isEmpty());
+        assertTrue(FlyMeApi.rotorStatus("  ").isEmpty());
+        assertTrue(FlyMeApi.rotorStatus("instance-a").isEmpty());
     }
 
     @Test
@@ -364,6 +370,95 @@ class FlyMeApiTest {
     }
 
     @Test
+    void rotorStatusQueriesNegotiateFailClosedAndRequireLocalPilot() {
+        assertFalse(FlyMeApi.collectiveAvailable());
+        assertTrue(FlyMeApi.currentRotorStatus().isEmpty());
+
+        VehicleAttitude attitude = attitude("instance-a", 0f);
+        RotorStatus rotor = new RotorStatus(0.8f, 0.6f, 0.2f, 0.3f, 0.75f, 0.1f, 0f, 0f,
+                true, false);
+        FlyMeApi.bindClientQueryBackend(new RotorBackend(attitude, rotor, true));
+        assertTrue(FlyMeApi.collectiveAvailable());
+        assertEquals(Optional.of(rotor), FlyMeApi.rotorStatus("instance-a"));
+        assertEquals(Optional.of(rotor), FlyMeApi.currentRotorStatus());
+        assertTrue(FlyMeApi.rotorStatus("other").isEmpty());
+
+        FlyMeApi.bindClientQueryBackend(new RotorBackend(attitude, rotor, false));
+        assertFalse(FlyMeApi.collectiveAvailable(),
+                "the collective channel is independent of the telemetry query");
+        assertEquals(Optional.of(rotor), FlyMeApi.rotorStatus("instance-a"));
+
+        VehicleAttitude spectator = new VehicleAttitude("instance-a", "pack:heli", "HELICOPTER",
+                10.0, 64.0, -3.0, 0.1, 0.02, -0.3, 90.0f, 5.0f, 0f,
+                true, true, false, 0.5f);
+        FlyMeApi.bindClientQueryBackend(new RotorBackend(spectator, rotor, true));
+        assertTrue(FlyMeApi.currentRotorStatus().isEmpty(),
+                "a tracked spectator must not expose the local-pilot rotor query");
+        assertEquals(Optional.of(rotor), FlyMeApi.rotorStatus("instance-a"));
+
+        FlyMeApi.bindClientQueryBackend(new RotorBackend(attitude, rotor, true, true));
+        assertTrue(FlyMeApi.rotorStatus("instance-a").isEmpty());
+        assertTrue(FlyMeApi.currentRotorStatus().isEmpty());
+
+        FlyMeApi.bindClientQueryBackend(new ThrowingBackend() {
+            @Override
+            public Optional<RotorStatus> rotorStatus(String instanceId) {
+                throw new IllegalStateException("boom");
+            }
+        });
+        assertTrue(FlyMeApi.rotorStatus("instance-a").isEmpty());
+    }
+
+    @Test
+    void rotorStatusClampsEveryNumericChannelToUnitRange() {
+        RotorStatus status = new RotorStatus(Float.NaN, Float.POSITIVE_INFINITY, -1f, 2f,
+                Float.NEGATIVE_INFINITY, 0.5f, -0.25f, 1.25f, true, false);
+        assertEquals(0f, status.rotorRpm());
+        assertEquals(0f, status.collective());
+        assertEquals(0f, status.engineLoad());
+        assertEquals(1f, status.torque());
+        assertEquals(0f, status.hoverCollective());
+        assertEquals(0.5f, status.translationalLift());
+        assertEquals(0f, status.groundEffect());
+        assertEquals(1f, status.vortexRing());
+        assertTrue(status.governorActive());
+        assertFalse(status.autorotation());
+        assertEquals(status, new RotorStatus(0f, 0f, 0f, 1f, 0f, 0.5f, 0f, 1f, true, false));
+    }
+
+    @Test
+    void collectiveAxesAndRotorLookDefaultsStaySafeNoOps() {
+        float[] staged = new float[4];
+        AdvancedVehicleInputSink sink = new AdvancedVehicleInputSink() {
+            @Override
+            public void set(float throttle, float steer, float pitch, boolean brake) {
+                throw new AssertionError("collective must not fall back to the legacy sink");
+            }
+
+            @Override
+            public void setAxes(float throttle, float yaw, float pitch, float roll, boolean brake) {
+                throw new AssertionError("collective must not fall back to plain axes");
+            }
+
+            @Override
+            public void setRotorAxes(float throttle, float yaw, float pitch, float roll,
+                                     float lateral) {
+                staged[0] = throttle;
+                staged[1] = yaw;
+                staged[2] = pitch;
+                staged[3] = roll;
+                assertEquals(0f, lateral);
+            }
+        };
+        sink.setCollectiveAxes(0.25f, 0.5f, -0.5f, 0.1f);
+        assertArrayEquals(new float[] {0.25f, 0.5f, -0.5f, 0.1f}, staged);
+
+        CameraOverrideHandle handle = () -> { };
+        assertFalse(handle.setRotorLook(12f, -8f));
+        handle.close();
+    }
+
+    @Test
     void engineStatusDistinguishesSpaceshipNozzlesAndColorConstructors() {
         EngineStatus.Vector zero = new EngineStatus.Vector(0, 0, 0);
         EngineStatus.Vector direction = new EngineStatus.Vector(0, 0, 1);
@@ -395,6 +490,61 @@ class FlyMeApiTest {
         assertEquals(2, status.nozzles().size());
         assertTrue(status.afterburnerActive());
         assertEquals(0.75f, status.afterburnerIntensity());
+    }
+
+    private static final class RotorBackend implements ClientQueryBackend {
+        private final VehicleAttitude attitude;
+        private final RotorStatus rotor;
+        private final boolean collectiveAvailable;
+        private final boolean nullResult;
+
+        private RotorBackend(VehicleAttitude attitude, RotorStatus rotor,
+                             boolean collectiveAvailable) {
+            this(attitude, rotor, collectiveAvailable, false);
+        }
+
+        private RotorBackend(VehicleAttitude attitude, RotorStatus rotor,
+                             boolean collectiveAvailable, boolean nullResult) {
+            this.attitude = attitude;
+            this.rotor = rotor;
+            this.collectiveAvailable = collectiveAvailable;
+            this.nullResult = nullResult;
+        }
+
+        @Override
+        public boolean collectiveAvailable() {
+            return collectiveAvailable;
+        }
+
+        @Override
+        public Optional<RotorStatus> rotorStatus(String instanceId) {
+            if (nullResult) {
+                return null;
+            }
+            return "instance-a".equals(instanceId)
+                    ? Optional.ofNullable(rotor) : Optional.empty();
+        }
+
+        @Override
+        public Optional<VehicleAttitude> currentVehicleAttitude() {
+            return Optional.of(attitude);
+        }
+
+        @Override
+        public Optional<VehicleAttitude> vehicleAttitude(String instanceId) {
+            return "instance-a".equals(instanceId)
+                    ? Optional.of(attitude) : Optional.empty();
+        }
+
+        @Override
+        public Optional<VehicleFlightParams> currentVehicleFlightParams() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<VehicleFlightParams> vehicleFlightParams(String instanceId) {
+            return Optional.empty();
+        }
     }
 
     private record FakeBackend(VehicleAttitude attitude, VehicleFlightParams params)

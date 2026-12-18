@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.53（2026-12-17）**。本文件是**唯一产品需求与决策（D1–D17）事实源**；变更历史见 `git log`。
+> 状态：**v0.54（2026-12-18）**。本文件是**唯一产品需求与决策（D1–D17）事实源**；变更历史见 `git log`。
 > 开发约束见 `AGENTS.md`；阶段进度见 `PLAN.md`；GUI 映射见 `GUI_DESIGN_MAPPING.md`；载具包/协议详规见 `VEHICLE_PACK_SPEC.md`；HiOre 3D 预览见 `HIORE_MODEL_PREVIEW.md`；Phase 0 调研见 `docs/archive/FEASIBILITY.md`。
 
 ---
@@ -60,7 +60,7 @@ Fly Me to the Mcoo 是 Minecraft **26.2**（Fabric）的**通用载具平台（�
 
 ### FR-08 操控、物理、动画、相机、燃料与 HUD
 
-**能搬尽搬 IA（D15）**：复用 IA 26.2 物理、`BBAnimationVariables` + mXparser 动画、`MouseFlight`/`VehicleCameraTransform`/`CameraMixin` 相机；废弃 PoC 自造物理。服务端权威模拟，单驾驶员（D3），客户端 ≤20 Hz 输入帧。飞行附属 API 1.2 保留既有签名与基础通道，AIR 载具依次尝试自主/普通 Provider/原生输入（不接管返回 `false`），支持独立轴、机身轴连续旋转、直升机横移与临时镜头；鼠标拖动转向并在停手后自动回中；键位可重绑，`R` 地面单击/空中二次确认下车，装 mod 端动态提示脱离键。API 1.3 新增地面客户端契约：`GroundVehicleStatus`/`GroundVehicleParams` 只读查询、`GroundControlProvider`/`GroundInputSink` 地面输入接管、`GroundControlContext` 遥测上下文与临时镜头接管；地面 Provider 按注册顺序采样，返回 `false`/异常/未写入时无缝回退原生键盘，绝不改服务端状态。
+**能搬尽搬 IA（D15）**：复用 IA 26.2 物理、`BBAnimationVariables` + mXparser 动画、`MouseFlight`/`VehicleCameraTransform`/`CameraMixin` 相机；废弃 PoC 自造物理。服务端权威模拟，单驾驶员（D3），客户端 ≤20 Hz 输入帧。飞行附属 API 1.2 保留既有签名与基础通道，AIR 载具依次尝试自主/普通 Provider/原生输入（不接管返回 `false`），支持独立轴、机身轴连续旋转、直升机横移与临时镜头；鼠标拖动转向并在停手后自动回中；键位可重绑，`R` 地面单击/空中二次确认下车，装 mod 端动态提示脱离键。API 1.3 新增地面客户端契约：`GroundVehicleStatus`/`GroundVehicleParams` 只读查询、`GroundControlProvider`/`GroundInputSink` 地面输入接管、`GroundControlContext` 遥测上下文与临时镜头接管；地面 Provider 按注册顺序采样，返回 `false`/异常/未写入时无缝回退原生键盘，绝不改服务端状态。API 1.7 增加旋翼绝对总距通道与只读遥测：`collectiveAvailable()` 仅表示通道协商可用，`setCollectiveAxes`/`setRotorLook` 为 additive `default`，`currentRotorStatus()`/`rotorStatus(String)` 为新增静态查询，`RotorStatus` 将全部数值归一化到 `[0,1]`；协议入口校验实例与轴范围，追踪首帧立即补发遥测。
 
 燃料须由包声明并按实际距离消耗（D4），耗尽或血量归零时失去动力；`flight_profile` 支持 `AIRPLANE`/`ROTORCRAFT`/`AIRSHIP`/`QUADCOPTER`/`HELICOPTER`/`SPACESHIP`；普通操控含余速反倾制动、阻尼回正、低速侧移、独立升降与角速度/角加速度限制；`engine_reaction_speed`、固定翼起降距离包配置；AIR 剖面受 **55.0 m/s** 与**绝对 Y** 上限保护（D17）；受管代理从机身外侧底部放人。相机支持三轴自由视角、第三人称机体偏移与真实 Roll/Pitch 同步（D17）；HUD 五行四角可关（D10）；碰撞伤害、翼尖尾迹、IA 音效 + 动态 OGG、位置平滑与日志降噪见 `VEHICLE_PACK_SPEC.md`。
 

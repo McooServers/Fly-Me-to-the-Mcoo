@@ -15,6 +15,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.RenderSync;
 import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.definition.LoadedPack.PackAssetData;
+import dev.flymetothemcoo.api.RotorStatus;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import dev.flymetothemcoo.core.InstanceState;
 import dev.flymetothemcoo.core.VehicleDefinition;
@@ -1441,6 +1442,36 @@ public final class VehicleRuntime {
                 solver.vx(), solver.vy(), solver.vz(), solver.onGround());
     }
 
+    /**
+     * Builds the current rotor snapshot for the periodic replay channel, or {@code null} when
+     * the airframe has no governed rotor.
+     *
+     * @return a sendable telemetry payload, or {@code null} without a rotor
+     */
+    VehicleNetworking.RotorTelemetry buildRotorTelemetryPayload() {
+        var r = solver instanceof AirPhysicsSolver air ? air.rotorDrive() : null;
+        if (r == null) {
+            return null;
+        }
+        return new VehicleNetworking.RotorTelemetry(proxy.getId(), instance.instanceId(),
+                new RotorStatus(r.rpm(), r.collective(), r.load(), r.torque(), r.hover(),
+                        r.translation(), r.ground(), r.vortex(), r.governor(), r.autorotation()));
+    }
+
+    /**
+     * Builds the tracking-handshake snapshot and latches the clear-frame obligation, so a rotor
+     * that stops before the next 10 Hz tick still sends its explicit {@code null} status.
+     *
+     * @return a sendable telemetry payload, or {@code null} without a rotor
+     */
+    VehicleNetworking.RotorTelemetry buildTrackingRotorTelemetryPayload() {
+        var packet = buildRotorTelemetryPayload();
+        if (packet != null) {
+            rotorSent = true;
+        }
+        return packet;
+    }
+
     private void tickTelemetryAndHud(ServerPlayer pilot) {
         if (++telemetryTicker % HUD_INTERVAL != 0) {
             return;
@@ -1453,14 +1484,14 @@ public final class VehicleRuntime {
         ProxyGroundTelemetryPayload groundTelemetry = buildGroundTelemetryPayload();
         var r = solver instanceof AirPhysicsSolver air ? air.rotorDrive() : null;
         if (r != null || rotorSent) {
-            var packet = new VehicleNetworking.RotorTelemetry(proxy.getId(),instance.instanceId(),r == null ? null :
-                    new dev.flymetothemcoo.api.RotorStatus(r.rpm,r.collective,r.load,r.torque,r.hover(),r.translation,
-                            r.ground,r.vortex,r.governor,r.autorotation));
+            var snapshots = buildRotorTelemetryPayload();
+            var packet = snapshots != null ? snapshots
+                    : new VehicleNetworking.RotorTelemetry(proxy.getId(), instance.instanceId(), null);
             for (ServerPlayer viewer : tracking) {
                 if (viewer != pilot && ServerPlayNetworking.canSend(viewer,packet.type())) ServerPlayNetworking.send(viewer,packet);
             }
             if (pilot != null && ServerPlayNetworking.canSend(pilot,packet.type())) ServerPlayNetworking.send(pilot,packet);
-            rotorSent = r != null;
+            rotorSent = snapshots != null;
         }
         var program = pilot == null ? dev.flymetothemcoo.api.ShipProgram.IDLE : controls.program;
         boolean activeProgram = program.phase() != dev.flymetothemcoo.api.ShipProgram.Phase.IDLE;

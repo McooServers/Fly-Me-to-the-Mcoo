@@ -6,6 +6,7 @@ import dev.flymetothemcoo.api.EngineStatus;
 import dev.flymetothemcoo.api.FlightControlCapabilities;
 import dev.flymetothemcoo.api.GroundVehicleParams;
 import dev.flymetothemcoo.api.GroundVehicleStatus;
+import dev.flymetothemcoo.api.RotorStatus;
 import dev.flymetothemcoo.api.ShipProgram;
 import dev.flymetothemcoo.api.VehicleAttitude;
 import dev.flymetothemcoo.api.VehicleFlightParams;
@@ -20,8 +21,18 @@ import java.util.Optional;
  * dedicated server JVM, before client initialization, or in plain unit tests.</p>
  */
 public interface ClientQueryBackend {
+    /**
+     * {@return whether the current server negotiated the absolute collective channel}
+     * @since 1.7
+     */
     default boolean collectiveAvailable() { return false; }
-    default Optional<dev.flymetothemcoo.api.RotorStatus> rotorStatus(String id) { return Optional.empty(); }
+
+    /**
+     * {@return the tracked rotor telemetry, if available}
+     * @param instanceId server-issued vehicle instance UUID string
+     * @since 1.7
+     */
+    default Optional<RotorStatus> rotorStatus(String instanceId) { return Optional.empty(); }
     /**
      * {@return the tracked ship procedure, if available}
      *

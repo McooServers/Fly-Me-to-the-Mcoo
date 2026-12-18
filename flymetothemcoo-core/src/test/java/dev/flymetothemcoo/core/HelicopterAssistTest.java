@@ -262,21 +262,113 @@ class HelicopterAssistTest {
         }
     }
 
-    @Test void collectiveHoverAndInvert() {
+    @Test void collectiveHoverAndUnpoweredSpool() {
         var heli = airborne(PROPERTIES,0,0,0,0,1);
-        var inverted = airborne(PROPERTIES,0,0,180,0,1);
         var cold = airborne(PROPERTIES,0,0,0,0,0);
         for(int i=0;i<100;i++) {
             heli.step(new VehiclePhysicsInput(VehicleInput.collective(i,.75f,0,0,0),true,false,0,false));
-            inverted.step(new VehiclePhysicsInput(VehicleInput.collective(i,-1,0,0,0),true,false,0,false));
             if(i<24) cold.step(new VehiclePhysicsInput(VehicleInput.collective(i,0,0,0,0),true,false,0,false));
         }
-        assertEquals(.9,cold.rotorDrive().rpm,.025);
+        assertEquals(.9,cold.rotorDrive().rpm(),.025);
         assertEquals(0,heli.vy(),.001);
-        assertTrue(inverted.vy()<0);
-        assertEquals(0,inverted.rotorDrive().collective);
         hold(heli,1,0,0,0);
         assertTrue(heli.rotorDrive()==null);
+    }
+
+    @Test
+    void groundAbsoluteCollectiveAppliesYawInsteadOfDroppingIt() {
+        var solver = grounded(PROPERTIES);
+        float before = solver.yaw();
+        float maxStep = 0f;
+        float previous = before;
+        for (int i = 0; i < 20; i++) {
+            solver.step(new VehiclePhysicsInput(
+                    VehicleInput.collective(i, 0.5f, 1f, 0f, 0f), true, false, 0.0, false));
+            assertTrue(Float.isFinite(solver.yaw()), "ground yaw must stay finite");
+            maxStep = Math.max(maxStep, Math.abs(solver.yaw() - previous));
+            previous = solver.yaw();
+        }
+        assertEquals(0.0, solver.vy(), 0.01);
+        assertTrue(solver.yaw() > before + 20f,
+                "ground collective yaw must turn the airframe, got " + solver.yaw());
+        assertTrue(maxStep < 3f, "ground yaw must stay at the governed pack rate");
+
+        float settled = solver.yaw();
+        for (int i = 20; i < 35; i++) {
+            solver.step(new VehiclePhysicsInput(
+                    VehicleInput.collective(i, 0.5f, 0f, 0f, 0f), true, false, 0.0, false));
+        }
+        assertEquals(settled, solver.yaw(), 0.001f, "centred yaw must not creep on the ground");
+    }
+
+    @Test
+    void trueInvertedAttitudeDescendsUnderPositiveCollective() {
+        // Build the flip through the negotiated body-axis path: restore() clamps plain Euler
+        // pitch to +/-75 degrees, so a saved pitch=180 can never prove inverted flight.
+        var inverted = airborne(PROPERTIES, 0f, 0f, 0f, 0.0, 1f);
+        var level = airborne(PROPERTIES, 0f, 0f, 0f, 0.0, 1f);
+        for (int i = 0; i < 120; i++) {
+            var frame = new VehiclePhysicsInput(
+                    VehicleInput.collective(i, 0f, 0f, 1f, 0f), true, false, 0.0, false);
+            inverted.step(frame);
+            level.step(frame);
+        }
+        assertTrue(Math.abs(Math.abs(inverted.pitch()) - 180f) < 5f,
+                "the quaternion flip must reach a real inverted attitude, pitch="
+                        + inverted.pitch());
+        assertTrue(Math.abs(inverted.roll()) < 5f);
+
+        double invertedStartY = inverted.y();
+        for (int i = 0; i < 20; i++) {
+            inverted.step(new VehiclePhysicsInput(
+                    VehicleInput.collective(i, 1f, 0f, 0f, 0f), true, false, 0.0, false));
+            level.step(new VehiclePhysicsInput(
+                    VehicleInput.collective(i, 0f, 0f, 0f, 0f), true, false, 0.0, false));
+        }
+        assertTrue(inverted.vy() < 0.0, "an inverted rotor must not climb at positive collective");
+        assertTrue(inverted.y() < invertedStartY,
+                "positive collective while inverted must lose altitude");
+        assertTrue(inverted.y() < level.y(),
+                "downward rotor thrust must descend faster than the unpowered inverted airframe");
+        assertTrue(inverted.vy() < level.vy());
+        assertTrue(Float.isFinite(inverted.pitch()) && Float.isFinite(inverted.roll()));
+    }
+
+    @Test
+    void packClimbAndDescentSpeedsScaleTheGovernedRotorResponse() {
+        var slow = airborne(PROPERTIES.withOverrides(Map.of(
+                "helicopterClimbSpeed", 5f, "helicopterDescentSpeed", 2f)), 0f, 0f, 0f, 0.0, 1f);
+        var fast = airborne(PROPERTIES.withOverrides(Map.of(
+                "helicopterClimbSpeed", 9f, "helicopterDescentSpeed", 4f)), 0f, 0f, 0f, 0.0, 1f);
+        holdCollective(slow, 240, 1f, 0f);
+        holdCollective(fast, 240, 1f, 0f);
+        assertEquals(5.0, slow.state().velocityY() * 20, 0.3);
+        assertEquals(9.0, fast.state().velocityY() * 20, 0.3);
+        assertTrue(fast.state().velocityY() > slow.state().velocityY());
+
+        holdCollective(slow, 240, -1f, 0f);
+        holdCollective(fast, 240, -1f, 0f);
+        assertEquals(-2.0, slow.state().velocityY() * 20, 0.3);
+        assertEquals(-4.0, fast.state().velocityY() * 20, 0.3);
+        assertTrue(fast.state().velocityY() < slow.state().velocityY());
+    }
+
+    private static AirPhysicsSolver grounded(VehicleProperties props) {
+        var solver = new AirPhysicsSolver(props, VehicleDefinition.FLIGHT_PROFILE_HELICOPTER,
+                100f, 0f, false, 100f, 0f, 500.0, 0.0, 0.0, 0.0, 0f, 0f,
+                100f, 100f, AfterburnerConfig.DISABLED, 0f, 20f);
+        solver.restore(new VehiclePhysicsState(0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                0f, 0f, 0f, 1f, 1f, 0f, 100f, 100f, 100f, 100f,
+                true, true, false, 0f, 0f, 0f));
+        return solver;
+    }
+
+    private static void holdCollective(AirPhysicsSolver solver, int ticks, float collective,
+                                       float yaw) {
+        for (int i = 0; i < ticks; i++) {
+            solver.step(new VehiclePhysicsInput(
+                    VehicleInput.collective(i, collective, yaw, 0f, 0f), true, false, 0.0, false));
+        }
     }
 
     private static AirPhysicsSolver airborne(VehicleProperties props, float yaw, float pitch, float roll,

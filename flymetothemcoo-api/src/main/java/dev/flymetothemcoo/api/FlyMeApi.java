@@ -42,22 +42,53 @@ import java.util.Optional;
  * platform clears its tracked vehicles, so queries naturally become empty.</p>
  */
 public final class FlyMeApi {
+    /**
+     * Negotiated-channel availability flag for the absolute helicopter collective input. A
+     * {@code true} value only means the current server accepted the optional
+     * {@code control_rotor_collective} channel; it does not assert that the tracked vehicle is a
+     * helicopter. Combine it with {@link #currentControlCapabilities()} before calling
+     * {@link AdvancedVehicleInputSink#setCollectiveAxes(float, float, float, float)}.
+     *
+     * @return {@code true} when the local client may send absolute collective frames to the
+     *         current server
+     * @since 1.7
+     */
     public static boolean collectiveAvailable() {
         var backend = clientQueryBackend;
         return backend != null && backend.collectiveAvailable();
     }
+
+    /**
+     * Read on the client thread. Returns the most recent rotor telemetry sample of the local
+     * pilot's tracked instance. The snapshot follows the same 10 Hz replay clock as attitude and
+     * is telemetry only; it never grants control authority.
+     *
+     * @return local pilot's rotor telemetry, or empty without a local pilot, on non-rotor
+     *         profiles or when the optional channel is unavailable
+     * @since 1.7
+     */
     public static Optional<RotorStatus> currentRotorStatus() {
         return currentVehicleAttitude().filter(VehicleAttitude::localPlayerPiloting)
                 .flatMap(pose -> rotorStatus(pose.instanceId()));
     }
-    public static Optional<RotorStatus> rotorStatus(String id) {
+
+    /**
+     * Returns the tracked rotor telemetry of any nearby tracked instance that received the
+     * optional {@code rotor_status} channel. The query does not require the local player to be
+     * the pilot, and blank or unknown instance identifiers return empty.
+     *
+     * @param instanceId server-issued vehicle instance UUID string
+     * @return the tracked rotor snapshot, or empty for unknown, untracked or non-rotor instances
+     * @since 1.7
+     */
+    public static Optional<RotorStatus> rotorStatus(String instanceId) {
         var backend = clientQueryBackend;
-        if (backend == null || id == null || id.isBlank()) return Optional.empty();
-        try { return nonNull(backend.rotorStatus(id)); }
+        if (backend == null || instanceId == null || instanceId.isBlank()) return Optional.empty();
+        try { return nonNull(backend.rotorStatus(instanceId)); }
         catch (RuntimeException ignored) { return Optional.empty(); }
     }
     /** Current API contract version. */
-    public static final String API_VERSION = "1.6";
+    public static final String API_VERSION = "1.7";
 
     /**
      * Read on the client thread. Returns the engine visual telemetry of the local pilot's tracked

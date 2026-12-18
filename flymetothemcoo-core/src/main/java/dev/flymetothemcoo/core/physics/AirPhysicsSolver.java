@@ -356,10 +356,10 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         }
         float acceleration = Math.max(MIN_ACCELERATION, properties.get(VehicleStat.ACCELERATION));
         enginePower.setSteps(engineReactionSpeed() / acceleration);
-        if (governed) enginePower.reset(rotorDrive.rpm);
+        if (governed) enginePower.reset(rotorDrive.rpm());
         else enginePower.update(engineTarget * (inWater ? WATER_ENGINE_DERATE : 1.0f));
         float effectivePower = powered ? enginePower.getSmooth() : 0f;
-        engineRotation.update((engineRotation.getValue() + (governed ? rotorDrive.rpm : effectivePower)) % 1000.0f);
+        engineRotation.update((engineRotation.getValue() + (governed ? rotorDrive.rpm() : effectivePower)) % 1000.0f);
 
         if (isAirplane() && hasControl && powered && throttle != 0f) {
             engineTarget = clamp(engineTarget + 0.1f * throttle, 0f, 1f);
@@ -906,12 +906,18 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
     /** Use the raw collective in advanced mode so releasing it immediately removes the input. */
     private void updateGovernedRotor(VehicleInput input) {
         RotorDrive r = rotorDrive;
-        float authority = Math.min(1f,r.rpm*r.rpm*1.15f);
+        float authority = Math.min(1f,r.rpm()*r.rpm()*1.15f);
         if (bodyAttitude != null) {
-            stepBodyAttitude(properties.get(VehicleStat.YAW_SPEED)*authority*clamp(input.yaw()+r.reaction,-1f,1f),
+            stepBodyAttitude(properties.get(VehicleStat.YAW_SPEED)*authority*clamp(input.yaw()+r.reaction(),-1f,1f),
                     properties.get(VehicleStat.PITCH_SPEED)*authority*input.pitch(),
                     AdvancedControls.rollRate(properties.get(VehicleStat.ROLL_FACTOR))*authority*input.roll());
-        } else pitch *= HELICOPTER_GROUND_PITCH_RECOVERY;
+        } else {
+            // Ground absolute-collective frames still own heading: apply the same governed
+            // authority as the airborne path instead of silently dropping the yaw axis.
+            yaw = wrapDegrees(yaw + properties.get(VehicleStat.YAW_SPEED)*authority
+                    *clamp(input.yaw()+r.reaction(),-1f,1f));
+            pitch *= HELICOPTER_GROUND_PITCH_RECOVERY;
+        }
         computeTopDirection();
         double thrust = -BASE_GRAVITY * r.liftRatio();
         double retention = onGround ? .65 : Math.clamp(1-properties.get(VehicleStat.FRICTION),.94,.99);
@@ -920,10 +926,10 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         double climb = clamp(properties.get(VehicleStat.HELICOPTER_CLIMB_SPEED),.5,16)/20;
         double descent = clamp(properties.get(VehicleStat.HELICOPTER_DESCENT_SPEED),.5,16)/20;
         double drag = velocityY > 0 ? .008/climb : .04/descent;
-        boolean normalFlow = topY > 0 && r.governor && r.vortex < .001;
+        boolean normalFlow = topY > 0 && r.governor() && r.vortex() < .001;
         if (!normalFlow) drag = .06;
         // Scale net acceleration and damping together, preserving hover and terminal speeds.
-        double response = normalFlow ? 1 + .2 * topY * r.rpm * r.rpm : 1;
+        double response = normalFlow ? 1 + .2 * topY * r.rpm() * r.rpm() : 1;
         velocityY = Math.min(climb,velocityY+response*(BASE_GRAVITY+topY*thrust-drag*velocityY));
         lastY = y;
         lastYInitialized = true;

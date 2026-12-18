@@ -86,6 +86,63 @@ class ProtocolV3CodecTest {
         assertEquals(clear,roundTrip(VehicleNetworking.RotorTelemetry.CODEC,clear));
     }
 
+    @Test void collectiveControlValidatesInstanceAndAbsoluteAxesAtBoundary() {
+        var id = java.util.UUID.randomUUID();
+        assertTrue(new VehicleNetworking.CollectiveControl(
+                new VehicleNetworking.ControlAxesPayload(1, id, 0f, 1f, -1f, 0.5f, true))
+                .hasValidAxes());
+        assertTrue(new VehicleNetworking.CollectiveControl(
+                new VehicleNetworking.ControlAxesPayload(1, id, 1f, -1f, 1f, -1f, false))
+                .hasValidAxes());
+
+        for (float throttle : new float[] {Float.NaN, Float.POSITIVE_INFINITY,
+                Float.NEGATIVE_INFINITY, -0.01f, 1.01f}) {
+            assertFalse(new VehicleNetworking.CollectiveControl(
+                    new VehicleNetworking.ControlAxesPayload(2, id, throttle, 0f, 0f, 0f, true))
+                    .hasValidAxes(), "invalid throttle must be rejected: " + throttle);
+        }
+        for (float yaw : new float[] {Float.NaN, Float.POSITIVE_INFINITY, 1.01f, -1.01f}) {
+            assertFalse(new VehicleNetworking.CollectiveControl(
+                    new VehicleNetworking.ControlAxesPayload(3, id, 0.5f, yaw, 0f, 0f, true))
+                    .hasValidAxes(), "invalid yaw must be rejected: " + yaw);
+        }
+        assertFalse(new VehicleNetworking.CollectiveControl(
+                new VehicleNetworking.ControlAxesPayload(4, id, 0.5f, 0f, Float.POSITIVE_INFINITY,
+                        0f, true)).hasValidAxes());
+        assertFalse(new VehicleNetworking.CollectiveControl(
+                new VehicleNetworking.ControlAxesPayload(5, id, 0.5f, 0f, 0f, -2f, true))
+                .hasValidAxes());
+        assertFalse(new VehicleNetworking.CollectiveControl(
+                new VehicleNetworking.ControlAxesPayload(6, null, 0.5f, 0f, 0f, 0f, true))
+                .hasValidAxes(), "a missing instance id must be rejected");
+        assertFalse(new VehicleNetworking.CollectiveControl(null).hasValidAxes());
+
+        var invalid = new VehicleNetworking.CollectiveControl(
+                new VehicleNetworking.ControlAxesPayload(7, id, Float.NaN, 0f, 0f, 0f, true));
+        var decoded = roundTrip(VehicleNetworking.CollectiveControl.CODEC, invalid);
+        assertFalse(decoded.hasValidAxes(), "wire decoding must not bless an invalid frame");
+        assertTrue(Float.isNaN(decoded.axes().throttle()));
+    }
+
+    @Test void rotorTelemetryKeepsClampedSnapshotAcrossBoundaries() {
+        var id = java.util.UUID.randomUUID();
+        var raw = new dev.flymetothemcoo.api.RotorStatus(Float.NaN, -1f, 2f,
+                Float.POSITIVE_INFINITY, 0.25f, -0.1f, 1.5f, Float.NEGATIVE_INFINITY, true, false);
+        var packet = new VehicleNetworking.RotorTelemetry(9, id, raw);
+        var decoded = roundTrip(VehicleNetworking.RotorTelemetry.CODEC, packet);
+        assertEquals(raw, decoded.status());
+        assertEquals(0f, decoded.status().rotorRpm());
+        assertEquals(0f, decoded.status().collective());
+        assertEquals(1f, decoded.status().engineLoad());
+        assertEquals(0f, decoded.status().torque());
+        assertEquals(0.25f, decoded.status().hoverCollective());
+        assertEquals(0f, decoded.status().translationalLift());
+        assertEquals(1f, decoded.status().groundEffect());
+        assertEquals(0f, decoded.status().vortexRing());
+        assertTrue(decoded.status().governorActive());
+        assertFalse(decoded.status().autorotation());
+    }
+
     @Test void shipProgramRoundTrip() {
         var id = java.util.UUID.randomUUID();
         var axes = new VehicleNetworking.ControlAxesPayload(123,id,.5f,0,0,0,true);

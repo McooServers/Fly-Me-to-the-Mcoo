@@ -1,9 +1,16 @@
 package dev.flymetothemcoo.core.physics;
 
-/** Server-side rotor state, normalized to rated RPM and full blade pitch. */
+/**
+ * Server-side governed rotor state, normalized to rated RPM and full blade pitch.
+ *
+ * <p>All mutable fields are private. The public accessors are read-only snapshots for the
+ * adapter's telemetry bridge; only {@link AirPhysicsSolver} advances the model through
+ * {@link #tick(boolean, float, double, double, double, boolean)}. Accessors never expose setters,
+ * so a consumer can only render or query the current values.</p>
+ */
 public final class RotorDrive {
-    public float rpm, collective, load, torque, reaction, translation, ground, vortex;
-    public boolean governor, autorotation;
+    private float rpm, collective, load, torque, reaction, translation, ground, vortex;
+    private boolean governor, autorotation;
     private float trim;
 
     RotorDrive(float initial) { rpm = Math.clamp(initial,0f,1f); }
@@ -27,5 +34,37 @@ public final class RotorDrive {
     }
     private float efficiency() { return rpm*rpm*(1+.15f*translation+.08f*ground)*(1-.3f*vortex); }
     float liftRatio() { return collective*efficiency()/.75f; }
+
+    /** {@return the rotor speed normalized to rated RPM} */
+    public float rpm() { return rpm; }
+
+    /** {@return the normalized collective input of the latest tick} */
+    public float collective() { return collective; }
+
+    /** {@return the normalized governor load estimate} */
+    public float load() { return load; }
+
+    /** {@return the normalized rotor torque} */
+    public float torque() { return torque; }
+
+    /** {@return the normalized residual yaw reaction from torque trim} */
+    public float reaction() { return reaction; }
+
+    /** {@return the normalized translational-lift gain} */
+    public float translation() { return translation; }
+
+    /** {@return the normalized in-ground-effect gain} */
+    public float ground() { return ground; }
+
+    /** {@return the normalized vortex-ring loss} */
+    public float vortex() { return vortex; }
+
+    /** {@return whether the powered governor is holding rotor speed} */
+    public boolean governor() { return governor; }
+
+    /** {@return whether the rotor is windmilling while unpowered} */
+    public boolean autorotation() { return autorotation; }
+
+    /** {@return the collective that would hover at the current disc efficiency} */
     public float hover() { return unit(.75/Math.max(.001,efficiency())); }
 }

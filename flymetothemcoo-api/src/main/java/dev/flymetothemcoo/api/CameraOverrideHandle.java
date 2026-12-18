@@ -22,6 +22,18 @@ public interface CameraOverrideHandle extends AutoCloseable {
      * @since 1.6
      */
     default boolean setShipLook(float yaw, float pitch) { return false; }
+
+    /**
+     * Stages a view-only look offset for a helicopter or rotorcraft camera. Positive yaw looks
+     * right and positive pitch looks down. The offset is applied after the full body attitude,
+     * so it also works during an Alt third-person orbit. Non-finite values are ignored by the
+     * client, and the request only takes effect when this provider sample wins.
+     *
+     * @param yaw   look yaw in degrees, positive right
+     * @param pitch look pitch in degrees, positive down
+     * @return true if accepted for the current provider sample
+     * @since 1.7
+     */
     default boolean setRotorLook(float yaw, float pitch) { return false; }
     /**
      * Absolute look relative to vehicle heading for a ground camera. Positive right and down.

@@ -1,8 +1,8 @@
-# 飞行附属开发指南 · API 1.6
+# 飞行附属开发指南 · API 1.7
 
-适用于 Fly Me to the Mcoo `26.62.125+26.2` 起的 Minecraft Java 26.2 客户端，使用 Java 25。
+适用于 Fly Me to the Mcoo `26.64.126+26.2` 起的 Minecraft Java 26.2 客户端，使用 Java 25。
 
-> API 1.3 起新增地面载具契约（状态/包线查询与 `GroundControlProvider` 输入接管），见[地面载具附属开发指南](Ground-Vehicle-API.md)。飞行契约保持 1.2 行为不变，飞行与地面 Provider 列表相互独立。API 1.4 新增只读引擎喷口遥测与尾焰渲染接管（见下文），API 1.5 的地面漂移驾驶与跟随镜头记录在地面指南，API 1.6 补齐航天器飞控程序、喷口颜色、特技输入与自由视角镜头能力（见下文）。
+> API 1.3 起新增地面载具契约（状态/包线查询与 `GroundControlProvider` 输入接管），见[地面载具附属开发指南](Ground-Vehicle-API.md)。飞行契约保持 1.2 行为不变，飞行与地面 Provider 列表相互独立。API 1.4 新增只读引擎喷口遥测与尾焰渲染接管（见下文），API 1.5 的地面漂移驾驶与跟随镜头记录在地面指南，API 1.6 补齐航天器飞控程序、喷口颜色、特技输入与自由视角镜头能力，API 1.7 新增直升机绝对总距通道、旋翼遥测与旋翼镜头偏移（见下文）。
 
 **从 1.0 或 1.1 迁移时先检查普通飞控的启停逻辑。** API 1.2 取消机库的逐实例「模拟飞行」开关。只要驾驶允许飞控的载具，普通 `FlightSimControlProvider` 就能收到采样。自动驾驶断开时请返回 `false`。若以前依靠机库开关来避免接管，现在需要由附属自行判断。旧接口签名和控制帧保持兼容。
 
@@ -14,13 +14,13 @@
 
 ```groovy
 dependencies {
-    compileOnly files('libs/flymetothemcoo-api-26.62.125+26.2.jar')
+    compileOnly files('libs/flymetothemcoo-api-26.64.126+26.2.jar')
 }
 ```
 
 主模组运行时已提供 API。不要把 API 再打进附属，无需引用 `adapter262` 或 `core`。源码和 Javadoc 构件分别带 `-sources` 和 `-javadoc` 后缀。许可为 GPL-3.0-only。
 
-必需依赖可在 `fabric.mod.json` 约束主模组版本。软依赖应先检查平台是否安装，再调用 `FlyMeApi.apiVersion()` 判断运行时版本，最后加载引用 1.6 类型的适配类。避免在通用入口的静态字段、父类或方法签名里直接引用可选类型。
+必需依赖可在 `fabric.mod.json` 约束主模组版本。软依赖应先检查平台是否安装，再调用 `FlyMeApi.apiVersion()` 判断运行时版本，最后加载引用 1.7 类型的适配类。避免在通用入口的静态字段、父类或方法签名里直接引用可选类型。
 
 ## 驾驶状态与 HUD
 
@@ -166,7 +166,7 @@ public final class DemoControls implements IndependentFlightSimControlProvider {
 | 剖面 | Pitch 范围 | Roll 范围 | 油门与刹车 |
 | --- | --- | --- | --- |
 | AIRPLANE | 基础高级模式 ±75°，协商机身轴后可连续俯仰 | 连续横滚，读数为 [-180°, 180°) | 目标功率每 tick 增加 0.1 × 油门，零保持，负值收油并减速，brake 全刹 |
-| HELICOPTER | 基础高级模式 ±48°，协商直升机特技输入后可连续俯仰 | 基础高级模式 ±48°，特技输入可连续横滚 | 有动力时按包配置起转，油门为有符号总距，正升负降，brake 无效 |
+| HELICOPTER | 基础高级模式 ±48°，协商直升机特技输入后可连续俯仰 | 基础高级模式 ±48°，特技输入可连续横滚 | 有动力时按包配置起转，普通油门为有符号总距，正升负降；协商绝对通道后用 `setCollectiveAxes` 提交 `0–1` 总距，brake 无效 |
 | ROTORCRAFT | ±48° | ±48° | 未满转时用正油门预旋，持续满油门约 67 tick 达到目标满转。油门同时控制总距，brake 无效 |
 | SPACESHIP | 机身轴连续俯仰 | 机身轴连续横滚 | 独立输入沿世界 Y 轴升降，推进和横移沿机身轴 |
 | AIRSHIP、QUADCOPTER | 基础输入 | 基础输入 | 维持原有控制 |
@@ -177,6 +177,36 @@ public final class DemoControls implements IndependentFlightSimControlProvider {
 从 `26.40.73+26.2` 起，服务器和客户端可协商空中机身轴。固定翼通过 `setAxes(...)` 提交机身局部角速度，直升机通过 `setRotorAxes(throttle, yaw, pitch, roll, lateral)` 申请特技输入。直升机同时满足 `independentAxes()` 且 `pitchLimit()` 为 180 时可使用该路径。`lateral` 范围为 `[-1, 1]`，正值向航向右侧，工作转速下满输入目标为 6 m/s。基础高级模式的直升机用 `setAxes(...)` 控制限幅姿态。
 
 旋翼总距归零只取消额外升降推力。满功率水平静止、无风时能保持平衡，实际有风或已有速度时仍会漂移。附属可用倾角和总距纠偏，直升机横向推力还受包内 `helicopterStrafeSpeed` 影响。自动悬停与回正由附属实现。
+
+### 直升机绝对总距与旋翼遥测（API 1.7）
+
+协商绝对总距通道后，`FlyMeApi.collectiveAvailable()` 返回 `true`。该标志只表示当前服务器接受 `v4/control_rotor_collective` 帧，不代表当前载具一定是直升机；请同时检查 `currentControlCapabilities()` 的 `flightProfile()` 与 `independentAxes()`。
+
+`AdvancedVehicleInputSink.setCollectiveAxes(collective, yaw, pitch, roll)` 的首轴是 `0–1` 绝对值：`0` 不追加垂直推力，`1` 请求满总距。它与旧的 `setRotorAxes(throttle, yaw, pitch, roll, lateral)` 不同，后者首轴是有符号油门（正升负降），且带独立横移。未协商绝对通道时继续使用 `setRotorAxes`，平台会保留 1.6 行为。
+
+```java
+if (FlyMeApi.collectiveAvailable()) {
+    axes.setCollectiveAxes(collective, yaw, pitch, roll);
+} else {
+    axes.setRotorAxes(signedThrottle, yaw, pitch, roll, lateral);
+}
+```
+
+`FlyMeApi.currentRotorStatus()` 返回本机驾驶实例的最近旋翼样本，`FlyMeApi.rotorStatus(instanceId)` 可查询任意已追踪实例；两者均为 `Optional<RotorStatus>`，无驾驶员、非旋翼剖面或旧服时为空。样本跟随 10 Hz 遥测回放，只用于仪表和动画，不授予控制权。
+
+| `RotorStatus` 字段 | 含义 |
+| --- | --- |
+| `rotorRpm()` | 旋翼转速，按额定转速归一化 |
+| `collective()` | 当前总距指令 |
+| `engineLoad()`、`torque()` | 调速器负载与旋翼扭矩估计 |
+| `hoverCollective()` | 当前盘面效率下的悬停总距 |
+| `translationalLift()`、`groundEffect()` | 平移升力与地效增益 |
+| `vortexRing()` | 涡环导致的升力损失 |
+| `governorActive()`、`autorotation()` | 调速器启用与断油自转状态 |
+
+所有数值都由构造器归一化到 `0–1`：有限越界值被 clamp，`NaN` 与 `±Infinity` 归零。附属可以直接绘制，无需再次防御非有限值。
+
+`CameraOverrideHandle.setRotorLook(yaw, pitch)` 为直升机/旋翼机提供相对机身的只读观察偏移，正值向右/向下，在完整机体姿态之后合成。它与 `setShipLook` 一样只在该 Provider 的抽样胜出时生效，非有限值被忽略。
 
 ### 航天器
 

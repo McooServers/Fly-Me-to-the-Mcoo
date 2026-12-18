@@ -36,7 +36,24 @@ public interface AdvancedVehicleInputSink extends VehicleInputSink {
         setAxes(throttle, yaw, pitch, roll, false);
     }
 
-    /** Absolute helicopter collective in [0,1] with body yaw, pitch and roll rates in [-1,1]. */
+    /**
+     * Stages the absolute-collective helicopter frame. Unlike {@link #setRotorAxes} whose throttle
+     * is a signed command (positive climbs, negative descends, zero adds no vertical thrust),
+     * {@code collective} is an absolute {@code [0, 1]} blade-pitch request: {@code 0} adds no
+     * vertical thrust and {@code 1} requests full collective. The platform only uses the absolute
+     * channel when the server negotiated {@code FlyMeApi.collectiveAvailable()}; otherwise the
+     * provider should fall back to {@link #setRotorAxes}.
+     *
+     * <p>All values are finite and clamped to their documented range. A non-finite value
+     * invalidates the sample. The server remains authoritative and still applies governor,
+     * fuel, speed and attitude limits.</p>
+     *
+     * @param collective absolute collective, {@code 0} to {@code 1}
+     * @param yaw        normalized body yaw input, positive to the right
+     * @param pitch      normalized body pitch input, positive nose down
+     * @param roll       normalized body roll input, positive right-wing down
+     * @since 1.7
+     */
     default void setCollectiveAxes(float collective, float yaw, float pitch, float roll) {
         setRotorAxes(collective,yaw,pitch,roll,0);
     }

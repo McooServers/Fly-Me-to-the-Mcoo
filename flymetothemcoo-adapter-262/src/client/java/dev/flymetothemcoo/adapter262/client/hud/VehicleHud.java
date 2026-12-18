@@ -5,6 +5,7 @@ import dev.flymetothemcoo.adapter262.client.camera.MouseFlight;
 import dev.flymetothemcoo.adapter262.client.config.ClientSettings;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
+import java.util.ArrayList;
 import java.util.IllegalFormatException;
 import java.util.List;
 import java.util.Locale;
@@ -16,8 +17,9 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 
 /**
- * Lightweight five-row speed/fuel/health/throttle/altitude HUD. Uses only vanilla HUD APIs and
- * plain text; no HiOre widget is added for HUD.
+ * Lightweight speed/fuel/health/throttle/altitude HUD. Rotor telemetry adds collective, rotor
+ * RPM, load and vertical speed rows. Uses only vanilla HUD APIs and plain text; no HiOre widget
+ * is added for HUD.
  *
  * <p>The panel is laid out as three fixed-width, left-aligned columns (label, value, unit) so the
  * unit column never shifts as digits change and the total width never jumps.</p>
@@ -36,7 +38,6 @@ public final class VehicleHud implements HudElement {
     private static final int STATUS_COLOR = 0xFF7DD3FC;
     private static final int MARGIN = 6;
     private static final int PADDING = 3;
-    private static final int ROWS = 5;
     private static final String VALUE_WIDTH_SAMPLE = "100.0";
 
     private static final int ALERT_BANNER_TOP = 14;
@@ -70,13 +71,6 @@ public final class VehicleHud implements HudElement {
         Minecraft minecraft = Minecraft.getInstance();
         Font font = minecraft.font;
         float pulse = pulseAlpha(System.currentTimeMillis());
-        renderAlertBanners(extractor, font, payload, pulse);
-        VehicleHudState.Corner corner = VehicleHudState.corner();
-        if (!showCornerPanel(ClientSettings.get().hudEnabled(), VehicleHudState.panelVisible(),
-                corner)) {
-            return;
-        }
-
         String percent = tr("hud.flymetothemcoo.unit.percent", "%");
         int fuelColor = payload.lowFuelAlert()
                 ? pulseTint(ALERT_FUEL_TEXT_COLOR, pulse) : FUEL_COLOR;
@@ -88,6 +82,13 @@ public final class VehicleHud implements HudElement {
         List<Row> rows = ground
                 ? groundRows(payload, pilotState, fuelColor, healthColor, percent)
                 : airRows(payload, pilotState, fuelColor, healthColor, percent);
+
+        renderAlertBanners(extractor, font, payload, pulse, rows.size());
+        VehicleHudState.Corner corner = VehicleHudState.corner();
+        if (!showCornerPanel(ClientSettings.get().hudEnabled(), VehicleHudState.panelVisible(),
+                corner)) {
+            return;
+        }
 
         // Font-measured columns: compact but stable, so changing digits never shifts the unit column.
         float labelWidth = 0f;
@@ -146,34 +147,41 @@ public final class VehicleHud implements HudElement {
         return hudEnabled && panelVisible && corner != VehicleHudState.Corner.OFF;
     }
 
-    /** Aircraft rows: speed, fuel, durability, throttle and altitude. */
+/** Aircraft rows: speed, fuel, durability, throttle/collective, optional rotor data, altitude. */
     private static List<Row> airRows(VehicleNetworking.HudPayload payload, ClientProxyState state, int fuelColor,
                                      int healthColor, String percent) {
         var rotor = state == null ? null : state.liveRotor();
-        var rows = List.of(
-                new Row(tr("hud.flymetothemcoo.speed", "Speed"),
-                        String.format(Locale.ROOT, "%.1f", payload.speed()),
-                        tr("hud.flymetothemcoo.unit.mps", "m/s"), SPEED_COLOR),
-                new Row(tr("hud.flymetothemcoo.fuel", "Fuel"),
-                        payload.maxFuel() > 0f ? Integer.toString(percent(payload.fuel(), payload.maxFuel())) : "—",
-                        percent, fuelColor),
-                new Row(tr("hud.flymetothemcoo.health", "Durability"),
-                        Integer.toString(percent(payload.health(), payload.maxHealth())),
-                        percent, healthColor),
-                rotor != null ? new Row(tr("hud.flymetothemcoo.collective", "Collective"),
-                        Integer.toString(percent(rotor.collective(),1f)),percent,THROTTLE_COLOR) :
+        List<Row> rows = new ArrayList<>(rotor == null ? 5 : 8);
+        rows.add(new Row(tr("hud.flymetothemcoo.speed", "Speed"),
+                String.format(Locale.ROOT, "%.1f", payload.speed()),
+                tr("hud.flymetothemcoo.unit.mps", "m/s"), SPEED_COLOR));
+        rows.add(new Row(tr("hud.flymetothemcoo.fuel", "Fuel"),
+                payload.maxFuel() > 0f ? Integer.toString(percent(payload.fuel(), payload.maxFuel())) : "—",
+                percent, fuelColor));
+        rows.add(new Row(tr("hud.flymetothemcoo.health", "Durability"),
+                Integer.toString(percent(payload.health(), payload.maxHealth())),
+                percent, healthColor));
+        rows.add(rotor != null ? new Row(tr("hud.flymetothemcoo.collective", "Collective"),
+                Integer.toString(percent(rotor.collective(),1f)),percent,THROTTLE_COLOR) :
                 new Row(tr("hud.flymetothemcoo.throttle", "Throttle"),
-                        Integer.toString(percent(payload.throttle(), 1f)), percent, THROTTLE_COLOR),
-                new Row(tr("hud.flymetothemcoo.altitude", "Altitude"),
-                        Long.toString(Math.round(payload.altitude())),
-                        tr("hud.flymetothemcoo.unit.meters", "m"), ALTITUDE_COLOR));
-        if (rotor == null) return rows;
-        float vertical = Math.round(state.vy*200f)/10f;
-        return List.of(rows.get(0),rows.get(1),rows.get(2),rows.get(3),
-                new Row(tr("hud.flymetothemcoo.rotor_rpm","Rotor RPM"),Integer.toString(percent(rotor.rotorRpm(),1)),percent,0xff91ffe2),
-                new Row(tr("hud.flymetothemcoo.rotor_load","Load"),Integer.toString(percent(rotor.engineLoad(),1)),percent,0xffffcd75),
-                new Row(tr("hud.flymetothemcoo.vertical_speed","V/S"),String.format(Locale.ROOT,vertical==0?"%.1f":"%+.1f",vertical),
-                        tr("hud.flymetothemcoo.unit.mps","m/s"),SPEED_COLOR),rows.get(4));
+                        Integer.toString(percent(payload.throttle(), 1f)), percent, THROTTLE_COLOR));
+        if (rotor != null) {
+            float vertical = Float.isFinite(state.vy) ? Math.round(state.vy * 200f) / 10f : 0f;
+            if (Math.abs(vertical) < 0.05f) {
+                vertical = 0f;
+            }
+            rows.add(new Row(tr("hud.flymetothemcoo.rotor_rpm","Rotor RPM"),
+                    Integer.toString(percent(rotor.rotorRpm(),1f)),percent,0xff91ffe2));
+            rows.add(new Row(tr("hud.flymetothemcoo.rotor_load","Load"),
+                    Integer.toString(percent(rotor.engineLoad(),1f)),percent,0xffffcd75));
+            rows.add(new Row(tr("hud.flymetothemcoo.vertical_speed","V/S"),
+                    String.format(Locale.ROOT,vertical==0?"%.1f":"%+.1f",vertical),
+                    tr("hud.flymetothemcoo.unit.mps","m/s"),SPEED_COLOR));
+        }
+        rows.add(new Row(tr("hud.flymetothemcoo.altitude", "Altitude"),
+                Long.toString(Math.round(payload.altitude())),
+                tr("hud.flymetothemcoo.unit.meters", "m"), ALTITUDE_COLOR));
+        return rows;
     }
 
     /**
@@ -256,7 +264,7 @@ public final class VehicleHud implements HudElement {
      * resolutions; the text is trimmed only when the window is narrower than the localised string.
      */
     private static void renderAlertBanners(GuiGraphicsExtractor extractor, Font font,
-            VehicleNetworking.HudPayload payload, float pulse) {
+            VehicleNetworking.HudPayload payload, float pulse, int panelRows) {
         List<AlertKind> alerts = activeAlerts(payload.lowFuelAlert(), payload.lowHealthAlert());
         if (alerts.isEmpty()) {
             return;
@@ -266,7 +274,7 @@ public final class VehicleHud implements HudElement {
         int guiWidth = extractor.guiWidth();
         int maxBannerWidth = Math.max(2, guiWidth - MARGIN * 2);
         int bannerHeight = font.lineHeight + ALERT_BANNER_PADDING_Y * 2;
-        int bannerTop = alertBannerTop(font);
+        int bannerTop = alertBannerTop(font, panelRows);
         for (int i = 0; i < alerts.size(); i++) {
             AlertKind kind = alerts.get(i);
             int percent = kind == AlertKind.LOW_FUEL ? fuelPercent : healthPercent;
@@ -293,14 +301,12 @@ public final class VehicleHud implements HudElement {
      * Banners sit at the top centre. When the corner panel is pinned to a top corner it is moved
      * below the panel so the warning can never cover the values it is warning about.
      */
-    private static int alertBannerTop(Font font) {
+    private static int alertBannerTop(Font font, int panelRows) {
         if (ClientSettings.get().hudEnabled()) {
             VehicleHudState.Corner corner = VehicleHudState.corner();
             if (corner == VehicleHudState.Corner.TOP_LEFT
                     || corner == VehicleHudState.Corner.TOP_RIGHT) {
-                var pilot = ClientProxyStateRegistry.currentPilot();
-                int count = pilot != null && pilot.liveRotor()!=null ? 8 : ROWS;
-                return MARGIN + font.lineHeight * count + 2 + PADDING * 2 + 4;
+                return MARGIN + font.lineHeight * panelRows + 2 + PADDING * 2 + 4;
             }
         }
         return ALERT_BANNER_TOP;
