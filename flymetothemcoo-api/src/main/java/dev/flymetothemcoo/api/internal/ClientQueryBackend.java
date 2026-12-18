@@ -20,6 +20,8 @@ import java.util.Optional;
  * dedicated server JVM, before client initialization, or in plain unit tests.</p>
  */
 public interface ClientQueryBackend {
+    default boolean collectiveAvailable() { return false; }
+    default Optional<dev.flymetothemcoo.api.RotorStatus> rotorStatus(String id) { return Optional.empty(); }
     /**
      * {@return the tracked ship procedure, if available}
      *

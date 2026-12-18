@@ -87,7 +87,7 @@ public final class VehicleHud implements HudElement {
                 && !pilotState.config.airplane();
         List<Row> rows = ground
                 ? groundRows(payload, pilotState, fuelColor, healthColor, percent)
-                : airRows(payload, fuelColor, healthColor, percent);
+                : airRows(payload, pilotState, fuelColor, healthColor, percent);
 
         // Font-measured columns: compact but stable, so changing digits never shifts the unit column.
         float labelWidth = 0f;
@@ -102,7 +102,7 @@ public final class VehicleHud implements HudElement {
         float valueToUnitGap = font.width(" ");
         int contentWidth = Math.round(labelWidth + labelToValueGap + valueWidth + valueToUnitGap
                 + unitWidth);
-        int contentHeight = font.lineHeight * ROWS + 2;
+        int contentHeight = font.lineHeight * rows.size() + 2;
         int panelWidth = contentWidth + PADDING * 2;
         int panelHeight = contentHeight + PADDING * 2;
         int guiWidth = extractor.guiWidth();
@@ -147,9 +147,10 @@ public final class VehicleHud implements HudElement {
     }
 
     /** Aircraft rows: speed, fuel, durability, throttle and altitude. */
-    private static List<Row> airRows(VehicleNetworking.HudPayload payload, int fuelColor,
+    private static List<Row> airRows(VehicleNetworking.HudPayload payload, ClientProxyState state, int fuelColor,
                                      int healthColor, String percent) {
-        return List.of(
+        var rotor = state == null ? null : state.liveRotor();
+        var rows = List.of(
                 new Row(tr("hud.flymetothemcoo.speed", "Speed"),
                         String.format(Locale.ROOT, "%.1f", payload.speed()),
                         tr("hud.flymetothemcoo.unit.mps", "m/s"), SPEED_COLOR),
@@ -159,11 +160,20 @@ public final class VehicleHud implements HudElement {
                 new Row(tr("hud.flymetothemcoo.health", "Durability"),
                         Integer.toString(percent(payload.health(), payload.maxHealth())),
                         percent, healthColor),
+                rotor != null ? new Row(tr("hud.flymetothemcoo.collective", "Collective"),
+                        Integer.toString(percent(rotor.collective(),1f)),percent,THROTTLE_COLOR) :
                 new Row(tr("hud.flymetothemcoo.throttle", "Throttle"),
                         Integer.toString(percent(payload.throttle(), 1f)), percent, THROTTLE_COLOR),
                 new Row(tr("hud.flymetothemcoo.altitude", "Altitude"),
                         Long.toString(Math.round(payload.altitude())),
                         tr("hud.flymetothemcoo.unit.meters", "m"), ALTITUDE_COLOR));
+        if (rotor == null) return rows;
+        float vertical = Math.round(state.vy*200f)/10f;
+        return List.of(rows.get(0),rows.get(1),rows.get(2),rows.get(3),
+                new Row(tr("hud.flymetothemcoo.rotor_rpm","Rotor RPM"),Integer.toString(percent(rotor.rotorRpm(),1)),percent,0xff91ffe2),
+                new Row(tr("hud.flymetothemcoo.rotor_load","Load"),Integer.toString(percent(rotor.engineLoad(),1)),percent,0xffffcd75),
+                new Row(tr("hud.flymetothemcoo.vertical_speed","V/S"),String.format(Locale.ROOT,vertical==0?"%.1f":"%+.1f",vertical),
+                        tr("hud.flymetothemcoo.unit.mps","m/s"),SPEED_COLOR),rows.get(4));
     }
 
     /**
@@ -288,7 +298,9 @@ public final class VehicleHud implements HudElement {
             VehicleHudState.Corner corner = VehicleHudState.corner();
             if (corner == VehicleHudState.Corner.TOP_LEFT
                     || corner == VehicleHudState.Corner.TOP_RIGHT) {
-                return MARGIN + font.lineHeight * ROWS + 2 + PADDING * 2 + 4;
+                var pilot = ClientProxyStateRegistry.currentPilot();
+                int count = pilot != null && pilot.liveRotor()!=null ? 8 : ROWS;
+                return MARGIN + font.lineHeight * count + 2 + PADDING * 2 + 4;
             }
         }
         return ALERT_BANNER_TOP;

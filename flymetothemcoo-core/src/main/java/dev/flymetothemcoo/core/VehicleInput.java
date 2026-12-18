@@ -38,6 +38,12 @@ public record VehicleInput(int seq, float throttle, float steer, float pitch, bo
                 false, 0f, false);
     }
 
+    public static VehicleInput collective(int seq, float collective, float yaw, float pitch, float roll) {
+        // Rotor frames have no wheel brake. Reserve this internal flag for the negotiated absolute channel.
+        return new VehicleInput(seq, collective, 0f, pitch, true, yaw, roll, true, true, true,
+                0f, false, 0f, false);
+    }
+
     public static VehicleInput rotor(int seq, float throttle, float yaw, float pitch, float roll,
                                      float lateral) {
         return new VehicleInput(seq, throttle, 0f, pitch, false, yaw, roll, true, true, true,

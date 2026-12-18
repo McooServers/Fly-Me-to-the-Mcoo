@@ -262,6 +262,23 @@ class HelicopterAssistTest {
         }
     }
 
+    @Test void collectiveHoverAndInvert() {
+        var heli = airborne(PROPERTIES,0,0,0,0,1);
+        var inverted = airborne(PROPERTIES,0,0,180,0,1);
+        var cold = airborne(PROPERTIES,0,0,0,0,0);
+        for(int i=0;i<100;i++) {
+            heli.step(new VehiclePhysicsInput(VehicleInput.collective(i,.75f,0,0,0),true,false,0,false));
+            inverted.step(new VehiclePhysicsInput(VehicleInput.collective(i,-1,0,0,0),true,false,0,false));
+            if(i<24) cold.step(new VehiclePhysicsInput(VehicleInput.collective(i,0,0,0,0),true,false,0,false));
+        }
+        assertEquals(.9,cold.rotorDrive().rpm,.025);
+        assertEquals(0,heli.vy(),.001);
+        assertTrue(inverted.vy()<0);
+        assertEquals(0,inverted.rotorDrive().collective);
+        hold(heli,1,0,0,0);
+        assertTrue(heli.rotorDrive()==null);
+    }
+
     private static AirPhysicsSolver airborne(VehicleProperties props, float yaw, float pitch, float roll,
                                              double forwardMps, float power) {
         var solver = new AirPhysicsSolver(props, VehicleDefinition.FLIGHT_PROFILE_HELICOPTER,

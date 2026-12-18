@@ -84,6 +84,12 @@ public final class VehicleRuntimeRegistry {
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ControlAxesPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleInput(context.player(), payload.instanceId(), payload.toInput())));
+        ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.CollectiveControl.TYPE,
+                (payload, context) -> context.server().execute(() -> {
+                    var a = payload.axes();
+                    if (a.throttle() >= 0 && a.throttle() <= 1) handleInput(context.player(),a.instanceId(),
+                            VehicleInput.collective(a.seq(),a.throttle(),a.yaw(),a.pitch(),a.roll()));
+                }));
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ControlRotorAxesPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleInput(context.player(), payload.axes().instanceId(), payload.toInput())));

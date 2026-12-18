@@ -115,6 +115,7 @@ public final class VehicleRuntime {
     private final VehicleControlBuffer controls;
     private int telemetryTicker;
     private boolean programSent;
+    private boolean rotorSent;
     private int persistTicker;
     private VehicleInput debugInput;
     private int debugTicks;
@@ -1450,6 +1451,17 @@ public final class VehicleRuntime {
         }
         ProxyTelemetryPayload telemetry = buildTelemetryPayload();
         ProxyGroundTelemetryPayload groundTelemetry = buildGroundTelemetryPayload();
+        var r = solver instanceof AirPhysicsSolver air ? air.rotorDrive() : null;
+        if (r != null || rotorSent) {
+            var packet = new VehicleNetworking.RotorTelemetry(proxy.getId(),instance.instanceId(),r == null ? null :
+                    new dev.flymetothemcoo.api.RotorStatus(r.rpm,r.collective,r.load,r.torque,r.hover(),r.translation,
+                            r.ground,r.vortex,r.governor,r.autorotation));
+            for (ServerPlayer viewer : tracking) {
+                if (viewer != pilot && ServerPlayNetworking.canSend(viewer,packet.type())) ServerPlayNetworking.send(viewer,packet);
+            }
+            if (pilot != null && ServerPlayNetworking.canSend(pilot,packet.type())) ServerPlayNetworking.send(pilot,packet);
+            rotorSent = r != null;
+        }
         var program = pilot == null ? dev.flymetothemcoo.api.ShipProgram.IDLE : controls.program;
         boolean activeProgram = program.phase() != dev.flymetothemcoo.api.ShipProgram.Phase.IDLE;
         if (activeProgram || programSent) {
