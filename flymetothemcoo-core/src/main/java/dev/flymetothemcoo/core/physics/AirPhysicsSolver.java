@@ -920,8 +920,11 @@ public final class AirPhysicsSolver implements VehiclePhysicsSolver {
         double climb = clamp(properties.get(VehicleStat.HELICOPTER_CLIMB_SPEED),.5,16)/20;
         double descent = clamp(properties.get(VehicleStat.HELICOPTER_DESCENT_SPEED),.5,16)/20;
         double drag = velocityY > 0 ? .008/climb : .04/descent;
-        if (topY < 0 || r.autorotation || r.vortex > 0) drag = .06;
-        velocityY = Math.min(climb,velocityY*(1-drag)+BASE_GRAVITY+topY*thrust);
+        boolean normalFlow = topY > 0 && r.governor && r.vortex < .001;
+        if (!normalFlow) drag = .06;
+        // Scale net acceleration and damping together, preserving hover and terminal speeds.
+        double response = normalFlow ? 1 + .2 * topY * r.rpm * r.rpm : 1;
+        velocityY = Math.min(climb,velocityY+response*(BASE_GRAVITY+topY*thrust-drag*velocityY));
         lastY = y;
         lastYInitialized = true;
     }

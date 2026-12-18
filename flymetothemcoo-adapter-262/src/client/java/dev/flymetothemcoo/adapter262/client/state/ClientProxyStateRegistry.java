@@ -1058,6 +1058,10 @@ public final class ClientProxyStateRegistry {
         public float targetPressingZ;
         private dev.flymetothemcoo.api.RotorStatus rotor;
         private int rotorTick;
+        public dev.flymetothemcoo.api.RotorStatus liveRotor() {
+            return rotor != null && hasLiveTelemetry() && clientTick-rotorTick <= 10
+                    && "HELICOPTER".equals(flightProfileOf(this)) ? rotor : null;
+        }
         public dev.flymetothemcoo.api.ShipProgram program = dev.flymetothemcoo.api.ShipProgram.IDLE;
         private final ShipProgramAnimation programAnimation = new ShipProgramAnimation();
         public float programProgress(float partialTick) {
