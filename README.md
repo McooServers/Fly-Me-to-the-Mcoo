@@ -8,7 +8,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - [GitHub Wiki](https://github.com/McooServers/FlyMetotheMcoo/wiki)
 - [载具包制作教程](https://github.com/McooServers/FlyMetotheMcoo/wiki/Vehicle-Pack-Quickstart)
 
-当前版本 **26.65.129+26.2**
+当前版本 **26.65.133+26.2**
 
 配合 Aerobatics 1.6.1，特技直升机角落仪表显示总距、旋翼转速、负载和升降速度。正值为爬升，负值为下降。两端均需支持旋翼遥测。
 
@@ -101,7 +101,7 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 
 ## 安装
 
-发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.65.129+26.2.jar`。请以 Releases 页面
+发布文件名不带 `-standalone` 后缀，例如 `flymetothemcoo-26.65.133+26.2.jar`。请以 Releases 页面
 实际提供的文件名为准。
 
 ### 服务端
@@ -224,7 +224,8 @@ HUD 的载具；纯原版 26.2 客户端无需安装任何 Mod 也能正常进�
 - **Sodium / Iris**：载具使用 26.2 标准实体渲染管线与 LOD，不调用 raw OpenGL。
 - **客户端缓存**：资产按当前服务器隔离，存放在
   `config/flymetothemcoo/cache/<serverCacheKey>/<sha256>.bin`。每个文件写入前校验 SHA-256，
-  损坏文件会被清除并重新请求；切换服务器不会复用其他服务器的内容。
+  损坏文件会被清除并重新请求；切换服务器不会复用其他服务器的内容；全局磁盘缓存默认限制
+  **256 MiB**，超出时按 LRU 优先清理最久未访问的旧服务器缓存并回收空目录。
 - **服务端权威**：客户端缓存仅供渲染，不是游戏状态的事实源；删除载具包并 reload 后，服务端会
   清理对应实例、代理实体与玩家进度，不返还材料，客户端在下次同步时裁剪缓存。
 
