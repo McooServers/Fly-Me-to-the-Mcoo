@@ -19,7 +19,7 @@ import java.util.Set;
  * @since 1.3
  */
 public final class GroundVehicleParams {
-    private static final Set<String> PROFILES = Set.of("STREET", "RACE", "OFFROAD");
+    private static final Set<String> PROFILES = Set.of("STREET", "RACE", "OFFROAD", "FORMULA", "DRIFT");
 
     private final String instanceId;
     private final String definitionId;
@@ -35,6 +35,8 @@ public final class GroundVehicleParams {
     private final float launchChargeSeconds;
     private final float launchSpeedRatio;
     private final boolean revSoundSupported;
+    private final float downforce;
+    private final GroundTuningBounds tuningBounds;
 
     /**
      * Creates an immutable ground-parameter snapshot.
@@ -63,6 +65,28 @@ public final class GroundVehicleParams {
                                float collisionSafeSpeed, boolean launchControlEnabled,
                                float launchChargeSeconds, float launchSpeedRatio,
                                boolean revSoundSupported) {
+        this(instanceId, definitionId, groundProfile, maxForwardSpeed, maxReverseSpeed, stepHeight,
+                wheelRadius, wheelbase, trackWidth, collisionSafeSpeed, launchControlEnabled,
+                launchChargeSeconds, launchSpeedRatio, revSoundSupported, 0f,
+                GroundTuningBounds.FULL);
+    }
+
+    /**
+     * Creates an immutable ground-parameter snapshot including aerodynamic downforce and
+     * per-vehicle tuning bounds.
+     *
+     * @param downforce    aerodynamic downforce coefficient in {@code [0, 4]}, or NaN when unknown
+     * @param tuningBounds allowed tuning range for this vehicle; {@code null} defaults to
+     *                     {@link GroundTuningBounds#FULL}
+     * @since 1.8
+     */
+    public GroundVehicleParams(String instanceId, String definitionId, String groundProfile,
+                               float maxForwardSpeed, float maxReverseSpeed, float stepHeight,
+                               float wheelRadius, float wheelbase, float trackWidth,
+                               float collisionSafeSpeed, boolean launchControlEnabled,
+                               float launchChargeSeconds, float launchSpeedRatio,
+                               boolean revSoundSupported, float downforce,
+                               GroundTuningBounds tuningBounds) {
         this.instanceId = instanceId == null ? "" : instanceId;
         this.definitionId = definitionId == null ? "" : definitionId;
         this.groundProfile = normalizeProfile(groundProfile);
@@ -77,6 +101,8 @@ public final class GroundVehicleParams {
         this.launchChargeSeconds = finiteOrNaN(launchChargeSeconds);
         this.launchSpeedRatio = finiteOrNaN(launchSpeedRatio);
         this.revSoundSupported = revSoundSupported;
+        this.downforce = finiteOrNaN(downforce);
+        this.tuningBounds = tuningBounds == null ? GroundTuningBounds.FULL : tuningBounds;
     }
 
     private static float finiteOrNaN(float value) {
@@ -161,6 +187,24 @@ public final class GroundVehicleParams {
         return revSoundSupported;
     }
 
+    /**
+     * {@return aerodynamic downforce coefficient, or NaN when unknown}
+     *
+     * @since 1.8
+     */
+    public float downforce() {
+        return downforce;
+    }
+
+    /**
+     * {@return per-vehicle allowed zero-sum tuning bounds, never {@code null}}
+     *
+     * @since 1.8
+     */
+    public GroundTuningBounds tuningBounds() {
+        return tuningBounds;
+    }
+
     @Override
     public boolean equals(Object other) {
         if (this == other) {
@@ -182,7 +226,9 @@ public final class GroundVehicleParams {
                 && launchControlEnabled == that.launchControlEnabled
                 && Float.compare(launchChargeSeconds, that.launchChargeSeconds) == 0
                 && Float.compare(launchSpeedRatio, that.launchSpeedRatio) == 0
-                && revSoundSupported == that.revSoundSupported;
+                && revSoundSupported == that.revSoundSupported
+                && Float.compare(downforce, that.downforce) == 0
+                && tuningBounds.equals(that.tuningBounds);
     }
 
     @Override
@@ -190,7 +236,7 @@ public final class GroundVehicleParams {
         return Objects.hash(instanceId, definitionId, groundProfile, maxForwardSpeed,
                 maxReverseSpeed, stepHeight, wheelRadius, wheelbase, trackWidth,
                 collisionSafeSpeed, launchControlEnabled, launchChargeSeconds, launchSpeedRatio,
-                revSoundSupported);
+                revSoundSupported, downforce, tuningBounds);
     }
 
     @Override

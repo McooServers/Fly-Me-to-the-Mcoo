@@ -69,6 +69,20 @@ final class VehicleRuntimeTransport {
                 logTransportFailure(player, runtime, "ground_config", failure);
             }
         }
+        if (runtime.definition().isGround()
+                && ServerPlayNetworking.canSend(player,
+                        dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTuningBoundsPayload.TYPE)) {
+            try {
+                var bounds = runtime.buildGroundTuningBoundsPayload();
+                if (bounds != null) {
+                    ServerPlayNetworking.send(player, bounds);
+                }
+            } catch (VirtualMachineError error) {
+                throw error;
+            } catch (Throwable failure) {
+                logTransportFailure(player, runtime, "ground_tuning_bounds", failure);
+            }
+        }
         if (ServerPlayNetworking.canSend(player, ProxyModelRenderPayload.TYPE)) {
             try {
                 ServerPlayNetworking.send(player, runtime.buildModelRenderPayload());

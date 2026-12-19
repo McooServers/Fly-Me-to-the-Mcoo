@@ -9,6 +9,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundConfigPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTuningBoundsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxySoundRevPayload;
@@ -60,6 +61,9 @@ final class ProxyConfigCodec {
     static final StreamCodec<RegistryFriendlyByteBuf, ProxyGroundConfigPayload> PROXY_GROUND_CONFIG =
             StreamCodec.of(ProxyConfigCodec::writeProxyGroundConfig,
                     ProxyConfigCodec::readProxyGroundConfig);
+    static final StreamCodec<RegistryFriendlyByteBuf, ProxyGroundTuningBoundsPayload> PROXY_GROUND_TUNING_BOUNDS =
+            StreamCodec.of(ProxyConfigCodec::writeProxyGroundTuningBounds,
+                    ProxyConfigCodec::readProxyGroundTuningBounds);
 
     static final StreamCodec<RegistryFriendlyByteBuf, ProxyRemovePayload> PROXY_REMOVE =
             StreamCodec.of(ProxyConfigCodec::writeProxyRemove, ProxyConfigCodec::readProxyRemove);
@@ -297,6 +301,30 @@ final class ProxyConfigCodec {
                 buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
                 buffer.readFloat(), buffer.readBoolean(), buffer.readFloat(),
                 buffer.readFloat(), buffer.readBoolean());
+    }
+    private static void writeProxyGroundTuningBounds(RegistryFriendlyByteBuf buffer,
+                                                     ProxyGroundTuningBoundsPayload p) {
+        buffer.writeVarInt(p.entityId());
+        buffer.writeFloat(p.downforce());
+        buffer.writeFloat(p.gearMin());
+        buffer.writeFloat(p.gearMax());
+        buffer.writeFloat(p.driftMin());
+        buffer.writeFloat(p.driftMax());
+        buffer.writeFloat(p.brakeMin());
+        buffer.writeFloat(p.brakeMax());
+        buffer.writeFloat(p.suspensionMin());
+        buffer.writeFloat(p.suspensionMax());
+        buffer.writeFloat(p.steeringMin());
+        buffer.writeFloat(p.steeringMax());
+    }
+    private static ProxyGroundTuningBoundsPayload readProxyGroundTuningBounds(RegistryFriendlyByteBuf buffer) {
+        return new ProxyGroundTuningBoundsPayload(
+                buffer.readVarInt(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat(),
+                buffer.readFloat(), buffer.readFloat());
     }
     private static void writeProxyRemove(RegistryFriendlyByteBuf buffer, ProxyRemovePayload p) {
         buffer.writeVarInt(p.entityId());

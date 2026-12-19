@@ -213,6 +213,10 @@ public final class VehicleRuntime {
         return VehicleRuntimePayloads.buildGroundConfigPayload(this);
     }
 
+    VehicleNetworking.ProxyGroundTuningBoundsPayload buildGroundTuningBoundsPayload() {
+        return VehicleRuntimePayloads.buildGroundTuningBoundsPayload(this);
+    }
+
     /** Ground-only 10 Hz telemetry; {@code null} for airborne vehicles. */
     ProxyGroundTelemetryPayload buildGroundTelemetryPayload() {
         return VehicleRuntimePayloads.buildGroundTelemetryPayload(this);

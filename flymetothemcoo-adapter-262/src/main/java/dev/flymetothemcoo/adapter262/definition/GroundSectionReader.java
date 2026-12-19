@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.physics.GroundPhysicsConfig;
 import dev.flymetothemcoo.core.physics.GroundProfile;
+import dev.flymetothemcoo.core.physics.GroundTuningBounds;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -35,7 +36,8 @@ final class GroundSectionReader {
             "body_pitch_factor", "body_roll_factor", "mass_kg", "rolling_resistance",
             "drag_coefficient", "steering_deadzone", "climb_speed", "wheel_radius", "wheelbase",
             "track_width", "max_pitch_deg", "max_roll_deg", "wheel_positions", "body_length",
-            "launch_control_enabled", "launch_charge_seconds", "launch_speed_ratio", "tire_type");
+            "launch_control_enabled", "launch_charge_seconds", "launch_speed_ratio", "tire_type",
+            "downforce", "tuning_bounds");
 
     private GroundSectionReader() {
     }
@@ -121,7 +123,9 @@ final class GroundSectionReader {
                             true, "GROUND_INVALID"),
                     finiteFloat(ground, "launch_speed_ratio", defaults.launchSpeedRatio(), true,
                             "GROUND_INVALID"), dev.flymetothemcoo.core.physics.TireType.valueOf(
-                                    optString(ground, "tire_type", "DEFAULT")));
+                                    optString(ground, "tire_type", "DEFAULT")),
+                    finiteFloat(ground, "downforce", defaults.downforce(), true, "GROUND_INVALID"),
+                    readTuningBounds(ground.get("tuning_bounds"), defaults.tuningBounds(), unknownKeys));
         } catch (IllegalArgumentException exception) {
             String message = exception.getMessage();
             if (message != null && message.startsWith("GROUND_INVALID:")) {
@@ -151,5 +155,46 @@ final class GroundSectionReader {
                     number(triplet.get(2), "ground.wheel_positions[" + index + "].z").floatValue()));
         }
         return wheels;
+    }
+
+    private static final Set<String> KNOWN_TUNING_BOUNDS_KEYS = Set.of(
+            "gear_ratio", "drift_balance", "brake_bias", "suspension", "steering_ratio");
+
+    private static GroundTuningBounds readTuningBounds(JsonElement element,
+                                                       GroundTuningBounds defaults,
+                                                       DefinitionJsonSupport.UnknownKeys unknownKeys) {
+        if (element == null || element.isJsonNull()) {
+            return defaults;
+        }
+        JsonObject obj = DefinitionJsonSupport.requireObject(element, "ground.tuning_bounds");
+        for (String key : obj.keySet()) {
+            if (!KNOWN_TUNING_BOUNDS_KEYS.contains(key)) {
+                unknownKeys.add("ground.tuning_bounds." + key);
+            }
+        }
+        float[] gear = readAxisBound(obj, "gear_ratio", defaults.gearMin(), defaults.gearMax());
+        float[] drift = readAxisBound(obj, "drift_balance", defaults.driftMin(), defaults.driftMax());
+        float[] brake = readAxisBound(obj, "brake_bias", defaults.brakeMin(), defaults.brakeMax());
+        float[] susp = readAxisBound(obj, "suspension", defaults.suspensionMin(), defaults.suspensionMax());
+        float[] steer = readAxisBound(obj, "steering_ratio", defaults.steeringMin(), defaults.steeringMax());
+        return new GroundTuningBounds(
+                gear[0], gear[1], drift[0], drift[1], brake[0], brake[1],
+                susp[0], susp[1], steer[0], steer[1]);
+    }
+
+    private static float[] readAxisBound(JsonObject obj, String key, float defMin, float defMax) {
+        JsonElement el = obj.get(key);
+        if (el == null || el.isJsonNull()) {
+            return new float[]{defMin, defMax};
+        }
+        JsonArray arr = requireArray(el, "ground.tuning_bounds." + key);
+        if (arr.size() != 2) {
+            throw new IllegalArgumentException("GROUND_INVALID: ground.tuning_bounds." + key
+                    + " must be a [min, max] array");
+        }
+        return new float[]{
+                number(arr.get(0), "ground.tuning_bounds." + key + "[0]").floatValue(),
+                number(arr.get(1), "ground.tuning_bounds." + key + "[1]").floatValue()
+        };
     }
 }

@@ -15,7 +15,11 @@ public enum GroundProfile {
     /** Race car: high grip and speed on flat ground, handbrake drift, no step climbing. */
     RACE,
     /** Off-road: slower and stable, soft suspension, clears full 1.0-block steps. */
-    OFFROAD;
+    OFFROAD,
+    /** Formula car: extreme mechanical grip and aerodynamic downforce, no drift tuning. */
+    FORMULA,
+    /** Drift car: tail-happy rear axle and wide yaw authority, no extreme grip tuning. */
+    DRIFT;
 
     /**
      * Parses a pack-provided profile name.
@@ -33,6 +37,6 @@ public enum GroundProfile {
             }
         }
         throw new IllegalArgumentException("GROUND_INVALID: unknown ground profile: " + raw
-                + " (expected STREET, RACE or OFFROAD)");
+                + " (expected STREET, RACE, OFFROAD, FORMULA or DRIFT)");
     }
 }

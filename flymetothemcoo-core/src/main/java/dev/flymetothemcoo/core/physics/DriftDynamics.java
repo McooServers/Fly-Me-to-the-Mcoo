@@ -14,9 +14,10 @@ final class DriftDynamics {
               double footDecel, double handDecel) {
         double limit = c.turnRateMax() * speedFactor;
         double steer = angle / WheelMotion.FULL_LOCK;
-        double roadGrip = c.grip() * 1.18;
+        double aero = c.downforce() * Math.min(2.5, (speed / 30.0) * (speed / 30.0));
+        double roadGrip = c.grip() * 1.18 + aero;
         double frontGrip = roadGrip * frontSurface;
-        double rearGrip = c.driftGrip() * rearSurface;
+        double rearGrip = (c.driftGrip() + aero * 0.35) * rearSurface;
         double axle = c.wheelbase() * .5;
         double beta = Math.atan2(lateral, speed);
         // Briefly resist a second slide on rapid steering reversal. Preserve the initial catch.

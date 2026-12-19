@@ -92,6 +92,13 @@ public final class ClientProxyStateRegistry {
                 (payload, context) -> context.client().execute(() -> onGroundTelemetry(payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyGroundConfigPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onGroundConfig(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(
+                dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTuningBoundsPayload.TYPE,
+                (payload, context) -> context.client().execute(() -> {
+                    ClientProxyState state = STATES.computeIfAbsent(payload.entityId(),
+                            id -> new ClientProxyState());
+                    state.groundTuningBounds = payload;
+                }));
         ClientPlayNetworking.registerGlobalReceiver(PilotTelemetryPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> onPilotTelemetry(context.client(), payload)));
         ClientPlayNetworking.registerGlobalReceiver(ProxyFlightLimitsPayload.TYPE,
@@ -508,6 +515,8 @@ public final class ClientProxyStateRegistry {
         public ProxyFlightParamsPayload flightParams;
         /** Read-only ground envelope synchronized by {@code proxy_ground_config} (GROUND only). */
         public ProxyGroundConfigPayload groundConfig;
+        /** Optional ground downforce and per-vehicle tuning bounds (API 1.8). */
+        public dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTuningBoundsPayload groundTuningBounds;
         /** Orientation/animation overrides; defaults keep legacy packs untouched. */
         public ProxyModelRenderPayload modelRender = ProxyModelRenderPayload.DEFAULT;
         /** Optional Space throttle-blip (P6-5 batch 11); empty disables it per pack. */

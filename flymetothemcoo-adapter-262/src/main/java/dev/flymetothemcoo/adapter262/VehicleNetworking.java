@@ -60,6 +60,8 @@ public final class VehicleNetworking {
                 ProxyGroundTelemetryPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyGroundConfigPayload.TYPE,
                 ProxyGroundConfigPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ProxyGroundTuningBoundsPayload.TYPE,
+                ProxyGroundTuningBoundsPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(PilotTelemetryPayload.TYPE, PilotTelemetryPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyFlightLimitsPayload.TYPE, ProxyFlightLimitsPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyConfigPayload.TYPE, ProxyConfigPayload.CODEC);
@@ -543,7 +545,7 @@ public final class VehicleNetworking {
             if (value == null) return "";
             String normalized = value.trim().toUpperCase(java.util.Locale.ROOT);
             return switch (normalized) {
-                case "STREET", "RACE", "OFFROAD" -> normalized;
+                case "STREET", "RACE", "OFFROAD", "FORMULA", "DRIFT" -> normalized;
                 default -> "";
             };
         }
@@ -553,6 +555,17 @@ public final class VehicleNetworking {
                 new Type<>(VehicleProtocol.v4("proxy_ground_config"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ProxyGroundConfigPayload> CODEC =
                 ProxyConfigCodec.PROXY_GROUND_CONFIG;
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+    /** Optional clientbound ground downforce and per-vehicle tuning bounds (API 1.8). */
+    public record ProxyGroundTuningBoundsPayload(int entityId, float downforce,
+            float gearMin, float gearMax, float driftMin, float driftMax,
+            float brakeMin, float brakeMax, float suspensionMin, float suspensionMax,
+            float steeringMin, float steeringMax) implements CustomPacketPayload {
+        public static final Type<ProxyGroundTuningBoundsPayload> TYPE =
+                new Type<>(VehicleProtocol.v4("proxy_ground_tuning_bounds"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ProxyGroundTuningBoundsPayload> CODEC =
+                ProxyConfigCodec.PROXY_GROUND_TUNING_BOUNDS;
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
     public record ProxyGroundTelemetryPayload(int entityId, float wheelSpinDeg, float wheelSteerDeg,

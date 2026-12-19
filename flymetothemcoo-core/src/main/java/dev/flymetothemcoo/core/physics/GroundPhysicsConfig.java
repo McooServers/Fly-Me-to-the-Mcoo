@@ -50,7 +50,10 @@ public record GroundPhysicsConfig(
         float bodyLength,
         boolean launchControlEnabled,
         float launchChargeSeconds,
-        float launchSpeedRatio, TireType tireType) {
+        float launchSpeedRatio,
+        TireType tireType,
+        float downforce,
+        GroundTuningBounds tuningBounds) {
 
     public GroundPhysicsConfig(GroundProfile profile, float stepHeight, float maxForwardSpeed,
             float maxReverseSpeed, float acceleration, float braking, float engineBraking,
@@ -68,7 +71,28 @@ public record GroundPhysicsConfig(
                 suspensionDamping, bodyPitchFactor, bodyRollFactor, massKg, rollingResistance,
                 dragCoefficient, steeringDeadzone, climbSpeed, wheelRadius, wheelbase, trackWidth,
                 maxPitchDeg, maxRollDeg, wheelPositions, bodyLength, launchControlEnabled,
-                launchChargeSeconds, launchSpeedRatio, TireType.DEFAULT);
+                launchChargeSeconds, launchSpeedRatio, TireType.DEFAULT, 0f,
+                GroundTuningBounds.defaultsFor(profile));
+    }
+
+    public GroundPhysicsConfig(GroundProfile profile, float stepHeight, float maxForwardSpeed,
+            float maxReverseSpeed, float acceleration, float braking, float engineBraking,
+            float handbrakeDecel, float turnRateMax, float turnRateHighSpeedFactor,
+            float steeringSmoothing, float grip, float driftGrip, float driftYawGain,
+            float surfaceFrictionSensitivity, float suspensionTravel, float suspensionStiffness,
+            float suspensionDamping, float bodyPitchFactor, float bodyRollFactor, float massKg,
+            float rollingResistance, float dragCoefficient, float steeringDeadzone, float climbSpeed,
+            float wheelRadius, float wheelbase, float trackWidth, float maxPitchDeg, float maxRollDeg,
+            List<WheelPosition> wheelPositions, float bodyLength, boolean launchControlEnabled,
+            float launchChargeSeconds, float launchSpeedRatio, TireType tireType) {
+        this(profile, stepHeight, maxForwardSpeed, maxReverseSpeed, acceleration, braking, engineBraking,
+                handbrakeDecel, turnRateMax, turnRateHighSpeedFactor, steeringSmoothing, grip, driftGrip,
+                driftYawGain, surfaceFrictionSensitivity, suspensionTravel, suspensionStiffness,
+                suspensionDamping, bodyPitchFactor, bodyRollFactor, massKg, rollingResistance,
+                dragCoefficient, steeringDeadzone, climbSpeed, wheelRadius, wheelbase, trackWidth,
+                maxPitchDeg, maxRollDeg, wheelPositions, bodyLength, launchControlEnabled,
+                launchChargeSeconds, launchSpeedRatio, tireType, 0f,
+                GroundTuningBounds.defaultsFor(profile));
     }
 
     public static final float DEFAULT_STEERING_DEADZONE = 0.03f;
@@ -108,8 +132,12 @@ public record GroundPhysicsConfig(
         requireRange("turnRateMax", turnRateMax, 5f, 360f);
         requireRange("turnRateHighSpeedFactor", turnRateHighSpeedFactor, 0f, 0.95f);
         requireRange("steeringSmoothing", steeringSmoothing, 0.01f, 1f);
-        requireRange("grip", grip, 0.05f, 1f);
-        requireRange("driftGrip", driftGrip, 0.05f, 1f);
+        requireRange("grip", grip, 0.05f, 2.5f);
+        requireRange("driftGrip", driftGrip, 0.05f, 2.0f);
+        requireRange("downforce", downforce, 0f, 4f);
+        if (tuningBounds == null) {
+            tuningBounds = GroundTuningBounds.defaultsFor(profile);
+        }
         requireRange("driftYawGain", driftYawGain, 0.5f, 3f);
         requireRange("surfaceFrictionSensitivity", surfaceFrictionSensitivity, 0f, 1.5f);
         requireRange("suspensionTravel", suspensionTravel, 0f, 1f);
@@ -163,13 +191,19 @@ public record GroundPhysicsConfig(
         return switch (profile) {
             case STREET -> create(profile, 0.5f, 28.0f, 8.0f, 7.5f, 14.0f, 1.6f, 11.0f,
                     90.0f, 0.55f, 0.35f, 0.90f, 0.52f, 1.25f, 0.85f, 0.14f, 0.55f, 0.78f,
-                    0.45f, 0.55f, 1300f, 0.018f, 0.42f, STREET_LAUNCH_SPEED_RATIO);
+                    0.45f, 0.55f, 1300f, 0.018f, 0.42f, STREET_LAUNCH_SPEED_RATIO, 0.0f);
             case RACE -> create(profile, 0.0f, 36.0f, 9.0f, 9.5f, 17.0f, 2.0f, 10.0f,
                     105.0f, 0.60f, 0.42f, 0.88f, 0.34f, 1.45f, 1.0f, 0.08f, 0.85f, 0.92f,
-                    0.35f, 0.40f, 1150f, 0.015f, 0.35f, RACE_LAUNCH_SPEED_RATIO);
+                    0.35f, 0.40f, 1150f, 0.015f, 0.35f, RACE_LAUNCH_SPEED_RATIO, 0.35f);
             case OFFROAD -> create(profile, 1.0f, 21.0f, 7.5f, 5.8f, 12.5f, 1.8f, 12.0f,
                     78.0f, 0.48f, 0.28f, 0.82f, 0.48f, 1.18f, 0.45f, 0.36f, 0.28f, 0.66f,
-                    0.36f, 0.42f, 1650f, 0.025f, 0.55f, OFFROAD_LAUNCH_SPEED_RATIO);
+                    0.36f, 0.42f, 1650f, 0.025f, 0.55f, OFFROAD_LAUNCH_SPEED_RATIO, 0.0f);
+            case FORMULA -> create(profile, 0.0f, 52.0f, 10.0f, 10.0f, 32.0f, 2.8f, 6.0f,
+                    125.0f, 0.72f, 0.58f, 1.75f, 1.15f, 0.90f, 1.15f, 0.04f, 0.96f, 0.96f,
+                    0.14f, 0.14f, 798f, 0.012f, 0.65f, 0.55f, 1.80f);
+            case DRIFT -> create(profile, 0.25f, 34.0f, 8.5f, 8.8f, 16.0f, 1.7f, 13.5f,
+                    118.0f, 0.58f, 0.46f, 0.86f, 0.28f, 1.65f, 0.95f, 0.10f, 0.78f, 0.86f,
+                    0.32f, 0.38f, 1220f, 0.016f, 0.38f, RACE_LAUNCH_SPEED_RATIO, 0.0f);
         };
     }
 
@@ -183,7 +217,8 @@ public record GroundPhysicsConfig(
                                               float suspensionStiffness, float suspensionDamping,
                                               float bodyPitchFactor, float bodyRollFactor,
                                               float massKg, float rollingResistance,
-                                              float dragCoefficient, float launchSpeedRatio) {
+                                              float dragCoefficient, float launchSpeedRatio,
+                                              float downforce) {
         float halfTrack = DEFAULT_TRACK_WIDTH * 0.5f;
         float halfWheelbase = DEFAULT_WHEELBASE * 0.5f;
         return new GroundPhysicsConfig(profile, stepHeight, maxForwardSpeed, maxReverseSpeed,
@@ -198,7 +233,8 @@ public record GroundPhysicsConfig(
                         new WheelPosition(halfTrack, 0f, halfWheelbase),
                         new WheelPosition(-halfTrack, 0f, -halfWheelbase),
                         new WheelPosition(halfTrack, 0f, -halfWheelbase)),
-                0f, true, DEFAULT_LAUNCH_CHARGE_SECONDS, launchSpeedRatio);
+                0f, true, DEFAULT_LAUNCH_CHARGE_SECONDS, launchSpeedRatio, TireType.DEFAULT,
+                downforce, GroundTuningBounds.defaultsFor(profile));
     }
 
     private static void requireRange(String name, float value, float min, float max) {

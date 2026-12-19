@@ -5,6 +5,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundConfigPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTuningBoundsPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxySoundRevPayload;
@@ -61,6 +62,23 @@ final class VehicleRuntimePayloads {
                 ground.launchChargeSeconds(),
                 ground.launchSpeedRatio(),
                 !definition.sound().loopProfile().revKey().isEmpty());
+    }
+
+    static ProxyGroundTuningBoundsPayload buildGroundTuningBoundsPayload(VehicleRuntime runtime) {
+        VehicleDefinition definition = runtime.definition();
+        if (!definition.isGround() || definition.groundPhysics() == null) {
+            return null;
+        }
+        GroundPhysicsConfig ground = definition.groundPhysics();
+        var b = ground.tuningBounds();
+        return new ProxyGroundTuningBoundsPayload(
+                runtime.proxy().getId(),
+                ground.downforce(),
+                b.gearMin(), b.gearMax(),
+                b.driftMin(), b.driftMax(),
+                b.brakeMin(), b.brakeMax(),
+                b.suspensionMin(), b.suspensionMax(),
+                b.steeringMin(), b.steeringMax());
     }
 
     /** Ground-only 10 Hz telemetry; {@code null} for airborne vehicles. */
