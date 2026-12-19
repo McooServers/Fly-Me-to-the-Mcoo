@@ -11,7 +11,8 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-19
-- **当前版本**：`26.65.132+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **当前版本**：`26.65.133+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **实机复测修复**：修复 `GroundTelemetrySmoother` 因 `(nextWheelSpin - wheelSpin) / elapsed` 在 TCP 合批/抖动下正反馈发散导致的车轮转速失真与停车后高速空转数秒问题，改为纯服务端包间权威增量 + 同 tick 合批累计 + 静止立即归零 + 断包衰减，新增 4 项回归单测。
 - **实机冒烟热修**：修复 `VehicleStoreManager.rotateBackupOnce` 沿用 MC 1.21 扁平 `world/data/...` 路径导致 MC 26.2 实机不生成 `vehicles.dat.bak` 的缺陷，改为 `DimensionType.getStorageFolder(overworld.dimension(), worldRoot).resolve("data/flymetothemcoo/vehicles.dat")` 并补单测与规格路径说明。
 - **批次 C2 收官（N-05 & 审计全闭环）**：四大上帝类安全拆分完成——`VehicleRuntime`（1,995→696）、`VehicleRuntimeRegistry`（990→569）、`VehicleNetworking`（1,605→634，保留全 34 record / 28 `v4` 通道零扰动）、`ClientProxyStateRegistry`（1,233→619），12 个内聚包级协作者全部 ≤568 行，零行为/线协议/性能回归；审计登记表 **N-01 ~ N-14 全部 14 项闭环**，见 [健康审计](docs/evidence/health-audit-2026-12-19.md)。
 - **批次 C1 收官**：N-08 客户端磁盘缓存 256 MiB 全局配额与旧 `serverKey` 优先 LRU 清理（`ClientCacheQuota` + 8 用例）；N-11 HiOre 文档基线与 `examples/` 说明对齐；N-12 `NOTICE` 补齐 Polaris-Vehicle MIT 音频声明；N-13 删除遗留 PoC 常量、`destroyConfirmSeconds` 死字段与 `DefinitionManager.allPackAssets()`；N-14 微基准墙钟断言隔离至 `./gradlew benchmarkTest`（`@Tag("benchmark")`）并补充 `org.gradle.parallel=false` 原因注释（R-19）；见 [健康审计](docs/evidence/health-audit-2026-12-19.md)。
@@ -83,6 +84,7 @@
 
 | 日期 | 里程碑 |
 | :--- | :--- |
+| 2026-12-19 | **26.65.133+26.2 / 地面车轮转速失稳与停车空转修复**：改造 `GroundTelemetrySmoother` 解耦客户端外推误差，改为基于服务端权威包间增量、同 tick TCP 合批累计、静止包立即归零与 6-tick 断包衰减，彻底消除 TCP 合批/抖动引起的转速失真与停车后数秒高速空转；新增 4 项回归用例，全量构建与单测通过。 |
 | 2026-12-19 | **26.65.132+26.2 / 实机冒烟热修（MC 26.2 SavedData 备份路径）**：修复 `VehicleStoreManager.rotateBackupOnce` 未走 MC 26.2 `DimensionType.getStorageFolder` 导致实机不轮转 `dimensions/minecraft/overworld/data/flymetothemcoo/vehicles.dat.bak` 的缺陷，补齐 `VehicleStoreBackupTest` 路径断言并实机复验落地。 |
 | 2026-12-19 | **26.65.131+26.2 / 健康度整改批次 C2（N-05 四大上帝类拆分与 N-01~N-14 全闭环）**：按职责拆分 `VehicleRuntime`（1,995→696）、`VehicleRuntimeRegistry`（990→569）、`VehicleNetworking`（1,605→634）与 `ClientProxyStateRegistry`（1,233→619）为 12 个包级协作者；全量默认单测 150 类 / 912 用例 + 3 benchmark 全绿、0 警告、`docsCheck` 13 项全绿；见 [健康审计](docs/evidence/health-audit-2026-12-19.md)。 |
 | 2026-12-19 | **26.65.130+26.2 / 健康度整改批次 C1（N-08/N-11~N-14）**：`ClientModelCache` 新增 256 MiB 全局磁盘配额与旧 `serverKey` 优先 LRU 清理（`ClientCacheQuota` + 8 用例）；同步 HiOre 文档基线、`examples/README.md` 与 `NOTICE`（Polaris-Vehicle MIT 音频说明）；清理 `FlyMeToTheMcoo` 遗留常量、收口 D9 `destroy_confirm_seconds` 并删除 `DefinitionManager.allPackAssets()`；将 3 处墙钟微基准断言隔离至 `./gradlew benchmarkTest` 并为 `org.gradle.parallel=false` 补原因注释（R-19）；见 [健康审计](docs/evidence/health-audit-2026-12-19.md)。 |

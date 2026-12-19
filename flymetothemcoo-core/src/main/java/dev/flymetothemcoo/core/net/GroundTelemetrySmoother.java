@@ -7,10 +7,11 @@ import dev.flymetothemcoo.core.physics.GroundStateSnapshot;
  *
  * <p>Ground wheels spin continuously but the server only sends two samples per second of client
  * ticks, so naively snapping {@code wheelSpinDeg} every packet makes the wheels visibly stutter.
- * This class keeps the last rendered wheel angle and extrapolates it with the angular velocity
- * measured between packets; a new packet only replaces the velocity, never the visual angle, so
- * playback stays continuous. Every other channel is exponentially approached at 20 Hz and sampled
- * with the partial tick, matching the existing pose/engine interpolation conventions.</p>
+ * This class keeps the last rendered wheel angle and extrapolates it with the authoritative
+ * packet-to-packet angular delta, never with the client's own extrapolation error; a new packet
+ * only replaces the velocity, never the visual angle, so playback stays continuous. Every other
+ * channel is exponentially approached at 20 Hz and sampled with the partial tick, matching the
+ * existing pose/engine interpolation conventions.</p>
  *
  * <p>Pure Java: no Minecraft, Fabric or allocation on the per-tick path. A snapshot is copied into
  * primitive fields and the returned values are read directly by the animation/lamp writers.</p>
@@ -26,10 +27,24 @@ public final class GroundTelemetrySmoother {
     public static final float SUSPENSION_ALPHA = 0.26f;
     /** A wheel angle jump this large is a teleport/reset, not continuous rolling. */
     public static final float WHEEL_SPIN_RESET_DEG = 7200f;
+    /** Nominal server HUD stride: a 10 Hz telemetry packet every two client ticks. */
+    public static final int EXPECTED_PACKET_STRIDE_TICKS = 2;
+    /** 300 ms of extrapolation tolerance before the wheel velocity is faded out. */
+    public static final int MAX_EXTRAPOLATION_TICKS = 6;
+    /** Below this per-packet angle change the server wheel is considered parked. */
+    private static final float WHEEL_SPIN_STOP_EPSILON = 1.0E-3f;
 
     private boolean initialized;
     private int ticksSinceUpdate;
     private float wheelSpinVelocityPerTick;
+    /** Authoritative wheel angle of the previous packet, used for packet-to-packet deltas. */
+    private float lastServerWheelSpin;
+    /** Client ticks spanned by the current packet batch (first packet of a batch). */
+    private int batchTicks = EXPECTED_PACKET_STRIDE_TICKS;
+    /** Packets accumulated inside the current client tick (Netty coalescing). */
+    private int batchPacketCount;
+    /** Authoritative angle delta accumulated over the current packet batch. */
+    private float batchServerDelta;
 
     private float wheelSpin;
     private float prevWheelSpin;
@@ -76,7 +91,8 @@ public final class GroundTelemetrySmoother {
         if (snapshot == null) {
             return;
         }
-        float nextWheelSpin = finiteOrZero(snapshot.wheelSpinDeg());
+        float rawWheelSpin = snapshot.wheelSpinDeg();
+        float nextWheelSpin = finiteOrZero(rawWheelSpin);
         targetWheelSteer = finiteOrZero(snapshot.wheelSteerDeg());
         targetSteeringWheel = finiteOrZero(snapshot.steeringWheelNorm());
         targetForwardSpeed = finiteOrZero(snapshot.forwardSpeedMps());
@@ -94,6 +110,7 @@ public final class GroundTelemetrySmoother {
             initialized = true;
             wheelSpin = nextWheelSpin;
             prevWheelSpin = nextWheelSpin;
+            lastServerWheelSpin = nextWheelSpin;
             wheelSteer = targetWheelSteer;
             prevWheelSteer = targetWheelSteer;
             steeringWheel = targetSteeringWheel;
@@ -120,28 +137,70 @@ public final class GroundTelemetrySmoother {
             prevLaunchCharge = targetLaunchCharge;
             wheelSpinVelocityPerTick = 0f;
             ticksSinceUpdate = 0;
+            batchTicks = EXPECTED_PACKET_STRIDE_TICKS;
+            batchPacketCount = 0;
+            batchServerDelta = 0f;
             return;
         }
 
-        int elapsed = Math.max(1, ticksSinceUpdate);
-        float delta = nextWheelSpin - wheelSpin;
-        if (Math.abs(delta) > WHEEL_SPIN_RESET_DEG || !Float.isFinite(delta)) {
-            wheelSpin = nextWheelSpin;
-            prevWheelSpin = nextWheelSpin;
-            wheelSpinVelocityPerTick = 0f;
-        } else {
-            // Spread the packet delta over the client ticks that have elapsed since the last
-            // packet: a 2-tick 10 Hz stride yields half the delta per tick, exactly matching the
-            // authoritative angular velocity instead of a 2-tick jump followed by a freeze.
-            wheelSpinVelocityPerTick = delta / elapsed;
+        // The wheel channel is derived from the authoritative packet-to-packet delta only. The
+        // rendered angle is never used in the velocity estimate, so client extrapolation error can
+        // no longer feed back into the next velocity and diverge.
+        if (Float.isFinite(rawWheelSpin)) {
+            float serverDelta = nextWheelSpin - lastServerWheelSpin;
+            lastServerWheelSpin = nextWheelSpin;
+            if (!Float.isFinite(serverDelta) || Math.abs(serverDelta) > WHEEL_SPIN_RESET_DEG) {
+                // Teleport/reset: snap the visible angle and drop all pending batch state.
+                wheelSpin = nextWheelSpin;
+                prevWheelSpin = nextWheelSpin;
+                wheelSpinVelocityPerTick = 0f;
+                batchServerDelta = 0f;
+                batchPacketCount = 0;
+                ticksSinceUpdate = 0;
+            } else if (Math.abs(serverDelta) < WHEEL_SPIN_STOP_EPSILON) {
+                // Authoritative wheel parked: stop in place immediately. Chasing the historical
+                // client/server phase offset here would show ghost spin after the vehicle stops.
+                wheelSpinVelocityPerTick = 0f;
+                batchServerDelta = 0f;
+                batchPacketCount = 0;
+                ticksSinceUpdate = 0;
+            } else {
+                if (ticksSinceUpdate > 0) {
+                    // First packet of a new client tick batch.
+                    batchTicks = ticksSinceUpdate;
+                    batchPacketCount = 1;
+                    batchServerDelta = serverDelta;
+                    ticksSinceUpdate = 0;
+                } else if (batchServerDelta != 0f
+                        && Math.signum(serverDelta) != Math.signum(batchServerDelta)) {
+                    // A same-tick packet reversed direction; restart the batch on the new sign.
+                    batchTicks = EXPECTED_PACKET_STRIDE_TICKS;
+                    batchPacketCount = 1;
+                    batchServerDelta = serverDelta;
+                } else {
+                    // Netty coalesced another packet into the same client tick.
+                    batchPacketCount++;
+                    batchServerDelta += serverDelta;
+                }
+                int effectiveTicks = Math.max(batchTicks,
+                        batchPacketCount * EXPECTED_PACKET_STRIDE_TICKS);
+                wheelSpinVelocityPerTick = batchServerDelta / effectiveTicks;
+            }
         }
-        ticksSinceUpdate = 0;
     }
 
     /** Advances every channel by one 20 Hz client tick. */
     public void tick() {
         if (!initialized) {
             return;
+        }
+        if (ticksSinceUpdate >= MAX_EXTRAPOLATION_TICKS && wheelSpinVelocityPerTick != 0f) {
+            // No authoritative packet for 300 ms: fade the extrapolated angular velocity out so a
+            // dropped connection cannot keep the wheels spinning forever.
+            wheelSpinVelocityPerTick *= 0.5f;
+            if (Math.abs(wheelSpinVelocityPerTick) < 0.1f) {
+                wheelSpinVelocityPerTick = 0f;
+            }
         }
         prevWheelSpin = wheelSpin;
         wheelSpin += wheelSpinVelocityPerTick;
@@ -176,6 +235,10 @@ public final class GroundTelemetrySmoother {
         initialized = false;
         ticksSinceUpdate = 0;
         wheelSpinVelocityPerTick = 0f;
+        lastServerWheelSpin = 0f;
+        batchTicks = EXPECTED_PACKET_STRIDE_TICKS;
+        batchPacketCount = 0;
+        batchServerDelta = 0f;
         wheelSpin = 0f;
         prevWheelSpin = 0f;
         wheelSteer = 0f;
