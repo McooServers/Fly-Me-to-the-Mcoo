@@ -53,6 +53,7 @@ public final class VehicleNetworking {
         PayloadTypeRegistry.serverboundPlay().register(WheelSteeringPayload.TYPE, WheelSteeringPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(DriftPayload.TYPE, DriftPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(PedalPayload.TYPE, PedalPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(GroundTuningPayload.TYPE, GroundTuningPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ShipThrottleCut.TYPE, ShipThrottleCut.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ProxyGroundTelemetryPayload.TYPE,
@@ -196,6 +197,26 @@ public final class VehicleNetworking {
         public static final Type<DriftPayload> TYPE = new Type<>(VehicleProtocol.v4("control_drift"));
         public static final StreamCodec<RegistryFriendlyByteBuf, DriftPayload> CODEC = VehicleControlCodec.DRIFT;
         @Override public Type<DriftPayload> type() { return TYPE; }
+    }
+    public record GroundTuningPayload(UUID instanceId, float gearRatio, float driftBalance,
+                                      float brakeBias, float suspension, float steeringRatio)
+            implements CustomPacketPayload {
+        public static final Type<GroundTuningPayload> TYPE =
+                new Type<>(VehicleProtocol.v4("control_ground_tuning"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, GroundTuningPayload> CODEC =
+                VehicleControlCodec.GROUND_TUNING;
+
+        /** {@return whether this frame carries a valid instance id and five finite [-1, 1] axes} */
+        public boolean hasValidValues() {
+            return instanceId != null && signedUnit(gearRatio) && signedUnit(driftBalance)
+                    && signedUnit(brakeBias) && signedUnit(suspension) && signedUnit(steeringRatio);
+        }
+
+        private static boolean signedUnit(float value) {
+            return Float.isFinite(value) && value >= -1f && value <= 1f;
+        }
+
+        @Override public Type<GroundTuningPayload> type() { return TYPE; }
     }
     public record WheelSteeringPayload(boolean enabled) implements CustomPacketPayload {
         public static final Type<WheelSteeringPayload> TYPE = new Type<>(VehicleProtocol.v4("wheel_steering"));

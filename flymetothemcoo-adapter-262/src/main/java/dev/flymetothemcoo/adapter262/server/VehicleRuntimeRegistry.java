@@ -90,6 +90,9 @@ public final class VehicleRuntimeRegistry {
                 (payload, context) -> context.server().execute(() ->
                         handleInput(context.player(), payload.frame().instanceId(),
                                 payload.frame().toInput(), true, payload.pressure())));
+        ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.GroundTuningPayload.TYPE,
+                (payload, context) -> context.server().execute(() ->
+                        handleGroundTuning(context.player(), payload)));
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.WheelSteeringPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleWheelSteering(context.player(), payload.enabled())));
@@ -187,6 +190,33 @@ public final class VehicleRuntimeRegistry {
             return;
         }
         setWheelSteering(sender, enabled);
+    }
+
+    /** Applies zero-sum ground handling tuning only for the mounted ground vehicle owner. */
+    private static void handleGroundTuning(ServerPlayer player,
+                                           VehicleNetworking.GroundTuningPayload payload) {
+        VehicleRequestGate gate = VehicleService.requestGate();
+        UUID sender = player.getUUID();
+        if (!gate.allowControlPacket(sender)) {
+            if (gate.shouldLogControlRateLimit(sender)) {
+                LOGGER.warn("event=net.rate_ground_tuning player={} channel=ground_tuning limit={}/s",
+                        player.getScoreboardName(), VehicleRequestGate.CONTROL_PACKETS_PER_SECOND);
+            }
+            return;
+        }
+        if (payload == null || !payload.hasValidValues()) {
+            return;
+        }
+        Entity vehicle = player.getVehicle();
+        VehicleRuntime runtime = vehicle != null && ProxyTags.isProxy(vehicle.entityTags())
+                ? find(vehicle) : null;
+        if (runtime == null || !runtime.definition().isGround() || !runtime.isRidingPilot(player)
+                || !runtime.owner().equals(sender)
+                || !runtime.instance().instanceId().equals(payload.instanceId())) {
+            return;
+        }
+        runtime.setGroundTuning(payload.gearRatio(), payload.driftBalance(), payload.brakeBias(),
+                payload.suspension(), payload.steeringRatio());
     }
 
     /**

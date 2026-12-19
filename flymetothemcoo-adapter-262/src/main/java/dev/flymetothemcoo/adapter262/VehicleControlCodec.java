@@ -9,6 +9,7 @@ import dev.flymetothemcoo.adapter262.VehicleNetworking.ControlRotorAxesPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ControlSpaceshipAxesPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.DismountPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.DriftPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.GroundTuningPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.HornPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.PedalPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProgramControl;
@@ -40,6 +41,10 @@ final class VehicleControlCodec {
 
     static final StreamCodec<RegistryFriendlyByteBuf, DriftPayload> DRIFT =
             StreamCodec.of(VehicleControlCodec::writeDrift, VehicleControlCodec::readDrift);
+
+    static final StreamCodec<RegistryFriendlyByteBuf, GroundTuningPayload> GROUND_TUNING =
+            StreamCodec.of(VehicleControlCodec::writeGroundTuning,
+                    VehicleControlCodec::readGroundTuning);
 
     static final StreamCodec<RegistryFriendlyByteBuf, WheelSteeringPayload> WHEEL_STEERING =
             StreamCodec.of(VehicleControlCodec::writeWheelSteering,
@@ -125,6 +130,20 @@ final class VehicleControlCodec {
 
     private static DriftPayload readDrift(RegistryFriendlyByteBuf buf) {
         return new DriftPayload(readControlGround(buf));
+    }
+
+    private static void writeGroundTuning(RegistryFriendlyByteBuf buf, GroundTuningPayload p) {
+        buf.writeUUID(p.instanceId());
+        buf.writeFloat(p.gearRatio());
+        buf.writeFloat(p.driftBalance());
+        buf.writeFloat(p.brakeBias());
+        buf.writeFloat(p.suspension());
+        buf.writeFloat(p.steeringRatio());
+    }
+
+    private static GroundTuningPayload readGroundTuning(RegistryFriendlyByteBuf buf) {
+        return new GroundTuningPayload(buf.readUUID(), buf.readFloat(), buf.readFloat(),
+                buf.readFloat(), buf.readFloat(), buf.readFloat());
     }
 
     private static void writeWheelSteering(RegistryFriendlyByteBuf buffer,

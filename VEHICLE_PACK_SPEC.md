@@ -1104,6 +1104,8 @@ Fly 客户端在驾驶位且游戏接受飞行输入时优先分发载具按键�
 
 可选 `v4/control_drift_pedals` 在 `control_ground` 帧后追加 float 脚刹深度 [0,1]。与原帧共用序号、驾驶位校验和超时。双踩时正油门独立于脚刹，制动深度达到按附着估算的抱死阈值（0.65–0.98）时切断轮上驱动。仅请求漂移时生效。
 
+API 1.8 新增可选 `v4/control_ground_tuning`（`GroundTuningPayload`：实例 UUID + 五个 `[-1, 1]` float 零和调校轴：`gearRatio`、`driftBalance`、`brakeBias`、`suspension`、`steeringRatio`），仅在值变化或换车时按需发送。服务端校验归属、在座驾驶位、实例 UUID、共享限频及有限范围后实时调整物理权衡并重配悬架频率；离座、断连或回退原生控制自动恢复原厂配置。
+
 API 1.5 允许获胜地面提供方请求 `v4/control_drift`，布局同 `control_ground`，每次只发送一种。仅有效驾驶帧选择漂移分支，轮式偏好独立保存。前后轴在每 tick 四个子步中按接地点侧向速度和地表附着求解。后轴受动力与手刹影响，低速衔接轮式转向和前轴烧胎。跟随镜头水平角限制 ±70°，自由观察优先。
 
 可选 `v4/wheel_steering` C2S 仅传一个布尔值，客户端在驾驶时通过 `canSend` 判断支持后同步本地首选项。服务端只对当前连接本人实际驾驶的实例生效，断线清除。默认关闭。原控制包、遥测布局和存档格式沿用既有版本。
@@ -1276,6 +1278,7 @@ reload 请求
 | C2S | `v4/control_ground` | `ControlGroundPayload` | 与地面输入共享 20 Hz；服务端上限 25 包/s | `seq`、`instanceId`、`throttle`、`steer`、`brake`、`handbrake` | 仅 GROUND 客户端使用；轴值 clamp 到 `[-1,1]`；旧服务端回退到 `v4/control`（无手刹位） |
 | C2S | `v4/control_drift` | `DriftPayload` | 与地面输入共享 20 Hz；服务端上限 25 包/s | `ControlGroundPayload` 完整帧 | 仅 GROUND 客户端使用；服务端按驾驶权与实例校验后转为漂移输入 |
 | C2S | `v4/control_drift_pedals` | `PedalPayload` | 与地面输入共享 20 Hz；服务端上限 25 包/s | `ControlGroundPayload` 完整帧 + `pressure`（float） | 仅 GROUND 客户端使用；`pressure` 必须有限并 clamp 到合法范围 |
+| C2S | `v4/control_ground_tuning` | `GroundTuningPayload` | 变化时按需发送；共享 25 包/s 上限 | `instanceId`（UUID）+ 5×float（`[-1, 1]` 零和调校轴） | 仅 GROUND 驾驶员归属实例生效；越界/非有限丢弃；离座恢复原厂 |
 | C2S | `v4/wheel_steering` | `WheelSteeringPayload` | 事件驱动；设置变化时一次 | `enabled`（boolean） | 仅协商后的轮式载具；服务端持久化到实例转向模式 |
 | C2S | `v4/horn` | `HornPayload` | 事件驱动；服务端 8 tick（400 ms）冷却 | `seq` | 服务端校验 owner/驾驶位后播放原版山羊号角，附近未装客户端也可听见 |
 | S2C | `v4/proxy_ground_telemetry` | `ProxyGroundTelemetryPayload` | ≤ 10 Hz；仅 `VehicleType.GROUND` | `entityId`、wheelSpin/Steer、steeringWheel、forwardSpeed、driftAngle、bodyPitch/Roll、4 × suspension、`flags`（低 5 位 braking/reversing/handbraking/drifting/onGround；bit 5..12 为量化 `launchCharge`） | 每次发送前 `canSend`；只发已安装客户端的 tracking viewer 与 pilot；连续量由客户端平滑，`wheelSpin` 按角速度外推 |
