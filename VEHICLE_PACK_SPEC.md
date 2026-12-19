@@ -1469,8 +1469,8 @@ DIMENSION_NOT_ALLOWED
 
 ### 7.1 存储位置与格式
 
-- 单一事实源：主世界 `SavedData`，`SavedDataType` 标识 `flymetothemcoo:vehicles`。MC 26.2 `SavedDataStorage` 对 `Identifier.withSuffix(".dat")` 调用 `resolveAgainst(<overworld>/data)`，真实落盘路径为 `data/flymetothemcoo/vehicles.dat`（不是 `data/flymetothemcoo_vehicles.dat`）。
-- 首次加载前（每服务器会话一次）把非空旧文件复制为同目录 `data/flymetothemcoo/vehicles.dat.bak`；复制采用临时文件 + 原子 move（文件系统不支持原子 move 时回退覆盖 move），IO 失败只记 `event=store.backup_failed`，不阻断服务器。
+- 单一事实源：主世界 `SavedData`，`SavedDataType` 标识 `flymetothemcoo:vehicles`。MC 26.2 `SavedDataStorage` 对 `Identifier.withSuffix(".dat")` 调用 `resolveAgainst(<overworld>/data)`，其中 `<overworld>` 由 `DimensionType.getStorageFolder(overworld.dimension(), <worldRoot>)` 决定，即 `dimensions/minecraft/overworld`；真实落盘路径为 `dimensions/minecraft/overworld/data/flymetothemcoo/vehicles.dat`（不是 `data/flymetothemcoo_vehicles.dat`）。
+- 首次加载前（每服务器会话一次）把非空旧文件复制为同目录 `dimensions/minecraft/overworld/data/flymetothemcoo/vehicles.dat.bak`；复制采用临时文件 + 原子 move（文件系统不支持原子 move 时回退覆盖 move），IO 失败只记 `event=store.backup_failed`，不阻断服务器。
 - 顶层结构（NBT/CompoundTag）：
 
 ```text

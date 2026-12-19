@@ -9,12 +9,22 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.Level;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class VehicleStoreBackupTest {
     @TempDir
     Path tempDir;
+
+    @BeforeAll
+    static void bootstrapGame() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
 
     @Test
     void rotatesExistingNonEmptyFile() throws IOException {
@@ -52,6 +62,23 @@ class VehicleStoreBackupTest {
         Files.createFile(empty);
         assertFalse(backup.rotateOnce(empty));
         assertFalse(Files.exists(tempDir.resolve("empty.dat.bak")));
+    }
+
+    @Test
+    void resolveStoreFileUsesMc262DimensionStorageFolder() throws IOException {
+        Path worldRoot = tempDir.resolve("world");
+        Path data = VehicleStoreManager.resolveStoreFile(worldRoot, Level.OVERWORLD);
+
+        assertEquals(worldRoot.resolve(
+                "dimensions/minecraft/overworld/data/flymetothemcoo/vehicles.dat"), data);
+
+        Files.createDirectories(data.getParent());
+        Files.writeString(data, "prior-session");
+        assertTrue(new VehicleStoreBackup().rotateOnce(data));
+
+        Path backup = data.resolveSibling("vehicles.dat.bak");
+        assertTrue(Files.isRegularFile(backup));
+        assertEquals("prior-session", Files.readString(backup));
     }
 
     @Test

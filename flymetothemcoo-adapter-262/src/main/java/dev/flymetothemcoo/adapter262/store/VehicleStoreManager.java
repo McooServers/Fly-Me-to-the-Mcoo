@@ -2,8 +2,11 @@ package dev.flymetothemcoo.adapter262.store;
 
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
 import java.nio.file.Path;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,7 +44,7 @@ public final class VehicleStoreManager {
         if (overworld == null) {
             return null;
         }
-        rotateBackupOnce(server);
+        rotateBackupOnce(server, overworld);
         VehicleStore store = overworld.getDataStorage().computeIfAbsent(VehicleStore.TYPE);
         if (store != null) {
             cachedStore = store;
@@ -52,24 +55,36 @@ public final class VehicleStoreManager {
 
     /**
      * Runs exactly once per server session, before the first {@code computeIfAbsent} can read or
-     * later overwrite the file. The path matches MC 26.2's {@code SavedDataStorage}: the overworld
-     * dimension root resolves {@code data/<namespace>/<path>.dat}.
+     * later overwrite the file. MC 26.2's {@code SavedDataStorage} resolves the overworld data
+     * directory through {@code DimensionType#getStorageFolder(ResourceKey, Path)}, so the file
+     * lives at {@code <worldRoot>/dimensions/minecraft/overworld/data/<namespace>/<path>.dat}, not
+     * at the pre-26.2 flat {@code <worldRoot>/data/<namespace>/<path>.dat} layout.
      */
-    private static void rotateBackupOnce(MinecraftServer server) {
+    private static void rotateBackupOnce(MinecraftServer server, ServerLevel overworld) {
         if (server == backupServer) {
             return;
         }
         backupServer = server;
         try {
-            Path dataFile = server.getWorldPath(LevelResource.ROOT)
-                    .resolve("data")
-                    .resolve(FlyMeToTheMcoo.MOD_ID)
-                    .resolve("vehicles.dat");
+            Path dataFile = resolveStoreFile(server.getWorldPath(LevelResource.ROOT),
+                    overworld.dimension());
             new VehicleStoreBackup().rotateOnce(dataFile);
         } catch (RuntimeException exception) {
             LOGGER.warn("event=store.backup_failed path=unresolved error={}",
                     exception.toString());
         }
+    }
+
+    /**
+     * Resolves {@code vehicles.dat} exactly like MC 26.2's {@code SavedDataStorage}: the dimension
+     * storage folder followed by {@code data/<namespace>/<path>.dat}. For the overworld this is
+     * {@code <worldRoot>/dimensions/minecraft/overworld/data/flymetothemcoo/vehicles.dat}.
+     */
+    static Path resolveStoreFile(Path worldRoot, ResourceKey<Level> dimension) {
+        return DimensionType.getStorageFolder(dimension, worldRoot)
+                .resolve("data")
+                .resolve(FlyMeToTheMcoo.MOD_ID)
+                .resolve("vehicles.dat");
     }
 
     /** Drops the cache when the owning server stops so a restarted server cannot reuse it. */

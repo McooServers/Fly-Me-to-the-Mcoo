@@ -370,3 +370,4 @@
 - 独立 `benchmarkTest --rerun-tasks`：**3 个微基准用例全绿**。
 - `docsCheck`：`docsCheck OK (version=26.65.131+26.2, active_docs=6, payload_channels=35, max_model_format=5.0)`。
 - **审计收官状态**：本报告 §8 登记的 **N-01 ~ N-14 全部 14 项风险（4 P1 + 6 P2 + 4 P3）及遗留项 R-19 已全部闭环**。
+- **实机冒烟热修（`26.65.132+26.2`）**：实机专用服复测 N-02 时发现 `VehicleStoreManager.rotateBackupOnce` 误用 MC 1.21 扁平 `world/data/flymetothemcoo/vehicles.dat`，已改为 `DimensionType.getStorageFolder(overworld.dimension(), worldRoot)` 解析 MC 26.2 真实路径 `dimensions/minecraft/overworld/data/flymetothemcoo/vehicles.dat` 并补单测（全量默认单测增至 150 类 / 913 用例）。
