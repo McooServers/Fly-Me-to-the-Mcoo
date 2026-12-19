@@ -1,5 +1,15 @@
 # 26.58.114 航天器验收
 
+## 26.65.127 普通航天器起降确认与 fix(pr8) 加固
+
+**现象**：(1) 标准普通航天器永远进不去原生起降确认：`VehicleRuntime` 用 `!input.advanced()` 门控，而正常客户端发送 `advanced=true, spaceshipAxes=true, bodyAxes=false`；同时 `VehicleRuntimeRegistry.handleInput` 每 tick 对非特技帧把 `controls.program` 覆写为 `IDLE`，抹掉服务端状态机写入的 `ShipProgram`。(2) 空中按住下降时 `shipProcedureTicks` 每 tick 被 `if (ground || !rise) ... = 0` 清零，降落确认永远停在 `ticks=1`，玩家无法降落。(3) 确认期返回 `VehicleInput.idle` 会清掉 `advanced/spaceshipAxes/bodyAxes`，导致 `AirPhysicsSolver` 模式切换抖动且 `afterburner` 未被屏蔽。(4) 新跟踪玩家首帧可能错过非 `IDLE` 的起降程序动画。
+
+**根因**：入口门控与 `program` 所有权未区分普通（`!bodyAxes`）与特技（`spaceshipAxes && bodyAxes`）航天器输入；起飞/降落共用一个计数器互相清零；确认期使用了会丢通道标志的 `idle()`；末地虚空场景 `sampleTerrainHeight` 回落 `minY` 会被误当作离地 10 格；追踪握手未补发 `ProgramState`。
+
+**修复**：新增纯逻辑 `NativeShipProcedure`（起飞/降落独立 `Mode` 与计数、`1..9` tick 屏蔽推进并预分配 `ShipProgram` 帧、满 10 tick 起飞转 `LIFT_OFF(1.0)` 放行、降落转 `DESCENDING` 并按离地高度单调推进、放开即中止、落地无条件复位、无动力/禁用/无控即 `IDLE`）；`VehicleRuntime` 改用 `!input.bodyAxes()` 门控、新增 `sampleGroundSupportHeight`（无实体支撑返回 `NaN`，虚空不误触发）、确认期改用 `VehicleInput.holdAxes()`（保留 `seq/advanced/spaceshipAxes/bodyAxes/rotorAxes`、清零全部控制轴）并屏蔽加力；`VehicleRuntimeRegistry.handleInput` 仅特技帧采用外部 `program` 并清零原生计数，普通航天器把 `program` 交给原生状态机，其它剖面维持 `IDLE`；`sendConfigAndTelemetry`/`buildTrackingProgramStatePayload` 在追踪首帧补发 `ProgramState` 并锁存清除帧。
+
+**验证**：新增 `NativeShipProcedureTest`（9 项，覆盖普通/旧版通道起飞、松键重计、空中降落 1..9 tick 累加与 `DESCENDING` 进度、复飞/落地复位、高空与虚空不触发、无动力/禁用/无控、`holdAxes` 标志保留、预分配帧复用）。门禁见本轮记录：`gradlew test`、`docsCheck`、`:flymetothemcoo-api:javadoc`、`check`、`git diff --check` 全通过；本轮为单测与静态校验，未在游戏内实机复测。
+
 ## 26.62.125 合并后加固
 
 **现象**：PR #6 合并后审计发现航天器自由视角缺少 `samplingShip` 门禁、第一人称裁剪与 `bobHurt` 的机身偏移未同步 ship look、`ShipPlumeRenderer` 对 NaN 功率/油门没有防护且单个尾焰异常会让整架载具降级为原版代理实体；`AirPhysicsSolver.stop()` 与无人载具路径会残留撞墙切油锁存；API 1.6 新增符号的 Javadoc 与契约测试也有缺口。

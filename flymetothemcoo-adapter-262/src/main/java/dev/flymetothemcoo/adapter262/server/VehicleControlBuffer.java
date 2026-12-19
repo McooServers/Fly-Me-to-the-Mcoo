@@ -29,6 +29,7 @@ final class VehicleControlBuffer {
     boolean shipBoost;
     dev.flymetothemcoo.api.ShipProgram program = dev.flymetothemcoo.api.ShipProgram.IDLE;
     int shipProcedureTicks;
+    NativeShipProcedure.Mode nativeShipMode = NativeShipProcedure.Mode.NONE;
     float pressure;
 
     VehicleControlBuffer(VehicleInstance instance, VehicleDefinition definition) {
@@ -93,6 +94,7 @@ final class VehicleControlBuffer {
             shipBoost = false;
             program = dev.flymetothemcoo.api.ShipProgram.IDLE;
             shipProcedureTicks = 0;
+            nativeShipMode = NativeShipProcedure.Mode.NONE;
             pressure = 0;
             if (latest.advanced() || !latest.isIdle()) {
                 latest = VehicleInput.idle(latest.seq());
@@ -113,6 +115,7 @@ final class VehicleControlBuffer {
         shipBoost = false;
         program = dev.flymetothemcoo.api.ShipProgram.IDLE;
         shipProcedureTicks = 0;
+        nativeShipMode = NativeShipProcedure.Mode.NONE;
         drift = false;
         pressure = 0;
         latest = EMPTY;

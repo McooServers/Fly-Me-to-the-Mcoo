@@ -278,6 +278,18 @@ public final class VehicleRuntimeRegistry {
                 logTransportFailure(player, runtime, "rotor_telemetry", failure);
             }
         }
+        if (ServerPlayNetworking.canSend(player, VehicleNetworking.ProgramState.TYPE)) {
+            try {
+                var programState = runtime.buildTrackingProgramStatePayload();
+                if (programState != null) {
+                    ServerPlayNetworking.send(player, programState);
+                }
+            } catch (VirtualMachineError error) {
+                throw error;
+            } catch (Throwable failure) {
+                logTransportFailure(player, runtime, "program_state", failure);
+            }
+        }
         if (ServerPlayNetworking.canSend(player, ProxyTelemetryPayload.TYPE)) {
             try {
                 ServerPlayNetworking.send(player, runtime.buildTelemetryPayload());
@@ -605,7 +617,19 @@ public final class VehicleRuntimeRegistry {
             runtime.controls().drift = drift;
             runtime.controls().pressure = pressure;
             runtime.controls().shipBoost = boost && input.spaceshipAxes() && input.longitudinal() > 0;
-            runtime.controls().program = input.spaceshipAxes() && input.bodyAxes() ? program : dev.flymetothemcoo.api.ShipProgram.IDLE;
+            if (input.spaceshipAxes() && input.bodyAxes()) {
+                // Aerobatic spaceship: the provider-owned ProgramControl is authoritative, and the
+                // native procedure must not interfere. A switch clears the native counters cleanly.
+                runtime.controls().program = program;
+                runtime.controls().shipProcedureTicks = 0;
+                runtime.controls().nativeShipMode = NativeShipProcedure.Mode.NONE;
+            } else if (!VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(
+                    runtime.definition().flightProfile())) {
+                // Non-spaceship profiles have no native takeoff/landing procedure; stay idle.
+                runtime.controls().program = dev.flymetothemcoo.api.ShipProgram.IDLE;
+            }
+            // Normal spaceship (native spaceship-axes or legacy input): leave program ownership to
+            // VehicleRuntime's native state machine so this path can no longer overwrite it.
         }
         if (result != VehicleControlBuffer.Result.ACCEPTED && gate.shouldLogControlRateLimit(sender)) {
             LOGGER.warn("event=net.reject_control player={} advanced={} reason={}",

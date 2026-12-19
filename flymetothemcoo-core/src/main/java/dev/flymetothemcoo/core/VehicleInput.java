@@ -82,6 +82,24 @@ public record VehicleInput(int seq, float throttle, float steer, float pitch, bo
                 rotorAxes, lateral, spaceshipAxes, longitudinal, handbrake);
     }
 
+    /**
+     * Returns a copy whose {@code seq} and every control-channel <em>flag</em> ({@code advanced},
+     * {@code spaceshipAxes}, {@code bodyAxes}, {@code rotorAxes}) are preserved while every motion
+     * axis (throttle/steer/pitch/yaw/roll/lateral/longitudinal), plus {@code brake} and
+     * {@code handbrake}, is zeroed.
+     *
+     * <p>Used by the native spaceship takeoff/landing confirmation state machine while it holds the
+     * vehicle stationary: unlike {@link #idle(int)}, flipping the channel flags off would make the
+     * solver rebuild its control mode every tick and cause thrust/attitude jitter. Preserving them
+     * keeps a single stable control interpretation while still commanding no motion.</p>
+     *
+     * @return a stationary sample that keeps the negotiated channel flags
+     */
+    public VehicleInput holdAxes() {
+        return new VehicleInput(seq, 0f, 0f, 0f, false, 0f, 0f, advanced, bodyAxes,
+                rotorAxes, 0f, spaceshipAxes, 0f, false);
+    }
+
     public static VehicleInput idle(int seq) {
         return new VehicleInput(seq, 0f, 0f, 0f, false);
     }

@@ -648,18 +648,42 @@ public final class VehicleRuntime {
         }
 
         double groundY = sampleTerrainHeight(level);
-        if (VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(definition.flightProfile()) && !input.advanced()) {
-            input = updateNativeShipProcedure(input, groundY);
+        boolean suppressAfterburner = false;
+        if (VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(definition.flightProfile())) {
+            if (!input.bodyAxes()) {
+                // Normal spaceship (legacy control or the native spaceship-axes channel): the
+                // server-side state machine owns the program and the takeoff/landing gating.
+                double supportY = sampleGroundSupportHeight(level);
+                double agl = Double.isFinite(supportY) ? solver.y() - supportY : Double.NaN;
+                NativeShipProcedure.Result procedure = NativeShipProcedure.apply(
+                        controls.nativeShipMode, controls.shipProcedureTicks, input,
+                        hasControl, solver.isPowered(),
+                        instance.state() == InstanceState.ACTIVE_DISABLED,
+                        solver.onGround(), agl);
+                input = procedure.input();
+                controls.program = procedure.program();
+                controls.shipProcedureTicks = procedure.ticks();
+                controls.nativeShipMode = procedure.mode();
+                suppressAfterburner = procedure.suppressAfterburner();
+            } else {
+                // Aerobatic body-axis flight: the provider's ShipProgram owns the channel. Clear the
+                // native counters so switching back to normal control restarts cleanly with no
+                // stale ticks leaking into a takeoff or landing confirmation.
+                controls.shipProcedureTicks = 0;
+                controls.nativeShipMode = NativeShipProcedure.Mode.NONE;
+            }
         }
         GroundTerrainSample groundSample = definition.isGround()
                 ? sampleGroundTerrain(level, groundY, hasControl) : null;
+        boolean afterburner = !suppressAfterburner && (instance.toggles().afterburner()
+                || (pilot != null && controls.shipBoost && !solver.onGround()));
         VehiclePhysicsInput physicsInput = new VehiclePhysicsInput(
                 input,
                 hasControl,
                 proxy.isInWater(),
                 proxy.isInLava(),
                 groundY,
-                instance.toggles().afterburner() || (pilot != null && controls.shipBoost && !solver.onGround()),
+                afterburner,
                 pilot != null ? pilot.getYHeadRot() : solver.yaw(),
                 groundSample, pilot != null && VehicleRuntimeRegistry.wheelSteering(owner), pilot != null && controls.drift,
                 controls.pressure);
@@ -723,32 +747,33 @@ public final class VehicleRuntime {
         return true;
     }
 
-    private VehicleInput updateNativeShipProcedure(VehicleInput input, double groundY) {
-        boolean rise = input.throttle() > .5f;
-        boolean descend = input.throttle() < -.5f;
-        boolean ground = solver.onGround();
-        if (ground && rise) {
-            controls.shipProcedureTicks = Math.min(10, controls.shipProcedureTicks + 1);
-            controls.program = new dev.flymetothemcoo.api.ShipProgram(
-                    controls.shipProcedureTicks >= 10
-                            ? dev.flymetothemcoo.api.ShipProgram.Phase.LIFT_OFF
-                            : dev.flymetothemcoo.api.ShipProgram.Phase.TAKEOFF_CONFIRM,
-                    controls.shipProcedureTicks >= 10 ? 1f : .4f * controls.shipProcedureTicks / 10f);
-            return controls.shipProcedureTicks < 10 ? VehicleInput.idle(input.seq()) : input;
+    /**
+     * Samples the top of the <em>real solid support</em> below the ship for the landing gate,
+     * returning {@link Double#NaN} when the column holds nothing solid beneath the vehicle.
+     *
+     * <p>{@link #sampleTerrainHeight(ServerLevel)} (still used for physics contact) clamps an empty
+     * column to {@code level.getMinY()} so normal flight always has a floor. The landing procedure
+     * must not treat that sentinel as ground: over the End void it would look like the ship is ten
+     * blocks above "terrain" and trigger a bogus landing confirmation. This variant returns NaN so
+     * the state machine can refuse to start a descent with no support, while a real surface within
+     * ten blocks above ground still reports its true height.</p>
+     */
+    private double sampleGroundSupportHeight(ServerLevel level) {
+        int blockX = Mth.floor(solver.x());
+        int blockZ = Mth.floor(solver.z());
+        LevelChunk chunk = level.getChunkSource().getChunkNow(blockX >> 4, blockZ >> 4);
+        if (chunk == null) {
+            return Double.NaN;
         }
-        if (ground || !rise) controls.shipProcedureTicks = 0;
-        if (!ground && descend && Double.isFinite(groundY) && solver.y() - groundY <= 10) {
-            controls.shipProcedureTicks = Math.min(10, controls.shipProcedureTicks + 1);
-            controls.program = new dev.flymetothemcoo.api.ShipProgram(
-                    dev.flymetothemcoo.api.ShipProgram.Phase.LANDING_CONFIRM,
-                    .2f * controls.shipProcedureTicks / 10f);
-            if (controls.shipProcedureTicks < 10) return VehicleInput.idle(input.seq());
-        } else if (!descend) {
-            controls.shipProcedureTicks = 0;
-            controls.program = ground ? dev.flymetothemcoo.api.ShipProgram.IDLE
-                    : dev.flymetothemcoo.api.ShipProgram.CRUISE;
-        }
-        return input;
+        int columnTop = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                blockX & 15, blockZ & 15) + 1;
+        terrainScanX = blockX;
+        terrainScanZ = blockZ;
+        terrainScanLevel = level;
+        double top = GroundScan.findExactSupportTop(solver.y(), level.getMinY(), columnTop,
+                terrainProbe, GroundScan.OVERHEAD_MARGIN);
+        // findExactSupportTop falls back to level.getMinY() when nothing solid supports the ship.
+        return top <= level.getMinY() ? Double.NaN : top;
     }
 
     /** Enables the dev-only per-phase profiler used by {@link VehicleBenchmark}. */
@@ -1501,6 +1526,26 @@ public final class VehicleRuntime {
             rotorSent = true;
         }
         return packet;
+    }
+
+    /**
+     * Builds the current {@link ShipProgram} snapshot for the tracking handshake, or {@code null}
+     * when no procedure is active.
+     *
+     * <p>When a viewer starts tracking mid-procedure it would otherwise miss the animated state
+     * until the next change. Sending this snapshot on entry and latching {@link #programSent} also
+     * guarantees the later "return to IDLE" clear frame is emitted, so the client never keeps a
+     * stale takeoff/landing animation.</p>
+     *
+     * @return a sendable program-state payload, or {@code null} while idle
+     */
+    VehicleNetworking.ProgramState buildTrackingProgramStatePayload() {
+        var program = controls.program;
+        if (program == null || program.phase() == dev.flymetothemcoo.api.ShipProgram.Phase.IDLE) {
+            return null;
+        }
+        programSent = true;
+        return new VehicleNetworking.ProgramState(proxy.getId(), instance.instanceId(), program);
     }
 
     private void tickTelemetryAndHud(ServerPlayer pilot) {
