@@ -1,15 +1,7 @@
 package dev.flymetothemcoo.adapter262.server;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking;
-import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
-import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightLimitsPayload;
-import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyFlightParamsPayload;
-import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundConfigPayload;
-import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyModelRenderPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyRemovePayload;
-import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxySoundRevPayload;
-import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyTelemetryPayload;
-import dev.flymetothemcoo.adapter262.definition.DefinitionManager;
 import dev.flymetothemcoo.adapter262.store.VehicleStore;
 import dev.flymetothemcoo.adapter262.store.VehicleStoreManager;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
@@ -21,15 +13,14 @@ import dev.flymetothemcoo.core.VehicleInstance;
 import dev.flymetothemcoo.core.control.NativeShipProcedureCore;
 import dev.flymetothemcoo.core.control.VehicleControlBuffer;
 import dev.flymetothemcoo.core.runtime.FailureLogGate;
-import dev.flymetothemcoo.core.security.VehicleRequestGate;
 import dev.flymetothemcoo.core.runtime.RuntimeTickIsolation;
+import dev.flymetothemcoo.core.security.VehicleRequestGate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -41,11 +32,18 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+/**
+ * Routing and orchestration façade for all live {@link VehicleRuntime} instances.
+ *
+ * <p>Transport (S2C sends) lives in {@link VehicleRuntimeTransport}; world scanning, proxy lookup
+ * and tick-failure recovery live in {@link VehicleRuntimeReconciler}. This class keeps every
+ * original public / package-private entry point and delegates to the same collaborators so the
+ * command, event and network handlers remain untouched.</p>
+ */
 public final class VehicleRuntimeRegistry {
     private static final Logger LOGGER = LoggerFactory.getLogger(
             FlyMeToTheMcoo.MOD_ID + "/physics");
@@ -63,6 +61,11 @@ public final class VehicleRuntimeRegistry {
     private static volatile long lastTickNanos;
 
     private VehicleRuntimeRegistry() {
+    }
+
+    /** Shared dedup gate for transport, scan and tick-loop failures. */
+    static FailureLogGate failureLogGate() {
+        return FAILURE_LOG_GATE;
     }
 
     static boolean wheelSteering(UUID owner) {
@@ -104,18 +107,22 @@ public final class VehicleRuntimeRegistry {
                     if (payload.hasValidAxes()) handleInput(context.player(),a.instanceId(),
                             VehicleInput.collective(a.seq(),a.throttle(),a.yaw(),a.pitch(),a.roll()));
                 }));
-        ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ControlRotorAxesPayload.TYPE,
+        ServerPlayNetworking.registerGlobalReceiver(
+                VehicleNetworking.ControlRotorAxesPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleInput(context.player(), payload.axes().instanceId(), payload.toInput())));
-        ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ControlSpaceshipAxesPayload.TYPE,
+        ServerPlayNetworking.registerGlobalReceiver(
+                VehicleNetworking.ControlSpaceshipAxesPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleInput(context.player(), payload.axes().instanceId(), payload.toInput())));
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ProgramControl.TYPE,
-                (p, context) -> context.server().execute(() -> handleInput(context.player(),p.frame().axes().instanceId(),
-                        p.frame().toInput(),false,0,p.boost(),p.program())));
+                (p, context) -> context.server().execute(() ->
+                        handleInput(context.player(), p.frame().axes().instanceId(),
+                                p.frame().toInput(), false, 0, p.boost(), p.program())));
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ShipBoostPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
-                        handleInput(context.player(), payload.frame().axes().instanceId(), payload.frame().toInput(), false, 0, true)));
+                        handleInput(context.player(), payload.frame().axes().instanceId(),
+                                payload.frame().toInput(), false, 0, true)));
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.ControlGroundPayload.TYPE,
                 (payload, context) -> context.server().execute(() ->
                         handleInput(context.player(), payload.instanceId(), payload.toInput())));
@@ -140,24 +147,12 @@ public final class VehicleRuntimeRegistry {
         EntityTrackingEvents.START_TRACKING.register((trackedEntity, player) -> {
             VehicleRuntime runtime = find(trackedEntity);
             if (runtime != null) {
-                sendConfigAndTelemetry(player, runtime);
+                VehicleRuntimeTransport.sendConfigAndTelemetry(player, runtime);
             }
         });
 
-        EntityTrackingEvents.STOP_TRACKING.register((trackedEntity, player) -> {
-            if (ProxyTags.isProxy(trackedEntity.entityTags())
-                    && ServerPlayNetworking.canSend(player, ProxyRemovePayload.TYPE)) {
-                try {
-                    ServerPlayNetworking.send(player,
-                            new ProxyRemovePayload(trackedEntity.getId(),
-                                    ProxyRemovePayload.REASON_TRACKING));
-                } catch (VirtualMachineError error) {
-                    throw error;
-                } catch (Throwable failure) {
-                    logRemoveFailure(player, trackedEntity, failure);
-                }
-            }
-        });
+        EntityTrackingEvents.STOP_TRACKING.register((trackedEntity, player) ->
+                VehicleRuntimeTransport.notifyTrackingStopped(player, trackedEntity));
 
         ServerTickEvents.START_SERVER_TICK.register(VehicleRuntimeRegistry::tickServer);
         ServerLifecycleEvents.SERVER_STOPPED.register(VehicleStoreManager::clear);
@@ -215,7 +210,7 @@ public final class VehicleRuntimeRegistry {
         ProxyEntityAdapter.forType(definition.type()).applyDefinition(proxy, definition, LOGGER);
         VehicleRuntime runtime = new VehicleRuntime(proxy, instance, definition);
         RUNTIMES.put(proxy.getUUID(), runtime);
-        java.util.Set<ServerPlayer> recipients = new java.util.LinkedHashSet<>(PlayerLookup.tracking(proxy));
+        Set<ServerPlayer> recipients = new java.util.LinkedHashSet<>(PlayerLookup.tracking(proxy));
         if (proxy.level() instanceof ServerLevel level && level.getServer() != null) {
             ServerPlayer ownerPlayer = level.getServer().getPlayerList().getPlayer(instance.owner());
             if (ownerPlayer != null && ownerPlayer.level() == level) {
@@ -223,141 +218,9 @@ public final class VehicleRuntimeRegistry {
             }
         }
         for (ServerPlayer viewer : recipients) {
-            sendConfigAndTelemetry(viewer, runtime);
+            VehicleRuntimeTransport.sendConfigAndTelemetry(viewer, runtime);
         }
         return runtime;
-    }
-
-    private static void sendConfigAndTelemetry(ServerPlayer player, VehicleRuntime runtime) {
-        if (ServerPlayNetworking.canSend(player, ProxyConfigPayload.TYPE)) {
-            try {
-                ServerPlayNetworking.send(player, runtime.buildConfigPayload());
-            } catch (VirtualMachineError error) {
-                throw error;
-            } catch (Throwable failure) {
-                logTransportFailure(player, runtime, "config", failure);
-            }
-        }
-        if (ServerPlayNetworking.canSend(player, ProxyFlightParamsPayload.TYPE)) {
-            try {
-                ServerPlayNetworking.send(player, runtime.buildFlightParamsPayload());
-            } catch (VirtualMachineError error) {
-                throw error;
-            } catch (Throwable failure) {
-                logTransportFailure(player, runtime, "flight_params", failure);
-            }
-        }
-        if (runtime.definition().isGround()
-                && ServerPlayNetworking.canSend(player, ProxyGroundConfigPayload.TYPE)) {
-            try {
-                ProxyGroundConfigPayload groundConfig = runtime.buildGroundConfigPayload();
-                if (groundConfig != null) {
-                    ServerPlayNetworking.send(player, groundConfig);
-                }
-            } catch (VirtualMachineError error) {
-                throw error;
-            } catch (Throwable failure) {
-                logTransportFailure(player, runtime, "ground_config", failure);
-            }
-        }
-        if (ServerPlayNetworking.canSend(player, ProxyModelRenderPayload.TYPE)) {
-            try {
-                ServerPlayNetworking.send(player, runtime.buildModelRenderPayload());
-            } catch (VirtualMachineError error) {
-                throw error;
-            } catch (Throwable failure) {
-                logTransportFailure(player, runtime, "model_render", failure);
-            }
-        }
-        if (ServerPlayNetworking.canSend(player, ProxySoundRevPayload.TYPE)) {
-            try {
-                ServerPlayNetworking.send(player, runtime.buildSoundRevPayload());
-            } catch (VirtualMachineError error) {
-                throw error;
-            } catch (Throwable failure) {
-                logTransportFailure(player, runtime, "sound_rev", failure);
-            }
-        }
-        if (ServerPlayNetworking.canSend(player, ProxyFlightLimitsPayload.TYPE)) {
-            try {
-                ServerPlayNetworking.send(player, runtime.buildFlightLimitsPayload());
-            } catch (VirtualMachineError error) {
-                throw error;
-            } catch (Throwable failure) {
-                logTransportFailure(player, runtime, "flight_limits", failure);
-            }
-        }
-        if (ServerPlayNetworking.canSend(player, VehicleNetworking.RotorTelemetry.TYPE)) {
-            try {
-                var rotor = runtime.buildTrackingRotorTelemetryPayload();
-                if (rotor != null) {
-                    ServerPlayNetworking.send(player, rotor);
-                }
-            } catch (VirtualMachineError error) {
-                throw error;
-            } catch (Throwable failure) {
-                logTransportFailure(player, runtime, "rotor_telemetry", failure);
-            }
-        }
-        if (ServerPlayNetworking.canSend(player, VehicleNetworking.ProgramState.TYPE)) {
-            try {
-                var programState = runtime.buildTrackingProgramStatePayload();
-                if (programState != null) {
-                    ServerPlayNetworking.send(player, programState);
-                }
-            } catch (VirtualMachineError error) {
-                throw error;
-            } catch (Throwable failure) {
-                logTransportFailure(player, runtime, "program_state", failure);
-            }
-        }
-        if (ServerPlayNetworking.canSend(player, ProxyTelemetryPayload.TYPE)) {
-            try {
-                ServerPlayNetworking.send(player, runtime.buildTelemetryPayload());
-            } catch (VirtualMachineError error) {
-                throw error;
-            } catch (Throwable failure) {
-                logTransportFailure(player, runtime, "telemetry", failure);
-            }
-        }
-        if (ServerPlayNetworking.canSend(player,
-                dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTelemetryPayload.TYPE)) {
-            try {
-                var ground = runtime.buildGroundTelemetryPayload();
-                if (ground != null) {
-                    ServerPlayNetworking.send(player, ground);
-                }
-            } catch (VirtualMachineError error) {
-                throw error;
-            } catch (Throwable failure) {
-                logTransportFailure(player, runtime, "ground_telemetry", failure);
-            }
-        }
-    }
-
-    private static void logTransportFailure(ServerPlayer player, VehicleRuntime runtime,
-                                            String kind, Throwable failure) {
-        UUID entityId = runtime.proxy() == null ? null : runtime.proxy().getUUID();
-        String key = "net:" + kind + ':' + player.getUUID() + ':' + entityId;
-        if (FAILURE_LOG_GATE.markReported(key)) {
-            LOGGER.warn("event=net.payload_failed player={} entity={} kind={} action=skip",
-                    player.getScoreboardName(), entityId, kind, failure);
-        } else {
-            LOGGER.debug("event=net.payload_failed player={} entity={} kind={} repeat=true",
-                    player.getScoreboardName(), entityId, kind);
-        }
-    }
-
-    private static void logRemoveFailure(ServerPlayer player, Entity entity, Throwable failure) {
-        int entityId = entity == null ? -1 : entity.getId();
-        String key = "net:remove:" + player.getUUID() + ':' + entityId;
-        if (FAILURE_LOG_GATE.markReported(key)) {
-            LOGGER.warn("event=net.remove_failed player={} entity={} action=continue",
-                    player.getScoreboardName(), entityId, failure);
-        } else {
-            LOGGER.debug("event=net.remove_failed player={} entity={} repeat=true",
-                    player.getScoreboardName(), entityId);
-        }
     }
 
     /**
@@ -365,21 +228,7 @@ public final class VehicleRuntimeRegistry {
      * camera/config state stay consistent without waiting for a re-track.
      */
     public static void broadcastConfig(VehicleRuntime runtime) {
-        if (runtime == null) {
-            return;
-        }
-        Entity proxy = runtime.proxy();
-        java.util.Set<ServerPlayer> recipients = new java.util.LinkedHashSet<>(PlayerLookup.tracking(proxy));
-        if (proxy.level() instanceof ServerLevel level && level.getServer() != null) {
-            ServerPlayer ownerPlayer = level.getServer().getPlayerList()
-                    .getPlayer(runtime.instance().owner());
-            if (ownerPlayer != null && ownerPlayer.level() == level) {
-                recipients.add(ownerPlayer);
-            }
-        }
-        for (ServerPlayer viewer : recipients) {
-            sendConfigAndTelemetry(viewer, runtime);
-        }
+        VehicleRuntimeTransport.broadcastConfig(runtime);
     }
 
     public static VehicleRuntime find(Entity proxy) {
@@ -400,53 +249,23 @@ public final class VehicleRuntimeRegistry {
             return;
         }
         proxy.ejectPassengers();
-        notifyRemoved(proxy, reason);
+        VehicleRuntimeTransport.notifyRemoved(proxy, reason);
         RUNTIMES.remove(proxy.getUUID());
         proxy.discard();
     }
 
     public static Entity findProxyByInstance(ServerLevel level, UUID instanceId) {
-        for (Entity entity : level.getAllEntities()) {
-            if (ProxyTags.isProxy(entity.entityTags())
-                    && instanceId.equals(ProxyTags.instanceOf(entity.entityTags()))) {
-                return entity;
-            }
-        }
-        return null;
+        return VehicleRuntimeReconciler.findProxyByInstance(level, instanceId);
     }
 
     /** Every proxy entity (possibly duplicates across dimensions) carrying {@code instanceId}. */
     public static List<Entity> findAllProxiesByInstance(MinecraftServer server, UUID instanceId) {
-        List<Entity> result = new ArrayList<>();
-        if (server == null || instanceId == null) {
-            return result;
-        }
-        for (ServerLevel level : server.getAllLevels()) {
-            for (Entity entity : level.getAllEntities()) {
-                if (ProxyTags.isProxy(entity.entityTags())
-                        && instanceId.equals(ProxyTags.instanceOf(entity.entityTags()))) {
-                    result.add(entity);
-                }
-            }
-        }
-        return result;
+        return VehicleRuntimeReconciler.findAllProxiesByInstance(server, instanceId);
     }
 
     /** Every proxy entity owned by {@code owner} across all loaded levels. */
     public static List<Entity> findAllProxiesByOwner(MinecraftServer server, UUID owner) {
-        List<Entity> result = new ArrayList<>();
-        if (server == null || owner == null) {
-            return result;
-        }
-        for (ServerLevel level : server.getAllLevels()) {
-            for (Entity entity : level.getAllEntities()) {
-                if (ProxyTags.isProxy(entity.entityTags())
-                        && owner.equals(ProxyTags.ownerOf(entity.entityTags()))) {
-                    result.add(entity);
-                }
-            }
-        }
-        return result;
+        return VehicleRuntimeReconciler.findAllProxiesByOwner(server, owner);
     }
 
     /**
@@ -459,7 +278,8 @@ public final class VehicleRuntimeRegistry {
         }
         MinecraftServer server = level == null ? null : level.getServer();
         Set<UUID> removed = new HashSet<>();
-        for (Entity proxy : findAllProxiesByInstance(server, instance.instanceId())) {
+        for (Entity proxy : VehicleRuntimeReconciler.findAllProxiesByInstance(
+                server, instance.instanceId())) {
             removeStoredProxy(proxy, removed);
         }
         // Snapshot the matching runtimes first: removeStoredProxy mutates RUNTIMES and an
@@ -499,19 +319,21 @@ public final class VehicleRuntimeRegistry {
                 } catch (VirtualMachineError error) {
                     throw error;
                 } catch (Throwable failure) {
-                    LOGGER.error("event=runtime.store_failed instance={} def={} owner={} action=continue",
+                    LOGGER.error(
+                            "event=runtime.store_failed instance={} def={} owner={} action=continue",
                             instance.instanceId(), instance.definitionId(), owner, failure);
                 }
             }
         }
         Set<UUID> removed = new HashSet<>();
-        for (Entity proxy : findAllProxiesByOwner(server, owner)) {
+        for (Entity proxy : VehicleRuntimeReconciler.findAllProxiesByOwner(server, owner)) {
             try {
                 removeStoredProxy(proxy, removed);
             } catch (VirtualMachineError error) {
                 throw error;
             } catch (Throwable failure) {
-                LOGGER.error("event=runtime.store_proxy_failed entity={} owner={} action=continue",
+                LOGGER.error(
+                        "event=runtime.store_proxy_failed entity={} owner={} action=continue",
                         proxy.getUUID(), owner, failure);
             }
         }
@@ -522,43 +344,22 @@ public final class VehicleRuntimeRegistry {
                 } catch (VirtualMachineError error) {
                     throw error;
                 } catch (Throwable failure) {
-                    LOGGER.error("event=runtime.store_proxy_failed entity={} owner={} action=continue",
+                    LOGGER.error(
+                            "event=runtime.store_proxy_failed entity={} owner={} action=continue",
                             runtime.proxy().getUUID(), owner, failure);
                 }
             }
         }
     }
 
-    private static void removeStoredProxy(Entity proxy, Set<UUID> removed) {
+    static void removeStoredProxy(Entity proxy, Set<UUID> removed) {
         if (proxy == null || !removed.add(proxy.getUUID())) {
             return;
         }
         proxy.ejectPassengers();
-        notifyRemoved(proxy, ProxyRemovePayload.REASON_STORE);
+        VehicleRuntimeTransport.notifyRemoved(proxy, ProxyRemovePayload.REASON_STORE);
         RUNTIMES.remove(proxy.getUUID());
         proxy.discard();
-    }
-
-    private static void notifyRemoved(Entity proxy, int reason) {
-        if (!(proxy.level() instanceof ServerLevel)) {
-            return;
-        }
-        ProxyRemovePayload payload = new ProxyRemovePayload(proxy.getId(), reason);
-        Set<ServerPlayer> recipients = new HashSet<>(PlayerLookup.tracking(proxy));
-        if (proxy.getFirstPassenger() instanceof ServerPlayer pilot) {
-            recipients.add(pilot);
-        }
-        for (ServerPlayer viewer : recipients) {
-            if (ServerPlayNetworking.canSend(viewer, ProxyRemovePayload.TYPE)) {
-                try {
-                    ServerPlayNetworking.send(viewer, payload);
-                } catch (VirtualMachineError error) {
-                    throw error;
-                } catch (Throwable failure) {
-                    logRemoveFailure(viewer, proxy, failure);
-                }
-            }
-        }
     }
 
     private static void handleDismount(ServerPlayer player) {
@@ -607,16 +408,20 @@ public final class VehicleRuntimeRegistry {
         handleInput(player, instanceId, input, false, 0);
     }
 
-    private static void handleInput(ServerPlayer player, UUID instanceId, VehicleInput input, boolean drift, float pressure) {
+    private static void handleInput(ServerPlayer player, UUID instanceId, VehicleInput input,
+                                    boolean drift, float pressure) {
         handleInput(player, instanceId, input, drift, pressure, false);
     }
 
-    private static void handleInput(ServerPlayer player, UUID instanceId, VehicleInput input, boolean drift, float pressure, boolean boost) {
-        handleInput(player,instanceId,input,drift,pressure,boost,dev.flymetothemcoo.api.ShipProgram.IDLE);
+    private static void handleInput(ServerPlayer player, UUID instanceId, VehicleInput input,
+                                    boolean drift, float pressure, boolean boost) {
+        handleInput(player, instanceId, input, drift, pressure, boost,
+                dev.flymetothemcoo.api.ShipProgram.IDLE);
     }
 
-    private static void handleInput(ServerPlayer player, UUID instanceId, VehicleInput input, boolean drift, float pressure,
-                                    boolean boost, dev.flymetothemcoo.api.ShipProgram program) {
+    private static void handleInput(ServerPlayer player, UUID instanceId, VehicleInput input,
+                                    boolean drift, float pressure, boolean boost,
+                                    dev.flymetothemcoo.api.ShipProgram program) {
         VehicleRequestGate gate = VehicleService.requestGate();
         UUID sender = player.getUUID();
         if (!gate.allowControlPacket(sender)) {
@@ -677,7 +482,7 @@ public final class VehicleRuntimeRegistry {
             // as "orphan proxy" and would discard live proxies. Skip it and retry next interval.
             if (store != null && tickCounter % SCAN_INTERVAL == 0) {
                 try {
-                    scan(server, store);
+                    VehicleRuntimeReconciler.scan(server, store);
                 } catch (VirtualMachineError error) {
                     throw error;
                 } catch (Throwable failure) {
@@ -743,90 +548,12 @@ public final class VehicleRuntimeRegistry {
         }
         for (VehicleRuntime runtime : isolated) {
             try {
-                cleanupIsolatedRuntime(runtime);
+                VehicleRuntimeReconciler.cleanupIsolatedRuntime(runtime);
             } catch (VirtualMachineError error) {
                 throw error;
             } catch (Throwable failure) {
                 logInfrastructureFailure("isolate", failure);
             }
-        }
-    }
-
-    /**
-     * Reconciles a failed runtime with the authoritative store. The instance is stored as
-     * {@code STORED} (not deleted), every proxy for it is removed, and materials are never
-     * refunded. This follows the same path as a normal GUI store operation.
-     */
-    private static void cleanupIsolatedRuntime(VehicleRuntime runtime) {
-        VehicleInstance instance = runtime.instance();
-        ServerLevel level = null;
-        try {
-            Entity proxy = runtime.proxy();
-            if (proxy != null && proxy.level() instanceof ServerLevel serverLevel) {
-                level = serverLevel;
-            }
-        } catch (VirtualMachineError error) {
-            throw error;
-        } catch (Throwable failure) {
-            LOGGER.error("event=runtime.isolate_failed instance={} def={} owner={} action=fallback",
-                    instance.instanceId(), runtime.definition().id(), runtime.owner(), failure);
-        }
-        try {
-            if (level != null) {
-                storeVehicle(level, instance);
-                MinecraftServer server = level.getServer();
-                VehicleStore store = server == null ? null : VehicleStoreManager.get(server);
-                if (store != null) {
-                    store.setDirty();
-                }
-            } else {
-                instance.setState(InstanceState.STORED);
-                LOGGER.warn("event=runtime.isolate_unpersisted instance={} reason=no_server_level",
-                        instance.instanceId());
-            }
-        } catch (VirtualMachineError error) {
-            throw error;
-        } catch (Throwable failure) {
-            LOGGER.error("event=runtime.isolate_failed instance={} def={} owner={} action=fallback",
-                    instance.instanceId(), runtime.definition().id(), runtime.owner(), failure);
-            fallbackStoreRuntime(runtime);
-        }
-    }
-
-    private static void fallbackStoreRuntime(VehicleRuntime runtime) {
-        VehicleInstance instance = runtime.instance();
-        try {
-            Entity proxy = runtime.proxy();
-            MinecraftServer server = proxy == null || proxy.level() == null
-                    ? null : proxy.level().getServer();
-            if (server != null) {
-                Set<UUID> removed = new HashSet<>();
-                for (Entity duplicate : findAllProxiesByInstance(server, instance.instanceId())) {
-                    try {
-                        removeStoredProxy(duplicate, removed);
-                    } catch (VirtualMachineError error) {
-                        throw error;
-                    } catch (Throwable failure) {
-                        LOGGER.error("event=runtime.isolate_proxy_failed instance={} entity={}",
-                                instance.instanceId(), duplicate.getUUID(), failure);
-                    }
-                }
-                VehicleStore store = VehicleStoreManager.get(server);
-                if (store != null) {
-                    instance.setState(InstanceState.STORED);
-                    store.put(instance);
-                    store.setDirty();
-                    return;
-                }
-            }
-            instance.setState(InstanceState.STORED);
-            LOGGER.warn("event=runtime.isolate_unpersisted instance={} reason=no_vehicle_store",
-                    instance.instanceId());
-        } catch (VirtualMachineError error) {
-            throw error;
-        } catch (Throwable failure) {
-            LOGGER.error("event=runtime.isolate_failed instance={} def={} owner={} action=unresolved",
-                    instance.instanceId(), runtime.definition().id(), runtime.owner(), failure);
         }
     }
 
@@ -838,152 +565,5 @@ public final class VehicleRuntimeRegistry {
     /** Number of currently managed vehicle runtimes. */
     public static int runtimeCount() {
         return RUNTIMES.size();
-    }
-
-    private static void scan(MinecraftServer server, VehicleStore store) {
-        Set<UUID> liveInstanceIds = new HashSet<>();
-        Set<UUID> seenInstanceIds = new HashSet<>();
-        Set<UUID> seenActiveOwners = new HashSet<>();
-        // Snapshot first: repairing a duplicate may discard other entries through storeVehicle.
-        List<Entity> proxies = new ArrayList<>();
-        for (ServerLevel level : server.getAllLevels()) {
-            for (Entity entity : level.getAllEntities()) {
-                if (ProxyTags.isProxy(entity.entityTags())) {
-                    proxies.add(entity);
-                }
-            }
-        }
-        for (Entity entity : proxies) {
-            try {
-                scanProxy(store, entity, liveInstanceIds, seenInstanceIds, seenActiveOwners);
-            } catch (VirtualMachineError error) {
-                throw error;
-            } catch (Throwable failure) {
-                logScanFailure(entity, null, failure);
-            }
-        }
-        if (store == null) {
-            return;
-        }
-        for (VehicleInstance instance : store.instances()) {
-            try {
-                reconcileInstance(server, store, liveInstanceIds, instance);
-            } catch (VirtualMachineError error) {
-                throw error;
-            } catch (Throwable failure) {
-                logScanFailure(null, instance, failure);
-            }
-        }
-    }
-
-    private static void scanProxy(VehicleStore store, Entity entity, Set<UUID> liveInstanceIds,
-                                  Set<UUID> seenInstanceIds, Set<UUID> seenActiveOwners) {
-        if (entity.isRemoved()) {
-            return;
-        }
-        UUID instanceId = ProxyTags.instanceOf(entity.entityTags());
-        if (store == null || instanceId == null) {
-            LOGGER.warn("Discarding proxy {} with no instance record", entity.getUUID());
-            despawn(entity, ProxyRemovePayload.REASON_DESPAWN);
-            return;
-        }
-        Optional<VehicleInstance> optional = store.instance(instanceId);
-        if (optional.isEmpty()) {
-            LOGGER.warn("Discarding orphan proxy {} (instance {} missing)", entity.getUUID(),
-                    instanceId);
-            despawn(entity, ProxyRemovePayload.REASON_DESPAWN);
-            return;
-        }
-        VehicleInstance instance = optional.get();
-        Optional<VehicleDefinition> definition =
-                DefinitionManager.current().get(instance.definitionId());
-        if (definition.isEmpty()) {
-            LOGGER.warn("Discarding proxy {} (definition {} missing)", entity.getUUID(),
-                    instance.definitionId());
-            despawn(entity, ProxyRemovePayload.REASON_DESPAWN);
-            return;
-        }
-        // A live proxy must never represent a stored/destroyed instance. This was the root
-        // cause of the "stored but still rideable" zombie vehicle: an unloaded-chunk scan
-        // marked it STORED, then the loaded entity was re-attached without a state check.
-        if (instance.state() == InstanceState.STORED
-                || instance.state() == InstanceState.DESTROYED) {
-            LOGGER.warn("event=scan.zombie_proxy entity={} instance={} state={}",
-                    entity.getUUID(), instanceId, instance.state());
-            despawn(entity, ProxyRemovePayload.REASON_STORE);
-            return;
-        }
-        if (!seenInstanceIds.add(instanceId)) {
-            LOGGER.warn("event=scan.duplicate_proxy entity={} instance={} owner={}",
-                    entity.getUUID(), instanceId, instance.owner());
-            despawn(entity, ProxyRemovePayload.REASON_STORE);
-            return;
-        }
-        if (!seenActiveOwners.add(instance.owner())) {
-            LOGGER.warn("event=scan.multi_active_owner owner={} instance={} (iron rule 9)",
-                    instance.owner(), instanceId);
-            if (entity.level() instanceof ServerLevel level) {
-                storeVehicle(level, instance);
-            }
-            return;
-        }
-        liveInstanceIds.add(instanceId);
-        if (!RUNTIMES.containsKey(entity.getUUID())) {
-            attach(entity, instance, definition.get());
-            LOGGER.info("Restored vehicle runtime for instance {} (owner {})",
-                    instanceId, instance.owner());
-        }
-    }
-
-    private static void reconcileInstance(MinecraftServer server, VehicleStore store,
-                                          Set<UUID> liveInstanceIds,
-                                          VehicleInstance instance) {
-        if (instance.state() != InstanceState.ACTIVE
-                && instance.state() != InstanceState.ACTIVE_DISABLED) {
-            return;
-        }
-        if (liveInstanceIds.contains(instance.instanceId())) {
-            return;
-        }
-        ServerLevel instanceLevel = resolveLevel(server, instance.dimension());
-        if (instanceLevel == null) {
-            // The dimension itself is unavailable: keep ACTIVE rather than destroying data.
-            return;
-        }
-        int chunkX = Mth.floor(instance.x()) >> 4;
-        int chunkZ = Mth.floor(instance.z()) >> 4;
-        if (!instanceLevel.hasChunk(chunkX, chunkZ)) {
-            // Chunk not loaded: an absent proxy is inconclusive. Reconcile only once the chunk
-            // is loaded and the entity is genuinely gone (e.g. /kill or chunk data loss).
-            return;
-        }
-        instance.setState(InstanceState.STORED);
-        store.put(instance);
-        LOGGER.info("Reconciled instance {} to STORED (proxy missing)", instance.instanceId());
-    }
-
-    private static void logScanFailure(Entity entity, VehicleInstance instance, Throwable failure) {
-        UUID entityId = entity == null ? null : entity.getUUID();
-        UUID instanceId = instance == null ? null : instance.instanceId();
-        String key = "scan:" + (entityId != null ? entityId : instanceId);
-        if (FAILURE_LOG_GATE.markReported(key)) {
-            LOGGER.error("event=runtime.scan_failed entity={} instance={} action=continue",
-                    entityId, instanceId, failure);
-        } else {
-            LOGGER.debug("event=runtime.scan_failed entity={} instance={} repeat=true",
-                    entityId, instanceId);
-        }
-    }
-
-    private static ServerLevel resolveLevel(MinecraftServer server, String dimensionId) {
-        if (server == null || dimensionId == null || dimensionId.isBlank()) {
-            return null;
-        }
-        for (ServerLevel level : server.getAllLevels()) {
-            if (dimensionId.equals(level.dimension().identifier().toString())) {
-                return level;
-            }
-        }
-        return null;
     }
 }
