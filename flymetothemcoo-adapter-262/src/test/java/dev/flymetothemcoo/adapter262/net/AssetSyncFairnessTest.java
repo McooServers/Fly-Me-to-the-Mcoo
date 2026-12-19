@@ -16,16 +16,18 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
  * Cold-join fairness and dual-budget stress for the v3 asset transfer scheduler.
  *
- * <p>100 clients join simultaneously and request the same 8-asset catalog (~512 KiB each,
- * ~51.2 MiB aggregate). The test drives the real {@link AssetTransferScheduler} tick loop and
- * asserts the per-player 2 assets / 256 KiB limits, the server-wide 1 MiB per tick limit, zero
- * starvation (every client receives its first asset within a bounded number of ticks) and full
- * completion within a bounded number of ticks.</p>
+ * <p>100 clients join simultaneously and request the same 8-asset catalog (~64 KiB each,
+ * ~51.2 MiB aggregate). The deterministic test drives the real {@link AssetTransferScheduler}
+ * tick loop and asserts the per-player 2 assets / 256 KiB limits, the server-wide 1 MiB per tick
+ * limit, zero starvation (every client receives its first asset within a bounded number of ticks)
+ * and full completion within a bounded number of ticks. The wall-clock scheduling-cost check lives
+ * in the {@code benchmark} tag so slow CI cannot flake the correctness gate.</p>
  */
 class AssetSyncFairnessTest {
     private static final int PLAYERS = 100;
@@ -36,6 +38,19 @@ class AssetSyncFairnessTest {
 
     @Test
     void hundredColdJoinsStayWithinDualBudgetsWithoutStarvation() throws Exception {
+        runScenario();
+    }
+
+    @Test
+    @Tag("benchmark")
+    void hundredColdJoinsKeepAverageSchedulingCostBelowFiveMs() throws Exception {
+        Scenario scenario = runScenario();
+        assertTrue(scenario.averageScheduleMs() < 5.0,
+                "average scheduling cost must stay well below one tick: "
+                        + scenario.averageScheduleMs());
+    }
+
+    private static Scenario runScenario() throws Exception {
         List<AssetIndexEntry> catalog = buildCatalog();
         long catalogBytes = 0L;
         for (AssetIndexEntry entry : catalog) {
@@ -109,8 +124,6 @@ class AssetSyncFairnessTest {
                     "starvation: last first asset arrived on tick " + maxFirstTick);
             assertTrue(tick <= MAX_COMPLETE_TICKS, "completion took " + tick + " ticks");
             double averageScheduleMs = schedulingNanos / 1_000_000.0 / Math.max(1, tick);
-            assertTrue(averageScheduleMs < 5.0,
-                    "average scheduling cost must stay well below one tick: " + averageScheduleMs);
 
             System.out.printf(Locale.ROOT,
                     "[asset-fairness] players=%d assetsPerPlayer=%d catalogKiB=%d "
@@ -118,6 +131,7 @@ class AssetSyncFairnessTest {
                             + "joinWallMs=%.2f%n",
                     PLAYERS, ASSETS_PER_PLAYER, catalogBytes / 1024,
                     maxFirstTick, tick, tick, averageScheduleMs, enqueueNanos / 1_000_000.0);
+            return new Scenario(catalogBytes, tick, maxFirstTick, averageScheduleMs, enqueueNanos);
         } finally {
             pool.shutdownNow();
         }
@@ -144,5 +158,9 @@ class AssetSyncFairnessTest {
 
     private static String playerKey(int index) {
         return "cold-join-" + index;
+    }
+
+    private record Scenario(long catalogBytes, int tick, int maxFirstTick,
+                            double averageScheduleMs, long enqueueNanos) {
     }
 }

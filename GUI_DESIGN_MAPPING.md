@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — GUI 设计映射规范（GUI_DESIGN_MAPPING）
 
-> 状态：**v1.0（2026-12-09）**，基于即时设计工程《Fly Me to the Mcoo GUI》（全部 8 个页面经 `jsdesign` MCP 实测导出）与 HiOre `26.45.52+26.2` 源码核对编写。
+> 状态：**v1.0（2026-12-09）**，基于即时设计工程《Fly Me to the Mcoo GUI》（全部 8 个页面经 `jsdesign` MCP 实测导出）与 HiOre `26.45.52+26.2` 源码核对编写（历史基线）。当前运行时依赖基线：`HiOre 26.53.62+26.2`（与 `fabric.mod.json` / `PLAN.md` 一致）。
 > 关联：`REQUIREMENTS.md`（FR-07 / D4 / D5 / D7 / D9）、`HIORE_MODEL_PREVIEW.md`。
 
 ---

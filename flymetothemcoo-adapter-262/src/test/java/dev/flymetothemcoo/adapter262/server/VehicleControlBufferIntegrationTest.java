@@ -39,7 +39,7 @@ class VehicleControlBufferIntegrationTest {
     private static VehicleDefinition definition(VehicleType type, String profile, boolean supported) {
         return new VehicleDefinition("sample:airframe", type, "test", "", "",
                 VehicleProperties.biplaneDefaults().withOverrides(Map.of("wind", 0f)),
-                false, 100f, 0f, 0, List.of(), List.of(), 100f, 0f, 256, 1, 0, null,
+                false, 100f, 0f, 0, List.of(), List.of(), 100f, 0f, 256, 1, null,
                 false, null, null, List.of(), null, "", "", List.of(), "", "", Map.of(),
                 profile, null, new FlightSimulatorConfig(supported), null, List.of(), Map.of(), 0f);
     }

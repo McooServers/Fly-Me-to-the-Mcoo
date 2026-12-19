@@ -237,7 +237,9 @@
     "destroy_confirm_seconds": {
       "type": "integer",
       "minimum": 1,
-      "maximum": 60
+      "maximum": 60,
+      "deprecated": true,
+      "description": "D9 removed the destroy countdown. Accepted only for legacy pack compatibility and ignored at runtime."
     },
     "time_seconds": {
       "type": "number",
@@ -1304,7 +1306,9 @@
         "destroy_confirm_seconds": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 60
+          "maximum": 60,
+          "deprecated": true,
+          "description": "D9 removed the destroy countdown. Accepted only for legacy pack compatibility and ignored at runtime."
         },
         "allowed_dimensions": {
           "type": "array",

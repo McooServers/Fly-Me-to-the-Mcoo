@@ -1,12 +1,13 @@
 package dev.flymetothemcoo.core.physics;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.flymetothemcoo.core.VehicleInput;
 import dev.flymetothemcoo.core.perf.LatencyStats;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -20,7 +21,28 @@ class GroundPhysicsBenchmarkTest {
     private static final int SAMPLE_TICKS = 200;
 
     @Test
+    void hundredGroundSolversProduceDeterministicMotion() {
+        Run run = run(0, 20);
+
+        assertEquals(20, run.stats().count());
+        assertTrue(run.solvers().stream().anyMatch(solver -> solver.speedBlocksPerTick() > 0.01));
+    }
+
+    @Test
+    @Tag("benchmark")
     void hundredGroundSolversWithTerrainAndStepsStayUnderOneMillisecondPerTick() {
+        Run run = run(WARMUP_TICKS, SAMPLE_TICKS);
+        LatencyStats.Snapshot stats = run.stats();
+        System.out.println("[p6-1-ground-bench] " + stats.format("GroundPhysicsSolver x100"));
+        System.out.println("[p6-1-ground-bench] per-instance avg="
+                + String.format(Locale.ROOT, "%.4f", stats.avgMs() / INSTANCES) + " ms/tick");
+        assertTrue(stats.avgMs() < 1.0,
+                "100 ground solvers must stay under 1.0 ms/tick, measured avg=" + stats.avgMs());
+        assertEquals(SAMPLE_TICKS, stats.count());
+        assertTrue(run.solvers().stream().anyMatch(solver -> solver.speedBlocksPerTick() > 0.01));
+    }
+
+    private static Run run(int warmupTicks, int sampleTicks) {
         GroundPhysicsSolver[] solvers = new GroundPhysicsSolver[INSTANCES];
         GroundTerrainSample[] samples = new GroundTerrainSample[INSTANCES];
         GroundProfile[] profiles = {GroundProfile.STREET, GroundProfile.RACE, GroundProfile.OFFROAD};
@@ -43,8 +65,8 @@ class GroundPhysicsBenchmarkTest {
             moves[index] = new GroundMoveResolver.Result();
         }
 
-        long[] latencies = new long[SAMPLE_TICKS];
-        int totalTicks = WARMUP_TICKS + SAMPLE_TICKS;
+        long[] latencies = new long[sampleTicks];
+        int totalTicks = warmupTicks + sampleTicks;
         for (int tick = 0; tick < totalTicks; tick++) {
             long start = System.nanoTime();
             for (int index = 0; index < INSTANCES; index++) {
@@ -66,19 +88,13 @@ class GroundPhysicsBenchmarkTest {
                         solver.onGround(), moves[index]);
             }
             long elapsed = System.nanoTime() - start;
-            if (tick >= WARMUP_TICKS) {
-                latencies[tick - WARMUP_TICKS] = elapsed;
+            if (tick >= warmupTicks) {
+                latencies[tick - warmupTicks] = elapsed;
             }
         }
+        return new Run(LatencyStats.ofNanos(latencies), List.of(solvers));
+    }
 
-        LatencyStats.Snapshot stats = LatencyStats.ofNanos(latencies);
-        System.out.println("[p6-1-ground-bench] " + stats.format("GroundPhysicsSolver x100"));
-        System.out.println("[p6-1-ground-bench] per-instance avg="
-                + String.format(Locale.ROOT, "%.4f", stats.avgMs() / INSTANCES) + " ms/tick");
-        assertTrue(stats.avgMs() < 1.0,
-                "100 ground solvers must stay under 1.0 ms/tick, measured avg=" + stats.avgMs());
-        assertTrue(stats.count() == SAMPLE_TICKS);
-        List<GroundPhysicsSolver> list = new ArrayList<>(List.of(solvers));
-        assertTrue(list.stream().anyMatch(solver -> solver.speedBlocksPerTick() > 0.01));
+    private record Run(LatencyStats.Snapshot stats, List<GroundPhysicsSolver> solvers) {
     }
 }

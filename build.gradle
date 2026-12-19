@@ -38,8 +38,22 @@ subprojects {
         options.compilerArgs += ['-Xlint:all,-classfile', '-Werror']
     }
 
-    tasks.withType(Test).configureEach {
-        useJUnitPlatform()
+    tasks.named('test') {
+        useJUnitPlatform {
+            // Wall-clock microbenchmarks are opt-in via :benchmarkTest so slow CI cannot flake.
+            excludeTags 'benchmark'
+        }
+    }
+
+    tasks.register('benchmarkTest', Test) {
+        group = 'verification'
+        description = 'Runs JUnit @Tag("benchmark") wall-clock microbenchmarks.'
+        testClassesDirs = sourceSets.test.output.classesDirs
+        classpath = sourceSets.test.runtimeClasspath
+        useJUnitPlatform {
+            includeTags 'benchmark'
+        }
+        shouldRunAfter tasks.named('test')
     }
 }
 tasks.register('docsCheck', Exec) {

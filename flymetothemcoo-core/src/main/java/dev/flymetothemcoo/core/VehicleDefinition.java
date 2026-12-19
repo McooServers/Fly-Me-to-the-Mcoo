@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
 /**
  * Pure-Java vehicle definition synced from configuration/packs.
  *
- * <p>The first 26 components are the PoC-compatible surface. Schema v3 additions are appended at
+ * <p>The first 25 components are the PoC-compatible surface. Schema v3 additions are appended at
  * the end so existing callers keep compiling and existing behavior stays unchanged.
  */
 public record VehicleDefinition(
@@ -44,7 +44,6 @@ public record VehicleDefinition(
         float minDurability,
         double maxAltitudeY,
         int maxOwned,
-        int destroyConfirmSeconds,
         String proxyEntity,
         boolean proxyBaby,
         String glowColor,
@@ -122,7 +121,6 @@ public record VehicleDefinition(
             float minDurability,
             double maxAltitudeY,
             int maxOwned,
-            int destroyConfirmSeconds,
             String proxyEntity,
             boolean proxyBaby,
             String glowColor,
@@ -131,7 +129,7 @@ public record VehicleDefinition(
             SeatCameraConfig seatCamera) {
         this(id, type, displayName, modelFile, textureFile, iaProperties, fuelEnabled, fuelCapacity,
                 fuelConsumption, researchLevels, craftMaterials, repairMaterials, maxHealth, minDurability,
-                maxAltitudeY, maxOwned, destroyConfirmSeconds, proxyEntity, proxyBaby, glowColor,
+                maxAltitudeY, maxOwned, proxyEntity, proxyBaby, glowColor,
                 hitbox, boundingBoxes, seatCamera, "", "", List.of("vanilla_furnace_fuel"));
     }
 
@@ -152,7 +150,6 @@ public record VehicleDefinition(
             float minDurability,
             double maxAltitudeY,
             int maxOwned,
-            int destroyConfirmSeconds,
             String proxyEntity,
             boolean proxyBaby,
             String glowColor,
@@ -164,7 +161,7 @@ public record VehicleDefinition(
             List<String> acceptedFuels) {
         this(id, type, displayName, modelFile, textureFile, iaProperties, fuelEnabled, fuelCapacity,
                 fuelConsumption, researchLevels, craftMaterials, repairMaterials, maxHealth, minDurability,
-                maxAltitudeY, maxOwned, destroyConfirmSeconds, proxyEntity, proxyBaby, glowColor,
+                maxAltitudeY, maxOwned, proxyEntity, proxyBaby, glowColor,
                 hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels,
                 "", "", Map.of(), "", AfterburnerConfig.DISABLED, null, null, List.of(), Map.of(), 0f,
                 0f, DEFAULT_ALLOWED_DIMENSIONS, DEFAULT_COLLISION_SAFE_SPEED,
@@ -190,7 +187,6 @@ public record VehicleDefinition(
             float minDurability,
             double maxAltitudeY,
             int maxOwned,
-            int destroyConfirmSeconds,
             String proxyEntity,
             boolean proxyBaby,
             String glowColor,
@@ -212,7 +208,7 @@ public record VehicleDefinition(
             float repairHealthPerBatch) {
         this(id, type, displayName, modelFile, textureFile, iaProperties, fuelEnabled, fuelCapacity,
                 fuelConsumption, researchLevels, craftMaterials, repairMaterials, maxHealth,
-                minDurability, maxAltitudeY, maxOwned, destroyConfirmSeconds, proxyEntity, proxyBaby,
+                minDurability, maxAltitudeY, maxOwned, proxyEntity, proxyBaby,
                 glowColor, hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels, packId,
 description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
                  fuelItems, lang, repairHealthPerBatch, 0f, DEFAULT_ALLOWED_DIMENSIONS,
@@ -238,7 +234,6 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
             float minDurability,
             double maxAltitudeY,
             int maxOwned,
-            int destroyConfirmSeconds,
             String proxyEntity,
             boolean proxyBaby,
             String glowColor,
@@ -266,7 +261,7 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
             SoundConfig sound) {
         this(id, type, displayName, modelFile, textureFile, iaProperties, fuelEnabled, fuelCapacity,
                 fuelConsumption, researchLevels, craftMaterials, repairMaterials, maxHealth,
-                minDurability, maxAltitudeY, maxOwned, destroyConfirmSeconds, proxyEntity, proxyBaby,
+                minDurability, maxAltitudeY, maxOwned, proxyEntity, proxyBaby,
                 glowColor, hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels, packId,
                 description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
                  fuelItems, lang, repairHealthPerBatch, blocksPerFuel, allowedDimensions,
@@ -292,7 +287,6 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
             float minDurability,
             double maxAltitudeY,
             int maxOwned,
-            int destroyConfirmSeconds,
             String proxyEntity,
             boolean proxyBaby,
             String glowColor,
@@ -323,7 +317,7 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
             float engineReactionSpeed) {
         this(id, type, displayName, modelFile, textureFile, iaProperties, fuelEnabled, fuelCapacity,
                 fuelConsumption, researchLevels, craftMaterials, repairMaterials, maxHealth,
-                minDurability, maxAltitudeY, maxOwned, destroyConfirmSeconds, proxyEntity, proxyBaby,
+                minDurability, maxAltitudeY, maxOwned, proxyEntity, proxyBaby,
                 glowColor, hitbox, boundingBoxes, seatCamera, author, license, acceptedFuels, packId,
                 description, performanceSummary, flightProfile, afterburner, flightSimulator, model,
                 fuelItems, lang, repairHealthPerBatch, blocksPerFuel, allowedDimensions,
@@ -350,7 +344,6 @@ description, performanceSummary, flightProfile, afterburner, flightSimulator, mo
         } else {
             maxAltitudeY = 256.0;
         }
-        destroyConfirmSeconds = destroyConfirmSeconds <= 0 ? 10 : destroyConfirmSeconds;
         maxOwned = maxOwned <= 0 ? 1 : maxOwned;
         proxyEntity = proxyEntity == null || proxyEntity.isBlank()
                 ? (type == VehicleType.AIR ? "minecraft:happy_ghast" : "minecraft:minecart")

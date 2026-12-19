@@ -15,6 +15,7 @@ import dev.flymetothemcoo.core.physics.VehiclePhysicsSolver;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -28,6 +29,7 @@ class VehicleSimulationBenchmarkTest {
     private static final int SAMPLE_TICKS = 300;
 
     @Test
+    @Tag("benchmark")
     void hundredActiveSimulationsStayUnderGenerousCeiling() {
         List<VehiclePhysicsSolver> simulations = new ArrayList<>(INSTANCES);
         double[] groundHeights = new double[INSTANCES];

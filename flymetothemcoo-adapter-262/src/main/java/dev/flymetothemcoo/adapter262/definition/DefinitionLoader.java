@@ -238,7 +238,6 @@ public final class DefinitionLoader {
         int maxOwned = 1;
         float maxHealth = 100f;
         float minDurability = 1f;
-        int destroyConfirmSeconds = 10;
         List<String> allowedDimensions = null;
         float collisionSafeSpeed = VehicleDefinition.DEFAULT_COLLISION_SAFE_SPEED;
         float collisionDamageScale = VehicleDefinition.DEFAULT_COLLISION_DAMAGE_SCALE;
@@ -251,11 +250,10 @@ public final class DefinitionLoader {
             }
             PhysicsSectionReader.LimitsReadResult limitsResult =
                     PhysicsSectionReader.readLimits(limits, maxHealth, minDurability, maxOwned,
-                            destroyConfirmSeconds, sourceLabel, logger);
+                            sourceLabel, logger);
             maxHealth = limitsResult.maxHealth();
             minDurability = limitsResult.minDurability();
             maxOwned = limitsResult.maxOwned();
-            destroyConfirmSeconds = limitsResult.destroyConfirmSeconds();
             allowedDimensions = limitsResult.allowedDimensions();
         }
         JsonObject collision = null;
@@ -289,7 +287,7 @@ public final class DefinitionLoader {
             allowedDimensions = VehicleDefinition.DEFAULT_ALLOWED_DIMENSIONS;
         }
         if (root.has("destroy_confirm_seconds")) {
-            destroyConfirmSeconds = Math.max(1, optInt(root, "destroy_confirm_seconds", 10));
+            // D9 removed the destroy countdown: accepted for legacy packs and ignored.
             logDeprecated(sourceLabel, "destroy_confirm_seconds", logger);
         }
         if (v3 && repair.healthPerBatch() <= 0f) {
@@ -315,7 +313,7 @@ public final class DefinitionLoader {
         return new VehicleDefinition(id, type, displayName, modelResult.modelFile(), modelResult.textureFile(),
                 properties, fuel.enabled(), fuel.capacity(), fuel.consumption(), researchLevels,
                 craftMaterials, repair.materials(), maxHealth, minDurability, maxAltitudeY, maxOwned,
-                destroyConfirmSeconds, proxyResult.entity(), proxyResult.baby(), proxyResult.glowColor(),
+                proxyResult.entity(), proxyResult.baby(), proxyResult.glowColor(),
                 bounding.hitbox(), bounding.boxes(), seatCamera, author, license, fuel.acceptedFuels(),
                 packId, description, performanceSummary, flightProfile, afterburner, flightSimulator,
                 modelResult.modelConfig(), fuel.entries(), options.lang(), repair.healthPerBatch(),

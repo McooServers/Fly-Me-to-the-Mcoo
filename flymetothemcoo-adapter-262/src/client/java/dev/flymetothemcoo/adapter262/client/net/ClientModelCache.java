@@ -52,6 +52,9 @@ import org.slf4j.LoggerFactory;
 public final class ClientModelCache {
     private static final Logger LOGGER = LoggerFactory.getLogger(FlyMeToTheMcoo.MOD_ID + "/modelcache");
 
+    /** Global byte quota across every per-server cache directory (256 MiB). */
+    static final long DEFAULT_DISK_QUOTA_BYTES = 256L * 1024 * 1024;
+
     private static final Map<String, AssetIndexEntry> ACTIVE_ASSETS = new ConcurrentHashMap<>();
     private static final Map<String, DefinitionAssetSummary> DEFINITIONS = new ConcurrentHashMap<>();
     private static final Map<String, String> DEFINITION_MODEL_FILES = new ConcurrentHashMap<>();
@@ -93,6 +96,7 @@ public final class ClientModelCache {
             currentServerKey = saved;
             scanServerDiskCache(saved);
         }
+        maintainDiskQuota(VERIFIED_DISK_BLOBS.keySet());
         LOGGER.info("[modelcache] join addressKey={} serverKey={} diskHashes={}",
                 currentServerAddressKey, currentServerKey, VERIFIED_DISK_BLOBS.size());
     }
@@ -196,6 +200,7 @@ public final class ClientModelCache {
 
         VERIFIED_DISK_BLOBS.keySet().retainAll(nextAllShas);
         pruneDiskCache(currentServerKey, nextAllShas);
+        maintainDiskQuota(nextAllShas);
 
         int cacheHits = 0;
         int pendingDownload = 0;
@@ -207,11 +212,15 @@ public final class ClientModelCache {
             }
             if (applyAsset(client, entry, cached)) {
                 cacheHits++;
+                ClientCacheQuota.touchFile(cacheRoot(), currentServerKey, entry.sha256());
             } else {
                 pendingDownload++;
                 LOGGER.warn("[modelcache] cached asset unusable kind={} file={} sha256={}",
                         entry.kind(), entry.fileName(), entry.sha256());
             }
+        }
+        if (cacheHits > 0) {
+            ClientCacheQuota.touchServerKey(cacheRoot(), currentServerKey);
         }
         LOGGER.info("[modelcache] manifest version={} defs={} assets={} cacheHits={} pendingDownload={} "
                         + "prunedModels={} prunedTextures={}",
@@ -253,6 +262,7 @@ public final class ClientModelCache {
         }
         persistToDiskCache(currentServerKey, actualSha, data);
         VERIFIED_DISK_BLOBS.put(actualSha, data);
+        maintainDiskQuota(ACTIVE_ASSETS.keySet());
         if (applyAsset(client, active, data)) {
             LOGGER.info("[modelcache] applied kind={} file={} sha256={} bytes={}",
                     payload.kind(), safeFile, actualSha, data.length);
@@ -267,6 +277,7 @@ public final class ClientModelCache {
         releaseInMemoryAssets(client);
         currentServerKey = key;
         saveServerKey(currentServerAddressKey, key);
+        ClientCacheQuota.touchServerKey(cacheRoot(), key);
         VERIFIED_DISK_BLOBS.clear();
         scanServerDiskCache(key);
         int carriedCount = 0;
@@ -280,6 +291,7 @@ public final class ClientModelCache {
             LOGGER.info("[modelcache] carried content-addressed blobs={} into serverKey={}",
                     carriedCount, key);
         }
+        maintainDiskQuota(VERIFIED_DISK_BLOBS.keySet());
         return true;
     }
 
@@ -654,7 +666,7 @@ public final class ClientModelCache {
         return cacheRoot().resolve("serverkeys").resolve(addressKey + ".key");
     }
 
-    private static boolean isValidCacheKey(String key) {
+    static boolean isValidCacheKey(String key) {
         if (key == null || key.length() != 16) {
             return false;
         }
@@ -725,6 +737,7 @@ public final class ClientModelCache {
         } catch (IOException exception) {
             LOGGER.warn("[modelcache] failed scanning disk cache {}: {}", dir, exception.toString());
         }
+        ClientCacheQuota.touchServerKey(cacheRoot(), serverKey);
     }
 
     private static void pruneDiskCache(String serverKey, Set<String> keepHashes) {
@@ -759,9 +772,22 @@ public final class ClientModelCache {
             Path dir = cacheDir(key);
             Files.createDirectories(dir);
             Files.write(dir.resolve(sha256 + ".bin"), data);
+            ClientCacheQuota.touchFile(cacheRoot(), key, sha256);
+            ClientCacheQuota.touchServerKey(cacheRoot(), key);
         } catch (Exception exception) {
             LOGGER.warn("[modelcache] could not persist asset cache {}: {}", sha256,
                     exception.toString());
+        }
+    }
+
+    /** Runs one global quota pass; any unexpected failure is isolated from the client tick. */
+    private static void maintainDiskQuota(Set<String> pinnedHashes) {
+        try {
+            Set<String> pinned = pinnedHashes == null ? Set.of() : Set.copyOf(pinnedHashes);
+            ClientCacheQuota.enforce(cacheRoot(), currentServerKey, DEFAULT_DISK_QUOTA_BYTES,
+                    pinned, LOGGER);
+        } catch (RuntimeException exception) {
+            LOGGER.warn("[modelcache] disk quota maintenance failed: {}", exception.toString());
         }
     }
 }

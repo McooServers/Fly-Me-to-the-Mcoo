@@ -900,7 +900,7 @@ class AirPhysicsSolverTest {
     private static VehicleDefinition definition(String id, VehicleType type, String profile) {
         return new VehicleDefinition(id, type, id, "model.bbmodel", "texture.png",
                 VehicleProperties.bambooHopperDefaults(), true, MAX_FUEL, 1.5f, 0,
-                List.of(), List.of(), MAX_HEALTH, 1f, 256.0, 1, 10,
+                List.of(), List.of(), MAX_HEALTH, 1f, 256.0, 1,
                 type == VehicleType.AIR ? "minecraft:happy_ghast" : "minecart", true, "red",
                 BoundingBoxDescriptor.UnifiedHitbox.of(1.5f, 1.0f), List.of(),
                 SeatCameraConfig.airDefault(), "author", "GPL-3.0-only",

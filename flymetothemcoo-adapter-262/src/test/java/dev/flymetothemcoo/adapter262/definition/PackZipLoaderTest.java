@@ -68,8 +68,8 @@ class PackZipLoaderTest {
         assertEquals("FlyMe Test", alpha.author());
         assertEquals("GPL-3.0-only", alpha.license());
         assertEquals(List.of("minecraft:coal", "minecraft:charcoal"), alpha.acceptedFuels());
-        assertEquals(4, DefinitionManager.allPackAssets().size());
-        assertTrue(DefinitionManager.allPackAssets().stream()
+        assertEquals(4, DefinitionManager.allAssets().size());
+        assertTrue(DefinitionManager.allAssets().stream()
                 .anyMatch(a -> PackAssetRef.KIND_TEXTURE.equals(a.ref().kind())
                         && "alpha_tex.png".equals(a.ref().fileName())));
 
@@ -282,9 +282,10 @@ class PackZipLoaderTest {
         assertEquals(0.032f, definition.iaProperties().get(VehicleStat.ENGINE_SPEED), 0.0001f);
         assertEquals(-1.0f, definition.iaProperties().get(VehicleStat.HUD), 0.0001f);
         assertEquals(1.0f, definition.iaProperties().get(VehicleStat.DIALS), 0.0001f);
-        assertEquals(3, DefinitionManager.allPackAssets().size());
+        assertEquals(3, DefinitionManager.allAssets().stream()
+                .filter(a -> !PackAssetRef.KIND_LANG.equals(a.ref().kind())).count());
         assertEquals(2, DefinitionManager.allLangAssets().size());
-        assertEquals(2, DefinitionManager.allPackAssets().stream()
+        assertEquals(2, DefinitionManager.allAssets().stream()
                 .filter(a -> PackAssetRef.KIND_TEXTURE.equals(a.ref().kind()))
                 .count());
         assertTrue(DefinitionManager.allLangAssets().stream()
@@ -426,7 +427,6 @@ class PackZipLoaderTest {
         assertTrue(result.succeeded(), result.error());
         VehicleDefinition definition = result.value().definition();
         assertEquals("t2test:legacy_hopper", definition.id());
-        assertEquals(7, definition.destroyConfirmSeconds());
         assertEquals(0.021f, definition.iaProperties().get(VehicleStat.ENGINE_SPEED), 0.0001f);
         assertEquals(0.97f, definition.iaProperties().get(VehicleStat.LAVA_FRICTION), 0.0001f);
         assertEquals("AIRPLANE", definition.flightProfile());
@@ -487,7 +487,8 @@ class PackZipLoaderTest {
         assertEquals(1, report.loadedCount());
         assertTrue(report.registry().contains("example:sky_hopper"));
         assertFalse(report.registry().contains("flymetothemcoo:legacy"));
-        assertEquals(3, DefinitionManager.allPackAssets().size());
+        assertEquals(3, DefinitionManager.allAssets().stream()
+                .filter(a -> !PackAssetRef.KIND_LANG.equals(a.ref().kind())).count());
 
         Files.deleteIfExists(pack);
         ReloadReport empty = DefinitionManager.reloadWithReport(root, LOGGER);

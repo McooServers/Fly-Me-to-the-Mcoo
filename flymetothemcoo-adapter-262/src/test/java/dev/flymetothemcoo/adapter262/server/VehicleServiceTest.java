@@ -153,7 +153,7 @@ class VehicleServiceTest {
         boolean air = type == VehicleType.AIR;
         return new VehicleDefinition("example:test", type, "Test", "", "",
                 new VehicleProperties(Map.of()), false, 100f, 1f, 0,
-                List.of(), List.of(), 100f, 1f, 256.0, 1, 10,
+                List.of(), List.of(), 100f, 1f, 256.0, 1,
                 air ? "minecraft:happy_ghast" : "minecraft:minecart",
                 air, air ? "red" : "yellow",
                 BoundingBoxDescriptor.computeUnified(List.of(), 0f, 0f,

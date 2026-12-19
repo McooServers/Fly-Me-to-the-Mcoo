@@ -31,7 +31,6 @@ class VehicleDefinitionRegistryTest {
                 1f,
                 256.0,
                 1,
-                10,
                 "minecraft:happy_ghast",
                 true,
                 "red",

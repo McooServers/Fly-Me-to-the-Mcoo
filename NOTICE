@@ -28,6 +28,14 @@ Third-party notices:
   models are supplied by server-side vehicle packs. The corresponding source
   is provided with this project.
 
+- Polaris-Vehicle (https://github.com/Flechazo098/Polaris-Vehicle)
+  Copyright (c) 2026 Flechazo
+  Licensed under the MIT License.
+  The main mod jar does not bundle any Polaris-Vehicle audio. Independently
+  distributed example ground vehicle packs use engine loop, rev and start audio
+  derived from Polaris-Vehicle recordings (MIT License). Each such vehicle pack
+  retains its own CREDITS.txt with the full attribution and license text.
+
 - HiOre
   Licensed under LGPL-3.0-only.
   Used as a client-side GUI library. HiOre is distributed as a separate

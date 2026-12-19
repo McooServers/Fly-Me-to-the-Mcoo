@@ -2,6 +2,7 @@ package dev.flymetothemcoo.adapter262.definition;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.ia.VehicleStat;
@@ -41,7 +42,9 @@ class DefinitionLoaderMigrationTest {
         assertEquals(90f, definition.maxHealth(), 0.001f);
         assertEquals(2, definition.craftMaterials().size());
         assertEquals(1, definition.repairMaterials().size());
-        assertEquals(7, definition.destroyConfirmSeconds());
+        // D9 removed the destroy countdown: the legacy field is accepted but no longer stored.
+        assertTrue(java.util.Arrays.stream(VehicleDefinition.class.getRecordComponents())
+                .noneMatch(component -> "destroyConfirmSeconds".equals(component.getName())));
     }
 
     @Test

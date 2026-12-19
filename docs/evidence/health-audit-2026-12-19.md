@@ -320,3 +320,27 @@
 - 全量 `test --rerun-tasks`：**148 类 / 903 用例、0 failures / 0 errors / 0 skipped**（core 69 类 / 462 项、api 2 类 / 24 项、adapter-262 77 类 / 417 项）。
 - `build --rerun-tasks`：0 javac 警告（`-Xlint:all,-classfile -Werror`）、0 Gradle 弃用、0 Javadoc 警告；`verifyReleaseJar` / `verifyApiJar` 通过（详见最终批次回复与构建日志）。
 - `docsCheck`：`docsCheck OK (version=26.65.129+26.2, active_docs=6, payload_channels=35, max_model_format=5.0)`。
+
+---
+
+## 11. 整改记录（2026-12-19，版本 26.65.130+26.2，批次 C1：N-08 + N-11~N-14 闭环）
+
+### 11.1 N-08 客户端磁盘缓存全局配额与 LRU 清理（P2 → 已闭环）
+
+- 新增纯 NIO2 辅助类 `ClientCacheQuota` 并接入 `ClientModelCache`：全局默认配额 **256 MiB**（`DEFAULT_DISK_QUOTA_BYTES`），覆盖全部 `serverKey` 子目录；在 join、manifest、写入资产与扫描时刷新文件与 `serverKey` 活跃时间戳。
+- 淘汰策略：优先按 `serverKey` 最近活跃时间升序淘汰旧服务器缓存并清理空目录，仍超配额时再淘汰当前服务器内最旧未固定（非当前 manifest 引用）文件；严格路径边界校验、跳过符号链接、单文件/I/O 异常隔离并输出 `event=client_cache.evict` 结构化日志。
+- 新增 `ClientModelCacheTest`（8 个 `@TempDir` 用例）：未超配额、多 `serverKey` 淘汰与空目录回收、访问旧 `serverKey` 刷新 LRU、单服务器未固定文件淘汰、固定文件保留与告警、非法路径/I/O 容错。
+
+### 11.2 N-11 ~ N-14 与 R-19 收口（P3 → 已闭环）
+
+- **N-11**：`GUI_DESIGN_MAPPING.md` 与 `HIORE_MODEL_PREVIEW.md` 保留历史基线 `HiOre 26.45.52+26.2` 并标注当前运行时依赖基线 `26.53.62+26.2`；`examples/README.md` 明确源码示例定位并修正本地地面包文件名（`福特野马65赛道版.zip`）。
+- **N-12**：仓库根 `NOTICE` 新增 Polaris-Vehicle（MIT License）第三方说明，明确主 Mod JAR 不打包其音频、仅独立示例地面包使用并保留各包 `CREDITS.txt`。
+- **N-13**：删除 `FlyMeToTheMcoo` 遗留常量 `DEFINITION_SCHEMA_VERSION` / `MODEL_FORMAT_VERSION`；移除 `VehicleDefinition.destroyConfirmSeconds` 死字段（`DefinitionLoader`/`PhysicsSectionReader` 保留旧包解析兼容与弃用告警，`schema/vehicle.schema.json` 标注 `deprecated: true`）；测试迁移至 `allAssets()` 后删除 `DefinitionManager.allPackAssets()`。
+- **N-14 + R-19**：将 `GroundPhysicsBenchmarkTest`、`VehicleSimulationBenchmarkTest`、`AssetSyncFairnessTest` 中的墙钟耗时阈值断言隔离至 JUnit 5 `@Tag("benchmark")`（确定性功能/公平性断言留在默认 `test`），根 `build.gradle` 配置 `test` 排除 `benchmark` 并新增独立 `./gradlew benchmarkTest`；`gradle.properties` 为 `org.gradle.parallel=false` 补齐 Loom 多项目共享管线原因注释。
+
+### 11.3 批次 C1 门禁
+
+- 默认全量 `test --rerun-tasks`：**149 类 / 910 用例、0 failures / 0 errors / 0 skipped**（core 69/461、api 2/24、adapter-262 78/425）。
+- 独立 `benchmarkTest --rerun-tasks`：**3 个微基准用例全绿**。
+- `build --warning-mode all`：0 javac 警告、0 Gradle 弃用、0 Javadoc 警告；`verifyReleaseJar` / `verifyApiJar` 通过。
+- `docsCheck`：`docsCheck OK (version=26.65.130+26.2, active_docs=6, payload_channels=35, max_model_format=5.0)`。

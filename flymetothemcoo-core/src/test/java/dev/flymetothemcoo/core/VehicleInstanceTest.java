@@ -94,7 +94,7 @@ class VehicleInstanceTest {
                                                 FlightSimulatorConfig flightSimulator) {
         return new VehicleDefinition(id, type, id, "model.bbmodel", "texture.png",
                 VehicleProperties.bambooHopperDefaults(), true, 100f, 1.5f, 0,
-                List.of(), List.of(), 100f, 1f, 256.0, 1, 10,
+                List.of(), List.of(), 100f, 1f, 256.0, 1,
                 type == VehicleType.AIR ? "minecraft:happy_ghast" : "minecraft:minecart", true,
                 "red", BoundingBoxDescriptor.UnifiedHitbox.of(1.5f, 1.0f), List.of(),
                 SeatCameraConfig.airDefault(), "author", "GPL-3.0-only",

@@ -50,7 +50,6 @@ class DefinitionManagerTest {
         assertTrue(report.removedDefIds().isEmpty());
         assertTrue(report.registry().all().isEmpty());
         assertTrue(DefinitionManager.allAssets().isEmpty());
-        assertTrue(DefinitionManager.allPackAssets().isEmpty());
         assertTrue(DefinitionManager.allLangAssets().isEmpty());
         assertTrue(Files.isDirectory(root.resolve("flymetothemcoo/packs")));
     }
@@ -70,7 +69,7 @@ class DefinitionManagerTest {
         assertEquals("manager_test", definition.packId());
         assertTrue(definition.isDimensionAllowed("overworld"));
 
-        List<PackAssetData> assets = DefinitionManager.allPackAssets();
+        List<PackAssetData> assets = DefinitionManager.allAssets();
         assertEquals(2, assets.size());
         PackAssetData model = assets.stream()
                 .filter(asset -> PackAssetRef.KIND_MODEL.equals(asset.ref().kind()))
@@ -99,7 +98,7 @@ class DefinitionManagerTest {
         assertEquals(1, first.errors().size());
         VehicleDefinition original = first.registry().get(DEFINITION_ID).orElseThrow();
         assertEquals("Manager Sky Hopper", original.displayName());
-        assertEquals(2, DefinitionManager.allPackAssets().size());
+        assertEquals(2, DefinitionManager.allAssets().size());
 
         Files.writeString(good, "not-a-zip-any-more", StandardCharsets.UTF_8);
         ReloadReport second = DefinitionManager.reloadWithReport(root, LOGGER);
@@ -108,7 +107,7 @@ class DefinitionManagerTest {
         // Both archives are now unreadable, but the good pack keeps its previous snapshot.
         assertEquals(2, second.errors().size());
         assertEquals(original, second.registry().get(DEFINITION_ID).orElseThrow());
-        assertEquals(2, DefinitionManager.allPackAssets().size());
+        assertEquals(2, DefinitionManager.allAssets().size());
     }
 
     @Test
@@ -143,7 +142,7 @@ class DefinitionManagerTest {
         assertEquals(1, report.loadedCount());
         assertTrue(report.registry().contains(DEFINITION_ID));
         assertFalse(report.registry().contains("manager_test:legacy"));
-        assertEquals(2, DefinitionManager.allPackAssets().size());
+        assertEquals(2, DefinitionManager.allAssets().size());
     }
 
     private static Path packsDir(Path root) throws Exception {

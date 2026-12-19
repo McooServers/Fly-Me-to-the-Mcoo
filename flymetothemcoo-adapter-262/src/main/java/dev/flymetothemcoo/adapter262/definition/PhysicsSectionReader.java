@@ -321,19 +321,18 @@ final class PhysicsSectionReader {
         return stall;
     }
 
-    /** Reads the {@code limits} block's clamped health/ownership/destroy values. */
+    /** Reads the {@code limits} block's clamped health/ownership values and warns on retired fields. */
     record LimitsReadResult(float maxHealth, float minDurability, int maxOwned,
-                            int destroyConfirmSeconds, List<String> allowedDimensions) {
+                            List<String> allowedDimensions) {
     }
 
     static LimitsReadResult readLimits(JsonObject limits, float defaultMaxHealth,
                                        float defaultMinDurability,
-                                       int defaultMaxOwned, int defaultDestroyConfirmSeconds,
+                                       int defaultMaxOwned,
                                        String sourceLabel, Logger logger) {
         float maxHealth = defaultMaxHealth;
         float minDurability = defaultMinDurability;
         int maxOwned = defaultMaxOwned;
-        int destroyConfirmSeconds = defaultDestroyConfirmSeconds;
         List<String> allowedDimensions = null;
         maxHealth = DefinitionJsonSupport.clampFloat(
                 optFloat(limits, "max_health", maxHealth), 1f, 100000f, maxHealth);
@@ -341,13 +340,12 @@ final class PhysicsSectionReader {
                 optFloat(limits, "min_durability", minDurability), 0f, maxHealth, minDurability);
         maxOwned = Math.max(1, Math.min(100, optInt(limits, "max_owned", maxOwned)));
         if (limits.has("destroy_confirm_seconds")) {
-            destroyConfirmSeconds = Math.max(1, optInt(limits, "destroy_confirm_seconds", 10));
+            // D9 removed the destroy countdown: old packs stay loadable, the value is ignored.
             logDeprecated(sourceLabel, "destroy_confirm_seconds", logger);
         }
         if (limits.has("allowed_dimensions") && !limits.get("allowed_dimensions").isJsonNull()) {
             allowedDimensions = readAllowedDimensions(limits.get("allowed_dimensions"));
         }
-        return new LimitsReadResult(maxHealth, minDurability, maxOwned, destroyConfirmSeconds,
-                allowedDimensions);
+        return new LimitsReadResult(maxHealth, minDurability, maxOwned, allowedDimensions);
     }
 }

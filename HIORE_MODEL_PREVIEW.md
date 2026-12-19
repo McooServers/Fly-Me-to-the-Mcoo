@@ -1,6 +1,6 @@
 # HiOre 3D 模型预览 — 跨仓契约参考
 
-> 状态：**已落地（HiOre `26.45.52+26.2`）**。本文件只保留现行跨仓接口契约与许可边界；早期 Handoff 原稿已归档至 `docs/archive/HIORE_3D_PREVIEW_REQUIREMENTS.md`。
+> 状态：**已落地（历史基线 HiOre `26.45.52+26.2`）**；当前运行时依赖基线：`HiOre 26.53.62+26.2`。本文件只保留现行跨仓接口契约与许可边界；早期 Handoff 原稿已归档至 `docs/archive/HIORE_3D_PREVIEW_REQUIREMENTS.md`。
 > 关联：`REQUIREMENTS.md`（FR-07 / D5）、`AGENTS.md`（铁律八 / 铁律十二）。
 
 ---

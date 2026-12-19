@@ -136,19 +136,6 @@ public final class DefinitionManager {
         return Collections.unmodifiableList(result);
     }
 
-    /** Model and texture assets only; legacy accessor kept for PoC tooling and tests. */
-    public static List<PackAssetData> allPackAssets() {
-        List<PackAssetData> result = new ArrayList<>();
-        for (LoadedPack pack : currentPacksByDefId.values()) {
-            for (PackAssetData asset : pack.assets()) {
-                if (!PackAssetRef.KIND_LANG.equals(asset.ref().kind())) {
-                    result.add(asset);
-                }
-            }
-        }
-        return Collections.unmodifiableList(result);
-    }
-
     /** Language overlay assets. */
     public static List<PackAssetData> allLangAssets() {
         List<PackAssetData> result = new ArrayList<>();
