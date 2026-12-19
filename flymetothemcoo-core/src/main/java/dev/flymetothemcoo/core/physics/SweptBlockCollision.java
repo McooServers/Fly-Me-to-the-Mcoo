@@ -73,6 +73,20 @@ public final class SweptBlockCollision {
                              double maxX, double maxY, double maxZ) {
         }
 
+        /**
+         * Narrows subsequent {@link #isFree} calls to the cached boxes intersecting this local
+         * envelope. Implementations may use it to avoid scanning every collected box for the
+         * hundreds of sub-box probes issued by {@link GroundFootprint#escapeDepth}. The default
+         * keeps the full cached set, so simple test doubles stay correct without implementing it.
+         */
+        default void prepareLocal(double minX, double minY, double minZ,
+                                  double maxX, double maxY, double maxZ) {
+        }
+
+        /** Restores the full cached box set after {@link #prepareLocal}. */
+        default void clearLocal() {
+        }
+
         boolean isFree(double minX, double minY, double minZ,
                        double maxX, double maxY, double maxZ);
     }

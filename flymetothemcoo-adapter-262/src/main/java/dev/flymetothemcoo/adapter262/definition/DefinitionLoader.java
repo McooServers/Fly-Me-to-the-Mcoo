@@ -37,7 +37,7 @@ import static dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.req
 import static dev.flymetothemcoo.adapter262.definition.DefinitionJsonSupport.requireString;
 
 /**
- * Parses {@code vehicle.json(c)} for schema v1/v2/v3, including in-memory v1/v2 to v3 migration.
+ * Parses {@code vehicle.json(c)} for schema v1/v2/v3/v4, including in-memory v1/v2 to v3 migration.
  * Pure JSONC/validation rules come from {@code VEHICLE_PACK_SPEC.md} §4 and §4.9.
  */
 public final class DefinitionLoader {

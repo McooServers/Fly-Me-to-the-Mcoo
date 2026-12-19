@@ -144,6 +144,23 @@ class SweptBlockCollisionTest {
         assertEquals(1, SweptBlockCollision.blockMax(1.0 + 1.0E-6));
     }
 
+    /**
+     * The {@code prepareLocal/clearLocal} hooks were added for the runtime's flat collision cache;
+     * probes that keep the default no-op implementation must retain full-cache semantics.
+     */
+    @Test
+    void defaultLocalPreparationKeepsSimpleProbesWorking() {
+        SweptBlockCollision.BlockProbe wall =
+                new SolidBox(3.0, -64.0, -64.0, 5.0, 320.0, 320.0);
+        wall.prepareLocal(-100.0, -100.0, -100.0, 100.0, 100.0, 100.0);
+        assertFalse(wall.isFree(3.5, 100.0, 0.0, 4.5, 101.0, 1.0),
+                "the default prepareLocal must not hide the cached wall");
+        assertTrue(wall.isFree(0.0, 100.0, 0.0, 1.0, 101.0, 1.0));
+        wall.clearLocal();
+        assertFalse(wall.isFree(3.5, 100.0, 0.0, 4.5, 101.0, 1.0),
+                "the default clearLocal must keep the full cached set");
+    }
+
     /** Exact AABB intersection probe with a single solid box. */
     private static final class SolidBox implements SweptBlockCollision.BlockProbe {
         private final double minX;

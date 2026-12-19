@@ -14,6 +14,7 @@ import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -158,6 +159,148 @@ class VehicleStoreTest {
         assertEquals(0.0, active.stats().distanceTraveled(), 1.0E-9);
         assertEquals(0L, active.stats().repairMaterialsUsed());
         assertEquals(0L, active.lastUsedAt());
+        assertTrue(loaded.isDirty());
+    }
+
+    @Test
+    void emptyNewStoreDoesNotMarkMigrationDirty() {
+        VehicleStore loaded = new VehicleStore(new CompoundTag());
+        assertTrue(loaded.instances().isEmpty());
+        assertTrue(loaded.profiles().isEmpty());
+        assertFalse(loaded.isDirty());
+    }
+
+    @Test
+    void legacySaveWithoutSchemaVersionMigratesAndMarksDirty() {
+        UUID owner = UUID.randomUUID();
+        UUID activeId = UUID.randomUUID();
+        UUID destroyedId = UUID.randomUUID();
+        CompoundTag root = new CompoundTag();
+        ListTag instances = new ListTag();
+        instances.add(instances.size(), legacyInstance(activeId, owner, "example:legacy", "ACTIVE"));
+        instances.add(instances.size(), legacyInstance(destroyedId, owner, "example:legacy", "DESTROYED"));
+        root.put("instances", instances);
+        root.put("profiles", new ListTag());
+
+        VehicleStore loaded = new VehicleStore(root);
+        assertEquals(1, loaded.instances().size());
+        assertTrue(loaded.instance(activeId).isPresent());
+        assertTrue(loaded.instance(destroyedId).isEmpty());
+        assertTrue(loaded.isDirty());
+        assertEquals(0, loaded.instance(activeId).orElseThrow().actuatorFlags());
+    }
+
+    @Test
+    void futureSchemaVersionIsReadableButNeverAutosaved() {
+        UUID owner = UUID.randomUUID();
+        UUID instanceId = UUID.randomUUID();
+        CompoundTag root = new CompoundTag();
+        root.putInt("schema_version", 99);
+        ListTag instances = new ListTag();
+        instances.add(instances.size(), legacyInstance(instanceId, owner, "example:future", "ACTIVE"));
+        root.put("instances", instances);
+        root.put("profiles", new ListTag());
+
+        VehicleStore loaded = new VehicleStore(root);
+        assertEquals(1, loaded.instances().size());
+        assertFalse(loaded.isDirty());
+
+        loaded.put(VehicleInstance.create("example:future", owner, 100f, 0f,
+                "minecraft:overworld", 0.0, 64.0, 0.0));
+        loaded.setDirty(true);
+        assertFalse(loaded.isDirty());
+    }
+
+    @Test
+    void corruptEntriesAreSkippedWithoutDroppingValidOnes() {
+        UUID owner = UUID.randomUUID();
+        UUID validInstanceId = UUID.randomUUID();
+        CompoundTag root = new CompoundTag();
+        root.putInt("schema_version", 3);
+        ListTag instances = new ListTag();
+        instances.add(instances.size(), legacyInstance(validInstanceId, owner,
+                "example:valid", "ACTIVE"));
+        CompoundTag badInstance = legacyInstance(UUID.randomUUID(), owner, "example:bad", "ACTIVE");
+        badInstance.putString("id", "not-a-uuid");
+        instances.add(instances.size(), badInstance);
+        root.put("instances", instances);
+
+        ListTag profiles = new ListTag();
+        CompoundTag validProfile = new CompoundTag();
+        validProfile.putString("player", owner.toString());
+        profiles.add(profiles.size(), validProfile);
+        CompoundTag badProfile = new CompoundTag();
+        badProfile.putString("player", "not-a-uuid");
+        profiles.add(profiles.size(), badProfile);
+        root.put("profiles", profiles);
+
+        VehicleStore loaded = new VehicleStore(root);
+        assertEquals(1, loaded.instances().size());
+        assertTrue(loaded.instance(validInstanceId).isPresent());
+        assertEquals(1, loaded.profiles().size());
+        assertNotNull(loaded.profileIfPresent(owner));
+    }
+
+    @Test
+    void craftAndSubmittedCraftAreBothLoadedAndRoundTripped() {
+        UUID owner = UUID.randomUUID();
+        CompoundTag root = new CompoundTag();
+        root.putInt("schema_version", 3);
+        root.put("instances", new ListTag());
+        ListTag profiles = new ListTag();
+        CompoundTag profileTag = new CompoundTag();
+        profileTag.putString("player", owner.toString());
+        ListTag crafts = new ListTag();
+        CompoundTag craft = new CompoundTag();
+        craft.putString("def", "example:material_vehicle");
+        ListTag items = new ListTag();
+        CompoundTag item = new CompoundTag();
+        item.putString("item", "minecraft:iron_ingot");
+        item.putInt("count", 7);
+        items.add(items.size(), item);
+        craft.put("items", items);
+        crafts.add(crafts.size(), craft);
+        profileTag.put("craft", crafts);
+        ListTag submittedCraft = new ListTag();
+        submittedCraft.add(submittedCraft.size(), StringTag.valueOf("example:legacy_vehicle"));
+        profileTag.put("submittedCraft", submittedCraft);
+        profiles.add(profiles.size(), profileTag);
+        root.put("profiles", profiles);
+
+        VehicleStore loaded = new VehicleStore(root);
+        PlayerProfile profile = loaded.profileIfPresent(owner);
+        assertNotNull(profile);
+        assertEquals(7, profile.submittedCount("example:material_vehicle",
+                "minecraft:iron_ingot"));
+        assertTrue(profile.hasDefinitionLevelSubmission("example:legacy_vehicle"));
+        assertTrue(profile.isSubmitted("example:legacy_vehicle"));
+
+        Tag savedTag = VehicleStore.CODEC.encodeStart(NbtOps.INSTANCE, loaded).getOrThrow();
+        CompoundTag savedRoot = (CompoundTag) savedTag;
+        ListTag savedProfiles = savedRoot.getListOrEmpty("profiles");
+        ListTag savedSubmitted = savedProfiles.getCompoundOrEmpty(0)
+                .getListOrEmpty("submittedCraft");
+        assertEquals(1, savedSubmitted.size());
+        assertEquals("example:legacy_vehicle", savedSubmitted.getStringOr(0, ""));
+
+        VehicleStore reloaded = VehicleStore.CODEC.parse(NbtOps.INSTANCE, savedTag).getOrThrow();
+        PlayerProfile restored = reloaded.profileIfPresent(owner);
+        assertNotNull(restored);
+        assertTrue(restored.hasDefinitionLevelSubmission("example:legacy_vehicle"));
+        assertEquals(7, restored.submittedCount("example:material_vehicle",
+                "minecraft:iron_ingot"));
+    }
+
+    @Test
+    void corruptRootBlocksAutosaveAndLoadsEmpty() {
+        CompoundTag root = new CompoundTag();
+        root.putInt("instances", 1);
+        VehicleStore loaded = new VehicleStore(root);
+        assertTrue(loaded.instances().isEmpty());
+        assertTrue(loaded.profiles().isEmpty());
+        assertFalse(loaded.isDirty());
+        loaded.setDirty();
+        assertFalse(loaded.isDirty());
     }
 
     private static CompoundTag legacyInstance(UUID id, UUID owner, String definitionId,

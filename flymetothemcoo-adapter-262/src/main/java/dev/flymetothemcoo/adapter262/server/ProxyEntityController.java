@@ -671,7 +671,7 @@ public static void register() {
             }
         }
         var profile = store.profileIfPresent(player.getUUID());
-        int craftSlots = profile != null && !profile.submitted(defId).isEmpty() ? 1 : 0;
+        int craftSlots = profile != null && profile.isSubmitted(defId) ? 1 : 0;
         boolean unlocked = profile != null && profile.isUnlocked(defId);
         int proxies = 0;
         for (ServerLevel level : source.getServer().getAllLevels()) {

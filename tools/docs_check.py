@@ -12,6 +12,11 @@ Checks (fails with non-zero exit so it can gate commits / `gradle check`):
   7. README.md does not reference internal development documents.
   8. Local .md file references in active docs resolve on disk (excluding planned/external docs).
   9. AGENTS.md §2 module boundary covers every module included by settings.gradle.
+  10. V5 model-format upper bound matches FlyMeToTheMcoo.MAX_MODEL_FORMAT (no stale 4.10 cap).
+  11. Every registered v4/<name> channel in VehicleProtocol.java / VehicleNetworking.java is
+      listed in VEHICLE_PACK_SPEC.md §6.2 Payload 总表.
+  12. VEHICLE_PACK_SPEC.md header/footer vX.Y（YYYY-MM-DD）markers agree.
+  13. VehicleStore NBT keys/SCHEMA_VERSION match VEHICLE_PACK_SPEC.md §7.
 """
 import pathlib
 import re
@@ -146,10 +151,73 @@ else:
             errors.append(
                 f"AGENTS.md §2 模块表缺少 settings.gradle include 的模块: {module}")
 
+# 10) V5 model-format upper bound must match the code constant
+flyme_text = read("flymetothemcoo-core/src/main/java/dev/flymetothemcoo/core/FlyMeToTheMcoo.java")
+max_model_match = re.search(r'MAX_MODEL_FORMAT\s*=\s*"([^"]+)"', flyme_text)
+max_model = max_model_match.group(1) if max_model_match else "unknown"
+spec_text = read("VEHICLE_PACK_SPEC.md")
+if not max_model_match:
+    errors.append("FlyMeToTheMcoo.java: 缺少 MAX_MODEL_FORMAT 常量")
+else:
+    spec_lines = spec_text.splitlines()
+    for i, line in enumerate(spec_lines, 1):
+        if "4.10" in line and ("不支持" in line
+                               or "4.0–4.10" in line or "4.0-4.10" in line):
+            errors.append(
+                f"VEHICLE_PACK_SPEC.md:{i}: 残留过期模型上限表述 -> {line.strip()[:80]}")
+    v5_line = next((line for line in spec_lines if line.startswith("| V5 |")), "")
+    if max_model not in v5_line:
+        errors.append(
+            f"VEHICLE_PACK_SPEC.md: V5 行未声明 MAX_MODEL_FORMAT={max_model}")
+
+# 11) every registered v4 channel must be documented in §6.2 Payload 总表
+payload_sources = [
+    "flymetothemcoo-adapter-262/src/main/java/dev/flymetothemcoo/adapter262/net/VehicleProtocol.java",
+    "flymetothemcoo-adapter-262/src/main/java/dev/flymetothemcoo/adapter262/VehicleNetworking.java",
+]
+registered_channels = set()
+for source in payload_sources:
+    registered_channels.update(re.findall(r'v4\("([a-z0-9_]+)"\)', read(source)))
+payload_section = spec_text.split("### 6.2 Payload 总表", 1)
+if len(payload_section) != 2:
+    errors.append("VEHICLE_PACK_SPEC.md: 缺少 '### 6.2 Payload 总表'")
+else:
+    payload_table = payload_section[1].split("### 6.3", 1)[0]
+    for channel in sorted(registered_channels):
+        if f"`v4/{channel}`" not in payload_table:
+            errors.append(
+                f"VEHICLE_PACK_SPEC.md §6.2: 缺少已注册通道 v4/{channel}")
+
+# 12) spec header/footer version markers must agree
+version_markers = re.findall(r"v(\d+\.\d+)（(\d{4}-\d{2}-\d{2})）", spec_text)
+if len(version_markers) >= 2 and version_markers[0] != version_markers[-1]:
+    errors.append(
+        "VEHICLE_PACK_SPEC.md: 页眉/页脚版本日期不一致 "
+        f"{version_markers[0]} vs {version_markers[-1]}")
+
+# 13) VehicleStore NBT keys and schema version must match §7
+store_text = read(
+    "flymetothemcoo-adapter-262/src/main/java/dev/flymetothemcoo/adapter262/store/VehicleStore.java")
+store_constants = dict(re.findall(r'(KEY_[A-Z0-9_]+)\s*=\s*"([^"]+)"', store_text))
+section7 = spec_text.split("## 7. ", 1)
+if len(section7) != 2:
+    errors.append("VEHICLE_PACK_SPEC.md: 缺少 '## 7. 持久化数据模型'")
+else:
+    section7_text = section7[1].split("## 8.", 1)[0]
+    for name, value in sorted(store_constants.items()):
+        if value not in section7_text:
+            errors.append(
+                f"VEHICLE_PACK_SPEC.md §7: 未声明 VehicleStore.{name}='{value}'")
+    schema_match = re.search(r'SCHEMA_VERSION\s*=\s*(\d+)', store_text)
+    if schema_match and f"schema_version : int = {schema_match.group(1)}" not in section7_text:
+        errors.append(
+            "VEHICLE_PACK_SPEC.md §7: schema_version 与 VehicleStore.SCHEMA_VERSION 不一致")
+
 if errors:
     print("docsCheck FAILED:")
     for e in errors:
         print("  -", e)
     sys.exit(1)
 
-print(f"docsCheck OK (version={version}, active_docs={len(ACTIVE_DOCS)})")
+print(f"docsCheck OK (version={version}, active_docs={len(ACTIVE_DOCS)}, "
+      f"payload_channels={len(registered_channels)}, max_model_format={max_model})")

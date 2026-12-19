@@ -84,6 +84,15 @@ public final class GroundMoveResolver {
     /** Path sampling distance for the push-out anti-teleport check, in blocks. */
     private static final double PUSH_PATH_SAMPLE = 0.08;
 
+    /** Ticks a failed push-out search is cached before the wedge is probed again (0.5 s). */
+    private static final int PUSH_OUT_RETRY_COOLDOWN_TICKS = 10;
+
+    /** Position tolerance for "the vehicle has not moved since the failed push-out". */
+    private static final double PUSH_OUT_FAIL_POS_EPSILON = 1.0E-4;
+
+    /** Yaw tolerance (degrees) for "the vehicle has not rotated since the failed push-out". */
+    private static final float PUSH_OUT_FAIL_YAW_EPSILON = 0.05f;
+
     /** Reusable push-out carrier; nested in {@link Result} so the tick path never allocates. */
     private static final class PushOut {
         private double x;
@@ -106,16 +115,28 @@ public final class GroundMoveResolver {
      * <p>The runtime reuses one mutable instance per vehicle so the hot path never allocates.</p>
      */
     public static final class Context {
-        /** Legacy behaviour: no rotation guard, no last-known-safe preference. */
-        public static final Context NONE = new Context();
+        /** Legacy behaviour: no rotation guard, no last-known-safe preference, no failure cache. */
+        public static final Context NONE = new Context(false);
 
+        private final boolean cachePushOutFailures;
         private float previousYaw = Float.NaN;
         private double safeX;
         private double safeZ;
         private float safeYaw;
         private boolean hasSafePose;
+        private double pushOutFailX;
+        private double pushOutFailY;
+        private double pushOutFailZ;
+        private float pushOutFailYaw;
+        private int pushOutRetryCooldown;
+        private boolean hasPushOutFailure;
 
         public Context() {
+            this(true);
+        }
+
+        private Context(boolean cachePushOutFailures) {
+            this.cachePushOutFailures = cachePushOutFailures;
         }
 
         public void set(float previousYaw, double safeX, double safeZ, float safeYaw,
@@ -129,6 +150,7 @@ public final class GroundMoveResolver {
 
         public void clear() {
             set(Float.NaN, 0.0, 0.0, 0.0f, false);
+            clearPushOutFailure();
         }
 
         public float previousYaw() {
@@ -153,6 +175,53 @@ public final class GroundMoveResolver {
 
         public boolean hasPreviousYaw() {
             return Float.isFinite(previousYaw);
+        }
+
+        /**
+         * Consumes one tick of a failed push-out cache when the vehicle is still at the exact pose
+         * whose 72-candidate search failed. A frozen, unrecoverable wedge used to re-run the whole
+         * search every tick; this returns {@code true} for the next ten unchanged ticks so the
+         * caller can freeze immediately. A moved/rotated pose clears the stale cache and returns
+         * {@code false}, and the cooldown reaching zero re-probes once every 0.5 s so a removed
+         * block can free the vehicle again.
+         */
+        public boolean consumePushOutFailureCooldown(double x, double y, double z, float yawDeg) {
+            if (!cachePushOutFailures || !hasPushOutFailure || pushOutRetryCooldown <= 0) {
+                return false;
+            }
+            if (Math.abs(x - pushOutFailX) < PUSH_OUT_FAIL_POS_EPSILON
+                    && Math.abs(y - pushOutFailY) < PUSH_OUT_FAIL_POS_EPSILON
+                    && Math.abs(z - pushOutFailZ) < PUSH_OUT_FAIL_POS_EPSILON
+                    && Math.abs(wrapDegrees(yawDeg - pushOutFailYaw)) < PUSH_OUT_FAIL_YAW_EPSILON) {
+                pushOutRetryCooldown--;
+                return true;
+            }
+            clearPushOutFailure();
+            return false;
+        }
+
+        /** Remembers the exact pose whose push-out search failed, starting the retry cooldown. */
+        public void recordPushOutFailure(double x, double y, double z, float yawDeg) {
+            if (!cachePushOutFailures) {
+                return;
+            }
+            pushOutFailX = x;
+            pushOutFailY = y;
+            pushOutFailZ = z;
+            pushOutFailYaw = wrapDegrees(yawDeg);
+            pushOutRetryCooldown = PUSH_OUT_RETRY_COOLDOWN_TICKS;
+            hasPushOutFailure = true;
+        }
+
+        /** Clears the cache after any successful movement, push-out or pose change. */
+        public void clearPushOutFailure() {
+            hasPushOutFailure = false;
+            pushOutRetryCooldown = 0;
+        }
+
+        /** Remaining frozen ticks before the next push-out re-probe; 0 when none is cached. */
+        public int pushOutRetryCooldown() {
+            return pushOutRetryCooldown;
         }
     }
 
@@ -327,6 +396,17 @@ public final class GroundMoveResolver {
                 out.safePose = true;
                 return;
             }
+            // A failed 72-candidate push-out is cached for ten unchanged ticks: re-running the
+            // identical search every tick cannot succeed until the surrounding blocks change.
+            if (context != null && blockProbe != null
+                    && context.consumePushOutFailureCooldown(previousX, previousY, previousZ,
+                    startYaw)) {
+                out.yaw = startYaw;
+                out.frozen = true;
+                out.blockedX = true;
+                out.blockedZ = true;
+                return;
+            }
             blockProbe.prepare(previousX - searchExtentX, bodyMinY, previousZ - searchExtentZ,
                     previousX + searchExtentX, bodyMaxY, previousZ + searchExtentZ);
             // P6-13: rotation-only ticks must pass the same yaw guard as moving ticks. Parking
@@ -343,6 +423,9 @@ public final class GroundMoveResolver {
             if (findPushOut(blockProbe, previousX, previousZ, guardedYaw, width, effectiveLength,
                     bodyMinY, bodyMaxY, surfaceProbe, stepHeight, previousY,
                     wasOnGround || nowOnGround, context, out.pushOut)) {
+                if (context != null) {
+                    context.clearPushOutFailure();
+                }
                 out.x = out.pushOut.x;
                 out.z = out.pushOut.z;
                 out.moved = true;
@@ -352,6 +435,9 @@ public final class GroundMoveResolver {
                 // this tick instead of accepting a deeper embedding. Both horizontal axes are
                 // reported as blocked so the runtime zeroes the velocity exactly like the moving
                 // frozen path.
+                if (context != null) {
+                    context.recordPushOutFailure(previousX, previousY, previousZ, startYaw);
+                }
                 out.yaw = startYaw;
                 out.frozen = true;
                 out.blockedX = true;
@@ -393,6 +479,21 @@ public final class GroundMoveResolver {
         double searchMaxX = unionMaxX + DEPENETRATION_MAX_RADIUS;
         double searchMinZ = unionMinZ - DEPENETRATION_MAX_RADIUS;
         double searchMaxZ = unionMaxZ + DEPENETRATION_MAX_RADIUS;
+        // Same failed-push-out cache as the rotation-only path: an unchanged wedge skips the
+        // guard/penetration/push-out search entirely for ten ticks, then re-probes once.
+        if (blockProbe != null && context != null
+                && context.consumePushOutFailureCooldown(previousX, previousY, previousZ,
+                startYaw)) {
+            out.x = previousX;
+            out.y = previousY;
+            out.z = previousZ;
+            out.yaw = startYaw;
+            out.frozen = true;
+            out.grounded = nowOnGround;
+            out.blockedX = true;
+            out.blockedZ = true;
+            return;
+        }
         if (blockProbe != null) {
             blockProbe.prepare(searchMinX, unionMinY, searchMinZ, searchMaxX, unionMaxY,
                     searchMaxZ);
@@ -405,7 +506,12 @@ public final class GroundMoveResolver {
         // even though the body already stands on the lower step top.
         double cursorY = nextY;
         double cursorZ = previousZ;
-        double startBoxMinY = cursorY + SweptBlockCollision.BODY_LIFT;
+        // Downhill ticks can predict a feet Y below the current support surface by up to a full
+        // block. The body box must never dip under the start-of-tick feet plane: those blocks are
+        // the floor the car is driving off, not a wall. Using the higher of the two feet planes
+        // keeps the same obstacle coverage on climbs while removing phantom floor overlaps on
+        // descents (the solver's ground-contact pass owns the vertical drop).
+        double startBoxMinY = Math.max(cursorY, previousY) + SweptBlockCollision.BODY_LIFT;
         double startBoxMaxY = cursorY + topOffset;
         double moveOriginX = previousX;
         double moveOriginZ = previousZ;
@@ -428,7 +534,7 @@ public final class GroundMoveResolver {
                     DEPENETRATION_MAX_RADIUS);
             double targetDepth = GroundFootprint.escapeDepth(blockProbe, nextX, nextZ,
                     workingYaw, width, effectiveLength, startBoxMinY, startBoxMaxY,
-                    DEPENETRATION_MAX_RADIUS);
+                    DEPENETRATION_MAX_RADIUS, startDepth - ESCAPE_IMPROVEMENT);
             boolean escapes = targetDepth <= 0.0
                     || targetDepth < startDepth - ESCAPE_IMPROVEMENT
                     || isClimbableTransition(surfaceProbe, blockProbe, nextX, nextZ, workingYaw,
@@ -437,11 +543,17 @@ public final class GroundMoveResolver {
                 if (findPushOut(blockProbe, previousX, previousZ, workingYaw, width,
                         effectiveLength, startBoxMinY, startBoxMaxY, surfaceProbe, stepHeight,
                         previousY, wasOnGround || nowOnGround, context, out.pushOut)) {
+                    if (context != null) {
+                        context.clearPushOutFailure();
+                    }
                     cursorX = out.pushOut.x;
                     cursorZ = out.pushOut.z;
                     moveOriginX = cursorX;
                     moveOriginZ = cursorZ;
                 } else {
+                    if (context != null) {
+                        context.recordPushOutFailure(previousX, previousY, previousZ, startYaw);
+                    }
                     // Corner deadlock without a legal free pose: freeze the tick where it stands
                     // rather than accepting a deeper embedding or dropping through the floor.
                     out.x = previousX;
@@ -467,7 +579,7 @@ public final class GroundMoveResolver {
             double targetZ = moveOriginZ + dz * index / substeps;
             // Recomputed per sub-step: an accepted climb raises cursorY, and the next sub-step
             // must test the raised body or it would keep colliding with the step it just left.
-            double boxMinY = cursorY + SweptBlockCollision.BODY_LIFT;
+            double boxMinY = Math.max(cursorY, previousY) + SweptBlockCollision.BODY_LIFT;
             double boxMaxY = cursorY + topOffset;
 
             if (GroundFootprint.allFree(blockProbe, targetX, targetZ, workingYaw, width,
@@ -578,7 +690,7 @@ public final class GroundMoveResolver {
                         DEPENETRATION_MAX_RADIUS);
                 double targetDepth = GroundFootprint.escapeDepth(blockProbe, targetX, targetZ,
                         workingYaw, width, effectiveLength, boxMinY, boxMaxY,
-                        DEPENETRATION_MAX_RADIUS);
+                        DEPENETRATION_MAX_RADIUS, cursorDepth - ESCAPE_IMPROVEMENT);
                 if (targetDepth <= 0.0
                         || targetDepth < cursorDepth - ESCAPE_IMPROVEMENT
                         || isClimbableTransition(surfaceProbe, blockProbe, targetX, targetZ,
@@ -712,7 +824,8 @@ public final class GroundMoveResolver {
         double startDepth = GroundFootprint.escapeDepth(blockProbe, centerX, centerZ, startYaw,
                 width, effectiveLength, boxMinY, boxMaxY, DEPENETRATION_MAX_RADIUS);
         double targetDepth = GroundFootprint.escapeDepth(blockProbe, centerX, centerZ, targetYaw,
-                width, effectiveLength, boxMinY, boxMaxY, DEPENETRATION_MAX_RADIUS);
+                width, effectiveLength, boxMinY, boxMaxY, DEPENETRATION_MAX_RADIUS,
+                startDepth - ESCAPE_IMPROVEMENT);
         if (targetDepth <= 0.0 || targetDepth < startDepth - ESCAPE_IMPROVEMENT) {
             return targetYaw;
         }
@@ -720,7 +833,8 @@ public final class GroundMoveResolver {
                 && Math.abs(wrapDegrees(context.safeYaw() - startYaw)) > 1.0E-3f) {
             float safeYaw = wrapDegrees(context.safeYaw());
             double safeDepth = GroundFootprint.escapeDepth(blockProbe, centerX, centerZ, safeYaw,
-                    width, effectiveLength, boxMinY, boxMaxY, DEPENETRATION_MAX_RADIUS);
+                    width, effectiveLength, boxMinY, boxMaxY, DEPENETRATION_MAX_RADIUS,
+                    startDepth - ESCAPE_IMPROVEMENT);
             if (safeDepth < startDepth - ESCAPE_IMPROVEMENT) {
                 return safeYaw;
             }

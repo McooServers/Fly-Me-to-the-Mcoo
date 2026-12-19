@@ -96,6 +96,18 @@ final class GroundFootprint {
         double half = halfWidth(width);
         double forwardX = forwardX(yawDeg);
         double forwardZ = forwardZ(yawDeg);
+        if (count > 1) {
+            // The rotated footprint is contained in its overall AABB, so one free overall box
+            // proves every sub-box free. This turns the common open-ground case into a single
+            // probe instead of five identical sub-box scans.
+            double halfSpan = span(width, bodyLength) * 0.5;
+            double extentX = half + Math.abs(forwardX) * halfSpan;
+            double extentZ = half + Math.abs(forwardZ) * halfSpan;
+            if (blockProbe.isFree(centerX - extentX, boxMinY, centerZ - extentZ,
+                    centerX + extentX, boxMaxY, centerZ + extentZ)) {
+                return true;
+            }
+        }
         for (int index = 0; index < count; index++) {
             double offset = offset(index, count, width, bodyLength);
             double boxX = centerX + forwardX * offset;
@@ -194,6 +206,24 @@ final class GroundFootprint {
                               double centerX, double centerZ, double yawDeg,
                               float width, float bodyLength,
                               double boxMinY, double boxMaxY, double maxDistance) {
+        return escapeDepth(blockProbe, centerX, centerZ, yawDeg, width, bodyLength,
+                boxMinY, boxMaxY, maxDistance, Double.POSITIVE_INFINITY);
+    }
+
+    /**
+     * Cutoff-bounded {@link #escapeDepth}: as soon as the running sum reaches {@code cutoff}, the
+     * answer is already too deep to be useful, so the remaining sub-boxes are skipped and
+     * {@link Double#POSITIVE_INFINITY} is returned.
+     *
+     * <p>This is a pure early exit for "is the target strictly shallower than the start?" checks.
+     * It never changes the numeric answer below the cutoff; callers that need the real depth must
+     * pass {@link Double#POSITIVE_INFINITY} or use the overload above.</p>
+     */
+    static double escapeDepth(SweptBlockCollision.BlockProbe blockProbe,
+                              double centerX, double centerZ, double yawDeg,
+                              float width, float bodyLength,
+                              double boxMinY, double boxMaxY, double maxDistance,
+                              double cutoff) {
         if (blockProbe == null || !(maxDistance > 0.0)) {
             return 0.0;
         }
@@ -210,29 +240,59 @@ final class GroundFootprint {
                     boxX + half, boxMaxY, boxZ + half)) {
                 continue;
             }
-            total += boxEscapeDepth(blockProbe, boxX, boxZ, half, boxMinY, boxMaxY, yawDeg,
-                    maxDistance);
+            // The depth ladder probes a local envelope of this sub-box only; narrowing the cached
+            // set here turns each of the up-to-96 direction/radius probes from a full-map scan
+            // into a scan of the handful of boxes actually near this body part.
+            blockProbe.prepareLocal(boxX - half - maxDistance, boxMinY, boxZ - half - maxDistance,
+                    boxX + half + maxDistance, boxMaxY, boxZ + half + maxDistance);
+            try {
+                total += boxEscapeDepth(blockProbe, boxX, boxZ, half, boxMinY, boxMaxY, yawDeg,
+                        maxDistance);
+            } finally {
+                blockProbe.clearLocal();
+            }
+            if (total >= cutoff) {
+                return Double.POSITIVE_INFINITY;
+            }
         }
         return total;
     }
 
+    /**
+     * Smallest escape distance of one sub-box: direction-major search with a shrinking ladder cap.
+     *
+     * <p>Directions are probed one at a time. Once a direction clears at ladder index {@code k},
+     * the best possible depth is {@code ESCAPE_RADII[k]}, so every later direction only needs the
+     * strictly smaller indices {@code 0 .. k-1}; index {@code 0} short-circuits the rest. This is
+     * algebraically identical to the previous radius-major loop (both return the smallest radius
+     * that is free in any direction) but skips the wider rings once a smaller one is known.</p>
+     */
     private static double boxEscapeDepth(SweptBlockCollision.BlockProbe blockProbe,
                                          double boxX, double boxZ, double half,
                                          double boxMinY, double boxMaxY, double yawDeg,
                                          double maxDistance) {
-        for (double radius : ESCAPE_RADII) {
-            if (radius > maxDistance + 1.0E-9) {
-                break;
-            }
-            for (int direction = 0; direction < ESCAPE_DIRECTIONS; direction++) {
-                double candidateX = boxX + directionX(direction, yawDeg) * radius;
-                double candidateZ = boxZ + directionZ(direction, yawDeg) * radius;
+        int ladderLimit = 0;
+        while (ladderLimit < ESCAPE_RADII.length
+                && ESCAPE_RADII[ladderLimit] <= maxDistance + 1.0E-9) {
+            ladderLimit++;
+        }
+        int bestIndex = ladderLimit;
+        double bestRadius = maxDistance;
+        for (int direction = 0; direction < ESCAPE_DIRECTIONS && bestIndex > 0; direction++) {
+            double dirX = directionX(direction, yawDeg);
+            double dirZ = directionZ(direction, yawDeg);
+            for (int index = 0; index < bestIndex; index++) {
+                double radius = ESCAPE_RADII[index];
+                double candidateX = boxX + dirX * radius;
+                double candidateZ = boxZ + dirZ * radius;
                 if (blockProbe.isFree(candidateX - half, boxMinY, candidateZ - half,
                         candidateX + half, boxMaxY, candidateZ + half)) {
-                    return radius;
+                    bestIndex = index;
+                    bestRadius = radius;
+                    break;
                 }
             }
         }
-        return maxDistance;
+        return bestRadius;
     }
 }

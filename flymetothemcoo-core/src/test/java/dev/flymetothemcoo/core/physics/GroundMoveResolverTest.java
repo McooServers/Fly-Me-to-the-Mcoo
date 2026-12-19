@@ -522,4 +522,97 @@ class GroundMoveResolverTest {
             return best == Double.NEGATIVE_INFINITY ? Double.NaN : best;
         }
     }
+
+    /**
+     * A wedge whose push-out search ran out of all 72 candidates is cached for ten unchanged
+     * ticks. The repeat ticks must freeze without any geometry query; the next tick must
+     * re-probe so a block removed in the meantime frees the vehicle again.
+     */
+    @Test
+    void failedPushOutIsCachedThenReprobedAfterTheCooldown() {
+        MutableSolidWorld world = new MutableSolidWorld(true);
+        GroundMoveResolver.Context context = new GroundMoveResolver.Context();
+        context.set(0.0f, 0.0, 0.0, 0.0f, false);
+        GroundMoveResolver.Result out = new GroundMoveResolver.Result();
+
+        resolveStationary(world, context, out);
+        assertTrue(out.frozen, "a body buried on all sides must freeze");
+        assertEquals(10, context.pushOutRetryCooldown());
+
+        int queriesAfterFailure = world.freeQueries;
+        for (int tick = 0; tick < 10; tick++) {
+            resolveStationary(world, context, out);
+            assertTrue(out.frozen, "tick " + tick + " inside the cooldown must stay frozen");
+        }
+        assertEquals(0, context.pushOutRetryCooldown());
+        assertEquals(queriesAfterFailure, world.freeQueries,
+                "the ten cached ticks must skip every block query");
+
+        world.solid = false;
+        resolveStationary(world, context, out);
+        assertFalse(out.frozen, "the re-probe must free the vehicle after the block is removed");
+        assertTrue(out.safePose, "a now-free pose may become the new last-known-safe pose");
+    }
+
+    @Test
+    void poseChangeClearsTheFailedPushOutCache() {
+        GroundMoveResolver.Context context = new GroundMoveResolver.Context();
+        context.recordPushOutFailure(1.0, 2.0, 3.0, 45.0f);
+        assertTrue(context.consumePushOutFailureCooldown(1.0, 2.0, 3.0, 45.04f));
+        assertEquals(9, context.pushOutRetryCooldown());
+
+        assertFalse(context.consumePushOutFailureCooldown(1.01, 2.0, 3.0, 45.0f),
+                "a moved position must clear the stale cache");
+        assertEquals(0, context.pushOutRetryCooldown());
+
+        context.recordPushOutFailure(1.0, 2.0, 3.0, 45.0f);
+        assertFalse(context.consumePushOutFailureCooldown(1.0, 2.0, 3.0, 46.0f),
+                "a rotated pose must clear the stale cache");
+        assertEquals(0, context.pushOutRetryCooldown());
+    }
+
+    private static void resolveStationary(MutableSolidWorld world,
+                                          GroundMoveResolver.Context context,
+                                          GroundMoveResolver.Result out) {
+        GroundMoveResolver.resolve(world, world, null,
+                0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                MUSTANG_WIDTH, MUSTANG_HEIGHT, 0.0f, 0.28f,
+                0.0f, MUSTANG_LENGTH, context, true, true, out);
+    }
+
+    /** Toggleable solid world: all push-out candidates fail while solid, all are free after. */
+    private static final class MutableSolidWorld implements TestWorld {
+        private boolean solid;
+        private int freeQueries;
+
+        private MutableSolidWorld(boolean solid) {
+            this.solid = solid;
+        }
+
+        private boolean intersects(double minX, double minY, double minZ,
+                                   double maxX, double maxY, double maxZ) {
+            return solid && maxX > -32.0 && minX < 32.0
+                    && maxY > -8.0 && minY < 8.0
+                    && maxZ > -32.0 && minZ < 32.0;
+        }
+
+        @Override
+        public boolean isSweptClear(double minX, double minY, double minZ,
+                                    double maxX, double maxY, double maxZ) {
+            return !intersects(minX, minY, minZ, maxX, maxY, maxZ);
+        }
+
+        @Override
+        public boolean isFree(double minX, double minY, double minZ,
+                              double maxX, double maxY, double maxZ) {
+            freeQueries++;
+            return !intersects(minX, minY, minZ, maxX, maxY, maxZ);
+        }
+
+        @Override
+        public double highestSupportTop(double minX, double maxX, double minZ, double maxZ,
+                                        double minY, double maxY) {
+            return Double.NaN;
+        }
+    }
 }

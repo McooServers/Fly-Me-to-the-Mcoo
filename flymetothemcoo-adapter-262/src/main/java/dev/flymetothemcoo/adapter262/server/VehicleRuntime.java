@@ -46,7 +46,7 @@ import dev.flymetothemcoo.core.physics.SweptBlockCollision;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsInput;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolver;
 import dev.flymetothemcoo.core.physics.VehiclePhysicsSolverRegistry;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -78,6 +78,7 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -124,6 +125,7 @@ public final class VehicleRuntime {
     private int hornCooldownTicks;
     private boolean dirty;
     private final BlockPos.MutableBlockPos terrainScanPos = new BlockPos.MutableBlockPos();
+    private final BlockPos.MutableBlockPos surfaceScanPos = new BlockPos.MutableBlockPos();
     private final GroundScan.SurfaceProbe terrainProbe = this::probeTerrainSurface;
     private final GroundScan.ColumnSurfaceProbe columnProbe = this::probeColumnTop;
     private final SweptBlockCollision.Result collisionResult = new SweptBlockCollision.Result();
@@ -131,7 +133,6 @@ public final class VehicleRuntime {
     private final GroundMoveResolver.Result groundMoveResult = new GroundMoveResolver.Result();
     private final GroundStepResolver.SupportSurfaceProbe stepSurfaceProbe = this::probeStepSurface;
     private final LevelCollisionQuery collisionQuery = new LevelCollisionQuery();
-    private final List<AABB> collisionBoxes = new ArrayList<>();
     private final float[] wheelSampleHeights = new float[4];
     private GroundTerrainSample lastGroundSample;
     private double groundSampleX;
@@ -141,6 +142,11 @@ public final class VehicleRuntime {
     private int terrainScanX;
     private int terrainScanZ;
     private ServerLevel terrainScanLevel;
+    /** One-chunk cache shared by the four-wheel and step terrain probes (no per-block map lookups). */
+    private LevelChunk terrainScanChunk;
+    private ServerLevel terrainScanChunkLevel;
+    private int terrainScanChunkX = Integer.MIN_VALUE;
+    private int terrainScanChunkZ = Integer.MIN_VALUE;
     private ServerLevel collisionLevel;
     /** Y where the current airborne phase started; NaN while grounded or before the first tick. */
     private double groundFallStartY = Double.NaN;
@@ -989,6 +995,10 @@ public final class VehicleRuntime {
         terrainScanX = blockX;
         terrainScanZ = blockZ;
         terrainScanLevel = level;
+        terrainScanChunk = chunk;
+        terrainScanChunkLevel = level;
+        terrainScanChunkX = blockX >> 4;
+        terrainScanChunkZ = blockZ >> 4;
         return (float) GroundScan.findExactSupportTop(solver.y(), level.getMinY(), columnTop,
                 terrainProbe, maxRise);
     }
@@ -997,7 +1007,7 @@ public final class VehicleRuntime {
         int blockX = Mth.floor(solver.x());
         int blockZ = Mth.floor(solver.z());
         int blockY = Mth.floor(solver.y() - 0.05);
-        BlockState state = level.getBlockState(terrainScanPos.set(blockX, blockY, blockZ));
+        BlockState state = terrainStateAt(level, blockX, blockY, blockZ);
         float friction = state.getBlock().getFriction();
         return Float.isFinite(friction) ? friction : GroundTerrainSample.DEFAULT_SURFACE_FRICTION;
     }
@@ -1022,11 +1032,11 @@ public final class VehicleRuntime {
     }
 
     private double probeColumnTop(int blockX, int blockY, int blockZ) {
-        terrainScanPos.set(blockX, blockY, blockZ);
-        BlockState state = collisionLevel.getBlockState(terrainScanPos);
+        BlockState state = terrainStateAt(collisionLevel, blockX, blockY, blockZ);
         if (state.isAir()) {
             return Double.NaN;
         }
+        terrainScanPos.set(blockX, blockY, blockZ);
         VoxelShape shape = state.getCollisionShape(collisionLevel, terrainScanPos);
         if (shape.isEmpty()) {
             return Double.NaN;
@@ -1063,16 +1073,50 @@ public final class VehicleRuntime {
 
     /** Reusable probe: no per-tick lambda allocation for the overhead-block scan. */
     private double probeTerrainSurface(int blockY) {
-        terrainScanPos.set(terrainScanX, blockY, terrainScanZ);
-        BlockState state = terrainScanLevel.getBlockState(terrainScanPos);
+        BlockState state = terrainStateAt(terrainScanLevel, terrainScanX, blockY, terrainScanZ);
         if (state.isAir()) {
             return Double.NaN;
         }
+        terrainScanPos.set(terrainScanX, blockY, terrainScanZ);
         var shape = state.getCollisionShape(terrainScanLevel, terrainScanPos);
         if (shape.isEmpty()) {
             return Double.NaN;
         }
         return blockY + shape.max(Direction.Axis.Y);
+    }
+
+    /**
+     * Direct palette lookup for the terrain probes. {@code Level#getBlockState} resolves the
+     * chunk map, section and local coordinates on every block read; the wheel sampler and the
+     * step-support scan hammer the same few columns, so caching the last chunk removes that
+     * repeated overhead. A missing chunk falls back to the vanilla lookup to preserve forced
+     * loading semantics.
+     */
+    private BlockState terrainStateAt(ServerLevel level, int blockX, int blockY, int blockZ) {
+        int chunkX = blockX >> 4;
+        int chunkZ = blockZ >> 4;
+        if (level != terrainScanChunkLevel || chunkX != terrainScanChunkX
+                || chunkZ != terrainScanChunkZ) {
+            terrainScanChunk = level.getChunkSource().getChunkNow(chunkX, chunkZ);
+            terrainScanChunkLevel = level;
+            terrainScanChunkX = chunkX;
+            terrainScanChunkZ = chunkZ;
+        }
+        LevelChunk chunk = terrainScanChunk;
+        if (chunk == null) {
+            return level.getBlockState(terrainScanPos.set(blockX, blockY, blockZ));
+        }
+        if (blockY < level.getMinY() || blockY >= level.getMaxY()) {
+            return Blocks.AIR.defaultBlockState();
+        }
+        LevelChunkSection[] sections = chunk.getSections();
+        int sectionIndex = chunk.getSectionIndex(blockY);
+        if (sectionIndex < 0 || sectionIndex >= sections.length) {
+            return Blocks.AIR.defaultBlockState();
+        }
+        LevelChunkSection section = sections[sectionIndex];
+        return section == null ? Blocks.AIR.defaultBlockState()
+                : section.getBlockState(blockX & 15, blockY & 15, blockZ & 15);
     }
 
     /**
@@ -1378,7 +1422,7 @@ public final class VehicleRuntime {
      * Stage 0: conservative proof that the swept box contains no collision blocks. Any missing
      * chunk or non-air section without a safe heightmap column falls back to Stage 1.
      */
-    private static boolean sweptBoxIsAir(ServerLevel level,
+    private boolean sweptBoxIsAir(ServerLevel level,
                                          double minX, double minY, double minZ,
                                          double maxX, double maxY, double maxZ) {
         if (!Double.isFinite(minX) || !Double.isFinite(minY) || !Double.isFinite(minZ)
@@ -1405,6 +1449,10 @@ public final class VehicleRuntime {
                     continue;
                 }
                 if (columnsAboveSurface(chunk, minBlockX, maxBlockX, minBlockZ, maxBlockZ, minY)) {
+                    continue;
+                }
+                if (columnsClearOfCollisions(level, chunk, minBlockX, maxBlockX, minBlockZ,
+                        maxBlockZ, minY)) {
                     continue;
                 }
                 return false;
@@ -1444,10 +1492,84 @@ public final class VehicleRuntime {
         return true;
     }
 
-    /** Reusable probe bridge: no per-tick lambda or result allocation on the tick path. */
+    /**
+     * Stage 0 refinement for grounded/low sweeps: the vanilla motion-blocking heightmap reports
+     * the highest collision-bearing block per column, so a single precise collision-height check
+     * per covered column can prove the whole swept box clear. This avoids the full 3D
+     * {@code getBlockCollisions} walk for ordinary flat-ground taxiing. Any column whose highest
+     * block reaches into the box (step, wall, fence, snow layer, fluid-covered column) falls back
+     * to the exact scan, keeping the fast path strictly conservative.
+     */
+    private boolean columnsClearOfCollisions(ServerLevel level, LevelChunk chunk,
+                                             int minBlockX, int maxBlockX,
+                                             int minBlockZ, int maxBlockZ, double minY) {
+        int minX = Math.max(minBlockX, chunk.getPos().getMinBlockX());
+        int maxX = Math.min(maxBlockX, chunk.getPos().getMaxBlockX());
+        int minZ = Math.max(minBlockZ, chunk.getPos().getMinBlockZ());
+        int maxZ = Math.min(maxBlockZ, chunk.getPos().getMaxBlockZ());
+        BlockPos.MutableBlockPos pos = surfaceScanPos;
+        LevelChunkSection[] sections = chunk.getSections();
+        for (int blockX = minX; blockX <= maxX; blockX++) {
+            for (int blockZ = minZ; blockZ <= maxZ; blockZ++) {
+                int topmostBlockY = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                        blockX & 15, blockZ & 15);
+                // A missing/uninitialised heightmap column must never prove the box clear.
+                if (topmostBlockY <= level.getMinY()) {
+                    return false;
+                }
+                // Direct section-palette read: this runs for every covered column on every
+                // grounded/low sweep, and a Level#getBlockState call would repeat the chunk-map
+                // lookup 40-80 times per vehicle tick.
+                int sectionIndex = chunk.getSectionIndex(topmostBlockY);
+                BlockState state;
+                if (sectionIndex < 0 || sectionIndex >= sections.length
+                        || sections[sectionIndex] == null) {
+                    return false;
+                }
+                state = sections[sectionIndex].getBlockState(blockX & 15,
+                        topmostBlockY & 15, blockZ & 15);
+                if (state.isAir()) {
+                    continue;
+                }
+                // Fluids can hide a solid block below the surface; keep the exact path for them.
+                if (!state.getFluidState().isEmpty()) {
+                    return false;
+                }
+                pos.set(blockX, topmostBlockY, blockZ);
+                VoxelShape shape = state.getCollisionShape(level, pos);
+                if (shape.isEmpty()) {
+                    continue;
+                }
+                if (topmostBlockY + shape.max(Direction.Axis.Y) > minY) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Reusable probe bridge: no per-tick lambda, AABB or list allocation on the tick path. */
     private final class LevelCollisionQuery
             implements SweptBlockCollision.SweepProbe, SweptBlockCollision.BlockProbe {
+        private static final int BOX_STRIDE = 6;
+        private static final int INITIAL_BOX_CAPACITY = 128;
+
+        private double[] collisionBoxes = new double[BOX_STRIDE * INITIAL_BOX_CAPACITY];
+        private int collisionBoxCount;
+        private int[] localBoxIndices = new int[INITIAL_BOX_CAPACITY];
+        private int localBoxCount;
+        private boolean localActive;
         private boolean collisionBoxesReady;
+        private double boxOriginX;
+        private double boxOriginY;
+        private double boxOriginZ;
+        private double unionMinX;
+        private double unionMinY;
+        private double unionMinZ;
+        private double unionMaxX;
+        private double unionMaxY;
+        private double unionMaxZ;
+        private final Shapes.DoubleLineConsumer boxConsumer = this::appendBox;
 
         @Override
         public boolean isSweptClear(double minX, double minY, double minZ,
@@ -1456,23 +1578,188 @@ public final class VehicleRuntime {
         }
 
         /**
-         * One {@code getBlockCollisions} pass over the swept union, flattened into exact
-         * world-space AABBs. {@code VoxelShape#toAabbs()} is the canonical decomposition, so
-         * "any cached AABB intersects the sub-box" is exactly what {@code noBlockCollision}
-         * checks for that sub-box; the previous path re-walked the whole block grid up to five
-         * times per tick.
+         * One chunk/section walk over the swept union, flattened into exact world-space boxes in a
+         * flat {@code double[]}. Full cube shapes are written straight from {@link Shapes#block()}
+         * coordinates; only non-cube shapes pay for {@link VoxelShape#forAllBoxes}. The previous
+         * {@code getBlockCollisions} iterator allocates an accumulator and AABBs per call, and the
+         * old list-based cache re-walked the whole grid up to five times per tick.
          */
         @Override
         public void prepare(double minX, double minY, double minZ,
                             double maxX, double maxY, double maxZ) {
-            collisionBoxes.clear();
-            AABB union = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
-            for (VoxelShape shape : collisionLevel.getBlockCollisions(null, union)) {
-                for (AABB box : shape.toAabbs()) {
-                    collisionBoxes.add(box);
+            collisionBoxCount = 0;
+            localBoxCount = 0;
+            localActive = false;
+            collisionBoxesReady = collectCollisionBoxes(minX, minY, minZ, maxX, maxY, maxZ);
+        }
+
+        /**
+         * Allocation-free equivalent of {@code Level#getBlockCollisions(null, union)} for loaded
+         * chunks: skip all-air sections, read the section palette directly and flatten each
+         * non-empty shape at its world position.
+         *
+         * @return {@code false} when a covered chunk is not loaded, so {@link #isFree} can fall
+         *         back to the vanilla query instead of silently dropping collision shapes
+         */
+        private boolean collectCollisionBoxes(double minX, double minY, double minZ,
+                                              double maxX, double maxY, double maxZ) {
+            unionMinX = minX;
+            unionMinY = minY;
+            unionMinZ = minZ;
+            unionMaxX = maxX;
+            unionMaxY = maxY;
+            unionMaxZ = maxZ;
+            int minBlockX = SweptBlockCollision.blockMin(minX);
+            int maxBlockX = SweptBlockCollision.blockMax(maxX);
+            int minBlockZ = SweptBlockCollision.blockMin(minZ);
+            int maxBlockZ = SweptBlockCollision.blockMax(maxZ);
+            // Vanilla BlockCollisions starts one block below floor(minY - 1e-7) so shapes that
+            // extend past their own block (a 1.5-block fence/wall top) are still collected.
+            int minBlockY = Math.max(Mth.floor(minY - SweptBlockCollision.EDGE_EPSILON) - 1,
+                    collisionLevel.getMinY());
+            int maxBlockY = Math.min(Mth.floor(maxY - SweptBlockCollision.EDGE_EPSILON),
+                    collisionLevel.getMaxY() - 1);
+            if (maxBlockX < minBlockX || maxBlockZ < minBlockZ || maxBlockY < minBlockY) {
+                return true;
+            }
+            BlockPos.MutableBlockPos pos = surfaceScanPos;
+            for (int chunkX = minBlockX >> 4; chunkX <= maxBlockX >> 4; chunkX++) {
+                for (int chunkZ = minBlockZ >> 4; chunkZ <= maxBlockZ >> 4; chunkZ++) {
+                    LevelChunk chunk = collisionLevel.getChunkSource().getChunkNow(chunkX, chunkZ);
+                    if (chunk == null) {
+                        return false;
+                    }
+                    LevelChunkSection[] sections = chunk.getSections();
+                    int minSectionIndex = Math.max(0, chunk.getSectionIndex(minBlockY));
+                    int maxSectionIndex = Math.min(sections.length - 1,
+                            chunk.getSectionIndex(Mth.floor(
+                                    maxY - SweptBlockCollision.EDGE_EPSILON)));
+                    int minXInChunk = Math.max(minBlockX, chunk.getPos().getMinBlockX());
+                    int maxXInChunk = Math.min(maxBlockX, chunk.getPos().getMaxBlockX());
+                    int minZInChunk = Math.max(minBlockZ, chunk.getPos().getMinBlockZ());
+                    int maxZInChunk = Math.min(maxBlockZ, chunk.getPos().getMaxBlockZ());
+                    for (int sectionIndex = minSectionIndex;
+                         sectionIndex <= maxSectionIndex; sectionIndex++) {
+                        LevelChunkSection section = sections[sectionIndex];
+                        if (section == null || section.hasOnlyAir()) {
+                            continue;
+                        }
+                        int sectionBottomY = chunk.getSectionYFromSectionIndex(sectionIndex) << 4;
+                        int localMinY = Math.max(minBlockY, sectionBottomY) - sectionBottomY;
+                        int localMaxY = Math.min(maxBlockY, sectionBottomY + 15) - sectionBottomY;
+                        for (int blockX = minXInChunk; blockX <= maxXInChunk; blockX++) {
+                            int localX = blockX & 15;
+                            for (int blockZ = minZInChunk; blockZ <= maxZInChunk; blockZ++) {
+                                int localZ = blockZ & 15;
+                                for (int localY = localMinY; localY <= localMaxY; localY++) {
+                                    BlockState state = section.getBlockState(localX, localY, localZ);
+                                    if (state.isAir()) {
+                                        continue;
+                                    }
+                                    int blockY = sectionBottomY + localY;
+                                    pos.set(blockX, blockY, blockZ);
+                                    VoxelShape shape = state.getCollisionShape(collisionLevel, pos);
+                                    if (shape.isEmpty()) {
+                                        continue;
+                                    }
+                                    boxOriginX = blockX;
+                                    boxOriginY = blockY;
+                                    boxOriginZ = blockZ;
+                                    if (shape == Shapes.block()) {
+                                        // The probe starts one row below the union floor so
+                                        // overhanging shapes (1.5-block fence/wall tops) are
+                                        // still collected. Full cubes in that row (the ground
+                                        // under the feet) can never intersect an isFree query;
+                                        // skip them before they bloat every later scan.
+                                        if (blockY + 1.0 > unionMinY && blockY < unionMaxY
+                                                && blockX + 1.0 > unionMinX && blockX < unionMaxX
+                                                && blockZ + 1.0 > unionMinZ && blockZ < unionMaxZ) {
+                                            writeBox(blockX, blockY, blockZ,
+                                                    blockX + 1.0, blockY + 1.0, blockZ + 1.0);
+                                        }
+                                    } else {
+                                        shape.forAllBoxes(boxConsumer);
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            collisionBoxesReady = true;
+            return true;
+        }
+
+        /** Callback for non-cube shapes: stores the local box translated by the block origin. */
+        private void appendBox(double minX, double minY, double minZ,
+                               double maxX, double maxY, double maxZ) {
+            double worldMinX = minX + boxOriginX;
+            double worldMinY = minY + boxOriginY;
+            double worldMinZ = minZ + boxOriginZ;
+            double worldMaxX = maxX + boxOriginX;
+            double worldMaxY = maxY + boxOriginY;
+            double worldMaxZ = maxZ + boxOriginZ;
+            // A shape that only pokes into the extra probe row without reaching the union can
+            // never be hit by an isFree query; keep it out of the per-tick box list.
+            if (worldMinX < unionMaxX && worldMaxX > unionMinX
+                    && worldMinY < unionMaxY && worldMaxY > unionMinY
+                    && worldMinZ < unionMaxZ && worldMaxZ > unionMinZ) {
+                writeBox(worldMinX, worldMinY, worldMinZ, worldMaxX, worldMaxY, worldMaxZ);
+            }
+        }
+
+        private void writeBox(double minX, double minY, double minZ,
+                              double maxX, double maxY, double maxZ) {
+            ensureBoxCapacity(collisionBoxCount + 1);
+            int base = collisionBoxCount * BOX_STRIDE;
+            collisionBoxes[base] = minX;
+            collisionBoxes[base + 1] = minY;
+            collisionBoxes[base + 2] = minZ;
+            collisionBoxes[base + 3] = maxX;
+            collisionBoxes[base + 4] = maxY;
+            collisionBoxes[base + 5] = maxZ;
+            collisionBoxCount++;
+        }
+
+        private void ensureBoxCapacity(int boxes) {
+            int needed = boxes * BOX_STRIDE;
+            if (needed <= collisionBoxes.length) {
+                return;
+            }
+            int length = collisionBoxes.length;
+            while (length < needed) {
+                length <<= 1;
+            }
+            collisionBoxes = Arrays.copyOf(collisionBoxes, length);
+        }
+
+        @Override
+        public void prepareLocal(double minX, double minY, double minZ,
+                                 double maxX, double maxY, double maxZ) {
+            localBoxCount = 0;
+            for (int index = 0; index < collisionBoxCount; index++) {
+                if (intersects(index, minX, minY, minZ, maxX, maxY, maxZ)) {
+                    ensureLocalCapacity(localBoxCount + 1);
+                    localBoxIndices[localBoxCount++] = index;
+                }
+            }
+            localActive = true;
+        }
+
+        private void ensureLocalCapacity(int boxes) {
+            if (boxes <= localBoxIndices.length) {
+                return;
+            }
+            int length = localBoxIndices.length;
+            while (length < boxes) {
+                length <<= 1;
+            }
+            localBoxIndices = Arrays.copyOf(localBoxIndices, length);
+        }
+
+        @Override
+        public void clearLocal() {
+            localActive = false;
+            localBoxCount = 0;
         }
 
         @Override
@@ -1482,12 +1769,29 @@ public final class VehicleRuntime {
                 return collisionLevel.noBlockCollision(null,
                         new AABB(minX, minY, minZ, maxX, maxY, maxZ));
             }
-            for (int index = 0; index < collisionBoxes.size(); index++) {
-                if (collisionBoxes.get(index).intersects(minX, minY, minZ, maxX, maxY, maxZ)) {
+            if (localActive) {
+                for (int index = 0; index < localBoxCount; index++) {
+                    if (intersects(localBoxIndices[index], minX, minY, minZ, maxX, maxY, maxZ)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            for (int index = 0; index < collisionBoxCount; index++) {
+                if (intersects(index, minX, minY, minZ, maxX, maxY, maxZ)) {
                     return false;
                 }
             }
             return true;
+        }
+
+        /** Exact {@code AABB.intersects} semantics against the flat cached box {@code index}. */
+        private boolean intersects(int index, double minX, double minY, double minZ,
+                                   double maxX, double maxY, double maxZ) {
+            int base = index * BOX_STRIDE;
+            return collisionBoxes[base] < maxX && collisionBoxes[base + 3] > minX
+                    && collisionBoxes[base + 1] < maxY && collisionBoxes[base + 4] > minY
+                    && collisionBoxes[base + 2] < maxZ && collisionBoxes[base + 5] > minZ;
         }
     }
 

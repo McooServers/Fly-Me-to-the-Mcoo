@@ -11,7 +11,8 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-19
-- **当前版本**：`26.65.127+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **当前版本**：`26.65.128+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **N-01/P1 收官**：三场景 100 实例正式两轮 Avg **0.491 / 0.446**（50/50）、**0.319 / 0.313**（100 AIR）、**0.439 / 0.443 ms/tick**（100 GROUND）全部 <1.0 ms/tick；同步闭环 N-02 SavedData 治理、N-03 规格事实源、N-04 升级护栏，见 [N01 性能复测](docs/evidence/N01-perf-recheck-26.65.128.md)、[健康审计](docs/evidence/health-audit-2026-12-19.md)。
 - API 1.7 旋翼总距与遥测加固：地面绝对总距偏航不再丢失、通道边界校验、追踪首帧遥测与 HUD 非有限值防护，见 [旋翼验证](docs/evidence/rotor-collective.md)。
 - 普通航天器控制接入起飞、降落确认程序。
 - **fix(pr8)**：修复普通航天器入口门控与 `program` 所有权冲突、空中降落确认卡在 1 tick、确认期推进抖动/加力误开、首帧起降程序快照缺失；起降状态机收敛为可单测的 `NativeShipProcedure`（起飞/降落独立计数、虚空无支撑防护、落地无条件复位）。新增 `NativeShipProcedureTest` 9 项用例，见 [航天器验证](docs/evidence/starship-handling.md)。
@@ -57,7 +58,7 @@
   - P6-15 已交付原生轮式转向、地面漂移物理与轮胎预设：`GROUND` 开启轮式转向后按 `wheelbase` 与后轮中点积分弧线，前轮角上限 28°→40°、高速渐进回中与烧胎前轴支点；漂移分支接入摩擦圆/轴荷/逐轮降雨/独立踏板与比例巡航；`ground.tire_type` 可选 `ROAD`/`RACE`/`OFFROAD`/`SNOW`（`DEFAULT` 普通驾驶保持传统中心摩擦、漂移驾驶使用 `ROAD` 四轮路面表）；API 1.4 固定喷口/加力尾焰与 API 1.5 漂移/跟随镜头；机库「设置 → 操作」提供轮式转向开关；证据见 [P6-15 验收记录](docs/evidence/P6-15-wheel-steering.md)、[漂移验证](docs/evidence/drift.md)、[轮胎验证](docs/evidence/tires.md)、[喷口联调](docs/evidence/engine-nozzles.md)。
   - API 1.0–1.7 已发布（`flymetothemcoo-api`，协议 v4 兼容）；飞行附属接入见 [Flight Control API](docs/wiki/Flight-Control-API.md)，地面附属接入见 [Ground Vehicle API](docs/wiki/Ground-Vehicle-API.md)。
   - 11 个本地载具包（8 架飞行器：天鹰、弗尔甘、日蚀、科曼奇、游侠、水滴、双翼机、竹跃机；3 辆地面车：福特野马 65、福特野马 65 赛道版、侏罗纪公园吉普）与 `载具包/` 本地副本保持可用；中文 ZIP 文件名已支持。
-- **性能**：R-03 修复后 50/50 两轮 Avg **0.890 / 0.679**、100 全 AIR 两轮 **0.966 / 0.602 ms/tick**，满足 <1.0 ms/tick；证据见 [R03 性能修复](docs/evidence/R03-perf-fix-26.44.86.md)，修复前基线见 [R03 性能复测](docs/evidence/R03-perf-recheck-26.44.85.md)。
+- **性能**：`26.65.128+26.2` 三场景 100 实例正式两轮 Avg：50/50 **0.491 / 0.446**、100 全 AIR **0.319 / 0.313**、100 全 GROUND **0.439 / 0.443 ms/tick**，全部满足 <1.0 ms/tick；证据见 [N01 性能复测](docs/evidence/N01-perf-recheck-26.65.128.md)。
 - **下一阶段**：根据实体手柄、公网联机与玩家实测反馈继续优化地面驾驶手感与生态扩展。
 
 ---
@@ -78,6 +79,7 @@
 
 | 日期 | 里程碑 |
 | :--- | :--- |
+| 2026-12-19 | **26.65.128+26.2 / N-01 性能收官与 4 项 P1 闭环**：三场景 100 实例正式两轮 Avg 0.491/0.446、0.319/0.313、0.439/0.443 ms/tick 全部 <1.0；同步 N-02 SavedData 版本校验/迁移/备份治理、N-03 规格事实源修正、N-04 Mixin 升级护栏；证据见 [N01 性能复测](docs/evidence/N01-perf-recheck-26.65.128.md)、[健康审计](docs/evidence/health-audit-2026-12-19.md)。 |
 | 2026-12-18 | **26.64.126+26.2 / PR #7 合并后加固与 API 1.7**：地面绝对总距模式接入调速权限偏航；`CollectiveControl` 通道边界显式校验实例与全部轴；tracking 首帧补发旋翼遥测；`RotorDrive` 字段封装为只读访问器；真实倒飞姿态、包爬升/下降参数差异、RotorStatus clamp 与协议边界单测；公开 API 1.7（`collectiveAvailable`、旋翼遥测查询、`setCollectiveAxes`/`setRotorLook`）Javadoc 与 Wiki 同步；全量单测、`docsCheck` 与构件校验通过，证据见 [旋翼验证](docs/evidence/rotor-collective.md)。 |
 | 2026-12-17 | **26.62.125+26.2 / PR #6 合并后加固与 API 1.6 收口**：航天器 `setShipLook` 增加 Provider 门禁、第一人称裁剪同步 ship look、尾焰 NaN 防护与单帧故障隔离、停船/无驾驶员清理撞墙切油锁存、`WheelMotion` 直接边界单测；公开 API 1.6（`ShipProgram`、`EngineStatus.Type.SPACESHIP`/`Nozzle.colorRgb()`、航天器输入与镜头扩展）Javadoc/契约测试与 README/规格/Wiki 同步；全量单测、`docsCheck` 与构件校验通过，证据见 [航天器验证](docs/evidence/starship-handling.md)。 |
 | 2026-12-17 | **26.62.124+26.2 / PR #6 航天器飞控**：航天器自由视角环顾与机身姿态组合、起降动画逐帧插值、速度/加力动态镜头后拉、撞墙切油通知、喷口彩色尾焰与轮式转向联动收口；合并 PR #6，见 [航天器验证](docs/evidence/starship-handling.md)。 |

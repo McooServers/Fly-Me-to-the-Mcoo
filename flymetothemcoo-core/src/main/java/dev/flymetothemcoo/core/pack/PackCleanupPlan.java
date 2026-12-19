@@ -43,7 +43,7 @@ public final class PackCleanupPlan {
         if (profiles != null) {
             for (PlayerProfile profile : profiles) {
                 for (String defId : removedDefIds) {
-                    boolean hadCraft = !profile.submitted(defId).isEmpty();
+                    boolean hadCraft = profile.isSubmitted(defId);
                     boolean hadUnlock = profile.isUnlocked(defId);
                     boolean hadFavorite = profile.isFavorite(defId);
                     if (profile.removeDefinition(defId)) {

@@ -566,19 +566,24 @@ public final class VehicleService {
         }
         MaterialReservation.Plan plan = InventoryEconomy.reserve(player, needs).plan();
         List<MatView> preview = new ArrayList<>(requirements.size());
+        boolean wholesale = profile.hasDefinitionLevelSubmission(definition.id());
         for (int i = 0; i < requirements.size(); i++) {
             MaterialRequirement requirement = requirements.get(i);
-            int available = credited[i];
-            if (needIndex[i] >= 0) {
+            int available = wholesale ? requirement.count() : credited[i];
+            if (!wholesale && needIndex[i] >= 0) {
                 available += plan.requirements().get(needIndex[i]).available();
             }
             preview.add(new MatView(requirement.item(), requirement.count(),
-                    Math.min(requirement.count(), available), credited[i]));
+                    Math.min(requirement.count(), available), wholesale
+                    ? requirement.count() : credited[i]));
         }
         return List.copyOf(preview);
     }
 
     private static boolean isCraftSubmitted(PlayerProfile profile, VehicleDefinition definition) {
+        if (profile.hasDefinitionLevelSubmission(definition.id())) {
+            return true;
+        }
         for (MaterialRequirement requirement : definition.craftMaterials()) {
             if (profile.submittedCount(definition.id(), requirement.item()) < requirement.count()) {
                 return false;

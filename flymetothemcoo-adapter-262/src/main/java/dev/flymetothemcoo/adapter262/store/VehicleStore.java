@@ -17,6 +17,7 @@ import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -35,16 +36,55 @@ public final class VehicleStore extends SavedData {
     private static final String KEY_INSTANCES = "instances";
     private static final String KEY_PROFILES = "profiles";
     private static final String KEY_SCHEMA_VERSION = "schema_version";
-    private static final int SCHEMA_VERSION = 3;
+    private static final String KEY_CRAFT = "craft";
+    private static final String KEY_SUBMITTED_CRAFT = "submittedCraft";
+    static final int SCHEMA_VERSION = 3;
 
     private final Map<UUID, VehicleInstance> instances = new LinkedHashMap<>();
     private final Map<UUID, PlayerProfile> profiles = new LinkedHashMap<>();
+    private boolean saveBlocked;
+    private boolean saveSkipWarned;
+    private String saveBlockedReason = "future_schema";
 
     public VehicleStore() {
     }
 
     public VehicleStore(CompoundTag tag) {
         load(tag);
+    }
+
+    /**
+     * Future-schema saves are read-only for the current session: Minecraft's autosave must not
+     * overwrite fields written by a newer version with the older codec's partial snapshot.
+     */
+    @Override
+    public void setDirty() {
+        if (saveBlocked) {
+            warnSaveSkipped();
+            return;
+        }
+        super.setDirty();
+    }
+
+    @Override
+    public void setDirty(boolean dirty) {
+        if (saveBlocked) {
+            warnSaveSkipped();
+            return;
+        }
+        super.setDirty(dirty);
+    }
+
+    @Override
+    public boolean isDirty() {
+        return !saveBlocked && super.isDirty();
+    }
+
+    private void warnSaveSkipped() {
+        if (!saveSkipWarned) {
+            saveSkipWarned = true;
+            LOGGER.warn("event=store.save_skipped_{}", saveBlockedReason);
+        }
     }
 
     public Collection<VehicleInstance> instances() {
@@ -152,25 +192,69 @@ public final class VehicleStore extends SavedData {
     private void load(CompoundTag root) {
         instances.clear();
         profiles.clear();
-        ListTag instanceList = root.getListOrEmpty(KEY_INSTANCES);
-        for (int i = 0; i < instanceList.size(); i++) {
-            CompoundTag tag = instanceList.getCompoundOrEmpty(i);
-            VehicleInstance instance = instanceFromTag(tag);
-            if (instance != null) {
+        int foundVersion = root.getIntOr(KEY_SCHEMA_VERSION, 0);
+        boolean emptyNewStore = foundVersion <= 0
+                && isAbsentOrEmptyList(root, KEY_INSTANCES)
+                && isAbsentOrEmptyList(root, KEY_PROFILES);
+        if (foundVersion > SCHEMA_VERSION) {
+            saveBlocked = true;
+            saveBlockedReason = "future_schema";
+            LOGGER.warn("event=store.future_schema_version found={} supported={}",
+                    foundVersion, SCHEMA_VERSION);
+        }
+        try {
+            if (hasWrongListType(root, KEY_INSTANCES) || hasWrongListType(root, KEY_PROFILES)) {
+                throw new IllegalArgumentException("root collection has wrong tag type");
+            }
+            ListTag instanceList = root.getListOrEmpty(KEY_INSTANCES);
+            for (int i = 0; i < instanceList.size(); i++) {
+                CompoundTag tag = instanceList.getCompoundOrEmpty(i);
+                VehicleInstance instance = instanceFromTag(tag);
+                if (instance == null) {
+                    LOGGER.warn("event=store.corrupt_entry kind=instance index={} reason=invalid_entry",
+                            i);
+                    continue;
+                }
                 if (instance.state() == InstanceState.DESTROYED) {
                     LOGGER.info("event=store.migrate_destroyed instance={}", instance.instanceId());
                     continue;
                 }
                 instances.put(instance.instanceId(), instance);
             }
-        }
-        ListTag profileList = root.getListOrEmpty(KEY_PROFILES);
-        for (int i = 0; i < profileList.size(); i++) {
-            PlayerProfile profile = profileFromTag(profileList.getCompoundOrEmpty(i));
-            if (profile != null) {
+            ListTag profileList = root.getListOrEmpty(KEY_PROFILES);
+            for (int i = 0; i < profileList.size(); i++) {
+                PlayerProfile profile = profileFromTag(profileList.getCompoundOrEmpty(i));
+                if (profile == null) {
+                    LOGGER.warn("event=store.corrupt_entry kind=profile index={} reason=invalid_entry",
+                            i);
+                    continue;
+                }
                 profiles.put(profile.playerId(), profile);
             }
+            if (!emptyNewStore && foundVersion < SCHEMA_VERSION) {
+                LOGGER.info("event=store.migrate from={} to={}", Math.max(1, foundVersion),
+                        SCHEMA_VERSION);
+                setDirty();
+            }
+        } catch (VirtualMachineError error) {
+            throw error;
+        } catch (Throwable throwable) {
+            instances.clear();
+            profiles.clear();
+            saveBlocked = true;
+            saveBlockedReason = "corrupt_root";
+            LOGGER.error("event=store.corrupt_root reason={}", throwable.toString());
         }
+    }
+
+    private static boolean hasWrongListType(CompoundTag root, String key) {
+        Tag tag = root.get(key);
+        return tag != null && !(tag instanceof ListTag);
+    }
+
+    private static boolean isAbsentOrEmptyList(CompoundTag root, String key) {
+        Tag tag = root.get(key);
+        return tag == null || (tag instanceof ListTag list && list.isEmpty());
     }
 
     private static CompoundTag instanceToTag(VehicleInstance instance) {
@@ -288,7 +372,12 @@ public final class VehicleStore extends SavedData {
             craftTag.put("items", items);
             crafts.add(crafts.size(), craftTag);
         });
-        tag.put("craft", crafts);
+        tag.put(KEY_CRAFT, crafts);
+        ListTag submittedCraft = new ListTag();
+        for (String definitionId : profile.submittedDefinitions()) {
+            submittedCraft.add(submittedCraft.size(), StringTag.valueOf(definitionId));
+        }
+        tag.put(KEY_SUBMITTED_CRAFT, submittedCraft);
         return tag;
     }
 
@@ -308,7 +397,7 @@ public final class VehicleStore extends SavedData {
         for (int i = 0; i < favorites.size(); i++) {
             profile.setFavorite(favorites.getStringOr(i, ""), true);
         }
-        ListTag crafts = tag.getListOrEmpty("craft");
+        ListTag crafts = tag.getListOrEmpty(KEY_CRAFT);
         for (int i = 0; i < crafts.size(); i++) {
             CompoundTag craftTag = crafts.getCompoundOrEmpty(i);
             String definitionId = craftTag.getStringOr("def", "");
@@ -317,6 +406,19 @@ public final class VehicleStore extends SavedData {
                 CompoundTag itemTag = items.getCompoundOrEmpty(j);
                 profile.setSubmitted(definitionId, itemTag.getStringOr("item", ""),
                         itemTag.getIntOr("count", 0));
+            }
+        }
+        ListTag submittedCraft = tag.getListOrEmpty(KEY_SUBMITTED_CRAFT);
+        for (int i = 0; i < submittedCraft.size(); i++) {
+            String definitionId = submittedCraft.getStringOr(i, "");
+            if (definitionId.isBlank() || profile.hasDefinitionLevelSubmission(definitionId)) {
+                continue;
+            }
+            boolean hasCraftSlot = !profile.submitted(definitionId).isEmpty();
+            profile.markSubmitted(definitionId);
+            if (!hasCraftSlot) {
+                LOGGER.info("event=store.migrate_submitted_craft player={} def={}", playerId,
+                        definitionId);
             }
         }
         return profile;
