@@ -648,6 +648,9 @@ public final class VehicleRuntime {
         }
 
         double groundY = sampleTerrainHeight(level);
+        if (VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(definition.flightProfile()) && !input.advanced()) {
+            input = updateNativeShipProcedure(input, groundY);
+        }
         GroundTerrainSample groundSample = definition.isGround()
                 ? sampleGroundTerrain(level, groundY, hasControl) : null;
         VehiclePhysicsInput physicsInput = new VehiclePhysicsInput(
@@ -718,6 +721,34 @@ public final class VehicleRuntime {
             profileTelemetryNanos += end - telemetryStart;
         }
         return true;
+    }
+
+    private VehicleInput updateNativeShipProcedure(VehicleInput input, double groundY) {
+        boolean rise = input.throttle() > .5f;
+        boolean descend = input.throttle() < -.5f;
+        boolean ground = solver.onGround();
+        if (ground && rise) {
+            controls.shipProcedureTicks = Math.min(10, controls.shipProcedureTicks + 1);
+            controls.program = new dev.flymetothemcoo.api.ShipProgram(
+                    controls.shipProcedureTicks >= 10
+                            ? dev.flymetothemcoo.api.ShipProgram.Phase.LIFT_OFF
+                            : dev.flymetothemcoo.api.ShipProgram.Phase.TAKEOFF_CONFIRM,
+                    controls.shipProcedureTicks >= 10 ? 1f : .4f * controls.shipProcedureTicks / 10f);
+            return controls.shipProcedureTicks < 10 ? VehicleInput.idle(input.seq()) : input;
+        }
+        if (ground || !rise) controls.shipProcedureTicks = 0;
+        if (!ground && descend && Double.isFinite(groundY) && solver.y() - groundY <= 10) {
+            controls.shipProcedureTicks = Math.min(10, controls.shipProcedureTicks + 1);
+            controls.program = new dev.flymetothemcoo.api.ShipProgram(
+                    dev.flymetothemcoo.api.ShipProgram.Phase.LANDING_CONFIRM,
+                    .2f * controls.shipProcedureTicks / 10f);
+            if (controls.shipProcedureTicks < 10) return VehicleInput.idle(input.seq());
+        } else if (!descend) {
+            controls.shipProcedureTicks = 0;
+            controls.program = ground ? dev.flymetothemcoo.api.ShipProgram.IDLE
+                    : dev.flymetothemcoo.api.ShipProgram.CRUISE;
+        }
+        return input;
     }
 
     /** Enables the dev-only per-phase profiler used by {@link VehicleBenchmark}. */
