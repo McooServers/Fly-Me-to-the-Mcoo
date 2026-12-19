@@ -1,6 +1,6 @@
 # Fly Me to the Mcoo — 需求与决策规格
 
-> 状态：**v0.55（2026-12-19）**。本文件是**唯一产品需求与决策（D1–D17）事实源**；变更历史见 `git log`。
+> 状态：**v0.56（2026-12-19）**。本文件是**唯一产品需求与决策（D1–D19）事实源**；变更历史见 `git log`。
 > 开发约束见 `AGENTS.md`；阶段进度见 `PLAN.md`；GUI 映射见 `GUI_DESIGN_MAPPING.md`；载具包/协议详规见 `VEHICLE_PACK_SPEC.md`；HiOre 3D 预览见 `HIORE_MODEL_PREVIEW.md`；Phase 0 调研见 `docs/archive/FEASIBILITY.md`。
 
 ---
@@ -160,6 +160,24 @@ API 1.4 向驾驶员和附近观察者提供固定喷口位置、方向、半径
 
 定义类型、代理实体（矿车 + 黄发光）、状态机与 GUI 过滤器支持 `GROUND`；P6-1 已实现三剖面地面物理、4 点地形/摩擦采样、台阶跨越与真实重力；P6-2 已打通地面驾驶闭环：W/Space 兼容油门、S 停稳自动倒车、Shift 手刹、G 地面喇叭、鼠标自由观察、`control_ground`/`horn`/`proxy_ground_telemetry` v4 通道、20 个地面动画变量、骨骼锚点大灯/刹车灯/倒车灯、原版轮胎烟/尘土与 m/s+km/h 地面 HUD。P6-3 已交付三款地面载具包（福特野马 65/福特野马 65 改装/侏罗纪公园吉普）与 `examples/vehicle.example.jsonc`/`schema/vehicle.schema.json`。P6-8 增加服务端权威自动转向灯（`A`/`D` 超 0.1 死区点亮对应侧，8 tick 灭灯保持，反向立即切换）与耐久严格 `<20%` 自动双闪（左右同相、大灯关闭与无人停放均保持、维修回血自动关闭）；状态经 `proxy_ground_telemetry` 的 `flags` bit 13..15 以 v4 零破坏方式同步，三包前后琥珀转向灯与吉普后杠外下角倒车灯按模型几何锚定。P6-10 交付 `flymetothemcoo-api` 1.3 地面客户端 API：可选 `v4/proxy_ground_config` S2C 包同步路面剖面/极速/台阶/轮径/轴距/轮距/碰撞安全速度/弹射起步/rev 支持；`FlyMeApi` 提供 `currentGroundStatus()`/`groundStatus(id)`、`currentGroundParams()`/`groundParams(id)` 与地面 Provider 注册；`GroundControlProvider` 仅提交归一化油门/转向/脚刹/手刹，支持 `triggerHorn()`、`setRevving()` 与 `requestCameraOverride(...)`；无 Provider 或全部拒绝时原生键盘行为保持不变。地面 HUD 角落数值与飞行 HUD 共用 `setVehicleHudPanelVisible(false)` 会话开关，顶部低油/低耐久告警保持显示。P6-13 关闭夹角倒车反复 A/D 挤入地下与入水继续驾驶：`GroundMoveResolver` 在平移前用多子盒足迹校验本 tick 旋转（自由起点二分裁剪到最大安全 `yaw`、已贴墙起点只接受严格更浅的逃逸，实际 `yaw` 写回 `GroundPhysicsSolver` 收敛转向）；已重叠起点只允许移动到完全自由或 `escapeDepth` 严格更小的位姿，彻底移除“重叠子盒数不变即可推进”的棘轮；最小平移推离优先 last-known-safe 方向并校验路径穿墙与脚下支撑，无合法自由位姿时冻结整 tick；GROUND 载具入水立即耐久归零、`ACTIVE_DISABLED`、切断动力与水平速度（D6，不删除实体、不掉落物品）。
 
+### FR-15 飞行载具表演拉烟（规划中 · Phase 7A）
+
+面向 `AIR` 飞行载具的表演拉烟效果，驾驶中可通过独立快捷键一键开关；严格遵守铁律一 / D14（**零自定义 `ParticleType` 注册**）。底层统一采用 **24-bit RGB（`0xRRGGBB`）** 表达颜色，与开关状态共同持久化于 `VehicleInstance` / `SavedData`；前端提供**原版 16 色快捷预设色板** + **玩家自由染色**（R/G/B 滑条 + `#RRGGBB` 十六进制输入框 + 实时色块预览）。
+
+- **渲染与可见性**：装端客户端主力方案复用并扩展 `WingWakeRenderer` 的半透明几何条带（Ribbon）机制（`SubmitNodeCollector.submitCustomGeometry` + 顶点 RGB 着色，Sodium/Iris 兼容、零 raw OpenGL、长视距连贯且不占用原版 4000 粒子上限），近距离可按 LOD 叠加少量客户端本地染色原版烟雾粒子增强层次感；第一人称驾驶舱视角需做近距防遮挡裁剪。服务端权威同步：拉烟开关与颜色由服务端校验（owner/驾驶位/频率/合法 RGB 范围）并随遥测/实体状态广播给周围装端玩家。未装端客户端按铁律六不发自定义 payload；是否低频定向补发原版 `DustParticleOptions` 作为观演降级为立项待定项明确标出。
+- **载具包配置与回退**：载具包 `vehicle.jsonc` 规划新增可选 `smoke_emitters`（复用 `TrailEmitterConfig` 局部坐标系，预留 1~4 喷口扩展能力）；未声明该字段的旧 `AIR` 载具包自动回退至模型 `exhaust` 喷口或机身尾部默认点。
+- **GUI 入口（已敲定）**：在仓库页 3D 预览区右侧垂直悬浮图标栏 **`y=80` 空位**（位于「收藏 `y=57`」与「扳手 `y=103`」之间）新增**调色盘图标**（外观/拉烟入口），点击打开紧凑型 L1 弹窗（约 `320×224` 风格，含 16 色预设 + RGB 滑条 + `#RRGGBB` 输入 + 色块预览 + 保存）；非 `AIR` 载具（或不支持外观项）时置灰或提示。驾驶中直接用快捷键开关，无需打开 GUI。
+- **立项前待确认项（明确列出供新对话开局确认）**：(a) 自由染色/换色是否免费，还是消耗原版染料；(b) 是否需要给未装端原版客户端低频补发 `DustParticleOptions` 降级粒子；(c) 首期采用单机统一配色还是直接支持多喷口独立分色；(d) 拉烟是否消耗微量燃料及静止/地面状态限制规则。
+
+### FR-16 载具性能调教与配置分享（规划中 · Phase 7B / 7C）
+
+参考《极限竞速：地平线》风格的受限范围内自由调教系统，支持导出/导入本地配置文件及分享给他人；按 **Phase 7B（`GROUND` 地面载具调教 MVP）→ Phase 7C（`AIR` 航空载具调教扩展）** 分期交付。
+
+- **服务端权威与防开挂护栏（铁律二 / 三）**：调教数据挂载于**载具实例（`VehicleInstance`）**并持久化到世界 `SavedData`（同一车型不同实例可各自保存独立调教）。**只读原型 + 每实例缓存有效快照**：`VehicleDefinition` 保持全服只读共享；在实例加载、召唤、应用调教或 `/fmtm reload` 时由纯函数 `TuningResolver(definition, tuning) -> EffectivePhysics` 生成并缓存不可变的 `EffectivePhysics`（`GroundPhysicsConfig` / `VehicleProperties`），物理 tick 零每帧重算/零分配，守住 100 实例 `<1 ms/tick` 预算。**客户端预测对齐**：服务端通过现有按 `entityId` 独立下发的 `ProxyGroundConfigPayload` / `ProxyFlightParamsPayload` 下发调教后的 `EffectivePhysics`，保证驾驶员预测、HUD 与服务端逐位一致、零拉回。**权衡式（Trade-off）与双层边界校验**：客户端仅提交调教草稿；服务端独立校验 owner、停稳/`STORED` 时机（禁止高速或空中热切物理）、参数白名单、包/平台允许区间（默认相对原厂 `±15%~±25%` + 权衡联动如终传比 `acceleration ↔ maxForwardSpeed`、抓地 ↔ 漂移、气动升力/滑翔 ↔ 阻力/极速、动力响应 ↔ 油耗）以及引擎全局硬边界（`requireRange`）。载具包可选 `tuning` 段支持服主锁定参数、调整区间或关闭调教。**严格不可调黑名单**：血量、油箱容量、限高、允许维度、碰撞箱 `hitbox`、轮位 `wheelPositions`、越障高度 `stepHeight`、经济材料。**热加载自愈（铁律四 / 九）**：包 reload 修改基准值或收紧范围时，自动对既有实例调教重新 clamp 并刷新在线实体配置，不崩溃不坏档。
+- **配置文件格式与分享机制**：**本地文件**默认导出为人类易读的类光影包 **`key=value` `.txt`**（带 `#` 注释与 `format_version` / `vehicle_id` / `name` / 参数项），导入器同时兼容 **`.txt`、`.json`、`.jsonc`**；客户端固定读写 `config/flymetothemcoo/tunings/<sanitized_vehicle_id>/`，严格限制文件名白名单（拒绝 `..` 与绝对路径）、单文件上限（如 `16 KB`）与 UTF-8 校验。**剪贴板分享码（自包含压缩编码串）**：将稀疏调教参数 + 版本 + `vehicle_id` + CRC 校验打包编码为紧凑 Base64URL 字符串（约 70~120 字符，如 `FMTM1:...`），**不依赖服务端存储，完全支持不同服务器与单人存档通用**；导入后仍必须经目标服务器服务端权威校验与范围钳制，与本地文件 100% 无损互转。
+- **GUI 入口与布局（已敲定）**：走仓库页现有**扳手图标（`y=103`）**：保持现有 `320×224` L1 维护弹窗（`VehicleMaintenanceModal`）轻巧布局与长按加油逻辑不变，在其内增加「性能调教」入口按钮，复用现有 `L1 → L2` 弹窗栈拉起 L2 调教弹窗。**L2 调教弹窗布局**：紧凑单列垂直滚动（约 `320×224~260` 尺寸，与维护弹窗风格统一）：从上到下依次为左对齐分组标题 → 滑块行（左侧文字说明 + 中间 `OreSlider` + 右侧与滑块联动的动态数值，偏离原厂值高亮）→ 底部固定操作栏（`恢复原厂` / `导入` / `导出` / `应用`）。完全数据驱动，地面与航空共用同一 UI 组件。
+- **立项前待确认项**：(a) 应用调教是否免费，还是可选开启服主配置的工坊材料/经验消耗；(b) 跨同类型不同车型导入调教时，是严格拒绝不匹配 `vehicle_id` 还是允许按白名单尝试映射并提示。
+
 ---
 
 ## 4. 非功能需求
@@ -222,3 +240,5 @@ API 1.4 向驾驶员和附近观察者提供固定喷口位置、方向、半径
 | D15 | Immersive Aircraft 复用原则 | **已确认** | **能搬尽搬、禁止重复造轮子**：物理、mXparser 物理变量动画、相机、碰撞箱、渲染均直接移植复用 IA 26.2，仅解耦自定义实体注册/物品/武器/粒子/网络层 |
 | D16 | 载具包形态与分发治理 | **已确认** | **1 包 1 载具 `.zip`**（`packs/*.zip`），仅服主服务端手动投放、禁止玩家 GUI 上传；平台不内置第三方模型；包必声明 `license`/`author`/类型/经验/材料/燃料；客户端缓存仅来自当前服务器；五版本各自独立；zip 安全校验 + 单包隔离 |
 | D17 | 统一碰撞箱、高度与相机 | **已确认** | 载具包碰撞箱直接映射到原版代理实体（防原版客户端误放方块卡载具掉血并省算力）；最大飞行高度用绝对 Y 轴；必做相机系统，支持载具包自定义第一人称驾驶位/相机坐标与第三人称相机距离 |
+| D18 | 飞行载具表演拉烟 | **规划已确认**（Phase 7A） | 仅 `AIR` 载具，驾驶中独立快捷键开关；24-bit RGB（`0xRRGGBB`）与开关共同持久化于 `VehicleInstance`/`SavedData`；原版 16 色预设 + RGB 自由染色；复用扩展 `WingWakeRenderer` 彩色几何 Ribbon（零自定义 `ParticleType`、零 raw OpenGL），未装端不发自定义 payload；包可选 `smoke_emitters`（`TrailEmitterConfig`，1~4 喷口）并回退 `exhaust`/机身尾部默认点；仓库页 `y=80` 调色盘 L1 弹窗；详细规格见 FR-15 |
+| D19 | 载具性能调教与配置分享 | **规划已确认**（Phase 7B / 7C） | 调教挂载 `VehicleInstance` 并持久化 `SavedData`；`VehicleDefinition` 全服只读，`TuningResolver(definition, tuning) -> EffectivePhysics` 每实例缓存、物理 tick 零重算零分配；服务端权威权衡校验（owner/停稳/白名单/包与全局硬边界）与不可调黑名单；包可选 `tuning` 段；reload 自动 clamp 自愈；`.txt`/`.json`/`.jsonc` 本地导入导出 + 自包含 Base64URL 分享码（不同服务器与单人存档通用）；扳手 L1 维护 → L2 `320×224~260` 单列滚动调教弹窗；详细规格见 FR-16 |

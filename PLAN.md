@@ -3,7 +3,7 @@
 > 维护规则：
 > 1. 本文件是**唯一活态进度事实源**，原地覆写；完成项只保留单行摘要，不写流水账。
 > 2. 任意时刻仅展开 1 个 Active 阶段；其余阶段保持单行概览。
-> 3. 不重复粘贴 D1–D17 决策表与历史调研（见 `REQUIREMENTS.md` §9 与 `docs/archive/FEASIBILITY.md`）。
+> 3. 不重复粘贴 D1–D19 决策表与历史调研（见 `REQUIREMENTS.md` §9 与 `docs/archive/FEASIBILITY.md`）。
 > 4. 任何验证结论均须附 `docs/evidence/` 可复核证据。
 
 ---
@@ -64,6 +64,7 @@
   - API 1.0–1.7 已发布（`flymetothemcoo-api`，协议 v4 兼容）；飞行附属接入见 [Flight Control API](docs/wiki/Flight-Control-API.md)，地面附属接入见 [Ground Vehicle API](docs/wiki/Ground-Vehicle-API.md)。
   - 11 个本地载具包（8 架飞行器：天鹰、弗尔甘、日蚀、科曼奇、游侠、水滴、双翼机、竹跃机；3 辆地面车：福特野马 65、福特野马 65 赛道版、侏罗纪公园吉普）与 `载具包/` 本地副本保持可用；中文 ZIP 文件名已支持。
 - **性能**：`26.65.128+26.2` 三场景 100 实例正式两轮 Avg：50/50 **0.491 / 0.446**、100 全 AIR **0.319 / 0.313**、100 全 GROUND **0.439 / 0.443 ms/tick**，全部满足 <1.0 ms/tick；证据见 [N01 性能复测](docs/evidence/N01-perf-recheck-26.65.128.md)。
+- **下一规划阶段**：Phase 7 — 个性化与调校（已写入需求草案，待立项启动，详见 `REQUIREMENTS.md` FR-15 / FR-16 与 D18 / D19）。
 - **下一阶段**：根据实体手柄、公网联机与玩家实测反馈继续优化地面驾驶手感与生态扩展。
 
 ---
@@ -77,6 +78,10 @@
 - [x] **Phase 4 — 8 屏机库 GUI、经济与安全**：背包材料/燃料、限频与去重、OP 管理命令、HiOre GUI 与跨 Mod 切换。
 - [x] **Phase 5 — 发布清理、兼容压测与合规收口**：零内置模型、压测、四端矩阵、GPL/LGPL 审计与正式发布。
 - [x] **Phase 6 — 生态扩展**：`GROUND` 地面载具解析与操控物理、三款真实地面载具包、独立示例包与 schema 文件。
+- [ ] **Phase 7 — 个性化与调校（规划中）**：
+  - `Phase 7A`：飞行载具表演拉烟（24-bit RGB 底层、16 色预设 + RGB 自由染色、扩展 `WingWakeRenderer` 彩色几何条带、快捷键开关、仓库 `y=80` 调色盘弹窗；详见 `REQUIREMENTS.md` FR-15）。
+  - `Phase 7B`：地面载具性能调教 MVP（`core` `TuningSpec`/`TuningResolver`/`TuningCodec`、`EffectivePhysics` 每实例缓存、服务端权威权衡校验、`.txt`/`.jsonc` 导入导出 + 自包含剪贴板分享码、扳手 L1 维护 → L2 单列滚动调教弹窗；详见 `REQUIREMENTS.md` FR-16）。
+  - `Phase 7C`：航空载具性能调教扩展（接入固定翼/旋翼/飞船参数白名单与气动权衡曲线，核对 `flymetothemcoo-api` 兼容；详见 `REQUIREMENTS.md` FR-16）。
 
 ---
 
