@@ -4,6 +4,7 @@ import dev.flymetothemcoo.api.FlyMeApi;
 import dev.flymetothemcoo.api.GroundControlContext;
 import dev.flymetothemcoo.api.GroundControlProvider;
 import dev.flymetothemcoo.api.GroundInputSink;
+import dev.flymetothemcoo.api.GroundTuning;
 import dev.flymetothemcoo.api.ProviderMetadata;
 import dev.flymetothemcoo.api.internal.GroundProviderEntry;
 import dev.flymetothemcoo.core.FlyMeToTheMcoo;
@@ -33,8 +34,10 @@ public final class GroundControlProviderBridge {
     private static boolean sampling;
     private static boolean drift;
     private static float pressure;
+    private static GroundTuning tuning = GroundTuning.STOCK;
     public static float brakePressure() { return pressure; }
     public static boolean driftRequested() { return drift; }
+    public static GroundTuning tuning() { return tuning; }
     private static volatile long lastErrorNanos;
     private static int providerErrorLogs;
 
@@ -87,8 +90,14 @@ public final class GroundControlProviderBridge {
     }
 
     public static GroundControlSample sample(GroundControlContext context, boolean canDrift, boolean pedals) {
+        return sample(context, canDrift, pedals, false);
+    }
+
+    public static GroundControlSample sample(GroundControlContext context, boolean canDrift,
+                                             boolean pedals, boolean canTune) {
         pressure = 0;
         drift = false;
+        tuning = GroundTuning.STOCK;
         if (context == null) {
             reset();
             return GroundControlSample.none();
@@ -111,6 +120,7 @@ public final class GroundControlProviderBridge {
                 Sink sink = new Sink();
                 sink.canDrift = canDrift;
                 sink.pedals = pedals;
+                sink.canTune = canTune;
                 boolean accepted = false;
                 McooFlightSimCompat.beginGroundSample(context.instanceId(), winner == entry);
                 try {
@@ -133,6 +143,7 @@ public final class GroundControlProviderBridge {
                 // Pressure is only meaningful for a drift sample; call order inside the sample
                 // (brake before or after requestDrift) must not change the committed result.
                 pressure = sink.drift ? sink.pressure : 0;
+                tuning = sink.tuning;
                 return new GroundControlSample(true, sink.throttle, sink.steer, sink.brake,
                         sink.handbrake, sink.horn, sink.revving, priorityKeyMappings(entry));
             }
@@ -150,6 +161,7 @@ public final class GroundControlProviderBridge {
     public static void reset() {
         pressure = 0;
         drift = false;
+        tuning = GroundTuning.STOCK;
         instance = null;
         releaseWinnerAndCamera();
     }
@@ -246,6 +258,15 @@ public final class GroundControlProviderBridge {
         private boolean canDrift, drift;
         private boolean pedals;
         private float pressure;
+        private boolean canTune;
+        private GroundTuning tuning = GroundTuning.STOCK;
+
+        @Override public boolean setTuning(GroundTuning value) {
+            if (!canTune || owner != Thread.currentThread()) return false;
+            tuning = value == null ? GroundTuning.STOCK : value;
+            return true;
+        }
+
         @Override public boolean setBrakePressure(float value) {
             // Order-independent within one sample: record the pressure whenever pedal support is
             // negotiated. It is committed only if the same sample also requests drift, so a

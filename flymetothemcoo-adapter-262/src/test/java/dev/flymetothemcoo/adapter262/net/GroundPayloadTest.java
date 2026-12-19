@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ControlGroundPayload;
+import dev.flymetothemcoo.adapter262.VehicleNetworking.GroundTuningPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.HornPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyGroundTelemetryPayload;
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxySoundRevPayload;
@@ -24,6 +25,8 @@ class GroundPayloadTest {
     void identifiersAreVersionedV4Channels() {
         assertEquals("flymetothemcoo:v4/control_ground",
                 ControlGroundPayload.TYPE.id().toString());
+        assertEquals("flymetothemcoo:v4/control_ground_tuning",
+                GroundTuningPayload.TYPE.id().toString());
         assertEquals("flymetothemcoo:v4/horn", HornPayload.TYPE.id().toString());
         assertEquals("flymetothemcoo:v4/proxy_ground_telemetry",
                 ProxyGroundTelemetryPayload.TYPE.id().toString());
@@ -42,6 +45,18 @@ class GroundPayloadTest {
         assertEquals(0.34f, decoded.steer(), EPSILON);
         assertTrue(decoded.brake());
         assertTrue(decoded.handbrake());
+    }
+
+    @Test
+    void groundTuningRoundTripsAndValidatesBounds() {
+        UUID instance = UUID.randomUUID();
+        GroundTuningPayload valid = new GroundTuningPayload(instance, -0.5f, 0.8f, 0.25f, -1f, 0.4f);
+        assertTrue(valid.hasValidValues());
+        assertEquals(valid, roundTrip(GroundTuningPayload.CODEC, valid));
+        assertFalse(new GroundTuningPayload(null, 0, 0, 0, 0, 0).hasValidValues());
+        assertFalse(new GroundTuningPayload(instance, 1.1f, 0, 0, 0, 0).hasValidValues());
+        assertFalse(new GroundTuningPayload(instance, 0, Float.NaN, 0, 0, 0).hasValidValues());
+        assertFalse(new GroundTuningPayload(instance, 0, 0, 0, Float.NEGATIVE_INFINITY, 0).hasValidValues());
     }
 
     @Test

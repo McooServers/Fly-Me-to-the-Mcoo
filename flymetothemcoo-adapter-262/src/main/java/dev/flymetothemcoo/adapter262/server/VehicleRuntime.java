@@ -142,6 +142,17 @@ public final class VehicleRuntime {
     void resetControls() {
         controls.reset();
         shipProgram = dev.flymetothemcoo.api.ShipProgram.IDLE;
+        if (solver instanceof GroundPhysicsSolver groundSolver) {
+            groundSolver.clearTuning();
+        }
+    }
+
+    /** Applies server-validated zero-sum tuning to a ground vehicle runtime. */
+    void setGroundTuning(float gearRatio, float driftBalance, float brakeBias,
+                         float suspension, float steeringRatio) {
+        if (solver instanceof GroundPhysicsSolver groundSolver) {
+            groundSolver.setTuning(gearRatio, driftBalance, brakeBias, suspension, steeringRatio);
+        }
     }
 
     void debugInput(VehicleInput input, int ticks) {

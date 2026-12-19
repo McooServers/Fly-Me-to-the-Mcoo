@@ -11,7 +11,8 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-19
-- **当前版本**：`26.65.133+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **当前版本**：`26.66.133+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **地面载具零和调校（API 1.8）**：新增公开 `GroundTuning`（传动齿比、漂移倾向、制动偏置、悬架软硬、转向齿比，全轴 `[-1, 1]` 零和权衡）、`GroundInputSink#setTuning` 与可选 `v4/control_ground_tuning` 按变化发送通道；服务端严格校验归属/驾驶位/限频/边界并实时更新求解器与悬架刚度，离座或回退原生控制自动恢复原厂配置，见 [地面调校记录](docs/evidence/ground-tuning.md)。
 - **实机复测修复**：修复 `GroundTelemetrySmoother` 因 `(nextWheelSpin - wheelSpin) / elapsed` 在 TCP 合批/抖动下正反馈发散导致的车轮转速失真与停车后高速空转数秒问题，改为纯服务端包间权威增量 + 同 tick 合批累计 + 静止立即归零 + 断包衰减，新增 4 项回归单测。
 - **实机冒烟热修**：修复 `VehicleStoreManager.rotateBackupOnce` 沿用 MC 1.21 扁平 `world/data/...` 路径导致 MC 26.2 实机不生成 `vehicles.dat.bak` 的缺陷，改为 `DimensionType.getStorageFolder(overworld.dimension(), worldRoot).resolve("data/flymetothemcoo/vehicles.dat")` 并补单测与规格路径说明。
 - **批次 C2 收官（N-05 & 审计全闭环）**：四大上帝类安全拆分完成——`VehicleRuntime`（1,995→696）、`VehicleRuntimeRegistry`（990→569）、`VehicleNetworking`（1,605→634，保留全 34 record / 28 `v4` 通道零扰动）、`ClientProxyStateRegistry`（1,233→619），12 个内聚包级协作者全部 ≤568 行，零行为/线协议/性能回归；审计登记表 **N-01 ~ N-14 全部 14 项闭环**，见 [健康审计](docs/evidence/health-audit-2026-12-19.md)。

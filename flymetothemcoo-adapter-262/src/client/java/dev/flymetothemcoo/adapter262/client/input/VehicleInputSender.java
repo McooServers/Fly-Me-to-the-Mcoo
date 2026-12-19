@@ -46,6 +46,8 @@ public final class VehicleInputSender {
         private int sequence;
         private int lastProxyId;
         private Boolean sentWheelSteering;
+        private java.util.UUID sentTuningInstance;
+        private dev.flymetothemcoo.api.GroundTuning sentTuning;
 
         int nextSequence() {
             return sequence++;
@@ -54,7 +56,22 @@ public final class VehicleInputSender {
         boolean vehicleChanged(int proxyId) {
             boolean changed = lastProxyId != proxyId;
             lastProxyId = proxyId;
+            if (changed) {
+                sentTuningInstance = null;
+                sentTuning = null;
+            }
             return changed;
+        }
+
+        boolean needsTuningSync(java.util.UUID instanceId, dev.flymetothemcoo.api.GroundTuning tuning) {
+            if (instanceId == null || tuning == null) return false;
+            if (sentTuningInstance == null) return !tuning.isStock();
+            return !instanceId.equals(sentTuningInstance) || !tuning.equals(sentTuning);
+        }
+
+        void markTuningSent(java.util.UUID instanceId, dev.flymetothemcoo.api.GroundTuning tuning) {
+            sentTuningInstance = instanceId;
+            sentTuning = tuning;
         }
 
         boolean needsWheelSteeringSync(boolean wheels) {
@@ -68,6 +85,8 @@ public final class VehicleInputSender {
         void resetTransient() {
             lastProxyId = 0;
             sentWheelSteering = null;
+            sentTuningInstance = null;
+            sentTuning = null;
         }
 
         int sequence() {
@@ -204,14 +223,27 @@ public final class VehicleInputSender {
      */
     private static void sampleGround(Minecraft minecraft, Entity vehicle, ClientProxyState state,
                                      boolean autoDrive) {
+        boolean canTune = state.controlId != null
+                && ClientPlayNetworking.canSend(VehicleNetworking.GroundTuningPayload.TYPE);
         GroundControlSample sample = GroundControlSample.none();
         if (!autoDrive && state.hasLiveTelemetry() && FlyMeApi.hasRegisteredGroundControlProvider()) {
             sample = GroundControlProviderBridge.sample(
                     buildGroundContext(minecraft, vehicle, state), state.controlId != null
                             && ClientPlayNetworking.canSend(VehicleNetworking.DriftPayload.TYPE),
-                    ClientPlayNetworking.canSend(VehicleNetworking.PedalPayload.TYPE));
+                    ClientPlayNetworking.canSend(VehicleNetworking.PedalPayload.TYPE), canTune);
         } else {
             GroundControlProviderBridge.reset();
+        }
+        if (canTune) {
+            var desired = sample.claimed()
+                    ? GroundControlProviderBridge.tuning()
+                    : dev.flymetothemcoo.api.GroundTuning.STOCK;
+            if (ROUTING.needsTuningSync(state.controlId, desired)) {
+                ClientPlayNetworking.send(new VehicleNetworking.GroundTuningPayload(
+                        state.controlId, desired.gearRatio(), desired.driftBalance(),
+                        desired.brakeBias(), desired.suspension(), desired.steeringRatio()));
+                ROUTING.markTuningSent(state.controlId, desired);
+            }
         }
         if (!sample.claimed()) {
             state.groundProviderRevving = false;

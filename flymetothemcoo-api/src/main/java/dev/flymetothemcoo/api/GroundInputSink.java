@@ -24,6 +24,18 @@ public interface GroundInputSink {
      */
     default boolean setBrakePressure(float pressure) { return false; }
     /**
+     * Stages zero-sum handling tuning for the active ground vehicle. The server validates every
+     * axis in {@code [-1, 1]} and applies balanced trade-offs relative to the pack defaults without
+     * mutating the vehicle definition. Returns {@code false} when the connected server does not
+     * support the optional tuning channel.
+     *
+     * @param tuning requested tuning snapshot; {@code null} resets to {@link GroundTuning#STOCK}
+     * @return true if the host can transmit ground tuning and the snapshot was staged
+     * @since 1.8
+     */
+    default boolean setTuning(GroundTuning tuning) { return false; }
+
+    /**
      * Request dynamic grip for this sample. Returns false on a legacy connection.
      *
      * @return true if drift driving is available and requested for this sample

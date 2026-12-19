@@ -59,7 +59,9 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
     /** Strictly below 20% durability the ground vehicle automatically blinks both hazards. */
     private static final float HAZARD_HEALTH_RATIO = 0.20f;
 
-    private final GroundPhysicsConfig config;
+    private final GroundPhysicsConfig baseConfig;
+    private GroundPhysicsConfig config;
+    private float tunedGear, tunedDrift, tunedBrake, tunedSuspension, tunedSteering;
     private final WheelMotion wheels = new WheelMotion();
     private final DriftDynamics drift = new DriftDynamics();
     private final double frontX, frontZ, rearX, rearZ;
@@ -139,6 +141,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         if (config == null) {
             throw new IllegalArgumentException("GROUND_INVALID: config must not be null");
         }
+        this.baseConfig = config;
         this.config = config;
         var positions = config.wheelPositions();
         frontX = (positions.get(0).x() + positions.get(1).x()) * .5;
@@ -174,6 +177,37 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         return VehicleType.GROUND;
     }
 
+    /** Applies server-validated zero-sum tuning; allocation-free when values are unchanged. */
+    public void setTuning(float gearRatio, float driftBalance, float brakeBias,
+                          float suspensionValue, float steeringRatio) {
+        float g = clamp(gearRatio, -1f, 1f);
+        float d = clamp(driftBalance, -1f, 1f);
+        float b = clamp(brakeBias, -1f, 1f);
+        float s = clamp(suspensionValue, -1f, 1f);
+        float t = clamp(steeringRatio, -1f, 1f);
+        if (g == tunedGear && d == tunedDrift && b == tunedBrake
+                && s == tunedSuspension && t == tunedSteering) {
+            return;
+        }
+        tunedGear = g;
+        tunedDrift = d;
+        tunedBrake = b;
+        tunedSuspension = s;
+        tunedSteering = t;
+        this.config = GroundTuningMath.apply(baseConfig, g, d, b, s, t);
+        suspension.reconfigure(this.config);
+    }
+
+    /** Restores the pack's stock ground configuration immediately. */
+    public void clearTuning() {
+        setTuning(0f, 0f, 0f, 0f, 0f);
+    }
+
+    /** {@return currently active physics config (pack stock or tuned projection)} */
+    public GroundPhysicsConfig effectiveConfig() {
+        return config;
+    }
+
     @Override
     public void step(VehiclePhysicsInput input) {
         lastTickFuelConsumed = 0f;
@@ -185,6 +219,9 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         boolean brakePedal = control.brake();
         boolean handbrakePedal = control.handbrake();
         boolean hasControl = input.hasControl() && !control.advanced();
+        if (!hasControl) {
+            clearTuning();
+        }
 
         GroundTerrainSample sample = input.groundSample();
         float surfaceFriction = sample.surfaceFriction();
@@ -739,6 +776,7 @@ public final class GroundPhysicsSolver implements VehiclePhysicsSolver {
         launchCharge = 0f;
         turnSignalTicks = 0;
         steeringClipped = false;
+        clearTuning();
         drift.reset();
         suspension.reset();
         suspension.seedAttitude(pitch, roll);
