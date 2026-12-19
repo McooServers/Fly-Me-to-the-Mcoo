@@ -344,3 +344,29 @@
 - 独立 `benchmarkTest --rerun-tasks`：**3 个微基准用例全绿**。
 - `build --warning-mode all`：0 javac 警告、0 Gradle 弃用、0 Javadoc 警告；`verifyReleaseJar` / `verifyApiJar` 通过。
 - `docsCheck`：`docsCheck OK (version=26.65.130+26.2, active_docs=6, payload_channels=35, max_model_format=5.0)`。
+
+---
+
+## 12. 整改记录（2026-12-19，版本 26.65.131+26.2，批次 C2：N-05 上帝类拆分与全量 N-01~N-14 收官）
+
+### 12.1 N-05 四大上帝类按职责安全拆分（P2 → 已闭环）
+
+| 源文件 | 拆分前行数 | 拆分后行数 | 降幅 | 抽离的包级协作者（行数） |
+| :--- | ---: | ---: | ---: | :--- |
+| `server/VehicleRuntime.java` | 1,995 | **696** | −65.1% | `VehicleGroundRuntime`（568）、`VehicleCollisionQuery`（404）、`VehicleRuntimePayloads`（292）、`VehicleCollisionResolver`（187）、`VehicleRuntimeActuators`（131）、`VehicleRuntimeProfiler`（125） |
+| `server/VehicleRuntimeRegistry.java` | 990 | **569** | −42.5% | `VehicleRuntimeReconciler`（308）、`VehicleRuntimeTransport`（231） |
+| `VehicleNetworking.java` | 1,605 | **634** | −60.5% | `ProxyConfigCodec`（435）、`VehicleControlCodec`（246）、`ProxyTelemetryCodec`（216）、`ProxyConfigNormalizer`（60） |
+| `client/state/ClientProxyStateRegistry.java` | 1,233 | **619** | −49.8% | `ClientProxyApiMapper`（369）、`ClientProxyPacketApplier`（257）、`ClientProxyTickSupport`（118） |
+
+- **零破坏与性能守护**：
+  - 服务端热路径所有协作者为构造期一次性创建或无状态 `static` 辅助，复用轮位数组、`GroundMoveResolver.Context`、`MutableBlockPos` 与扁平碰撞缓冲，零每 tick 额外分配；`ProxyEntityController.applyPose` 单写入入口、100% S2C `ServerPlayNetworking.canSend` 门控与共享 `FAILURE_LOG_GATE` / `RuntimeTickIsolation` 语义原样保留。
+  - `VehicleNetworking` 保留全部 34 个公开 `record` 声明与 28 个 `v4("...")` 通道（40+ 调用方与 `docsCheck` 零扰动）；组合帧编解码改为同类私有 `writeXxx`/`readXxx` 直调，避免 `record.CODEC` 与外部 Codec 静态初始化循环；全仓 0 处无界 `readUtf()`。
+  - `ClientProxyStateRegistry` 保留全部公开/包级查询签名与 `ClientProxyState` 类型路径，客户端新类全部留在 `src/client/java`。
+  - 新增 `VehicleRuntimeProfilerTest`（2 用例）。
+
+### 12.2 批次 C2 终审门禁与审计总收官
+
+- 全量 `build --rerun-tasks --warning-mode all`：**BUILD SUCCESSFUL**；默认 `test` **150 类 / 912 用例、0 failures / 0 errors / 0 skipped**（core 69/461、api 2/24、adapter-262 79/427）；**0 javac 警告、0 Gradle 弃用、0 Javadoc 警告**；`verifyReleaseJar` / `verifyApiJar` 通过。
+- 独立 `benchmarkTest --rerun-tasks`：**3 个微基准用例全绿**。
+- `docsCheck`：`docsCheck OK (version=26.65.131+26.2, active_docs=6, payload_channels=35, max_model_format=5.0)`。
+- **审计收官状态**：本报告 §8 登记的 **N-01 ~ N-14 全部 14 项风险（4 P1 + 6 P2 + 4 P3）及遗留项 R-19 已全部闭环**。

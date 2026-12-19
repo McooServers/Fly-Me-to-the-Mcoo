@@ -11,7 +11,8 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-19
-- **当前版本**：`26.65.130+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **当前版本**：`26.65.131+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **批次 C2 收官（N-05 & 审计全闭环）**：四大上帝类安全拆分完成——`VehicleRuntime`（1,995→696）、`VehicleRuntimeRegistry`（990→569）、`VehicleNetworking`（1,605→634，保留全 34 record / 28 `v4` 通道零扰动）、`ClientProxyStateRegistry`（1,233→619），12 个内聚包级协作者全部 ≤568 行，零行为/线协议/性能回归；审计登记表 **N-01 ~ N-14 全部 14 项闭环**，见 [健康审计](docs/evidence/health-audit-2026-12-19.md)。
 - **批次 C1 收官**：N-08 客户端磁盘缓存 256 MiB 全局配额与旧 `serverKey` 优先 LRU 清理（`ClientCacheQuota` + 8 用例）；N-11 HiOre 文档基线与 `examples/` 说明对齐；N-12 `NOTICE` 补齐 Polaris-Vehicle MIT 音频声明；N-13 删除遗留 PoC 常量、`destroyConfirmSeconds` 死字段与 `DefinitionManager.allPackAssets()`；N-14 微基准墙钟断言隔离至 `./gradlew benchmarkTest`（`@Tag("benchmark")`）并补充 `org.gradle.parallel=false` 原因注释（R-19）；见 [健康审计](docs/evidence/health-audit-2026-12-19.md)。
 - **批次 B 收官**：N-06 纯逻辑下沉 `core`（1,166 行）、N-07 `fabric-api 0.153.0+26.2` 45 类/40 成员兼容实证、N-09 运行时/客户端高风险类单测补齐、N-10 `DeferredRenderBuffer` 扁平数组池化与微基准；见 [N07 记录](docs/evidence/N07-fabric-api-floor-check.md)、[N10 记录](docs/evidence/N10-client-render-buffer-opt.md)、[健康审计](docs/evidence/health-audit-2026-12-19.md)。
 - **N-01/P1 收官**：三场景 100 实例正式两轮 Avg **0.491 / 0.446**（50/50）、**0.319 / 0.313**（100 AIR）、**0.439 / 0.443 ms/tick**（100 GROUND）全部 <1.0 ms/tick；同步闭环 N-02 SavedData 治理、N-03 规格事实源、N-04 升级护栏，见 [N01 性能复测](docs/evidence/N01-perf-recheck-26.65.128.md)、[健康审计](docs/evidence/health-audit-2026-12-19.md)。
@@ -81,6 +82,7 @@
 
 | 日期 | 里程碑 |
 | :--- | :--- |
+| 2026-12-19 | **26.65.131+26.2 / 健康度整改批次 C2（N-05 四大上帝类拆分与 N-01~N-14 全闭环）**：按职责拆分 `VehicleRuntime`（1,995→696）、`VehicleRuntimeRegistry`（990→569）、`VehicleNetworking`（1,605→634）与 `ClientProxyStateRegistry`（1,233→619）为 12 个包级协作者；全量默认单测 150 类 / 912 用例 + 3 benchmark 全绿、0 警告、`docsCheck` 13 项全绿；见 [健康审计](docs/evidence/health-audit-2026-12-19.md)。 |
 | 2026-12-19 | **26.65.130+26.2 / 健康度整改批次 C1（N-08/N-11~N-14）**：`ClientModelCache` 新增 256 MiB 全局磁盘配额与旧 `serverKey` 优先 LRU 清理（`ClientCacheQuota` + 8 用例）；同步 HiOre 文档基线、`examples/README.md` 与 `NOTICE`（Polaris-Vehicle MIT 音频说明）；清理 `FlyMeToTheMcoo` 遗留常量、收口 D9 `destroy_confirm_seconds` 并删除 `DefinitionManager.allPackAssets()`；将 3 处墙钟微基准断言隔离至 `./gradlew benchmarkTest` 并为 `org.gradle.parallel=false` 补原因注释（R-19）；见 [健康审计](docs/evidence/health-audit-2026-12-19.md)。 |
 | 2026-12-19 | **26.65.129+26.2 / 健康度整改批次 B（N-06/N-07/N-09/N-10）**：1,166 行纯逻辑下沉 `core`；`fabric-api 0.153.0` 45 类/40 成员兼容实证；N-09 补齐 `ClientProxyStateRegistry`/`VehicleInputSender`/`VehicleEngineSoundController`/`VehicleRuntime(+Registry)` 直接单测；N-10 `DeferredRenderBuffer` 扁平数组池化、延迟回放零串扰与 50/100 载具微基准；证据见 [N07](docs/evidence/N07-fabric-api-floor-check.md)、[N10](docs/evidence/N10-client-render-buffer-opt.md)、[健康审计](docs/evidence/health-audit-2026-12-19.md)。 |
 | 2026-12-19 | **26.65.128+26.2 / N-01 性能收官与 4 项 P1 闭环**：三场景 100 实例正式两轮 Avg 0.491/0.446、0.319/0.313、0.439/0.443 ms/tick 全部 <1.0；同步 N-02 SavedData 版本校验/迁移/备份治理、N-03 规格事实源修正、N-04 Mixin 升级护栏；证据见 [N01 性能复测](docs/evidence/N01-perf-recheck-26.65.128.md)、[健康审计](docs/evidence/health-audit-2026-12-19.md)。 |
