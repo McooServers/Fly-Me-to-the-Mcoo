@@ -25,6 +25,8 @@ import dev.flymetothemcoo.core.VehicleState;
 import dev.flymetothemcoo.core.VehicleType;
 import dev.flymetothemcoo.core.actuator.ActuatorFlags;
 import dev.flymetothemcoo.core.actuator.DoorConfig;
+import dev.flymetothemcoo.core.control.NativeShipProcedureCore;
+import dev.flymetothemcoo.core.control.VehicleControlBuffer;
 import dev.flymetothemcoo.core.ia.BoundingBoxDescriptor;
 import dev.flymetothemcoo.core.ia.SeatCameraConfig;
 import dev.flymetothemcoo.core.ia.SoundAssetBinding;
@@ -115,6 +117,8 @@ public final class VehicleRuntime {
     private final UUID owner;
     private final VehiclePhysicsSolver solver;
     private final VehicleControlBuffer controls;
+    /** Adapter-owned public snapshot; the pure core buffer must never depend on the API module. */
+    dev.flymetothemcoo.api.ShipProgram shipProgram = dev.flymetothemcoo.api.ShipProgram.IDLE;
     private int telemetryTicker;
     private boolean programSent;
     private boolean rotorSent;
@@ -205,6 +209,12 @@ public final class VehicleRuntime {
 
     VehicleControlBuffer controls() {
         return controls;
+    }
+
+    /** Clears the input buffer and the adapter-owned public program snapshot together. */
+    void resetControls() {
+        controls.reset();
+        shipProgram = dev.flymetothemcoo.api.ShipProgram.IDLE;
     }
 
     void debugInput(VehicleInput input, int ticks) {
@@ -327,7 +337,7 @@ public final class VehicleRuntime {
      * vanilla event is deliberately used here so unmodded nearby players hear it too.
      */
     boolean triggerHorn(ServerPlayer player) {
-        if (!definition.isGround() || hornCooldownTicks > 0 || !isRidingPilot(player)) {
+        if (!canTriggerHorn(definition.isGround(), hornCooldownTicks) || !isRidingPilot(player)) {
             return false;
         }
         if (!(proxy.level() instanceof ServerLevel level)) {
@@ -648,6 +658,9 @@ public final class VehicleRuntime {
 
         boolean hasControl = pilot != null || (debugTicks > 0 && debugInput != null);
         VehicleInput input = controls.next(pilot == null ? 0 : PackSyncManager.sessionFeatures(owner));
+        if (controls.consumeNeutralized()) {
+            shipProgram = dev.flymetothemcoo.api.ShipProgram.IDLE;
+        }
         if (debugTicks > 0 && debugInput != null) {
             input = debugInput;
             debugTicks--;
@@ -662,27 +675,27 @@ public final class VehicleRuntime {
                 double supportY = sampleGroundSupportHeight(level);
                 double agl = Double.isFinite(supportY) ? solver.y() - supportY : Double.NaN;
                 NativeShipProcedure.Result procedure = NativeShipProcedure.apply(
-                        controls.nativeShipMode, controls.shipProcedureTicks, input,
+                        controls.nativeShipMode(), controls.shipProcedureTicks(), input,
                         hasControl, solver.isPowered(),
                         instance.state() == InstanceState.ACTIVE_DISABLED,
                         solver.onGround(), agl);
                 input = procedure.input();
-                controls.program = procedure.program();
-                controls.shipProcedureTicks = procedure.ticks();
-                controls.nativeShipMode = procedure.mode();
+                shipProgram = procedure.program();
+                controls.setShipProcedureTicks(procedure.ticks());
+                controls.setNativeShipMode(procedure.mode());
                 suppressAfterburner = procedure.suppressAfterburner();
             } else {
                 // Aerobatic body-axis flight: the provider's ShipProgram owns the channel. Clear the
                 // native counters so switching back to normal control restarts cleanly with no
                 // stale ticks leaking into a takeoff or landing confirmation.
-                controls.shipProcedureTicks = 0;
-                controls.nativeShipMode = NativeShipProcedure.Mode.NONE;
+                controls.setShipProcedureTicks(0);
+                controls.setNativeShipMode(NativeShipProcedureCore.Mode.NONE);
             }
         }
         GroundTerrainSample groundSample = definition.isGround()
                 ? sampleGroundTerrain(level, groundY, hasControl) : null;
         boolean afterburner = !suppressAfterburner && (instance.toggles().afterburner()
-                || (pilot != null && controls.shipBoost && !solver.onGround()));
+                || (pilot != null && controls.shipBoost() && !solver.onGround()));
         VehiclePhysicsInput physicsInput = new VehiclePhysicsInput(
                 input,
                 hasControl,
@@ -691,8 +704,8 @@ public final class VehicleRuntime {
                 groundY,
                 afterburner,
                 pilot != null ? pilot.getYHeadRot() : solver.yaw(),
-                groundSample, pilot != null && VehicleRuntimeRegistry.wheelSteering(owner), pilot != null && controls.drift,
-                controls.pressure);
+                groundSample, pilot != null && VehicleRuntimeRegistry.wheelSteering(owner),
+                pilot != null && controls.drift(), controls.pressure());
         double previousX = solver.x();
         double previousY = solver.y();
         double previousZ = solver.z();
@@ -942,9 +955,9 @@ public final class VehicleRuntime {
         // unmanned vehicle (DEFAULT or explicit preset) skips them; the 4 wheel-support heights
         // are still sampled below for pose/step handling.
         double horizontalSpeed = Math.sqrt(solver.vx() * solver.vx() + solver.vz() * solver.vz());
-        boolean sampleTires = controls.drift || (config.tireType() != TireType.DEFAULT
+        boolean sampleTires = controls.drift() || (config.tireType() != TireType.DEFAULT
                 && (hasControl || horizontalSpeed > 0.05));
-        float rain = controls.drift && level.isRaining() ? level.getRainLevel(1f) : 0f;
+        float rain = controls.drift() && level.isRaining() ? level.getRainLevel(1f) : 0f;
         for (int index = 0; index < 4; index++) {
             GroundPhysicsConfig.WheelPosition wheel = wheels.get(index);
             double worldX = solver.x() + wheel.x() * cos - wheel.z() * sin;
@@ -1844,7 +1857,7 @@ public final class VehicleRuntime {
      * @return a sendable program-state payload, or {@code null} while idle
      */
     VehicleNetworking.ProgramState buildTrackingProgramStatePayload() {
-        var program = controls.program;
+        var program = shipProgram;
         if (program == null || program.phase() == dev.flymetothemcoo.api.ShipProgram.Phase.IDLE) {
             return null;
         }
@@ -1863,7 +1876,8 @@ public final class VehicleRuntime {
         ProxyTelemetryPayload telemetry = buildTelemetryPayload();
         ProxyGroundTelemetryPayload groundTelemetry = buildGroundTelemetryPayload();
         var r = solver instanceof AirPhysicsSolver air ? air.rotorDrive() : null;
-        if (r != null || rotorSent) {
+        boolean hasRotor = r != null;
+        if (hasRotor || shouldSendRotorClear(hasRotor, rotorSent)) {
             var snapshots = buildRotorTelemetryPayload();
             var packet = snapshots != null ? snapshots
                     : new VehicleNetworking.RotorTelemetry(proxy.getId(), instance.instanceId(), null);
@@ -1873,9 +1887,9 @@ public final class VehicleRuntime {
             if (pilot != null && ServerPlayNetworking.canSend(pilot,packet.type())) ServerPlayNetworking.send(pilot,packet);
             rotorSent = snapshots != null;
         }
-        var program = pilot == null ? dev.flymetothemcoo.api.ShipProgram.IDLE : controls.program;
+        var program = pilot == null ? dev.flymetothemcoo.api.ShipProgram.IDLE : shipProgram;
         boolean activeProgram = program.phase() != dev.flymetothemcoo.api.ShipProgram.Phase.IDLE;
-        if (activeProgram || programSent) {
+        if (activeProgram || shouldSendProgramClear(activeProgram, programSent)) {
             var packet = new VehicleNetworking.ProgramState(proxy.getId(),instance.instanceId(),program);
             for (ServerPlayer viewer : tracking) {
                 if (viewer != pilot && ServerPlayNetworking.canSend(viewer,packet.type())) ServerPlayNetworking.send(viewer,packet);
@@ -1889,11 +1903,8 @@ public final class VehicleRuntime {
             // The solver keeps a nonzero dummy capacity even without a fuel system.
             // A zero capacity marks unavailable fuel to API 1.2. Preserve the old HUD contract.
             boolean showFuel = !combined || definition.fuelEnabled();
-            float throttle = telemetry.engineTarget();
-            if (VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(definition.flightProfile())) {
-                float drive = telemetry.pressingZ();
-                throttle = solver.onGround() || !state.powered() || throttle <= 0 ? 0f : Math.abs(drive);
-            }
+            float throttle = hudThrottle(definition.flightProfile(), solver.onGround(),
+                    state.powered(), telemetry.engineTarget(), telemetry.pressingZ());
             HudPayload hud = new HudPayload(
                     (float) state.speed(), showFuel ? state.fuel() : 0f, showFuel ? state.maxFuel() : 0f,
                     state.health(),
@@ -1928,19 +1939,51 @@ public final class VehicleRuntime {
     }
 
     private boolean lowFuelAlert() {
-        if (!instance.toggles().lowFuelAlert() || !definition.fuelEnabled()) {
-            return false;
-        }
-        float maxFuel = solver.maxFuel();
-        return maxFuel > 0f && solver.fuel() / maxFuel <= ALERT_RATIO;
+        return lowFuelAlert(instance.toggles().lowFuelAlert(), definition.fuelEnabled(),
+                solver.fuel(), solver.maxFuel());
     }
 
     private boolean lowHealthAlert() {
-        if (!instance.toggles().lowHealthAlert()) {
-            return false;
+        return lowHealthAlert(instance.toggles().lowHealthAlert(), solver.health(),
+                solver.maxHealth());
+    }
+
+    /** Pure low-fuel boundary: toggle, fuel-capability, capacity and the 20% ratio. */
+    static boolean lowFuelAlert(boolean toggleEnabled, boolean fuelEnabled, float fuel,
+                                float maxFuel) {
+        return toggleEnabled && fuelEnabled && maxFuel > 0f && fuel / maxFuel <= ALERT_RATIO;
+    }
+
+    /** Pure low-health boundary for the HUD alert channel. */
+    static boolean lowHealthAlert(boolean toggleEnabled, float health, float maxHealth) {
+        return toggleEnabled && maxHealth > 0f && health / maxHealth <= ALERT_RATIO;
+    }
+
+    /**
+     * Spaceship HUD throttle contract: grounded, unpowered or zero-target ships show 0 instead of
+     * the raw body-axis command; airborne powered ships show the absolute longitudinal input.
+     */
+    static float hudThrottle(String flightProfile, boolean onGround, boolean powered,
+                             float engineTarget, float pressingZ) {
+        if (!VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(flightProfile)) {
+            return engineTarget;
         }
-        float maxHealth = solver.maxHealth();
-        return maxHealth > 0f && solver.health() / maxHealth <= ALERT_RATIO;
+        return onGround || !powered || engineTarget <= 0f ? 0f : Math.abs(pressingZ);
+    }
+
+    /** Rotor clear frame: once a rotor snapshot was sent, its disappearance must send null once. */
+    static boolean shouldSendRotorClear(boolean hasRotor, boolean rotorSent) {
+        return !hasRotor && rotorSent;
+    }
+
+    /** Program clear frame: a finished takeoff/landing must reset the client animation to IDLE. */
+    static boolean shouldSendProgramClear(boolean activeProgram, boolean programSent) {
+        return !activeProgram && programSent;
+    }
+
+    /** Horn front gate shared by the runtime and the regression contract test. */
+    static boolean canTriggerHorn(boolean groundDefinition, int cooldownTicks) {
+        return groundDefinition && cooldownTicks <= 0;
     }
 
     private boolean flightSimulatorActive() {

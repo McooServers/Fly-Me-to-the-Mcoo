@@ -22,6 +22,7 @@ import dev.flymetothemcoo.api.GroundControlContext;
 import dev.flymetothemcoo.api.VehicleInputSink;
 import dev.flymetothemcoo.core.ProxyTags;
 import dev.flymetothemcoo.core.VehicleDefinition;
+import dev.flymetothemcoo.core.input.GroundControlMapper;
 import dev.flymetothemcoo.core.physics.AdvancedControls;
 import java.util.Optional;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -38,9 +39,49 @@ import net.minecraft.world.entity.Entity;
 public final class VehicleInputSender {
     private static final SampleSink SAMPLE_SINK = new SampleSink();
     private static final VehicleInputSink SIMPLE_SINK = SAMPLE_SINK::set;
-    private static int lastProxyId;
-    private static Boolean sentWheelSteering;
-    private static int sequence;
+    private static final RoutingState ROUTING = new RoutingState();
+
+    /** Per-connection routing state, extracted so sequence/reset contracts are unit-testable. */
+    static final class RoutingState {
+        private int sequence;
+        private int lastProxyId;
+        private Boolean sentWheelSteering;
+
+        int nextSequence() {
+            return sequence++;
+        }
+
+        boolean vehicleChanged(int proxyId) {
+            boolean changed = lastProxyId != proxyId;
+            lastProxyId = proxyId;
+            return changed;
+        }
+
+        boolean needsWheelSteeringSync(boolean wheels) {
+            return sentWheelSteering == null || sentWheelSteering != wheels;
+        }
+
+        void markWheelSteeringSent(boolean wheels) {
+            sentWheelSteering = wheels;
+        }
+
+        void resetTransient() {
+            lastProxyId = 0;
+            sentWheelSteering = null;
+        }
+
+        int sequence() {
+            return sequence;
+        }
+
+        int lastProxyId() {
+            return lastProxyId;
+        }
+
+        Boolean sentWheelSteering() {
+            return sentWheelSteering;
+        }
+    }
 
     private VehicleInputSender() {
     }
@@ -48,7 +89,7 @@ public final class VehicleInputSender {
     public static void tick(Minecraft minecraft) {
         Entity vehicle = pilotVehicle(minecraft);
         if (vehicle == null) {
-            sentWheelSteering = null;
+            ROUTING.resetTransient();
             McooFlightSimCompat.reset();
             GroundControlProviderBridge.reset();
             VehicleHudState.clear();
@@ -56,15 +97,14 @@ public final class VehicleInputSender {
             return;
         }
         boolean wheels = ClientSettings.get().wheelSteering();
-        if ((sentWheelSteering == null || sentWheelSteering != wheels)
+        if (ROUTING.needsWheelSteeringSync(wheels)
                 && ClientPlayNetworking.canSend(VehicleNetworking.WheelSteeringPayload.TYPE)) {
             ClientPlayNetworking.send(new VehicleNetworking.WheelSteeringPayload(wheels));
-            sentWheelSteering = wheels;
+            ROUTING.markWheelSteeringSent(wheels);
         }
-        if (lastProxyId != vehicle.getId()) {
+        if (ROUTING.vehicleChanged(vehicle.getId())) {
             McooFlightSimCompat.reset();
             GroundControlProviderBridge.reset();
-            lastProxyId = vehicle.getId();
         }
         boolean autoDrive = DevHooks.flag("flymetothemcoo.autodrive");
         ClientProxyState state = ClientProxyStateRegistry.get(vehicle);
@@ -96,7 +136,7 @@ public final class VehicleInputSender {
             sampleNative(vehicle, autoDrive, spaceship, spaceshipControl, providerAllowed);
         }
         if (SAMPLE_SINK.advanced) {
-            var axes = new VehicleNetworking.ControlAxesPayload(sequence++,
+            var axes = new VehicleNetworking.ControlAxesPayload(ROUTING.nextSequence(),
                     state.controlId, SAMPLE_SINK.throttle, SAMPLE_SINK.horizontal,
                     SAMPLE_SINK.pitch, SAMPLE_SINK.roll, SAMPLE_SINK.brake);
             if (SAMPLE_SINK.spaceship) {
@@ -117,7 +157,7 @@ public final class VehicleInputSender {
                 ClientPlayNetworking.send(axes);
             }
         } else {
-            ClientPlayNetworking.send(new VehicleNetworking.ControlPayload(sequence++,
+            ClientPlayNetworking.send(new VehicleNetworking.ControlPayload(ROUTING.nextSequence(),
                     SAMPLE_SINK.throttle, SAMPLE_SINK.horizontal, SAMPLE_SINK.pitch, SAMPLE_SINK.brake));
         }
         T5TrafficProbe.onInputSent();
@@ -180,10 +220,10 @@ public final class VehicleInputSender {
         }
         state.groundProviderRevving = sample.revving();
         if (sample.horn() && ClientPlayNetworking.canSend(VehicleNetworking.HornPayload.TYPE)) {
-            ClientPlayNetworking.send(new VehicleNetworking.HornPayload(sequence++));
+            ClientPlayNetworking.send(new VehicleNetworking.HornPayload(ROUTING.nextSequence()));
         }
         if (GroundControlProviderBridge.driftRequested()) {
-            var frame = new VehicleNetworking.ControlGroundPayload(sequence++, state.controlId,
+            var frame = new VehicleNetworking.ControlGroundPayload(ROUTING.nextSequence(), state.controlId,
                     sample.throttle(), sample.steer(), sample.brake(), sample.handbrake());
             float pressure = GroundControlProviderBridge.brakePressure();
             if (pressure > 0) ClientPlayNetworking.send(new VehicleNetworking.PedalPayload(frame, pressure));
@@ -196,10 +236,11 @@ public final class VehicleInputSender {
     private static void sendGroundControls(ClientProxyState state, float throttle, float steer,
                                            boolean brake, boolean handbrake) {
         if (ClientPlayNetworking.canSend(VehicleNetworking.ControlGroundPayload.TYPE)) {
-            ClientPlayNetworking.send(new VehicleNetworking.ControlGroundPayload(sequence++,
+            ClientPlayNetworking.send(new VehicleNetworking.ControlGroundPayload(
+                    ROUTING.nextSequence(),
                     state == null ? null : state.controlId, throttle, steer, brake, handbrake));
         } else {
-            ClientPlayNetworking.send(new VehicleNetworking.ControlPayload(sequence++,
+            ClientPlayNetworking.send(new VehicleNetworking.ControlPayload(ROUTING.nextSequence(),
                     throttle, steer, 0f, brake));
         }
     }
@@ -227,9 +268,14 @@ public final class VehicleInputSender {
                 hud != null && hud.powered(), state.lightsOn());
     }
 
-    private static boolean supportsProvider(ClientProxyState state) {
+    static boolean supportsProvider(ClientProxyState state) {
         return state != null && state.config != null && state.hasLiveTelemetry()
                 && state.config.airplane() && state.config.flightSimulatorSupported();
+    }
+
+    /** Pure routing decision for native mouse steering; ground/spaceship/autodrive use key axes. */
+    static boolean useMouseFlightForInput(boolean ground, boolean spaceship, boolean autoDrive) {
+        return !ground && !spaceship && !autoDrive;
     }
 
     private static boolean axesChannel() {
@@ -271,7 +317,7 @@ public final class VehicleInputSender {
         return capabilities(id, params, negotiated, false, false, false);
     }
 
-    private static FlightControlCapabilities capabilities(String id,
+    static FlightControlCapabilities capabilities(String id,
             VehicleNetworking.ProxyFlightParamsPayload params, boolean negotiated, boolean bodyAxes,
             boolean rotorAxes, boolean spaceshipAxes) {
         String profile = params.flightProfile();
@@ -320,8 +366,9 @@ public final class VehicleInputSender {
             return;
         }
 
-        float steer = spaceship || autoDrive ? manualSteer : MouseFlight.yawInput(vehicle, manualSteer);
-        float pitch = spaceship || autoDrive ? manualPitch : MouseFlight.pitchInput(vehicle, manualPitch);
+        boolean mouseFlight = useMouseFlightForInput(false, spaceship, autoDrive);
+        float steer = mouseFlight ? MouseFlight.yawInput(vehicle, manualSteer) : manualSteer;
+        float pitch = mouseFlight ? MouseFlight.pitchInput(vehicle, manualPitch) : manualPitch;
 
         SAMPLE_SINK.set(throttle, steer, pitch, brake);
     }

@@ -1,4 +1,4 @@
-package dev.flymetothemcoo.adapter262.client.input;
+package dev.flymetothemcoo.core.input;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;

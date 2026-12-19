@@ -1,7 +1,7 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.flymetothemcoo.adapter262.client.net.ClientModelCache;
-import dev.flymetothemcoo.adapter262.gui.GarageViewLogic;
+import dev.flymetothemcoo.core.gui.GarageViewLogic;
 import dev.hiore.adapter262.Fabric26ItemHandle;
 import dev.hiore.components.platform.IGameObjectRenderer.IItemHandle;
 import net.minecraft.client.Minecraft;

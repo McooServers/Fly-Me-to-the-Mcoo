@@ -81,16 +81,16 @@ class GarageLayoutTest {
 
     @Test
     void ordinaryStateRefreshesDoNotRebuildThePreviewPage() {
-        assertTrue(!dev.flymetothemcoo.adapter262.gui.GarageViewLogic
+        assertTrue(!dev.flymetothemcoo.core.gui.GarageViewLogic
                         .shouldRebuildWarehousePage(false, 0, true),
                 "a fuel/health delta must update the warehouse in place");
-        assertTrue(dev.flymetothemcoo.adapter262.gui.GarageViewLogic
+        assertTrue(dev.flymetothemcoo.core.gui.GarageViewLogic
                         .shouldRebuildWarehousePage(true, 0, true),
                 "selecting a different vehicle may reset the preview");
-        assertTrue(dev.flymetothemcoo.adapter262.gui.GarageViewLogic
+        assertTrue(dev.flymetothemcoo.core.gui.GarageViewLogic
                         .shouldRebuildWarehousePage(false, 1, true),
                 "switching away from the warehouse tab rebuilds that tab on return");
-        assertTrue(dev.flymetothemcoo.adapter262.gui.GarageViewLogic
+        assertTrue(dev.flymetothemcoo.core.gui.GarageViewLogic
                         .shouldRebuildWarehousePage(false, 0, false),
                 "the first warehouse build must always create the page");
     }

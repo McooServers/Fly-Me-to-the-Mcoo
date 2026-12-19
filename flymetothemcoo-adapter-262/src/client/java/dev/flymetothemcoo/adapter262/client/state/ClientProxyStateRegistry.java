@@ -146,7 +146,7 @@ public final class ClientProxyStateRegistry {
         });
     }
 
-    private static void clearLevel() {
+    static void clearLevel() {
         STATES.clear();
         MODEL_REGISTRY.clear();
         VehicleHudState.clear();
@@ -606,7 +606,7 @@ public final class ClientProxyStateRegistry {
                 String.format(java.util.Locale.ROOT, "%.2f", lodDistance));
     }
 
-    private static void remove(int entityId) {
+    static void remove(int entityId) {
         ClientProxyState removed = STATES.remove(entityId);
         if (removed != null) {
             VehicleHudState.clearInstance(entityId, removed.controlId);
@@ -615,13 +615,25 @@ public final class ClientProxyStateRegistry {
         VehicleEngineSoundController.stopEntity(entityId);
     }
 
-    private static void onConfig(Minecraft client, ProxyConfigPayload payload) {
+    static void onConfig(Minecraft client, ProxyConfigPayload payload) {
         ClientProxyState state = STATES.computeIfAbsent(payload.entityId(), id -> new ClientProxyState());
         if (state.config != null && !state.config.instanceId().equals(payload.instanceId())) {
             VehicleHudState.clearInstance(payload.entityId(), state.controlId);
             state = new ClientProxyState();
             STATES.put(payload.entityId(), state);
         }
+        applyConfig(state, payload);
+        MODEL_REGISTRY.bind(payload.entityId(), payload.definitionId(), payload.modelFile());
+        if (client != null && client.level != null) {
+            Entity entity = client.level.getEntity(payload.entityId());
+            if (entity != null) {
+                applyConfigToEntity(entity, payload);
+            }
+        }
+    }
+
+    /** Pure config application seam; global entity/model bookkeeping stays in {@link #onConfig}. */
+    static void applyConfig(ClientProxyState state, ProxyConfigPayload payload) {
         if (state.config != null && !state.config.trails().equals(payload.trails())) {
             state.wingWake = null;
         }
@@ -638,13 +650,6 @@ public final class ClientProxyStateRegistry {
         state.engineSpinUpStrength = 0f;
         state.engineSoundTimer = 0f;
         state.wasEngineActive = false;
-        MODEL_REGISTRY.bind(payload.entityId(), payload.definitionId(), payload.modelFile());
-        if (client.level != null) {
-            Entity entity = client.level.getEntity(payload.entityId());
-            if (entity != null) {
-                applyConfigToEntity(entity, payload);
-            }
-        }
     }
 
     private static void onPilotTelemetry(Minecraft client, PilotTelemetryPayload frame) {
@@ -661,9 +666,14 @@ public final class ClientProxyStateRegistry {
         }
     }
 
-    private static void onTelemetry(Minecraft client, ProxyTelemetryPayload payload) {
+    static void onTelemetry(Minecraft client, ProxyTelemetryPayload payload) {
         T5TrafficProbe.onTelemetryReceived();
         ClientProxyState state = STATES.computeIfAbsent(payload.entityId(), id -> new ClientProxyState());
+        applyTelemetry(state, payload);
+    }
+
+    /** Pure telemetry application seam shared by the network handler and regression tests. */
+    static void applyTelemetry(ClientProxyState state, ProxyTelemetryPayload payload) {
         state.enginePower = payload.enginePower();
         state.engineTarget = payload.engineTarget();
         state.targetPressingX = payload.pressingX();
@@ -704,11 +714,17 @@ public final class ClientProxyStateRegistry {
      * while continuous channels are smoothed by {@link GroundTelemetrySmoother}; wheel spin is
      * extrapolated from its measured angular velocity so 10 Hz packets never stutter the wheels.
      */
-    private static void onGroundTelemetry(ProxyGroundTelemetryPayload payload) {
+    static void onGroundTelemetry(ProxyGroundTelemetryPayload payload) {
         ClientProxyState state = STATES.get(payload.entityId());
         if (state == null) {
             return;
-        }        state.hasGroundTelemetry = true;
+        }
+        applyGroundTelemetry(state, payload);
+    }
+
+    /** Pure ground-frame application seam shared by the network handler and regression tests. */
+    static void applyGroundTelemetry(ClientProxyState state, ProxyGroundTelemetryPayload payload) {
+        state.hasGroundTelemetry = true;
         state.groundTelemetryTick = clientTick;
         state.groundBraking = payload.braking();
         state.groundHandbraking = payload.handbraking();
@@ -943,7 +959,7 @@ public final class ClientProxyStateRegistry {
      * Seeds animation progress from the first authoritative flag sample. Doors already open and
      * retracted gear therefore appear in their settled pose instead of replaying the transition.
      */
-    private static void snapActuatorProgress(ClientProxyState state) {
+    static void snapActuatorProgress(ClientProxyState state) {
         state.actuatorInitialized = true;
         for (int i = 0; i < ActuatorFlags.DOOR_COUNT; i++) {
             float progress = state.isDoorOpen(i) ? 1f : 0f;
@@ -969,7 +985,7 @@ public final class ClientProxyStateRegistry {
     }
 
     /** Per-tick smoothing; previous progress is preserved for partial-tick interpolation. */
-    private static void tickActuatorProgress(ClientProxyState state) {
+    static void tickActuatorProgress(ClientProxyState state) {
         if (state.config == null) {
             // Wait for the authoritative config before advancing; otherwise an already-open door
             // would be forced back to 0 and replay its opening animation on first sight.

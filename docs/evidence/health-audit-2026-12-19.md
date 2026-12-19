@@ -283,3 +283,40 @@
 
 - 审计基线为 **137 类 / 842 用例**；本版本全量 `--rerun-tasks` 结果为 **140 类 / 864 用例、0 failures / 0 errors / 0 skipped**（core 63 类 / 419 项、api 2 类 / 24 项、adapter-262 75 类 / 421 项；新增 3 类 / 22 用例）。
 - 新增测试类：`VehicleStoreBackupTest`、`MixinUpgradeContractTest`、`GroundFootprintTest`；并扩充 `VehicleStoreTest`、`GroundMoveResolverTest`、`SweptBlockCollisionTest`。
+
+---
+
+## 10. 整改记录（2026-12-19，版本 26.65.129+26.2，批次 B：4 项 P2 闭环）
+
+### 10.1 N-06 纯逻辑下沉 `core`（P2 → 已闭环）
+
+- 将 **1,166 行**零 MC/Fabric 依赖的纯业务逻辑从 `adapter-262` 下沉到 `flymetothemcoo-core`（含 `NativeShipProcedure`、`VehicleControlBuffer`、`VehicleRequestGate`、`CameraAttitudeMath`、`GarageViewLogic` 等 41 个文件族），并补齐 **43 项**迁移回归用例；`core` 保持零外部依赖（0 MC/Fabric/Gson/AWT/Swing import）。
+
+### 10.2 N-07 `fabric-api` 下限兼容实证（P2 → 已闭环）
+
+- 对 `fabric-api 0.153.0+26.2` 与编译基线 `0.161.0+26.2` 做逐类型/逐成员字节码对照：项目使用的 **45 个类型 / 40 个成员 100% 兼容**，最低声明 `>=0.153.0+26.2` 获得可复核证据；详见 [N07-fabric-api-floor-check.md](N07-fabric-api-floor-check.md)。
+
+### 10.3 N-09 运行时/客户端核心类单测（P2 → 已闭环）
+
+新增 4 个测试类、**28 个用例**（全部通过）：
+
+| 测试类 | 用例数 | 覆盖重点 |
+| :--- | ---: | :--- |
+| `ClientProxyStateRegistryTest` | 7 | 配置注册/非法实例 UUID 容错、遥测位姿与 partialTick 插值、地面遥测转向灯/低耐久双闪/弹射电量、车门/灯光/起落架状态位、`remove`/`clear` 无残留、未知 entityId 安全忽略 |
+| `VehicleInputSenderTest` | 6 | 输入序列号单调递增、AIR/HELICOPTER/SPACESHIP/GROUND 通道能力分发、Provider 回退前提、鼠标飞行/自由视角路由、下车/切换载具状态复位 |
+| `VehicleEngineSoundControllerTest` | 7 | 音频分层键选择、重复层最大权重合并/最弱层淘汰、rev 请求门控与增益数学、0.62 s 最短拉转/3.5 s 红线呼吸/0.3 s 收放、地面引擎 3 s 怠速熄火锁存、OGG 哈希可用性、未知代理移除安全清理 |
+| `VehicleRuntimeRoutingTest` | 8 | 轮式转向 per-player 隔离与停服清理、压力/漂移/喇叭/起降程序前置门控、低油/低耐久边界、航天器油门显示、旋翼/起降程序清零帧、追踪首帧快照契约 |
+
+### 10.4 N-10 `DeferredRenderBuffer` 零分配重构（P2 → 已闭环）
+
+- 扁平原始数组录制：**8 float + 3 int / 顶点**，彻底移除逐顶点 `new Vertex(...)`；`submit` 不再 `List.copyOf`、不再 `new PoseStack()`。
+- 延迟回放安全：`submit` 时把数组封装为轻量 `Batch` 并立即切换 `RecordingVertexConsumer` 到新空槽位；每线程有界 `ArrayDeque` 池（≤16 块、单块 ≤4,096 顶点）在回调回放后归还；同帧多载具/多 RenderType 反序回放零串扰。
+- `SubmitNodeCollector.submitCustomGeometry` 的 `poseStack.last().copy()` 已用 `javap -c` 核实为提交时同步复制，因此共享只读恒等 `PoseStack` 安全。
+- `DeferredRenderBufferTest` **7 个用例**：与旧实现逐位一致（float raw bits/int 精确）、A→submit→B→submit→反序回放、独立 buffer 反序、池复用无新分配/上限约束、超大块丢弃、多 RenderType、空 buffer 不提交。
+- 微基准（JUnit JVM，2,000 顶点/车，多次运行范围）：50 车 **1.30–1.53 ms / 6.05 MB per frame**（旧实现 4.17–4.89 ms / 9.72 MB，耗时约 −63%~−73%、分配 −37.8%）；100 车 **3.12–3.57 ms / 14.93 MB per frame**（旧实现 4.30–5.18 ms / 19.43 MB，耗时约 −21%~−37%、分配 −23.1%）；无图形桌面 `runClient` 实机 FPS 采样留待实机复验。证据见 [N10-client-render-buffer-opt.md](N10-client-render-buffer-opt.md)。
+
+### 10.5 批次 B 门禁
+
+- 全量 `test --rerun-tasks`：**148 类 / 903 用例、0 failures / 0 errors / 0 skipped**（core 69 类 / 462 项、api 2 类 / 24 项、adapter-262 77 类 / 417 项）。
+- `build --rerun-tasks`：0 javac 警告（`-Xlint:all,-classfile -Werror`）、0 Gradle 弃用、0 Javadoc 警告；`verifyReleaseJar` / `verifyApiJar` 通过（详见最终批次回复与构建日志）。
+- `docsCheck`：`docsCheck OK (version=26.65.129+26.2, active_docs=6, payload_channels=35, max_model_format=5.0)`。

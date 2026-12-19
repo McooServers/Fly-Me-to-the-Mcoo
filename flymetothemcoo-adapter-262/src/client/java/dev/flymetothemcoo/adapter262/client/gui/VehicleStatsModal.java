@@ -1,11 +1,11 @@
 package dev.flymetothemcoo.adapter262.client.gui;
 
 import dev.flymetothemcoo.adapter262.client.net.ClientPackLangOverlay;
-import dev.flymetothemcoo.adapter262.gui.GarageViewLogic;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
+import dev.flymetothemcoo.core.gui.GarageViewLogic;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.StatsView;
+import dev.flymetothemcoo.core.net.VehicleViews.DefView;
+import dev.flymetothemcoo.core.net.VehicleViews.InstView;
+import dev.flymetothemcoo.core.net.VehicleViews.StatsView;
 import dev.hiore.components.ComponentContext;
 import dev.hiore.components.LiteralText;
 import dev.hiore.components.OreBox;

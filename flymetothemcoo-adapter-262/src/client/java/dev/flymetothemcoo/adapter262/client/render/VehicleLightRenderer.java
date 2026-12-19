@@ -23,6 +23,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.WeakHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -66,6 +67,24 @@ public final class VehicleLightRenderer {
     private static final Vector3f RIGHT = new Vector3f();
     private static final Vector3f UP = new Vector3f();
     private static final Matrix4f INVERSE = new Matrix4f();
+    // Render-thread scratch objects: light emission is sequential, so these remove the per-lamp
+    // Vector3f allocations from the per-frame path without changing any visual math.
+    private static final Vector3f SCRATCH_AXIS = new Vector3f();
+    private static final Vector3f SCRATCH_CENTER = new Vector3f();
+    private static final Vector3f SCRATCH_COMPONENT = new Vector3f();
+    private static final Vector3f SCRATCH_DIRECTION = new Vector3f();
+    private static final Vector3f SCRATCH_START = new Vector3f();
+    private static final Vector3f SCRATCH_END = new Vector3f();
+    private static final Vector3f SCRATCH_UP = new Vector3f();
+    private static final Vector3f SCRATCH_SIDE = new Vector3f();
+    private static final Vector3f SCRATCH_SIDE2 = new Vector3f();
+    private static final Vector3f SCRATCH_RING0 = new Vector3f();
+    private static final Vector3f SCRATCH_RING1 = new Vector3f();
+    private static final Vector3f SCRATCH_RING2 = new Vector3f();
+    private static final Vector3f SCRATCH_RING3 = new Vector3f();
+    /** Parsed light list identity -> name index; the list itself is content-cache owned. */
+    private static final Map<List<LightDefinition>, Map<String, List<LightDefinition>>> BY_NAME_CACHE =
+            new WeakHashMap<>();
     private static boolean texturesRegistered;
 
     private VehicleLightRenderer() {
@@ -78,6 +97,15 @@ public final class VehicleLightRenderer {
         if (client != null) {
             ensureTextures(client);
         }
+    }
+
+    private static boolean hasIndependentLight(List<LightDefinition> definitions) {
+        for (LightDefinition light : definitions) {
+            if (light != null && light.independent()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -100,7 +128,7 @@ public final class VehicleLightRenderer {
         List<LightDefinition> definitions = ClientModelCache.lightsFor(
                 proxyState.config.actuators().lights().lightsSha256());
         if (definitions.isEmpty() || (!proxyState.lightsOn()
-                && definitions.stream().noneMatch(LightDefinition::independent))) {
+                && !hasIndependentLight(definitions))) {
             return null;
         }
         Minecraft client = Minecraft.getInstance();
@@ -155,13 +183,7 @@ public final class VehicleLightRenderer {
             this.selection = selection;
             this.context = context;
             this.parts = parts;
-            this.byName = new HashMap<>();
-            for (LightDefinition light : definitions) {
-                if (light != null) {
-                    byName.computeIfAbsent(light.objectName().toLowerCase(Locale.ROOT),
-                            key -> new ArrayList<>(2)).add(light);
-                }
-            }
+            this.byName = byNameIndex(definitions);
         }
 
         @Override
@@ -223,11 +245,29 @@ public final class VehicleLightRenderer {
                 float green = ((light.colorRgb() >> 8) & 0xFF) / 255f;
                 float blue = (light.colorRgb() & 0xFF) / 255f;
                 for (LightDefinition.BlendableComponent component : light.blendableComponents()) {
-                    float[] local = boneComponentLocal(component.pos(), light.center());
-                    emitComponent(matrix, new Vector3f(local[0], local[1], local[2]), component,
+                    boneComponentLocal(component.pos(), light.center(), SCRATCH_COMPONENT);
+                    emitComponent(matrix, SCRATCH_COMPONENT, component,
                             red, green, blue, brightness);
                 }
             }
+        }
+
+        /** Builds the object-name index once per parsed light list instead of once per frame. */
+        private static Map<String, List<LightDefinition>> byNameIndex(
+                List<LightDefinition> definitions) {
+            Map<String, List<LightDefinition>> cached = BY_NAME_CACHE.get(definitions);
+            if (cached != null) {
+                return cached;
+            }
+            Map<String, List<LightDefinition>> index = new HashMap<>();
+            for (LightDefinition light : definitions) {
+                if (light != null) {
+                    index.computeIfAbsent(light.objectName().toLowerCase(Locale.ROOT),
+                            key -> new ArrayList<>(2)).add(light);
+                }
+            }
+            BY_NAME_CACHE.put(definitions, index);
+            return index;
         }
 
         /** Applies the master/independent gate and brightness animations; false skips the light. */
@@ -256,11 +296,8 @@ public final class VehicleLightRenderer {
                 float offsetX = definedCenter == null ? 0f : pos[0] - definedCenter[0];
                 float offsetY = definedCenter == null ? 0f : pos[1] - definedCenter[1];
                 float offsetZ = definedCenter == null ? 0f : pos[2] - definedCenter[2];
-                Vector3f local = new Vector3f(
-                        base.x + offsetX,
-                        base.y + offsetY,
-                        base.z + offsetZ);
-                emitComponent(matrix, local, component, red, green, blue, brightness);
+                SCRATCH_COMPONENT.set(base.x + offsetX, base.y + offsetY, base.z + offsetZ);
+                emitComponent(matrix, SCRATCH_COMPONENT, component, red, green, blue, brightness);
             }
         }
 
@@ -321,7 +358,7 @@ public final class VehicleLightRenderer {
                 return;
             }
             TOWARD_CAMERA.normalize();
-            float facing = new Vector3f(axis[0], axis[1], axis[2]).dot(TOWARD_CAMERA);
+            float facing = SCRATCH_AXIS.set(axis[0], axis[1], axis[2]).dot(TOWARD_CAMERA);
             if (facing <= 0f) {
                 return;
             }
@@ -362,17 +399,17 @@ public final class VehicleLightRenderer {
         private void submitBeam(Matrix4f matrix, Vector3f center, float[] axis,
                                 float beamLength, float beamDiameter, float red, float green,
                                 float blue, float brightness) {
-            Vector3f direction = new Vector3f(axis[0], axis[1], axis[2]);
+            Vector3f direction = SCRATCH_DIRECTION.set(axis[0], axis[1], axis[2]);
             if (direction.lengthSquared() < 1.0E-6f) {
                 return;
             }
             direction.normalize();
-            Vector3f start = new Vector3f(direction).mul(0.02f).add(center);
-            Vector3f end = new Vector3f(direction).mul(beamLength).add(center);
+            Vector3f start = SCRATCH_START.set(direction).mul(0.02f).add(center);
+            Vector3f end = SCRATCH_END.set(direction).mul(beamLength).add(center);
             Vector3f up = Math.abs(direction.y()) < 0.9f
-                    ? new Vector3f(0f, 1f, 0f) : new Vector3f(1f, 0f, 0f);
-            Vector3f side = new Vector3f(up).cross(direction).normalize();
-            Vector3f side2 = new Vector3f(direction).cross(side).normalize();
+                    ? SCRATCH_UP.set(0f, 1f, 0f) : SCRATCH_UP.set(1f, 0f, 0f);
+            Vector3f side = SCRATCH_SIDE.set(up).cross(direction).normalize();
+            Vector3f side2 = SCRATCH_SIDE2.set(direction).cross(side).normalize();
             float startRadius = BEAM_START_RADIUS;
             float endRadius = Math.max(0.001f, beamDiameter * 0.5f);
             float alpha = Mth.clamp(brightness * BEAM_BRIGHTNESS_SCALE * darkness, 0f, 1f);
@@ -386,10 +423,10 @@ public final class VehicleLightRenderer {
             for (int i = 0; i < BEAM_SEGMENTS; i++) {
                 float angle0 = (float) (Math.PI * 2.0 * i / BEAM_SEGMENTS);
                 float angle1 = (float) (Math.PI * 2.0 * (i + 1) / BEAM_SEGMENTS);
-                Vector3f p0 = ringPoint(start, side, side2, startRadius, angle0);
-                Vector3f p1 = ringPoint(start, side, side2, startRadius, angle1);
-                Vector3f q0 = ringPoint(end, side, side2, endRadius, angle0);
-                Vector3f q1 = ringPoint(end, side, side2, endRadius, angle1);
+                Vector3f p0 = ringPoint(start, side, side2, startRadius, angle0, SCRATCH_RING0);
+                Vector3f p1 = ringPoint(start, side, side2, startRadius, angle1, SCRATCH_RING1);
+                Vector3f q0 = ringPoint(end, side, side2, endRadius, angle0, SCRATCH_RING2);
+                Vector3f q1 = ringPoint(end, side, side2, endRadius, angle1, SCRATCH_RING3);
                 float u0 = i / (float) BEAM_SEGMENTS;
                 float u1 = (i + 1) / (float) BEAM_SEGMENTS;
                 addBeamVertex(vertices, matrix, p0, u0, 0f,
@@ -437,6 +474,18 @@ public final class VehicleLightRenderer {
                 componentPos[2] - center[2]};
     }
 
+    /** Allocation-free variant used by the per-frame bone hook. */
+    static Vector3f boneComponentLocal(float[] componentPos, float[] center, Vector3f out) {
+        if (componentPos == null || componentPos.length < 3) {
+            return out.set(0f, 0f, 0f);
+        }
+        if (center == null || center.length < 3) {
+            return out.set(componentPos[0], componentPos[1], componentPos[2]);
+        }
+        return out.set(componentPos[0] - center[0], componentPos[1] - center[1],
+                componentPos[2] - center[2]);
+    }
+
     private static Vector3f containerCenter(BBFaceContainer container) {
         float x = 0f;
         float y = 0f;
@@ -450,24 +499,26 @@ public final class VehicleLightRenderer {
                 count++;
             }
         }
-        return count == 0 ? new Vector3f() : new Vector3f(x / count, y / count, z / count);
+        return count == 0 ? SCRATCH_CENTER.set(0f, 0f, 0f)
+                : SCRATCH_CENTER.set(x / count, y / count, z / count);
     }
 
     private static Vector3f ringPoint(Vector3f center, Vector3f side, Vector3f side2,
-                                      float radius, float angle) {
+                                      float radius, float angle, Vector3f out) {
         float cosine = (float) Math.cos(angle);
         float sine = (float) Math.sin(angle);
-        return new Vector3f(side).mul(cosine * radius)
-                .add(new Vector3f(side2).mul(sine * radius))
-                .add(center);
+        return out.set(side.x * cosine * radius + side2.x * sine * radius + center.x,
+                side.y * cosine * radius + side2.y * sine * radius + center.y,
+                side.z * cosine * radius + side2.z * sine * radius + center.z);
     }
 
     private static void addCorner(VertexConsumer vertices, Matrix4f matrix, Vector3f center,
                                   Vector3f right, Vector3f up, float rightAmount, float upAmount,
                                   int red, int green, int blue, float u, float v) {
-        Vector3f position = new Vector3f(right).mul(rightAmount);
-        position.add(new Vector3f(up).mul(upAmount)).add(center);
-        vertices.addVertex(matrix, position.x, position.y, position.z)
+        float x = center.x + right.x * rightAmount + up.x * upAmount;
+        float y = center.y + right.y * rightAmount + up.y * upAmount;
+        float z = center.z + right.z * rightAmount + up.z * upAmount;
+        vertices.addVertex(matrix, x, y, z)
                 .setColor(red, green, blue, 255)
                 .setUv(u, v)
                 .setOverlay(OverlayTexture.NO_OVERLAY)

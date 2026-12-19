@@ -10,6 +10,7 @@ import dev.flymetothemcoo.adapter262.store.VehicleStore;
 import dev.flymetothemcoo.core.InstanceState;
 import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.VehicleDefinition;
+import dev.flymetothemcoo.core.security.VehicleRequestGate;
 import dev.flymetothemcoo.core.VehicleInstance;
 import dev.flymetothemcoo.core.VehicleToggle;
 import dev.flymetothemcoo.core.VehicleType;

@@ -1,7 +1,7 @@
 package dev.flymetothemcoo.adapter262.server;
 
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.FuelView;
 import dev.flymetothemcoo.core.MaterialRequirement;
+import dev.flymetothemcoo.core.net.VehicleViews.FuelView;
 import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.economy.MaterialReservation;

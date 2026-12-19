@@ -101,7 +101,7 @@ final class VehicleEngineSoundController {
 
     // ---- Pack loop profile ----------------------------------------------------------------
 
-    private static boolean canUseLoopProfile(ProxyConfigPayload config, LoopSoundProfile profile) {
+    static boolean canUseLoopProfile(ProxyConfigPayload config, LoopSoundProfile profile) {
         if (profile == null || profile.silent() || profile.bands().isEmpty()) {
             return false;
         }
@@ -261,8 +261,8 @@ final class VehicleEngineSoundController {
      * Layer priority mirrors the pack contract: interior while riding, then exterior/distant/far
      * bands by observer distance, each falling back toward the exterior track when unspecified.
      */
-    private static String selectLayerKey(LoopSoundProfile profile, RpmBand band, boolean riding,
-                                         double distance) {
+    static String selectLayerKey(LoopSoundProfile profile, RpmBand band, boolean riding,
+                                 double distance) {
         if (riding) {
             return band.interiorKey().isEmpty() ? band.exteriorKey() : band.interiorKey();
         }
@@ -337,7 +337,7 @@ final class VehicleEngineSoundController {
         }
     }
 
-    private static final class LoopEngineSession {
+    static final class LoopEngineSession {
         private final Map<String, Layer> layers = new HashMap<>();
         private final String[] candidateKeys = new String[MAX_ACTIVE_LAYERS];
         private final float[] candidateWeights = new float[MAX_ACTIVE_LAYERS];
@@ -348,11 +348,31 @@ final class VehicleEngineSoundController {
         private boolean initialized;
         private int tick;
 
-        private void clearCandidates() {
+        void clearCandidates() {
             candidateCount = 0;
         }
 
-        private void addCandidate(String key, float weight, float volume, float pitch) {
+        int candidateCount() {
+            return candidateCount;
+        }
+
+        String candidateKey(int index) {
+            return candidateKeys[index];
+        }
+
+        float candidateWeight(int index) {
+            return candidateWeights[index];
+        }
+
+        float candidateVolume(int index) {
+            return candidateVolumes[index];
+        }
+
+        float candidatePitch(int index) {
+            return candidatePitches[index];
+        }
+
+        void addCandidate(String key, float weight, float volume, float pitch) {
             for (int i = 0; i < candidateCount; i++) {
                 if (candidateKeys[i].equals(key)) {
                     if (weight > candidateWeights[i]) {
@@ -577,8 +597,8 @@ final class VehicleEngineSoundController {
     private static void tickRevVoice(ClientProxyState state, ProxyConfigPayload config,
                                      int entityId, Entity drivenVehicle, boolean spaceDown,
                                      boolean launchHold) {
-        boolean requested = drivenVehicle != null && drivenVehicle.getId() == entityId
-                && (spaceDown || launchHold || state.groundProviderRevving);
+        boolean requested = revRequested(drivenVehicle != null && drivenVehicle.getId() == entityId,
+                spaceDown, launchHold, state.groundProviderRevving);
         boolean configured = !config.airplane() && state.revConfig.enabled()
                 && config.loopProfile() != null
                 && hashOf(config, state.revConfig.revKey()) != null;
@@ -594,9 +614,9 @@ final class VehicleEngineSoundController {
         }
         String hash = hashOf(config, state.revConfig.revKey());
         double y = state.posY + config.hitboxHeight() * 0.5;
-        float volume = config.soundVolume() * state.revConfig.revVolume()
-                * state.revTrigger.targetVolume();
-        float pitch = config.soundPitch() * state.revTrigger.targetPitch();
+        float volume = revTargetVolume(config.soundVolume(), state.revConfig.revVolume(),
+                state.revTrigger.targetVolume());
+        float pitch = revTargetPitch(config.soundPitch(), state.revTrigger.targetPitch());
         if (voice == null) {
             voice = DynamicOggSoundEngine.playLoop(hash, state.posX, y, state.posZ, volume, pitch,
                     Math.round(config.loopProfile().maxDistance()));
@@ -606,6 +626,21 @@ final class VehicleEngineSoundController {
         } else {
             voice.updatePosition(state.posX, y, state.posZ, volume, pitch);
         }
+    }
+
+    /** Pure rev-request gate: only the driven vehicle can pull the throttle cue. */
+    static boolean revRequested(boolean drivenVehicle, boolean spaceDown, boolean launchHold,
+                                boolean providerRevving) {
+        return drivenVehicle && (spaceDown || launchHold || providerRevving);
+    }
+
+    /** Pure final-gain math kept separate from OpenAL so the state machine stays testable. */
+    static float revTargetVolume(float soundVolume, float revVolume, float triggerVolume) {
+        return soundVolume * revVolume * triggerVolume;
+    }
+
+    static float revTargetPitch(float soundPitch, float triggerPitch) {
+        return soundPitch * triggerPitch;
     }
 
     // ---- Door audio -----------------------------------------------------------------------

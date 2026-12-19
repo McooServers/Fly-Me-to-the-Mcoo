@@ -11,7 +11,8 @@
 ## 1. 当前状态
 
 - **日期**：2026-12-19
-- **当前版本**：`26.65.128+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **当前版本**：`26.65.129+26.2`（唯一事实源 `gradle.properties`；HiOre 依赖 `26.53.62+26.2`）
+- **批次 B 收官**：N-06 纯逻辑下沉 `core`（1,166 行）、N-07 `fabric-api 0.153.0+26.2` 45 类/40 成员兼容实证、N-09 运行时/客户端高风险类单测补齐、N-10 `DeferredRenderBuffer` 扁平数组池化与微基准；见 [N07 记录](docs/evidence/N07-fabric-api-floor-check.md)、[N10 记录](docs/evidence/N10-client-render-buffer-opt.md)、[健康审计](docs/evidence/health-audit-2026-12-19.md)。
 - **N-01/P1 收官**：三场景 100 实例正式两轮 Avg **0.491 / 0.446**（50/50）、**0.319 / 0.313**（100 AIR）、**0.439 / 0.443 ms/tick**（100 GROUND）全部 <1.0 ms/tick；同步闭环 N-02 SavedData 治理、N-03 规格事实源、N-04 升级护栏，见 [N01 性能复测](docs/evidence/N01-perf-recheck-26.65.128.md)、[健康审计](docs/evidence/health-audit-2026-12-19.md)。
 - API 1.7 旋翼总距与遥测加固：地面绝对总距偏航不再丢失、通道边界校验、追踪首帧遥测与 HUD 非有限值防护，见 [旋翼验证](docs/evidence/rotor-collective.md)。
 - 普通航天器控制接入起飞、降落确认程序。
@@ -79,6 +80,7 @@
 
 | 日期 | 里程碑 |
 | :--- | :--- |
+| 2026-12-19 | **26.65.129+26.2 / 健康度整改批次 B（N-06/N-07/N-09/N-10）**：1,166 行纯逻辑下沉 `core`；`fabric-api 0.153.0` 45 类/40 成员兼容实证；N-09 补齐 `ClientProxyStateRegistry`/`VehicleInputSender`/`VehicleEngineSoundController`/`VehicleRuntime(+Registry)` 直接单测；N-10 `DeferredRenderBuffer` 扁平数组池化、延迟回放零串扰与 50/100 载具微基准；证据见 [N07](docs/evidence/N07-fabric-api-floor-check.md)、[N10](docs/evidence/N10-client-render-buffer-opt.md)、[健康审计](docs/evidence/health-audit-2026-12-19.md)。 |
 | 2026-12-19 | **26.65.128+26.2 / N-01 性能收官与 4 项 P1 闭环**：三场景 100 实例正式两轮 Avg 0.491/0.446、0.319/0.313、0.439/0.443 ms/tick 全部 <1.0；同步 N-02 SavedData 版本校验/迁移/备份治理、N-03 规格事实源修正、N-04 Mixin 升级护栏；证据见 [N01 性能复测](docs/evidence/N01-perf-recheck-26.65.128.md)、[健康审计](docs/evidence/health-audit-2026-12-19.md)。 |
 | 2026-12-18 | **26.64.126+26.2 / PR #7 合并后加固与 API 1.7**：地面绝对总距模式接入调速权限偏航；`CollectiveControl` 通道边界显式校验实例与全部轴；tracking 首帧补发旋翼遥测；`RotorDrive` 字段封装为只读访问器；真实倒飞姿态、包爬升/下降参数差异、RotorStatus clamp 与协议边界单测；公开 API 1.7（`collectiveAvailable`、旋翼遥测查询、`setCollectiveAxes`/`setRotorLook`）Javadoc 与 Wiki 同步；全量单测、`docsCheck` 与构件校验通过，证据见 [旋翼验证](docs/evidence/rotor-collective.md)。 |
 | 2026-12-17 | **26.62.125+26.2 / PR #6 合并后加固与 API 1.6 收口**：航天器 `setShipLook` 增加 Provider 门禁、第一人称裁剪同步 ship look、尾焰 NaN 防护与单帧故障隔离、停船/无驾驶员清理撞墙切油锁存、`WheelMotion` 直接边界单测；公开 API 1.6（`ShipProgram`、`EngineStatus.Type.SPACESHIP`/`Nozzle.colorRgb()`、航天器输入与镜头扩展）Javadoc/契约测试与 README/规格/Wiki 同步；全量单测、`docsCheck` 与构件校验通过，证据见 [航天器验证](docs/evidence/starship-handling.md)。 |

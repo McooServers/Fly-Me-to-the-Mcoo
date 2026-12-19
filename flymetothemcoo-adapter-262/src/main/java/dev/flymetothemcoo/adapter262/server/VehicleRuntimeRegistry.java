@@ -18,7 +18,10 @@ import dev.flymetothemcoo.core.ProxyTags;
 import dev.flymetothemcoo.core.VehicleDefinition;
 import dev.flymetothemcoo.core.VehicleInput;
 import dev.flymetothemcoo.core.VehicleInstance;
+import dev.flymetothemcoo.core.control.NativeShipProcedureCore;
+import dev.flymetothemcoo.core.control.VehicleControlBuffer;
 import dev.flymetothemcoo.core.runtime.FailureLogGate;
+import dev.flymetothemcoo.core.security.VehicleRequestGate;
 import dev.flymetothemcoo.core.runtime.RuntimeTickIsolation;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -64,6 +67,15 @@ public final class VehicleRuntimeRegistry {
 
     static boolean wheelSteering(UUID owner) {
         return WHEEL_STEERING.contains(owner);
+    }
+
+    /** Per-connection preference mutation, separated from the packet rate gate for testing. */
+    static void setWheelSteering(UUID owner, boolean enabled) {
+        if (enabled) {
+            WHEEL_STEERING.add(owner);
+        } else {
+            WHEEL_STEERING.remove(owner);
+        }
     }
 
     public static void register() {
@@ -114,7 +126,7 @@ public final class VehicleRuntimeRegistry {
             WHEEL_STEERING.remove(handler.getPlayer().getUUID());
             VehicleRuntime runtime = current(handler.getPlayer());
             if (runtime != null) {
-                runtime.controls().reset();
+                runtime.resetControls();
             }
         });
         ServerPlayNetworking.registerGlobalReceiver(VehicleNetworking.DismountPayload.TYPE,
@@ -179,11 +191,20 @@ public final class VehicleRuntimeRegistry {
             }
             return;
         }
-        if (enabled) {
-            WHEEL_STEERING.add(sender);
-        } else {
-            WHEEL_STEERING.remove(sender);
-        }
+        setWheelSteering(sender, enabled);
+    }
+
+    /**
+     * Channel-boundary pressure validation: finite [0,1], and positive brake pressure must never
+     * accompany a reverse throttle command.
+     */
+    static boolean isValidPressure(float pressure, VehicleInput input) {
+        return pressure >= 0 && pressure <= 1 && !(pressure > 0 && input.throttle() < 0);
+    }
+
+    /** Provider-owned ship programs require both the spaceship channel and body axes. */
+    static boolean ownsProviderProgram(boolean spaceshipAxes, boolean bodyAxes) {
+        return spaceshipAxes && bodyAxes;
     }
 
     public static VehicleRuntime attach(Entity proxy, VehicleInstance instance, VehicleDefinition definition) {
@@ -549,7 +570,7 @@ public final class VehicleRuntimeRegistry {
         if (runtime == null || !runtime.owner().equals(player.getUUID())) {
             return;
         }
-        runtime.controls().reset();
+        runtime.resetControls();
         player.stopRiding();
         // The side-step dismount must never inherit the vehicle's upward motion; otherwise the
         // client still feels a bounce even though the returned point is at the hull bottom.
@@ -609,24 +630,25 @@ public final class VehicleRuntimeRegistry {
         VehicleRuntime runtime = vehicle != null && ProxyTags.isProxy(vehicle.entityTags())
                 ? find(vehicle) : null;
         if (drift && (runtime == null || !runtime.definition().isGround())) return;
-        if (!(pressure >= 0 && pressure <= 1) || pressure > 0 && input.throttle() < 0) return;
+        if (!isValidPressure(pressure, input)) return;
         VehicleControlBuffer.Result result = runtime == null ? VehicleControlBuffer.Result.NOT_PILOT
                 : runtime.controls().submit(sender, runtime.isRidingPilot(player),
                         PackSyncManager.sessionFeatures(sender), instanceId, input);
         if (result == VehicleControlBuffer.Result.ACCEPTED) {
-            runtime.controls().drift = drift;
-            runtime.controls().pressure = pressure;
-            runtime.controls().shipBoost = boost && input.spaceshipAxes() && input.longitudinal() > 0;
-            if (input.spaceshipAxes() && input.bodyAxes()) {
+            runtime.controls().setDrift(drift);
+            runtime.controls().setPressure(pressure);
+            runtime.controls().setShipBoost(
+                    boost && input.spaceshipAxes() && input.longitudinal() > 0);
+            if (ownsProviderProgram(input.spaceshipAxes(), input.bodyAxes())) {
                 // Aerobatic spaceship: the provider-owned ProgramControl is authoritative, and the
                 // native procedure must not interfere. A switch clears the native counters cleanly.
-                runtime.controls().program = program;
-                runtime.controls().shipProcedureTicks = 0;
-                runtime.controls().nativeShipMode = NativeShipProcedure.Mode.NONE;
+                runtime.shipProgram = program;
+                runtime.controls().setShipProcedureTicks(0);
+                runtime.controls().setNativeShipMode(NativeShipProcedureCore.Mode.NONE);
             } else if (!VehicleDefinition.FLIGHT_PROFILE_SPACESHIP.equals(
                     runtime.definition().flightProfile())) {
                 // Non-spaceship profiles have no native takeoff/landing procedure; stay idle.
-                runtime.controls().program = dev.flymetothemcoo.api.ShipProgram.IDLE;
+                runtime.shipProgram = dev.flymetothemcoo.api.ShipProgram.IDLE;
             }
             // Normal spaceship (native spaceship-axes or legacy input): leave program ownership to
             // VehicleRuntime's native state machine so this path can no longer overwrite it.

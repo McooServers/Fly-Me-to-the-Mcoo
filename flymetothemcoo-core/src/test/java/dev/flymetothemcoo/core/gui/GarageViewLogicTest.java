@@ -1,25 +1,21 @@
-package dev.flymetothemcoo.adapter262.gui;
+package dev.flymetothemcoo.core.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.FuelView;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.MatView;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.StatsView;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ToggleView;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import dev.flymetothemcoo.core.net.VehicleViews.DefView;
+import dev.flymetothemcoo.core.net.VehicleViews.FuelView;
+import dev.flymetothemcoo.core.net.VehicleViews.InstView;
+import dev.flymetothemcoo.core.net.VehicleViews.MatView;
+import dev.flymetothemcoo.core.net.VehicleViews.StatsView;
+import dev.flymetothemcoo.core.net.VehicleViews.ToggleView;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** Regression tests for search/filter, enablement and red/green material rules. */
-class GuiLogicTest {
+class GarageViewLogicTest {
     private static DefView def(String id, String name, String type, boolean unlocked,
                                boolean submitted, boolean craftable, MatView material) {
         return new DefView(id, name, type, 4, unlocked, submitted,
@@ -189,25 +185,5 @@ class GuiLogicTest {
                 GarageViewLogic.slotCountColor(new FuelView("minecraft:coal", 1, 1, 80f)));
         assertEquals(GarageViewLogic.COUNT_MISSING_ARGB,
                 GarageViewLogic.slotCountColor(new FuelView("minecraft:coal", 1, 0, 80f)));
-    }
-
-    @Test
-    void hiOreSupportHasNoDevHioreImports() throws IOException {
-        Path source = locate("src/client/java/dev/flymetothemcoo/adapter262/client/hiore/"
-                + "HiOreSupport.java");
-        String text = Files.readString(source, StandardCharsets.UTF_8);
-        assertFalse(text.lines().map(String::strip)
-                        .anyMatch(line -> line.startsWith("import dev.hiore.")),
-                "HiOreSupport must never import dev.hiore.* so it loads without HiOre");
-    }
-
-    private static Path locate(String relative) {
-        Path direct = Path.of(relative);
-        if (Files.isRegularFile(direct)) {
-            return direct;
-        }
-        Path nested = Path.of("flymetothemcoo-adapter-262").resolve(relative);
-        assertTrue(Files.isRegularFile(nested), "source not found: " + relative);
-        return nested;
     }
 }

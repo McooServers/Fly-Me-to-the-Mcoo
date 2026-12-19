@@ -1,4 +1,4 @@
-package dev.flymetothemcoo.adapter262.client.input;
+package dev.flymetothemcoo.core.input;
 
 /**
  * Pure ground-vehicle key reinterpretation shared by the input sender and unit tests (P6-2).

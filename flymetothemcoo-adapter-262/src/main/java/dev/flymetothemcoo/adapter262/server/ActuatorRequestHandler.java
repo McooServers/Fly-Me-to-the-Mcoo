@@ -8,6 +8,7 @@ import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.actuator.DoorConfig;
 import dev.flymetothemcoo.core.actuator.LandingGearConfig;
 import dev.flymetothemcoo.core.actuator.LightsConfig;
+import dev.flymetothemcoo.core.security.VehicleRequestGate;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;

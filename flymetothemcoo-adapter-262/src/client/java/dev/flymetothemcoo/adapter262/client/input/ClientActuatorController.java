@@ -7,6 +7,7 @@ import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry;
 import dev.flymetothemcoo.adapter262.client.state.ClientProxyStateRegistry.ClientProxyState;
 import dev.flymetothemcoo.core.actuator.ActuatorFlags;
 import dev.flymetothemcoo.core.actuator.DoorRaycast;
+import dev.flymetothemcoo.core.input.GroundControlMapper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.client.Minecraft;

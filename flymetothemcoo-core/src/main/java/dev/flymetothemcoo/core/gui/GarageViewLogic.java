@@ -1,10 +1,10 @@
-package dev.flymetothemcoo.adapter262.gui;
+package dev.flymetothemcoo.core.gui;
 
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.FuelView;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.MatView;
 import dev.flymetothemcoo.core.ia.FuelEntry;
+import dev.flymetothemcoo.core.net.VehicleViews.DefView;
+import dev.flymetothemcoo.core.net.VehicleViews.FuelView;
+import dev.flymetothemcoo.core.net.VehicleViews.InstView;
+import dev.flymetothemcoo.core.net.VehicleViews.MatView;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -14,7 +14,7 @@ import java.util.function.Function;
  * Pure-Java garage view logic shared by the client GUI and regression tests.
  *
  * <p>No Minecraft, Fabric or HiOre types are referenced so the rules can be unit-tested on the
- * server-side test source set. Every enablement rule here mirrors the server-side prechecks in
+ * core test source set. Every enablement rule here mirrors the server-side prechecks in
  * {@code VehicleService}/{@code InventoryEconomy}; the server remains the final authority.</p>
  */
 public final class GarageViewLogic {

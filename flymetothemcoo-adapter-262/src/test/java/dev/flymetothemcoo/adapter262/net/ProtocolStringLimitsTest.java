@@ -4,14 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import dev.flymetothemcoo.adapter262.VehicleNetworking.ProxyConfigPayload;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.DefinitionAssetSummary;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiRequestPayload;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.GuiStatePayload;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.InstView;
 import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ManifestPayload;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.StatsView;
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol.ToggleView;
+import dev.flymetothemcoo.core.net.VehicleViews.DefView;
+import dev.flymetothemcoo.core.net.VehicleViews.InstView;
+import dev.flymetothemcoo.core.net.VehicleViews.StatsView;
+import dev.flymetothemcoo.core.net.VehicleViews.ToggleView;
 import dev.flymetothemcoo.core.ResultCode;
 import dev.flymetothemcoo.core.ia.TrailEmitterConfig;
 import io.netty.buffer.ByteBuf;

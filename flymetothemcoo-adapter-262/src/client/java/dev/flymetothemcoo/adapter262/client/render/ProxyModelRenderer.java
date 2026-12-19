@@ -51,6 +51,8 @@ public final class ProxyModelRenderer<T extends Entity>
             ProxyModelRenderer::logRenderFailure);
 
     private final EntityRenderer<?, ?> fallback;
+    /** Reused per renderer: begin() drops any aborted recording; submit() seals vertex chunks. */
+    private final DeferredRenderBuffer deferredBuffer = new DeferredRenderBuffer();
 
     public ProxyModelRenderer(EntityRendererProvider.Context context,
                               EntityRenderer<?, ?> fallback) {
@@ -181,6 +183,7 @@ public final class ProxyModelRenderer<T extends Entity>
 
     private void submitProxyModel(ProxyRenderState<T> state, PoseStack matrixStack,
                                   SubmitNodeCollector collector, CameraRenderState cameraState) {
+        deferredBuffer.begin();
         Minecraft client = Minecraft.getInstance();
         boolean firstPersonPilot = state.proxy && client.options.getCameraType().isFirstPerson()
                 && client.player != null && client.getCameraEntity() == client.player
@@ -244,7 +247,7 @@ public final class ProxyModelRenderer<T extends Entity>
                 state.lodDistance, model.hasLod1Bone);
         ClientProxyStateRegistry.noteLodState(state.entity, lod.renderLod1(),
                 state.distanceToCameraSq, state.lodDistance);
-        DeferredRenderBuffer buffer = new DeferredRenderBuffer();
+        DeferredRenderBuffer buffer = deferredBuffer;
         matrixStack.pushPose();
         try {
             // P6-14: purely visual heave in world Y, applied before the body rotation. The

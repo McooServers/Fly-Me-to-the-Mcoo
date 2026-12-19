@@ -1,10 +1,7 @@
-package dev.flymetothemcoo.adapter262.server;
+package dev.flymetothemcoo.core.security;
 
-import dev.flymetothemcoo.adapter262.net.VehicleProtocol;
 import dev.flymetothemcoo.core.ResultCode;
-import dev.flymetothemcoo.core.security.ControlRateLimiter;
-import dev.flymetothemcoo.core.security.RequestDeduplicator;
-import dev.flymetothemcoo.core.security.TokenBucketRateLimiter;
+import dev.flymetothemcoo.core.net.ProtocolConstants;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.LongSupplier;
@@ -65,7 +62,7 @@ public final class VehicleRequestGate {
         if (playerId == null || requestId == null || requestId.isBlank()) {
             return ResultCode.INVALID_REQUEST;
         }
-        TokenBucketRateLimiter limiter = action == VehicleProtocol.ACTION_REFUEL
+        TokenBucketRateLimiter limiter = action == ProtocolConstants.ACTION_REFUEL
                 ? refuelLimiter : guiLimiter;
         if (!limiter.tryAcquire(playerId)) {
             return ResultCode.RATE_LIMITED;

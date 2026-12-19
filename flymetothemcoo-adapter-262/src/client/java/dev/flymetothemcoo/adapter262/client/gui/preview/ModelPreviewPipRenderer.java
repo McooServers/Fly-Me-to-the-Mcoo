@@ -18,6 +18,7 @@ import net.minecraft.util.LightCoordsUtil;
 public final class ModelPreviewPipRenderer extends PictureInPictureRenderer<ModelPreviewState> {
     private static final double NANOS_PER_ANIMATION_TICK = 50_000_000.0;
     private static final long ANIMATION_START_NANOS = System.nanoTime();
+    private final DeferredRenderBuffer buffer = new DeferredRenderBuffer();
 
     @Override
     public Class<ModelPreviewState> getRenderStateClass() {
@@ -46,7 +47,7 @@ public final class ModelPreviewPipRenderer extends PictureInPictureRenderer<Mode
         // jump on sync, and converting a large count to float erases the render fraction.
         long elapsedNanos = System.nanoTime() - ANIMATION_START_NANOS;
         float animationTime = (float) (elapsedNanos / NANOS_PER_ANIMATION_TICK);
-        DeferredRenderBuffer buffer = new DeferredRenderBuffer();
+        buffer.begin();
         BBModelRenderer.renderModel(state.handle().model(), poseStack, buffer,
                 LightCoordsUtil.FULL_BRIGHT, animationTime, true);
         poseStack.popPose();
